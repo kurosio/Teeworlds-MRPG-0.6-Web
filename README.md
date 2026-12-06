@@ -35,6 +35,128 @@ If Docker is already installed, plain `sudo ./tools.sh` does the same (bare
 On the first start the Editor Studio administrator password is printed in its
 log — `sudo ./tools.sh logs` shows it.
 
+## Step-by-step installation on Ubuntu/Debian: from `apt-get` to the first Docker start
+
+The following steps are for a clean machine. The host only needs Docker CE,
+Compose v2 2.17 or newer, and `git`; PHP, Python, Node.js, `cmake`, and image
+dependencies are installed inside Docker during the build. If Docker is already
+installed, start at step 2.
+
+### 1. Install Docker CE and Compose v2
+
+```bash
+. /etc/os-release
+
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git nano
+
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL "https://download.docker.com/linux/${ID}/gpg" \
+  -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+
+sudo apt-get update
+sudo apt-get install -y \
+  docker-ce docker-ce-cli containerd.io \
+  docker-buildx-plugin docker-compose-plugin
+
+sudo systemctl enable --now docker
+```
+
+Verify that Docker and Compose are available:
+
+```bash
+docker --version
+docker compose version
+sudo docker run --rm hello-world
+```
+
+You can run `tools.sh` through `sudo` without adding the user to the `docker`
+group. To run `docker` commands without `sudo`, execute
+`sudo usermod -aG docker "$USER"` and log in again.
+
+### 2. Clone the repository
+
+```bash
+cd ~
+git clone https://github.com/kurosio/Teeworlds-MRPG-0.6-Web.git web-tools
+cd web-tools
+```
+
+### 3. Create and configure the settings
+
+```bash
+sudo ./tools.sh prepare
+```
+
+The command creates `.env` from `.env.example`, `tools/discord/bridge.cfg` from
+the example, the local `maps/`, `data/mapres/`, and `server_lang/` directories for
+a standalone clone, and fills in the UID/GID of the file owner. Then open the
+settings:
+
+```bash
+nano .env
+```
+
+Before the first start, fill in at least the game database settings:
+
+```ini
+EDITOR_DB_HOST=host.docker.internal
+EDITOR_DB_PORT=3306
+EDITOR_DB_NAME=mrpg_shared
+EDITOR_DB_USER=mrpg_user
+EDITOR_DB_PASSWORD=your_password
+```
+
+`host.docker.internal` means the database is on this same machine. If the
+database is on another server, use its address instead. The Discord settings in
+`tools/discord/bridge.cfg` can be filled in later: without a token, the bridge
+stays idle and does not block the other services. See [DOCKER.md](DOCKER.md) for
+the full list of settings.
+
+### 4. Perform the first start
+
+```bash
+sudo ./tools.sh install
+```
+
+`tools.sh` creates and enables the `mmoteeworlds-tools` systemd service, builds
+the four Docker images, and starts the stack. The first build may take several
+minutes. The main containers are effectively started with:
+
+```bash
+sudo docker compose up -d --build --wait skins-api editor-studio web-translate-editor
+sudo docker compose up -d --no-deps discord-bridge
+```
+
+On a machine without systemd, use the same manager without autostart:
+
+```bash
+sudo ./tools.sh install --no-systemd
+```
+
+### 5. Verify the first start
+
+```bash
+sudo ./tools.sh status
+sudo ./tools.sh doctor
+sudo ./tools.sh logs editor-studio
+```
+
+After a successful start, the following services are available:
+
+- Editor Studio: <http://127.0.0.1:8080/>;
+- skins_api: <http://127.0.0.1:8000/health>;
+- web translation editor: <http://127.0.0.1:3001/>.
+
+The Editor Studio administrator password is generated on the first start and
+printed in the `editor-studio` log. The default login is `admin`. If you changed
+the ports in `.env`, use the values of `STUDIO_PORT`, `SKINS_API_PORT`, and
+`WEB_EDITOR_PORT`.
+
 Everyday commands:
 
 ```bash
