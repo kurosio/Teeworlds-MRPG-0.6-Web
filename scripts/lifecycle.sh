@@ -5,46 +5,43 @@
 start_tools() {
     print_header "START TOOLS"
 
-    if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
-        # systemd needs the log directory before it opens the append: target.
-        ensure_tools_log_dir || warn "The log directory is missing: the service may fail to start."
-        if run_sudo systemctl start "$TOOLS_SERVICE_NAME"; then
-            log "Tools service started."
-            tools_service_report
-            return 0
-        fi
-        warn "Tools service did not start."
-        tools_diagnostics
-        return 1
+    if tools_unit_present; then
+        ensure_tools_docker || { tools_failure_with_diagnostics "Docker is not available: the tools stack cannot start."; return 1; }
+        preflight_tools_stack || { tools_diagnostics; return 1; }
+        tools_start_unit || { tools_failure_with_diagnostics "Tools service did not start."; return 1; }
+        log "Tools service started."
+        tools_service_report
+        return 0
     fi
 
     if has_systemd; then
         log "No systemd unit yet — starting the containers directly. For autostart run: sudo $0 install"
     fi
-    ensure_docker || { warn "Docker is not available: the tools stack cannot start."; return 1; }
-    require_docker
+    ensure_tools_docker || { warn "Docker is not available: the tools stack cannot start."; return 1; }
     prepare_tools_stack || return 1
-    if ! compose_up_core --build; then
-        warn "The tools stack did not start."
-        tools_diagnostics
-        return 1
-    fi
+    tools_recovery_run_compose --build || { tools_failure_with_diagnostics "The tools stack did not start."; return 1; }
     tools_service_report
 }
 
 stop_tools() {
     print_header "STOP TOOLS"
 
-    if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
-        run_sudo systemctl stop "$TOOLS_SERVICE_NAME"
+    if tools_unit_present; then
+        if ! run_sudo systemctl stop "$TOOLS_SERVICE_NAME"; then
+            tools_failure_with_diagnostics "Tools service could not be stopped."
+            return 1
+        fi
         log "Tools service stopped."
         return 0
     fi
 
     if docker_available; then
-        # Stop/remove only services defined by this Compose file. Any orphan
-        # containers belonging to user-added services are left untouched.
-        compose_tools down
+        # Stop/remove only services defined by this Compose file; volumes and
+        # orphan containers belonging to user-added services are left untouched.
+        if ! compose_tools down; then
+            tools_failure_with_diagnostics "Tools containers could not be stopped."
+            return 1
+        fi
         log "Tools containers stopped (the data and orphan services are kept)."
     else
         warn "Docker is not available: nothing to stop."
@@ -54,11 +51,20 @@ stop_tools() {
 restart_tools() {
     print_header "RESTART TOOLS"
 
-    if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
-        ensure_tools_log_dir || warn "The log directory is missing: the service may fail to start."
-        if ! run_sudo systemctl restart "$TOOLS_SERVICE_NAME"; then
-            warn "Tools service restart failed."
-            tools_diagnostics
+    if tools_unit_present; then
+        if ! ensure_tools_docker; then
+            tools_failure_with_diagnostics "Docker is not available: the tools stack cannot restart."
+            return 1
+        fi
+        preflight_tools_stack || { tools_diagnostics; return 1; }
+        if ! tools_restart_unit; then
+            warn "Tools service restart failed; trying a start without running another stop action."
+            if tools_start_unit; then
+                warn "The existing service recovered, but the restart command failed."
+                tools_service_report
+            else
+                tools_failure_with_diagnostics "Tools service could not be restarted or recovered."
+            fi
             return 1
         fi
         log "Tools service restarted."
@@ -66,14 +72,13 @@ restart_tools() {
         return 0
     fi
 
-    # "docker compose up" is idempotent: it starts what is down and recreates
-    # what changed, which is exactly a restart here.
+    # Compose up starts stopped containers and recreates changed ones.
     start_tools
 }
 
 toggle_tools() {
     local running=0
-    if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
+    if tools_unit_present; then
         tools_service_is_active && running=1
     elif docker_available && stack_exists; then
         running=1
@@ -90,7 +95,7 @@ status_tools() {
     print_header "TOOLS STATUS"
 
     show_tools_urls
-    if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
+    if tools_unit_present; then
         run_sudo systemctl status "$TOOLS_SERVICE_NAME" --no-pager || true
         echo
     fi
@@ -101,27 +106,22 @@ status_tools() {
     fi
 }
 
-# Reconcile the Compose services. The Zoraxy entrypoint creates its default
-# route when absent and preserves user edits to existing route files.
+# Reconcile services while preserving user-edited Zoraxy routes.
 restart_zoraxy() {
     print_header "RESTART ZORAXY GATEWAY"
-    require_docker
+    ensure_tools_docker || return 1
     prepare_tools_stack || return 1
-    compose_up_core || return 1
+    if ! tools_recovery_run_compose; then
+        tools_failure_with_diagnostics "The gateway stack could not be reconciled."
+        return 1
+    fi
     show_tools_urls
 }
 
-# Zoraxy has no default account: the first visit of the management UI opens the
-# Account Setup page, where the administrator username AND password are chosen.
-# There is no reset in the web UI, so the account table is dropped with the
-# binary's own -reset_ac flag; the next visit creates a new account. Routing,
-# certificates and everything else in zoraxy/config survive.
-# Drops the Zoraxy account table with the binary's own flag. The database is a
-# bolt file that the running process locks, so the gateway is stopped for the
-# few seconds the reset takes.
+# Reset only Zoraxy accounts while stopped; keep routes, certificates and settings.
 zoraxy_admin_reset() {
     print_header "RESET THE ZORAXY ADMINISTRATOR ACCOUNT"
-    require_docker
+    ensure_tools_docker || return 1
     if ! stack_exists; then
         warn "The tools stack is not running: 'sudo $0 start' first."
         return 1
@@ -142,16 +142,22 @@ zoraxy_admin_reset() {
     fi
 
     log "Stopping the gateway..."
-    compose_tools stop zoraxy >/dev/null 2>&1 || true
-
-    # The image's entry point is replaced: the reset has to run the binary.
-    if ! compose_tools run --rm --no-deps --entrypoint zoraxy zoraxy -reset_ac; then
-        warn "The reset failed: see the output above ('sudo $0 logs zoraxy')."
-        warn "The gateway is stopped; 'sudo $0 start' brings it back."
+    if ! compose_tools stop zoraxy; then
+        tools_failure_with_diagnostics "Could not stop Zoraxy for the account reset."
         return 1
     fi
 
-    restart_zoraxy
+    # The image's entry point is replaced: the reset has to run the binary.
+    if ! compose_tools run --rm --no-deps --entrypoint zoraxy zoraxy -reset_ac; then
+        warn "The reset failed; restoring the gateway without changing routes or certificates."
+        restart_zoraxy || warn "The reset failed and the gateway could not be restored."
+        return 1
+    fi
+
+    if ! restart_zoraxy; then
+        warn "Zoraxy accounts were reset, but the gateway did not recover."
+        return 1
+    fi
     log "Zoraxy logins were removed."
     zoraxy_admin_report
 }
@@ -159,7 +165,7 @@ zoraxy_admin_reset() {
 logs_tools() {
     print_header "TOOLS LOGS"
 
-    if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
+    if tools_unit_present; then
         run_sudo journalctl -u "$TOOLS_SERVICE_NAME" -n 50 --no-pager || true
         echo
         echo "--- $TOOLS_LOG_FILE (last 50 lines) ---"
@@ -176,42 +182,126 @@ logs_tools() {
 }
 
 rebuild_and_restart_tools() {
-    print_header "REBUILD AND RESTART TOOLS (DOCKER)"
+    local sync_checked=0 prepare=0 argument
+    for argument in "$@"; do
+        case "$argument" in
+            --sync-checked) sync_checked=1 ;;
+            --prepare) prepare=1 ;;
+            *) die "Unknown internal rebuild_and_restart_tools option: $argument" ;;
+        esac
+    done
+    if (( sync_checked == 0 )); then
+        guard_update_config || return 1
+    fi
 
-    if ! ensure_docker; then
+    if tools_unit_present; then
+        check_tools_log_dir || return 1
+    fi
+
+    print_header "REBUILD AND RESTART TOOLS (DOCKER)"
+    if ! ensure_tools_docker; then
         warn "Docker is not available: the tools stack is not updated."
         return 1
     fi
-    require_docker
-    prepare_tools_stack || return 1
-    pull_tools_images || return 1
-
-    if has_systemd; then
-        # Recreate the unit as well: it may predate this version of tools.sh.
-        install_tools_unit
-        return 0
+    if (( prepare )); then
+        prepare_tools_stack || return 1
     fi
+    preflight_tools_stack || return 1
+    tools_recovery_begin || return 1
 
-    if ! build_tools_images; then
-        warn "The tools stack was not updated."
-        return 1
-    fi
-    if ! compose_up_core; then
-        warn "The tools stack did not start after the rebuild."
+    if ! tools_pull_and_build_images || ! tools_activate_stack; then
+        warn "The rebuilt stack did not become healthy; restoring its previous images and state."
+        tools_recovery_restore_stack 1 || true
         tools_diagnostics
         return 1
     fi
+
+    tools_recovery_discard
     tools_service_report
+}
+
+update_tools_head() {
+    git -C "$WEB_TOOLS_DIR" rev-parse --verify HEAD 2>/dev/null
+}
+
+rollback_tools_head() {
+    local revision="$1" current changes
+    [[ -n "$revision" ]] || return 0
+    current="$(update_tools_head)" || { warn "Cannot inspect Git HEAD during rollback; source files were left untouched."; return 1; }
+    [[ "$current" == "$revision" ]] && return 0
+
+    if ! changes="$(git -C "$WEB_TOOLS_DIR" status --porcelain --untracked-files=normal 2>&1)"; then
+        warn "Cannot verify the Git worktree during rollback; source files were left untouched."
+        warn "$changes"
+        return 1
+    fi
+    if [[ -n "$changes" ]]; then
+        warn "The Git worktree changed during Update; refusing to reset it automatically."
+        git -C "$WEB_TOOLS_DIR" status --short >&2 || true
+        return 1
+    fi
+    if ! git -C "$WEB_TOOLS_DIR" reset --hard "$revision"; then
+        warn "Could not restore the previous Git revision $revision."
+        return 1
+    fi
+    log "Restored the repository to its pre-update revision $revision."
+}
+
+rollback_tools_update() {
+    local revision="$1" message="$2" source_safe=1
+    if ! rollback_tools_head "$revision"; then
+        source_safe=0
+    fi
+    warn "$message"
+    tools_recovery_restore_stack "$source_safe" || true
+    tools_diagnostics
+    return 1
 }
 
 update_tools() {
     print_header "UPDATE TOOLS STACK"
 
-    update_tools_git || return 1
-    rebuild_and_restart_tools || return 1
+    guard_update_config || return 1
+    if tools_unit_present; then
+        check_tools_log_dir || return 1
+    fi
+    if ! ensure_tools_docker; then
+        warn "Docker is not available: the source and running stack were not updated."
+        return 1
+    fi
+    if tools_unit_present; then tools_migrate_unit_checkout || return 1; fi
+    preflight_tools_stack || { tools_diagnostics; return 1; }
 
+    local previous_revision="" current_revision=""
+    if [[ "$SKIP_GIT_PULL" != "1" ]] && command -v git >/dev/null 2>&1 &&
+        git -C "$WEB_TOOLS_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        previous_revision="$(update_tools_head)" || return 1
+    fi
+    tools_recovery_begin || return 1
+
+    if ! update_tools_git; then
+        current_revision="$(update_tools_head 2>/dev/null || true)"
+        if [[ -n "$previous_revision" && "$current_revision" != "$previous_revision" ]]; then
+            rollback_tools_update "$previous_revision" "Git update failed after moving the checkout; attempting to restore the previous release."
+        else
+            tools_recovery_discard
+        fi
+        return 1
+    fi
+
+    if ! preflight_tools_stack; then
+        rollback_tools_update "$previous_revision" "Updated configuration failed preflight; reverting the source and container images."
+        return 1
+    fi
+    if ! tools_pull_and_build_images || ! tools_activate_stack; then
+        rollback_tools_update "$previous_revision" "The updated stack did not become healthy; reverting the source and container images."
+        return 1
+    fi
+
+    tools_recovery_discard
     log "Tools update completed."
-    if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
+    tools_service_report
+    if tools_unit_present; then
         tools_doctor || true
     fi
 }
@@ -227,11 +317,22 @@ update_tools_git() {
         warn "Not a git checkout: $WEB_TOOLS_DIR — skipping the pull."
         return 0
     fi
-    if [[ -n "$(git -C "$WEB_TOOLS_DIR" status --porcelain 2>/dev/null)" ]]; then
-        warn "Local changes in $WEB_TOOLS_DIR — the update may fail; commit or stash them first."
+
+    local changes
+    if ! changes="$(git -C "$WEB_TOOLS_DIR" status --porcelain --untracked-files=normal 2>&1)"; then
+        warn "Cannot check the Git worktree in $WEB_TOOLS_DIR; refusing to update."
+        warn "$changes"
+        return 1
+    fi
+    if [[ -n "$changes" ]]; then
+        warn "Update aborted: local tracked or untracked changes are present in $WEB_TOOLS_DIR."
+        git -C "$WEB_TOOLS_DIR" status --short >&2 || true
+        warn "Commit or stash the changes first, or set SKIP_GIT_PULL=1 to rebuild the current checkout."
+        return 1
     fi
     if ! git -C "$WEB_TOOLS_DIR" pull --ff-only; then
-        die "git pull failed in $WEB_TOOLS_DIR: resolve it manually, then run '$0 update' again."
+        warn "git pull failed in $WEB_TOOLS_DIR; resolve it manually, then run '$0 update' again."
+        return 1
     fi
 }
 
@@ -240,25 +341,43 @@ install_tools() {
         install_tools_unit
     else
         log "No systemd detected (or TOOLS_NO_SYSTEMD=1): no autostart unit — the containers are started directly."
-        rebuild_and_restart_tools
+        rebuild_and_restart_tools --prepare
     fi
 }
 
 uninstall_tools() {
     print_header "UNINSTALL TOOLS SERVICE"
 
-    if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
-        stop_and_disable_unit "$TOOLS_SERVICE_NAME"
-        run_sudo rm -f "$TOOLS_SERVICE_UNIT_PATH"
-        run_sudo systemctl daemon-reload || true
+    if ! docker_available; then
+        tools_failure_with_diagnostics "Docker is unavailable; refusing to partially uninstall the stack. No service or data files were changed."
+        return 1
+    fi
+
+    local unit_file_present=0
+    # Remove an existing autostart unit even with --no-systemd.
+    if [[ -e "$TOOLS_SERVICE_UNIT_PATH" || -L "$TOOLS_SERVICE_UNIT_PATH" ]]; then
+        stop_and_disable_unit "$TOOLS_SERVICE_NAME" || return 1
+        unit_file_present=1
+    fi
+
+    # Do not remove containers for user-added/orphan services or any volume.
+    if ! compose_tools down; then
+        tools_failure_with_diagnostics "The tools containers could not be removed; persistent data was kept."
+        return 1
+    fi
+
+    if (( unit_file_present )); then
+        run_sudo rm -f -- "$TOOLS_SERVICE_UNIT_PATH" || {
+            tools_failure_with_diagnostics "Could not remove the systemd unit: $TOOLS_SERVICE_UNIT_PATH"
+            return 1
+        }
+        if ! run_sudo systemctl daemon-reload; then
+            tools_failure_with_diagnostics "systemctl daemon-reload failed after removing the unit."
+            return 1
+        fi
         log "Systemd unit removed: $TOOLS_SERVICE_UNIT_PATH"
     fi
 
-    if docker_available; then
-        # Do not remove containers for user-added/orphan services in the project.
-        compose_tools down || true
-    fi
-
     log "The tools stack is uninstalled. Data is kept: $TOOLS_ENV_FILE, $BRIDGE_CFG,"
-    log "editor-studio/data and the Docker volumes. Full removal: 'docker compose down -v' in $WEB_TOOLS_DIR."
+    log "$TOOLS_DATA_DIR/editor-studio and the Docker volumes. Full volume removal: 'sudo $TOOLS_CODE_DIR/tools.sh compose down -v'."
 }

@@ -1,0 +1,8 @@
+# Changelog
+
+## Unreleased
+
+- Consolidated stack readiness, systemd activation, diagnostics, and dependency checks into shared helpers; service names now have a single source of truth.
+- Added rollback snapshots for image/container changes. Failed updates restore the previous Git revision only when the worktree is still clean; concurrent edits are preserved. Failed first installs remove only the new unit/logrotate files from that attempt.
+- Aligned Windows Compose validation with Linux (Compose 2.20+) and added the same Git/image rollback path, with early config checks and clearer failures.
+- Extended offline regression coverage for install failure, update rollback, image restoration, first-start cleanup, concurrent worktree changes, and uninstall data preservation. Uninstall removes existing autostart even with `--no-systemd`, but retains the unit when Docker is unavailable, systemd cannot verify/stop/disable it, or Compose cleanup fails.

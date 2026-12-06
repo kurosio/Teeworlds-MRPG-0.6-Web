@@ -48,6 +48,7 @@ handle_cli() {
         prepare|setup) prepare_tools_stack ;;
         start|up)   start_tools ;;
         compose-up) compose_up_core ;;
+        compose-down) require_docker; compose_tools down ;;
         stop|down)  stop_tools ;;
         restart)    restart_tools ;;
         toggle)     toggle_tools ;;
@@ -157,7 +158,7 @@ main() {
             ;;
     esac
 
-    check_dependencies
+    check_dependencies "$command"
     check_optional_dependencies
 
     # doctor and config must work even on a broken checkout: they report.

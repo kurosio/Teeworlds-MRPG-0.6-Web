@@ -47,25 +47,33 @@ server status), `discord_bot/` (bot, cogs, webhook), `tests/`.
    (*Embed Links* in every announcement channel, *Embed Links*, *Read Message
    History* and *Manage Messages* in the status channel).
 
-3. Configure and start the Docker stack from the repository root:
+3. Configure and start the Docker stack from its data-root directory (for the existing Linux
+   install, `/root/web-tools`):
 
    ```sh
    sudo ./tools.sh prepare
-   nano tools/discord/bridge.cfg
+   sudo nano /root/web-tools/tools/discord/bridge.cfg
    sudo ./tools.sh restart
    sudo ./tools.sh doctor
    ```
 
-   The image installs Python dependencies. `bridge.cfg` is git-ignored and
-   mounted read-only. The bot token and default Econ password can also come from
-   `DISCORD_BOT_TOKEN` and `ECON_PASSWORD` in `.env`. Without a token the bridge
-   stays idle and does not block the web services.
+   The launcher updates code from a clean clone; the config remains in the data root. Replace
+   `/root/web-tools` in the editor path if your data root is elsewhere.
 
-   The image runs as uid 10001, so `bridge.cfg` must be readable by any user:
-   `tools.sh` writes it as `0644`. A `chmod 600` file (or a root-owned one from
-   an earlier checkout) makes the bridge idle with "the Discord bridge cannot
-   read … as uid 10001" in its log; fix it with
-   `sudo chmod 644 tools/discord/bridge.cfg && sudo ./tools.sh restart`.
+   The image installs Python dependencies. `bridge.cfg` is git-ignored and
+   mounted read-only. The bot token can be set in `.env` as
+   `DISCORD_BOT_TOKEN` or in `[discord] token`; Econ passwords are required in
+   each active `[server:TAG]` section and are never read from `.env`. Without a
+   bot token the bridge stays idle and does not block the web services.
+
+   The image runs as uid 10001. `tools.sh prepare` creates `bridge.cfg` with
+   private mode `0640` and normalizes regular-file permissions without changing
+   contents; Compose grants the bridge the file's group, keeping secrets
+   non-world-readable. A legacy `0600` or `0644` regular file is repaired by
+   `prepare`. For a symlink or a manual Docker setup, grant the container group
+   read access to the absolute file under `TOOLS_DATA_DIR` (for example,
+   `sudo chgrp 10001 -- /root/web-tools/tools/discord/bridge.cfg && sudo chmod 640 -- /root/web-tools/tools/discord/bridge.cfg`),
+   then restart the stack.
 
    The bridge has no web page and no status endpoint: it connects outwards only.
    `./tools.sh bridge` shows the container, the config file, the token and the
@@ -75,8 +83,8 @@ server status), `discord_bot/` (bot, cogs, webhook), `tests/`.
    Validate a running container with:
 
    ```sh
-   docker compose exec discord-bridge python main.py --check-config
-   docker compose exec discord-bridge python main.py --check-connections
+   sudo ./tools.sh compose exec discord-bridge python main.py --check-config
+   sudo ./tools.sh compose exec discord-bridge python main.py --check-connections
    ```
 
    `--check-connections` only opens a TCP connection (no password is sent).
@@ -87,14 +95,14 @@ Add a section to `bridge.cfg` and restart the bridge:
 
 ```ini
 [econ]
-# Use host.docker.internal when the game server runs on the Docker host.
+# Optional default host when the game server runs on the Docker host.
 host = host.docker.internal
-password = a-long-random-password
 
 [server:EU]
 name = Europe
 region = Europe
 econ_port = 7310
+econ_password = eu-long-random-password
 game_address = 103.27.156.253:8310
 channel_id = 111111111111111111
 announce_channel_id = 222222222222222222
@@ -103,7 +111,7 @@ announce_channel_id = 222222222222222222
 name = Russia
 econ_host = 10.0.0.2
 econ_port = 7310
-econ_password = another-password
+econ_password = ru-another-password
 game_address = 203.0.113.10:8310
 channel_id = 333333333333333333
 ```
@@ -112,7 +120,8 @@ channel_id = 333333333333333333
 | --- | --- |
 | `[server:TAG]` | The tag shown on Discord in front of the nickname (`[TAG] nickname`). 1–16 characters, no spaces, unique. |
 | `econ_port` | `ec_port` of the server. Required. |
-| `econ_host`, `econ_password` | Default to `host` and `password` of `[econ]`. |
+| `econ_host` | Optional; defaults to `host` of `[econ]`. |
+| `econ_password` | Required separately in every active `[server:TAG]` section. It is not inherited from `[econ]` and cannot be set through `.env`. |
 | `game_address` | Public `ip:port` as registered on the master server. Gives the status embed and the flags/skins of the players; without it the server is bridged with default avatars. |
 | `name` | Name in the status message, in `/bridge_servers` and in the footer of the announcement cards. Defaults to the tag. |
 | `region` | Text aimed at the region of this server in the announcement cards, e.g. `China` for `[server:CN]`. Defaults to `name`. |
@@ -234,12 +243,17 @@ Settings used to be constants in `config.py`; they are now in `bridge.cfg`.
 | Old constant | New option |
 | --- | --- |
 | `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `COMMAND_PREFIX`, `WEBHOOK_NAME`, `ADMIN_ROLE_ID` | `[discord]` `token`, `channel_id`, `command_prefix`, `webhook_name`, `admin_role_id` |
-| `TEESERVER_IP`, `TEESERVER_ECON_PORT`, `ECON_PASSWORD` | `[server:TAG]` `econ_host`, `econ_port`, `econ_password` (or the `[econ]` defaults) |
+| `TEESERVER_IP`, `TEESERVER_ECON_PORT` | `[server:TAG]` `econ_host`, `econ_port` (host may default from `[econ]`) |
 | `GAME_SERVER_ADDRESS` | `[server:TAG]` `game_address` |
 | `SERVER_TAG_TEEWORLDS`, `MAX_MESSAGE_LENGTH`, `SKIN_API_URL`, `WEBHOOK_SERVER_SKIN`, `WEBHOOK_UNKNOWN_SKIN`, `WEBHOOK_SEND_TIMEOUT`, `PLAYER_CACHE_TIMEOUT` | `[bridge]` `discord_tag`, `max_message_length`, `skin_api_url`, `server_skin`, `unknown_skin`, `webhook_send_timeout`, `player_cache_timeout` |
 | `STATUS_CHANNEL_ID`, `STATUS_MESSAGE_ID`, `STATUS_UPDATE_INTERVAL_MINUTES`, `MASTER_SERVER_API_URL`, `SHOW_JOIN_BUTTON` | `[status]` `channel_id`, `message_id`, `update_interval_minutes`, `master_url`, `show_join_button` |
 | `ECON_CONNECT_TIMEOUT`, `ECON_AUTH_TIMEOUT`, `ECON_READ_TIMEOUT`, `RECONNECT_DELAY` | `[econ]` `connect_timeout`, `auth_timeout`, `read_timeout`, `reconnect_delay` |
 | `LOG_FILE`, `LOG_LEVEL`, `STATUS_UPDATE_LOG_LEVEL` | `[logging]` `file`, `level`, `status_level` |
+
+A legacy shared `[econ] password` or `ECON_PASSWORD` value is no longer read.
+Copy it into `econ_password` in every active `[server:TAG]` section, use a
+separate password for each region, and remove any stale `ECON_PASSWORD` line
+from `.env` yourself. `tools.sh update` leaves existing configuration untouched.
 
 `POLL_INTERVAL` is gone (the connections are read as data arrives). To keep
 using the webhook the old bridge created, set `webhook_name` to its name.
@@ -264,7 +278,8 @@ when `discord.py` is not installed.
 ## Docker
 
 The bridge also runs in the Docker stack of the utilities (`../../DOCKER.md`):
-`tools.sh install` in `web-tools/` installs the systemd service `mmoteeworlds-tools` (Ubuntu),
+`tools.sh install` from the Linux data-root directory installs the systemd service `mmoteeworlds-tools`;
+its code and unit live in `/opt/teeworlds-mrpg-0.6-web`, while config/data stay in the data root.
 `run_docker_stack.bat` starts it on Windows. The container is part of the stack like the
 other utilities; without a bot token it stays idle until the token is set and the stack is
 restarted. Inside a container `127.0.0.1` is the container itself, so in `bridge.cfg`:
@@ -273,7 +288,7 @@ restarted. Inside a container `127.0.0.1` is the container itself, so in `bridge
   runs on the same machine — and the game server must not bind its console to `localhost`
   only (`ec_bindaddr`);
 - the address of skins_api for the avatars must be public (the avatars are fetched by Discord,
-  not by the bridge): `SKINS_PUBLIC_URL` in `web-tools/.env`, or `skin_api_url` in `[bridge]`,
+  not by the bridge): `SKINS_PUBLIC_URL` in `TOOLS_DATA_DIR/.env`, or `skin_api_url` in `[bridge]`,
   or `DISCORD_SKIN_API_URL` in the environment of the container.
 
 The config is mounted read-only at `/app/bridge.cfg`; `muted_players.json` and
@@ -285,6 +300,6 @@ is in its log); the other utilities keep running. `tools.sh doctor` checks
 the config and the Econ endpoints from inside the container:
 
 ```sh
-docker compose exec discord-bridge python main.py --check-config
-docker compose exec discord-bridge python main.py --check-connections
+sudo ./tools.sh compose exec discord-bridge python main.py --check-config
+sudo ./tools.sh compose exec discord-bridge python main.py --check-connections
 ```

@@ -1,4 +1,5 @@
-# Teeworlds <-> Discord bridge. Copy to bridge.cfg (chmod 600) and edit:
+# Teeworlds <-> Discord bridge. Copy to bridge.cfg and edit; keep its Econ
+# passwords private (tools.sh creates it with owner/group-only access):
 #   python3 main.py                  (reads bridge.cfg next to main.py)
 #   python3 main.py /path/to/bridge.cfg
 #   python3 main.py --check-config   (validate and list the servers)
@@ -8,9 +9,9 @@
 # a server is posted in its chat channel, and a message written there is said
 # on that server.
 # Comments are whole lines starting with # or ; (a # inside a value is kept).
-# Environment overrides: DISCORD_BOT_TOKEN, ECON_PASSWORD (default econ
-# password), DISCORD_SKIN_API_URL ([bridge] skin_api_url), DISCORD_BRIDGE_CONFIG
-# (config path). The Docker stack sets them from web-tools/.env.
+# Environment overrides: DISCORD_BOT_TOKEN, DISCORD_SKIN_API_URL
+# ([bridge] skin_api_url), DISCORD_BRIDGE_CONFIG (config path). The Docker
+# stack sets these from TOOLS_DATA_DIR/.env; Econ passwords are per-server here.
 
 [discord]
 # Bot token (Developer Portal -> Bot). Enable "Message Content Intent" there.
@@ -60,9 +61,9 @@ channel_id = 536497172728774667
 #player_url = https://ddnet.org/players/{name}
 
 [econ]
-# Defaults for every server below; a server may override host and password.
+# Optional default host for every server. Passwords are never shared here:
+# every active [server:TAG] section below must define its own econ_password.
 host = 127.0.0.1
-password = CHANGE_ME
 #connect_timeout = 10
 #auth_timeout = 5
 # Seconds of silence after which the connection is probed.
@@ -89,7 +90,7 @@ password = CHANGE_ME
 #
 #   econ_port      ec_port of the server (required)
 #   econ_host      default: host from [econ]
-#   econ_password  default: password from [econ]
+#   econ_password  required for each active server; never shared between regions
 #   game_address   public ip:port as registered on the master server; used for
 #                  the status message and for the flags/skins of the players
 #   name           name in the status message, /bridge_servers and the footer of
@@ -120,6 +121,7 @@ password = CHANGE_ME
 name = Europe
 region = Europe
 econ_port = 7310
+econ_password = CHANGE_ME
 game_address = 103.27.156.253:8310
 #channel_id = 123456789012345678
 #announce_channel_id = 123456789012345678
