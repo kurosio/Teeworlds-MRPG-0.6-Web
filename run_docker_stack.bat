@@ -3,8 +3,8 @@ rem Every utility in Docker behind Zoraxy: Editor Studio, skins_api, the Discord
 rem bridge and the web translation editor.
 rem
 rem   run_docker_stack.bat              start everything (images are built on the first run)
-rem   run_docker_stack.bat stop         stop the containers (the data is kept)
-rem   run_docker_stack.bat restart      recreate the containers (routes are rewritten)
+rem   run_docker_stack.bat stop         stop stack containers (data and user services are kept)
+rem   run_docker_stack.bat restart      reconcile containers (preserve Zoraxy UI edits)
 rem   run_docker_stack.bat update       git pull, pull images, rebuild and restart
 rem   run_docker_stack.bat status       show the containers
 rem   run_docker_stack.bat logs         follow the logs
@@ -78,9 +78,9 @@ call :mkdir_if_missing "%MAPS_DIR%" "the studio will not see the maps"
 call :mkdir_if_missing "%MAPRES_DIR%" "the studio will not see the textures"
 call :mkdir_if_missing "%TRANSLATION_ROOT%" "the translation editor will not see the files"
 
-rem The zoraxy container writes its route file on start: no extra step here.
+rem Zoraxy creates its default route if absent and preserves user UI edits.
 echo [docker] starting the containers (the first run builds the images and can take a few minutes)...
-docker compose up -d --build --wait --remove-orphans
+docker compose up -d --build --wait
 if errorlevel 1 goto :start_failed
 
 call :read_env BIND_ADDRESS 0.0.0.0
@@ -120,14 +120,15 @@ goto :done
 :stop
 call :require_docker
 if errorlevel 1 goto :fail
-docker compose down --remove-orphans
+docker compose down
 if errorlevel 1 goto :fail
 goto :done
 
 :restart
 call :require_docker
 if errorlevel 1 goto :fail
-docker compose up -d --wait --remove-orphans
+rem Do not remove orphan containers for user-added services.
+docker compose up -d --wait
 if errorlevel 1 goto :start_failed
 echo [docker] containers recreated.
 goto :done
@@ -152,7 +153,8 @@ docker compose pull zoraxy
 if errorlevel 1 goto :fail
 docker compose build --parallel
 if errorlevel 1 goto :fail
-docker compose up -d --wait --remove-orphans
+rem Do not remove orphan containers for user-added services.
+docker compose up -d --wait
 if errorlevel 1 goto :start_failed
 echo [docker] update completed.
 goto :done
@@ -222,8 +224,8 @@ exit /b 0
 echo Usage: run_docker_stack.bat [action]
 echo.
 echo   start (default)   build the images if needed and start every container
-echo   stop              stop and remove the containers (the data is kept)
-echo   restart           recreate the containers (the routes are rewritten)
+echo   stop              stop stack containers (data and user services are kept)
+echo   restart           reconcile containers (preserve Zoraxy UI edits)
 echo   update            git pull, pull registry images, rebuild and restart
 echo   status            show the containers
 echo   logs              follow the logs of every container

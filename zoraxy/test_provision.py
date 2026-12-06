@@ -100,12 +100,32 @@ class ProvisionTests(CleanEnv):
         provision.provision(self.config)
         self.assertEqual(version.read_text().strip(), "334", "an existing version file is never overwritten")
 
+    def test_upstream_changes_update_only_an_untouched_stack_route(self) -> None:
+        provision.provision(self.config)
+        os.environ["STUDIO_UPSTREAM"] = "other-studio:8080"
+
+        self.assertEqual(provision.provision(self.config), "updated")
+        route = json.loads(self.target.read_text(encoding="utf-8"))
+        domains = {item["MatchingPath"]: item["Domain"] for item in route["VirtualDirectories"]}
+        self.assertEqual(domains["/studio/"], "other-studio:8080")
+
+    def test_user_edits_to_stack_route_are_preserved(self) -> None:
+        provision.provision(self.config)
+        route = json.loads(self.target.read_text(encoding="utf-8"))
+        route["UserCertificateSetting"] = "keep-me"
+        self.target.write_text(json.dumps(route), encoding="utf-8")
+        before = self.target.read_text(encoding="utf-8")
+        os.environ["STUDIO_UPSTREAM"] = "other-studio:8080"
+
+        self.assertEqual(provision.provision(self.config), "preserved")
+        self.assertEqual(self.target.read_text(encoding="utf-8"), before)
+
     def test_unwritable_route_directory_is_reported_cleanly(self) -> None:
-        provision.provision(self.config)  # the rule and the parent directories exist
+        provision.provision(self.config)  # the route and state hash exist
         directory = self.target.parent
         self.addCleanup(os.chmod, directory, 0o755)
         os.chmod(directory, 0o555)  # conf/proxy that cannot be written
-        os.environ["STUDIO_UPSTREAM"] = "other-studio:8080"  # the rule must change
+        os.environ["STUDIO_UPSTREAM"] = "other-studio:8080"  # the route must change
         with self.assertRaises(provision.ProvisionError) as caught:
             provision.provision(self.config)
         self.assertIn("Cannot write", str(caught.exception))
@@ -119,14 +139,25 @@ class ProvisionTests(CleanEnv):
         self.assertFalse((self.config / "conf" / "version").exists())
         self.assertTrue(self.target.is_file(), "the route is written even without the marker")
 
-    def test_foreign_rule_is_backed_up_and_replaced(self) -> None:
+    def test_foreign_rule_is_preserved_without_backup_or_replacement(self) -> None:
         self.target.parent.mkdir(parents=True)
-        self.target.write_text('{"ProxyType": 1, "RootOrMatchingDomain": "user.example.com", "Tags": []}')
-        self.assertEqual(provision.provision(self.config), "replaced")
-        backups = list(self.target.parent.glob(f"{provision.HOST_FILE}.backup-*"))
-        self.assertEqual(len(backups), 1)
-        self.assertEqual(json.loads(backups[0].read_text())["RootOrMatchingDomain"], "user.example.com")
-        self.assertEqual(json.loads(self.target.read_text())["Tags"], [provision.MARKER])
+        original = '{"ProxyType": 1, "RootOrMatchingDomain": "user.example.com", "Tags": []}'
+        self.target.write_text(original, encoding="utf-8")
+
+        self.assertEqual(provision.provision(self.config), "preserved")
+        self.assertEqual(self.target.read_text(encoding="utf-8"), original)
+        self.assertFalse(list(self.target.parent.glob(f"{provision.HOST_FILE}.backup-*")))
+
+    def test_legacy_managed_rule_without_hash_is_preserved_if_different(self) -> None:
+        legacy_rule = provision.rule()
+        legacy_rule["UserCertificateSetting"] = "keep-me"
+        self.target.parent.mkdir(parents=True)
+        self.target.write_text(json.dumps(legacy_rule), encoding="utf-8")
+        os.environ["STUDIO_UPSTREAM"] = "other-studio:8080"
+        before = self.target.read_text(encoding="utf-8")
+
+        self.assertEqual(provision.provision(self.config), "preserved")
+        self.assertEqual(self.target.read_text(encoding="utf-8"), before)
 
 
 if __name__ == "__main__":

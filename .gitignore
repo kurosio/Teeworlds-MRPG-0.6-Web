@@ -2,9 +2,8 @@
 # the password of the game database and the Discord token.
 .env
 
-# Zoraxy runtime state (accounts, certificates, logs and the route file that the
-# entrypoint rewrites on every start). Keep the provisioner, the entrypoint and
-# the static landing page.
+# Zoraxy runtime state (accounts, certificates, logs and routes). Keep the
+# provisioner, entrypoint and static landing page.
 zoraxy/config/*
 !zoraxy/config/conf/
 zoraxy/config/conf/*

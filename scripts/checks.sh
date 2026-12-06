@@ -62,15 +62,15 @@ tools_doctor() {
         doctor_warn "bridge.cfg not found: the Discord bridge stays idle (created on the next start)"
     fi
 
-    # ── the route file the stack writes ──
+    # ── Zoraxy route file: user-owned and UI-edited files are preserved ──
     if [[ -f "$ZORAXY_ROUTE_FILE" ]]; then
         if grep -Fq "$ZORAXY_MARKER" "$ZORAXY_ROUTE_FILE"; then
-            doctor_ok "Zoraxy routes: $ZORAXY_ROUTE_FILE"
+            doctor_ok "Zoraxy route exists: $ZORAXY_ROUTE_FILE (UI edits are preserved)"
         else
-            doctor_warn "$ZORAXY_ROUTE_FILE is not managed by this stack: it is replaced on the next start"
+            doctor_warn "$ZORAXY_ROUTE_FILE is user-owned and will be preserved; verify its routes in Zoraxy"
         fi
     else
-        doctor_info "Zoraxy routes are written by the zoraxy container on every start"
+        doctor_info "The Zoraxy container creates the default route if the name is available"
     fi
 
     # ── systemd ──
@@ -245,6 +245,54 @@ run_tools_tests() {
             rc=1
         fi
     done < <(print_usage | grep -oE '^  [a-z][a-z-]*' | tr -d ' ')
+
+    # Exercise .env parsing and updates without touching the user's configuration.
+    local parser_test
+    parser_test="$(mktemp)"
+    if (
+        TOOLS_ENV_FILE="$parser_test"
+        trap 'rm -f -- "$TOOLS_ENV_FILE" "${TOOLS_ENV_FILE}".*' EXIT
+        printf '%s\n' \
+            'VALUE=first' \
+            'VALUE=last # comment' \
+            'QUOTED="inside # value" # trailing comment' \
+            'EMPTY=' \
+            'HOST_UID=123' \
+            '# PLACEHOLDER=old' \
+            'BROKEN="value"tail' > "$TOOLS_ENV_FILE"
+        printf 'TAB=tabbed\t# comment\n' >> "$TOOLS_ENV_FILE"
+        chmod 600 "$TOOLS_ENV_FILE"
+
+        [[ "$(env_file_value VALUE fallback)" == "last" ]]
+        [[ "$(env_file_value QUOTED fallback)" == "inside # value" ]]
+        [[ "$(env_file_value EMPTY fallback)" == "fallback" ]]
+        [[ "$(env_file_value MISSING fallback)" == "fallback" ]]
+        [[ "$(env_file_value HOST fallback)" == "fallback" ]]
+        [[ "$(env_file_value TAB fallback)" == "tabbed" ]]
+        if parsed="$(env_file_value BROKEN fallback 2>/dev/null)"; then
+            exit 1
+        fi
+        set_env_value PLACEHOLDER filled >/dev/null
+        [[ "$(env_file_value PLACEHOLDER fallback)" == "filled" ]]
+        [[ "$(stat -c %a "$TOOLS_ENV_FILE")" == "600" ]]
+    ); then
+        log ".env parsing tests passed."
+    else
+        warn ".env parsing tests FAILED."
+        rc=1
+    fi
+
+    # Routine wrappers must not prune user-added services or persistent volumes.
+    local script
+    for script in "$WEB_TOOLS_DIR/scripts/docker.sh" \
+        "$WEB_TOOLS_DIR/scripts/lifecycle.sh" "$WEB_TOOLS_DIR/scripts/systemd.sh" \
+        "$WEB_TOOLS_DIR/run_docker_stack.bat"; do
+        [[ -f "$script" ]] || continue
+        if grep -Eq -- '^[[:space:]]*(compose_tools|docker[[:space:]]+compose).*(--remove-orphans|down[[:space:]]+(-v|--volumes))|^[[:space:]]*docker[[:space:]]+(volume|system)[[:space:]]+prune' "$script"; then
+            warn "Unsafe Compose cleanup found in $script: routine commands must keep orphan services and volumes."
+            rc=1
+        fi
+    done
 
     # provision.py is plain Python: the tests run on the host, without Docker.
     if command -v python3 >/dev/null 2>&1 &&

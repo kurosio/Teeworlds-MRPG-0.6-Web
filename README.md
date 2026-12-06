@@ -11,9 +11,9 @@ All web services run in a single Docker Compose stack behind Zoraxy.
 | Discord bridge | — (no web page: `./tools.sh bridge` shows its state) | Outbound Discord and game-server connections |
 
 Only the Zoraxy ports are published on the host (HTTP, HTTPS and the
-loopback-only management UI). All other services communicate
-over the internal Compose network. The gateway container writes its own route
-file on every start, so there is nothing to provision by hand.
+loopback-only management UI). All other services communicate over the internal
+Compose network. The gateway creates its managed route if absent and preserves
+user-owned or UI-edited routes.
 
 ## 1. Requirements
 
@@ -112,8 +112,9 @@ sudo ./tools.sh install
 
 `install` builds the application images, pulls the pinned Zoraxy image, creates
 the systemd unit, starts the containers, waits for the health checks and enables
-autostart. The first build can take several minutes. The gateway container writes
-`zoraxy/config/conf/proxy/web-tools.local.config` itself on every start.
+autostart. The first build can take several minutes. It does not clear Zoraxy
+accounts, certificates, user routes, or application data. The gateway creates its
+default route if absent and preserves any user-edited route on later starts.
 
 On a server without systemd, start the same stack without an autostart unit:
 
@@ -168,7 +169,8 @@ sudo ./tools.sh zoraxy-admin-reset    # remove the accounts, create a new one
 ```
 
 The reset removes only the logins. Routes, certificates and the rest of
-`zoraxy/config/` stay as they are.
+`zoraxy/config/` stay as they are. It requires an interactive confirmation and
+is refused when called without a terminal.
 
 The Editor Studio administrator password is printed in the log on first start:
 
@@ -180,7 +182,7 @@ sudo ./tools.sh logs editor-studio
 
 ```bash
 sudo ./tools.sh restart      # restart the stack
-sudo ./tools.sh zoraxy       # recreate the containers and rewrite the routes
+sudo ./tools.sh zoraxy       # reconcile the stack; preserve Zoraxy user edits
 sudo ./tools.sh zoraxy-admin # Zoraxy management login: exists, where to sign in
 sudo ./tools.sh update       # update sources and images, then restart
 sudo ./tools.sh stop         # stop containers while keeping data

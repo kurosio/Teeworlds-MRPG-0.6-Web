@@ -1,32 +1,76 @@
 #!/bin/sh
-# Prepares the database of Editor Studio (data/editor-studio.sqlite) from the
-# environment of the container:
+# Prepares/migrates the Editor Studio database (data/editor-studio.sqlite).
+# A fresh database is seeded from the container environment; for an existing
+# database, settings are preserved unless EDITOR_STUDIO_SYNC_CONFIG=1 is set.
 #
 #   docker compose exec -T editor-studio editor-studio-init
 #
-# The entry point of the image runs it on every start (EDITOR_STUDIO_INIT=0
-# skips it), so that "docker compose up -d" alone is enough. It is safe to
-# repeat: what is not passed stays as it is (tools/init-db.php), the password of
-# the administrator is generated and printed only when there is none yet.
+# The image entrypoint runs this on every start (EDITOR_STUDIO_INIT=0 skips it).
+# Repeating it without an explicit sync only applies schema migrations and
+# missing defaults; the administrator password is created only if none exists.
 set -eu
 
 cd /var/www/html
 
-set -- \
-    --host="${EDITOR_DB_HOST:-host.docker.internal}" \
-    --port="${EDITOR_DB_PORT:-3306}" \
-    --database="${EDITOR_DB_NAME:-mrpg_shared}" \
-    --db-user="${EDITOR_DB_USER:-mrpg_user}" \
-    --db-password="${EDITOR_DB_PASSWORD:-}" \
-    --user="${EDITOR_ADMIN_USER:-admin}"
+STORE_FILE="${EDITOR_STUDIO_SQLITE:-/var/www/html/data/editor-studio.sqlite}"
+INIT_STATE_FILE="/var/www/html/data/.editor-studio-init-state"
+SYNC_CONFIG="${EDITOR_STUDIO_SYNC_CONFIG:-0}"
+case "$SYNC_CONFIG" in
+    0|1) ;;
+    *)
+        echo "[editor-studio] WARNING: EDITOR_STUDIO_SYNC_CONFIG='$SYNC_CONFIG' is invalid; using 0 to preserve saved settings" >&2
+        SYNC_CONFIG=0
+        ;;
+esac
 
-[ -z "${EDITOR_SKINS_API:-}" ] || set -- "$@" "--skins-api=${EDITOR_SKINS_API}"
-if [ "${EDITOR_ALLOW_REMOTE:-1}" = "1" ]; then
-    set -- "$@" --allow-remote-editor
-    [ -z "${EDITOR_ALLOWED_IPS:-}" ] || set -- "$@" "--allowed-editor-ips=${EDITOR_ALLOWED_IPS}"
+APPLY_ENV_CONFIG=0
+WRITE_INIT_STATE=0
+if [ ! -f "$STORE_FILE" ]; then
+    # First boot: seed the new database from .env. Record a pending state before
+    # initialization so a failed first attempt can safely retry with the same
+    # settings on the next start.
+    APPLY_ENV_CONFIG=1
+    printf 'pending\n' > "$INIT_STATE_FILE.tmp"
+    mv -f "$INIT_STATE_FILE.tmp" "$INIT_STATE_FILE"
+elif [ "$SYNC_CONFIG" = "1" ]; then
+    # Explicit opt-in for an administrator who intentionally wants .env to
+    # replace existing Studio settings.
+    APPLY_ENV_CONFIG=1
+elif [ -f "$INIT_STATE_FILE" ] && grep -qx 'pending' "$INIT_STATE_FILE"; then
+    # Continue a first-time initialization that did not finish successfully.
+    APPLY_ENV_CONFIG=1
+else
+    # Existing installations (including those predating this marker) keep all
+    # saved Studio settings. Running init-db.php without arguments still
+    # applies schema migrations and fills only missing defaults.
+    [ -f "$INIT_STATE_FILE" ] || WRITE_INIT_STATE=1
+fi
+
+set --
+if [ "$APPLY_ENV_CONFIG" = "1" ]; then
+    set -- \
+        --host="${EDITOR_DB_HOST:-host.docker.internal}" \
+        --port="${EDITOR_DB_PORT:-3306}" \
+        --database="${EDITOR_DB_NAME:-mrpg_shared}" \
+        --db-user="${EDITOR_DB_USER:-mrpg_user}" \
+        --db-password="${EDITOR_DB_PASSWORD:-}" \
+        --user="${EDITOR_ADMIN_USER:-admin}"
+
+    [ -z "${EDITOR_SKINS_API:-}" ] || set -- "$@" "--skins-api=${EDITOR_SKINS_API}"
+    if [ "${EDITOR_ALLOW_REMOTE:-1}" = "1" ]; then
+        set -- "$@" --allow-remote-editor
+        [ -z "${EDITOR_ALLOWED_IPS:-}" ] || set -- "$@" "--allowed-editor-ips=${EDITOR_ALLOWED_IPS}"
+    fi
+else
+    echo "[editor-studio] Existing settings preserved (set EDITOR_STUDIO_SYNC_CONFIG=1 only for an intentional .env sync)."
 fi
 
 php tools/init-db.php "$@"
+
+if [ "$APPLY_ENV_CONFIG" = "1" ] || [ "$WRITE_INIT_STATE" = "1" ]; then
+    printf 'ready\n' > "$INIT_STATE_FILE.tmp"
+    mv -f "$INIT_STATE_FILE.tmp" "$INIT_STATE_FILE"
+fi
 
 # It runs as root; the Apache worker must own what it writes.
 chown -R www-data:www-data /var/www/html/data 2>/dev/null || \

@@ -6,7 +6,7 @@ service; it routes public paths to the applications on the private Compose netwo
 
 | Ubuntu | Windows |
 | --- | --- |
-| `sudo ./tools.sh install` (in this directory) creates the systemd service `mmoteeworlds-tools`, enables autostart, builds the application images and starts the stack (the gateway writes its own routes) | double-click `run_docker_stack.bat` |
+| `sudo ./tools.sh install` (in this directory) creates the systemd service `mmoteeworlds-tools`, enables autostart, builds the application images and starts the stack (the gateway preserves user route edits) | double-click `run_docker_stack.bat` |
 
 | public path | service | upstream | data |
 | --- | --- | --- | --- |
@@ -16,9 +16,10 @@ service; it routes public paths to the applications on the private Compose netwo
 | `/translations/` | `web-translate-editor` (Node.js) | `web-translate-editor:3001` | `server_lang` |
 | — | `discord-bridge` | outbound Discord/Econ only | `tools/discord/bridge.cfg`, volume `discord-state` |
 
-Only Docker and Compose v2 (2.20 or newer) are needed. The Zoraxy route file is
-written by the gateway container itself, on every start, from the `*_UPSTREAM`
-values of `.env`. Node.js, PHP, Python, pip packages and `cmake` are not
+Only Docker and Compose v2 (2.20 or newer) are needed. On start, the gateway
+creates its managed route if absent and updates it only while it remains
+unchanged; user-owned and UI-edited routes are preserved. Upstreams come from
+`*_UPSTREAM` in `.env`. Node.js, PHP, Python, pip packages and `cmake` are not
 required on the machine (host Python 3 is used only by `./tools.sh test` for the
 offline unit tests). `git` is needed only to clone and update the repository.
 
@@ -62,10 +63,9 @@ One run:
    (`systemctl enable`); the log the unit writes is `var/tools.log`
    (`TOOLS_LOG_FILE` overrides it, and the directory must exist before the
    service starts — systemd opens the file before any command of the unit runs);
-4. builds the application images, pulls the pinned Zoraxy image, starts every
-   container and waits until they are healthy; the zoraxy container writes
-   `zoraxy/config/conf/proxy/web-tools.local.config` before it starts, the studio prepares
-   its own database when its container starts;
+4. builds the application images, pulls the pinned Zoraxy image, starts the declared
+   containers and waits until they are healthy; Zoraxy preserves existing user routes and
+   the studio keeps settings already stored in its SQLite database;
 5. prints the gateway URLs and the studio administrator password if this run generated one.
 
 If something did not start, `tools.sh` prints the diagnostics at once: the service status,
@@ -76,26 +76,33 @@ Management:
 ```bash
 sudo ./tools.sh doctor        # check the whole stack and learn what to fix
 sudo ./tools.sh urls          # gateway and links to every tool
-sudo ./tools.sh zoraxy        # rewrite the routes and recreate the containers
+sudo ./tools.sh zoraxy        # reconcile routes without overwriting user edits
 sudo ./tools.sh update        # fetch GitHub once, pull new images, cached rebuild, restart
 sudo ./tools.sh status        # service and containers status
 sudo ./tools.sh logs          # journal of the service and of the containers
 sudo ./tools.sh build         # rebuild the images and restart
 sudo ./tools.sh test          # offline unit tests + health endpoints of the running stack
-sudo ./tools.sh install       # recreate the service, rebuild the images and start
+sudo ./tools.sh install       # recreate the service, rebuild images and start (data is kept)
 sudo systemctl start mmoteeworlds-tools      # stop | restart | status
 ```
 
 Without systemd (or with `--no-systemd` / `TOOLS_NO_SYSTEMD=1`) the same commands run through
 plain `docker compose` — no unit, no autostart.
 
+`install` is not a data-reset command: it rebuilds/reconciles the declared containers and
+recreates the managed systemd unit, but does not delete `zoraxy/config`, Studio SQLite data,
+bind-mounted web-service data or Docker volumes. There is currently no scripted full-wipe
+action; the prompt in `install_docker` only asks permission to install Docker when it is missing.
+Routine Compose commands do not use `--remove-orphans` or `down -v`.
+
 `tools.sh doctor` checks Docker, Compose, `.env` and `bridge.cfg`, the route file the
 gateway writes, directory permissions, the unit and autostart, the state and health of every
 container, the public gateway paths, the studio administrator password and the reachability of
 the game database. Every problem is marked `[FAIL]` or `[WARN]` together with what to do.
 
-- `stop` runs `docker compose down`: the containers are removed, the data (directories and
-  volumes) stays.
+- `stop` runs `docker compose down`: this removes only containers declared by this stack;
+  bind-mounted data and named volumes stay. The wrapper does not use `--remove-orphans`, so
+  user-added web-service containers in the same Compose project are not removed.
 - After a reboot the service starts by itself — it runs after `docker.service`. It writes its
   log to `web-tools/var/tools.log`; `TOOLS_LOG_FILE` in the environment of `tools.sh` moves it
   (the directory is created by `install`, `start` and `restart`).
@@ -120,8 +127,8 @@ Double-click `web-tools\run_docker_stack.bat`. One run:
 1. creates `.env` and `bridge.cfg` from the examples, the mounted directories, and gives
    them to the container users;
 2. builds the application images when they are missing or out of date and pulls Zoraxy;
-3. starts every container, waits until they are healthy (the zoraxy container writes the
-   routes itself);
+3. starts the declared containers and waits until they are healthy (Zoraxy's provisioner
+   preserves existing user-owned or UI-edited routes);
 4. prints the gateway URLs and the last lines of the studio log (the administrator password
    is there on the first run);
 5. opens the Zoraxy landing page in the browser (`set NO_BROWSER=1` skips this).
@@ -210,13 +217,20 @@ delegates the utilities unit to `tools.sh install`. The old
 
 ## Zoraxy
 
-Zoraxy is the common entry point for every web tool. The gateway container
-writes exactly one route file, `zoraxy/config/conf/proxy/web-tools.local.config`,
-from the `*_UPSTREAM` values of `.env` on **every** start: a host rule with the
-alias `*`, a plain-HTTP listener on `:80`, `BypassGlobalTLS: true` and the
-virtual directories `/studio/`, `/translations/` and `/skins-api/`. Its only
-origin is Zoraxy's own static server, which serves the landing page from
-`zoraxy/www/`.
+Zoraxy is the common entry point for every web tool. The gateway provisions one
+default route file, `zoraxy/config/conf/proxy/web-tools.local.config`, from the
+`*_UPSTREAM` values of `.env`: a host rule with alias `*`, a plain-HTTP listener
+on `:80`, `BypassGlobalTLS: true`, and virtual directories `/studio/`,
+`/translations/` and `/skins-api/`. Its only origin is Zoraxy's own static
+server, which serves the landing page from `zoraxy/www/`.
+
+The provisioner never deletes or replaces other Zoraxy route files, accounts,
+certificates, or settings. It records a hash of the generated default route in
+`zoraxy/config/.web-tools.local.config.sha256`. On later starts it updates that
+route only if its contents still match the last version generated by the stack.
+If a user edits the route in Zoraxy, or a user-owned/legacy file already has the
+same name, the file is preserved and a warning is logged. Existing legacy files
+without a hash are also preserved unless they exactly match the current default.
 
 `root.config` is not written, so a root rule created in the web UI keeps
 working; the `*` alias matches every `Host` header (IP address, `localhost`, a
@@ -229,11 +243,10 @@ serves the same rule over HTTPS (a self-signed certificate until one is added
 in the management UI).
 The applications are still unpublished host ports.
 
-After changing an upstream in `.env` apply it without rebuilding anything:
-
-```bash
-sudo ./tools.sh zoraxy
-```
+After changing an upstream in `.env`, `sudo ./tools.sh zoraxy` applies it
+without rebuilding **only if the managed route has not been edited in Zoraxy**.
+If it has been customized, it is intentionally preserved; change the upstream
+in the Zoraxy UI instead of letting a script overwrite user settings.
 
 The same start also creates Zoraxy's `conf/version` when it is missing (the
 number is read from `zoraxy -version=true` in the image) and never overwrites it:
@@ -241,10 +254,9 @@ the image runs with `CFGUPGRADE=false`, and the marker keeps Zoraxy from treatin
 the rule as a v3.0.7 file and rewriting it through old structs if that flag is
 ever turned on.
 
-`python3 zoraxy/provision.py --check` prints the rule that will be written; the
-file is replaced atomically and a foreign `web-tools.local.config` (one without
-the `managed-by-teeworlds-tools` tag) is kept as
-`web-tools.local.config.backup-<time>` next to it. Details: `zoraxy/README.md`.
+`python3 zoraxy/provision.py --check` prints the proposed default rule without
+changing anything. A route file that is not owned by the stack is never moved,
+backed up-and-replaced, or deleted. Details: `zoraxy/README.md`.
 
 The public gateway listens on `BIND_ADDRESS:ZORAXY_HTTP_PORT` (default
 `0.0.0.0:80`) and on `BIND_ADDRESS:ZORAXY_HTTPS_PORT` (default `0.0.0.0:443`,
@@ -285,17 +297,19 @@ file does not recreate those accounts. Plugins are optional and live in
 For a public deployment, put Zoraxy behind a DNS name and configure TLS in its
 management UI after the first login. For Discord avatars, set
 `SKINS_PUBLIC_URL=https://tools.example.com/skins-api/render`; Discord must be
-able to reach that URL. The routes are rewritten on every start/restart/reboot,
-so use the management UI for TLS and account settings, not for the three managed
-virtual directories.
+able to reach that URL. User-created routes and UI settings persist across
+starts/restarts/reboots. Use the management UI for TLS, accounts and custom
+routes; if you edit the stack's default route, the provisioner detects the change
+and leaves it alone.
 
 ## Settings: `.env`
 
 The file `web-tools/.env` is created on the first run. Format: `KEY=value`, without quotes.
 
-- Gateway ports, upstreams, paths and studio parameters are applied by a restart:
-  `sudo systemctl restart mmoteeworlds-tools`. After changing only an upstream, use
-  `sudo ./tools.sh zoraxy` to rewrite the routes and restart just the gateway.
+- Gateway ports and studio parameters are applied by restarting the service:
+  `sudo systemctl restart mmoteeworlds-tools`. `*_UPSTREAM` values are applied
+  by `sudo ./tools.sh zoraxy` only while the stack's default route remains
+  unmodified; custom Zoraxy routes are preserved.
 - `VITE_ADMIN_*` are baked into the build of the translation editor: after changing them run
   `sudo ./tools.sh build` (Windows: `run_docker_stack.bat start`).
 
@@ -311,8 +325,9 @@ The file `web-tools/.env` is created on the first run. Format: `KEY=value`, with
 | `EDITOR_DB_HOST` | `host.docker.internal` | host of the game MySQL/MariaDB database |
 | `EDITOR_DB_PORT`, `EDITOR_DB_NAME`, `EDITOR_DB_USER`, `EDITOR_DB_PASSWORD` | `3306`, `mrpg_shared`, `mrpg_user`, empty | access to the game database |
 | `EDITOR_ADMIN_USER` | `admin` | login of the studio administrator |
-| `EDITOR_STUDIO_INIT` | `1` | `1` — the studio prepares its database on every container start; `0` — leave the database alone |
-| `EDITOR_ALLOW_REMOTE` | `1` | `1` — apply `EDITOR_ALLOWED_IPS`; `0` — leave the network rules in the studio database alone |
+| `EDITOR_STUDIO_INIT` | `1` | `1` — prepare/migrate the SQLite schema on container start; existing settings are preserved, and a fresh database is seeded from `.env`; `0` — skip initialization |
+| `EDITOR_STUDIO_SYNC_CONFIG` | `0` | `1` — intentionally reapply `.env` settings to the existing Studio database; normally keep `0` |
+| `EDITOR_ALLOW_REMOTE` | `1` | On a fresh database or explicit sync, `1` applies `EDITOR_ALLOWED_IPS`; existing network settings are otherwise preserved |
 | `EDITOR_ALLOWED_IPS` | `127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16` | networks the studio API is open to |
 | `EDITOR_SKINS_API` | `/skins-api/render?` | address of `skins_api` for the browser, served by Zoraxy |
 | `MAPS_DIR`, `MAPRES_DIR` | `./maps`, `./data/mapres` | directories of maps and textures, relative to this directory or absolute |
@@ -324,6 +339,16 @@ The file `web-tools/.env` is created on the first run. Format: `KEY=value`, with
 | `EDITOR_STUDIO_UID`, `EDITOR_STUDIO_GID` | owner of `web-tools` | uid/gid of the Apache worker (filled in by `tools.sh`) |
 | `DISCORD_BOT_TOKEN`, `ECON_PASSWORD` | empty | bot token and econ password instead of `bridge.cfg` |
 | `SKINS_PUBLIC_URL` | empty | public Zoraxy URL of `skins_api` for Discord avatars, for example `https://tools.example.com/skins-api/render` |
+
+Existing Editor Studio settings live in `editor-studio/data/editor-studio.sqlite` and are not
+replaced by `.env` on restart. On first initialization, `.env` seeds a new database. If you
+intentionally want to apply changed `.env` values to an existing database, recreate the container
+to load the new environment, then run the one-shot sync while the default remains `0`:
+
+```bash
+docker compose up -d --force-recreate editor-studio
+docker compose exec -e EDITOR_STUDIO_SYNC_CONFIG=1 editor-studio editor-studio-init
+```
 
 `TOOLS_LOG_FILE`, `LOG_DIR` and `TOOLS_STATE_DIR` are read from the environment of `tools.sh`
 (not from `.env`), because the systemd unit needs them at install time: the unit log defaults to
@@ -423,13 +448,11 @@ its Apache `/skins-api/` proxy handles the same path.
   `ZORAXY_HTTPS_PORT` in the firewall.
 - Keep management authentication enabled. The Docker socket is not mounted: the routes are
   plain files, and mounting the socket would grant root-equivalent host access.
-- The studio accepts requests from the Docker network (`EDITOR_ALLOWED_IPS`), because they
-  arrive from the Zoraxy container rather than from loopback; the administrator password is
-  still required in every case.
-- The studio API cannot detect "localhost" inside the container: the request arrives from the
-  gateway of the Docker network. The rule "localhost only" is therefore replaced with the list
-  `EDITOR_ALLOWED_IPS` (the administrator password is required in any case).
-  `EDITOR_ALLOW_REMOTE=0` disables this replacement.
+- The studio API cannot detect "localhost" inside the container: requests arrive from the
+  Zoraxy container. On a fresh database, `EDITOR_ALLOW_REMOTE=1` seeds the configured
+  `EDITOR_ALLOWED_IPS` policy; the administrator password is still required. Existing policies
+  are stored in SQLite and are not reset on container restarts. Use
+  `EDITOR_STUDIO_SYNC_CONFIG=1` only when deliberately applying the `.env` policy again.
 - The translation editor is open with the login `admin` and the password `admin` by default.
   Before publishing it to the network set `VITE_ADMIN_USERNAME` and `VITE_ADMIN_PASSWORD_HASH`
   in `.env` (`echo -n "your_password" | sha256sum`) and run
@@ -508,8 +531,9 @@ nothing.
 | bridge config and state | `web-tools/tools/discord/bridge.cfg`, volume `teeworlds-tools_discord-state` |
 | translations | `TRANSLATION_ROOT` |
 
-Docker volumes: `docker volume ls | grep teeworlds-tools`. Complete removal together with the
-data: `docker compose down -v`.
+Docker volumes: `docker volume ls | grep teeworlds-tools`. The manual command
+`docker compose down -v` removes named volumes; it is not used by `install`, `stop`,
+`restart`, `update` or `uninstall`. Bind-mounted data directories are not Docker volumes.
 
 ## Troubleshooting
 
@@ -522,11 +546,11 @@ exactly is broken.
 | the service does not start | `sudo ./tools.sh doctor`, then `sudo ./tools.sh logs` |
 | `Failed to set up standard output … status=209/STDOUT` | the directory of the unit log is missing: systemd opens `TOOLS_LOG_FILE` (default `var/tools.log`) before it runs anything, so the directory must exist. `sudo mkdir -p <dir>`, then `sudo ./tools.sh install` |
 | a port is busy | change `ZORAXY_HTTP_PORT` or `ZORAXY_HTTPS_PORT` in `.env` and restart the service; `tools.sh` warns about a busy gateway port in advance |
-| the gateway starts but a tool returns 404 | run `sudo ./tools.sh zoraxy` (recreates the containers and rewrites the routes), then `sudo ./tools.sh doctor` and `sudo ./tools.sh logs zoraxy` |
-| a page shows a Zoraxy error page or a blank site | the route file is missing or stale: `sudo ./tools.sh zoraxy`, then look at the `[zoraxy]` lines of `sudo ./tools.sh logs zoraxy` |
+| the gateway starts but a tool returns 404 | run `sudo ./tools.sh zoraxy`, then `sudo ./tools.sh doctor` and inspect `sudo ./tools.sh logs zoraxy`; if the route was edited in the UI, update its origin there because scripts preserve it |
+| a page shows a Zoraxy error page or a blank site | check the route in the Zoraxy UI and logs; a missing default route is created by `sudo ./tools.sh zoraxy`, but a user-owned or edited route is never overwritten |
 | `… is not writable by www-data` in the studio log | see "File permissions"; restart the service through `tools.sh` |
 | the studio does not start, the log shows a database preparation error | the container makes three attempts and stops; fix the permissions of `editor-studio/data` and run `sudo ./tools.sh install` |
-| the studio answers `API редактора доступен только с localhost` or `Доступ с этого IP запрещён` | `EDITOR_ALLOW_REMOTE=1` and the needed networks in `EDITOR_ALLOWED_IPS`, then restart the service |
+| the studio answers `API редактора доступен только с localhost` or `Доступ с этого IP запрещён` | Set `EDITOR_ALLOW_REMOTE=1` and `EDITOR_ALLOWED_IPS` in `.env`, recreate `editor-studio` to load the environment, then run `docker compose exec -e EDITOR_STUDIO_SYNC_CONFIG=1 editor-studio editor-studio-init` once; saved settings are not overwritten on ordinary restarts |
 | `Could not connect: …` in the studio | see "Database"; check `EDITOR_DB_*` |
 | 502/503 on a gateway path | the corresponding application is not healthy: `sudo ./tools.sh doctor`, then `sudo ./tools.sh logs` |
 | the bridge does not connect to the game server | `econ_host = host.docker.internal` and `ec_bindaddr` not `localhost`; check with `doctor` |

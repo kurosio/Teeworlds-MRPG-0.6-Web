@@ -324,9 +324,11 @@ compose_up_core() {
     local build_flag="${1:-}"
     require_docker
     validate_tools_compose || return 1
+    # Do not remove orphan containers: a shared Compose project may contain
+    # user-added web services not declared in this checkout.
     if [[ "$build_flag" == "--build" ]]; then
-        compose_tools up -d --build --wait --remove-orphans || return 1
+        compose_tools up -d --build --wait || return 1
     else
-        compose_tools up -d --wait --remove-orphans || return 1
+        compose_tools up -d --wait || return 1
     fi
 }

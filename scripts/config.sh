@@ -87,12 +87,52 @@ check_optional_dependencies() {
     done
 }
 
+env_value_unquote() {
+    local value="$1" quote suffix
+    value="${value#"${value%%[![:space:]]*}"}"
+    quote="${value:0:1}"
+
+    if [[ "$quote" == '"' || "$quote" == "'" ]]; then
+        value="${value:1}"
+        [[ "$value" == *"$quote"* ]] || return 1
+        suffix="${value#*"$quote"}"
+        suffix="${suffix#"${suffix%%[![:space:]]*}"}"
+        case "$suffix" in
+            ''|\#*) ;;
+            *) return 1 ;;
+        esac
+        value="${value%%"$quote"*}"
+    else
+        case "$value" in
+            *[[:space:]]#*) value="${value%%[[:space:]]#*}" ;;
+        esac
+        value="${value%"${value##*[![:space:]]}"}"
+    fi
+
+    printf '%s' "$value"
+}
+
+# Later assignments win; missing and empty values use the caller's default.
 env_file_value() {
-    local key="$1" default="${2:-}" value
-    value="$(sed -n "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*//p" "$TOOLS_ENV_FILE" 2>/dev/null | tail -n 1 || true)"
-    value="$(printf '%s' "$value" | sed 's/[[:space:]]#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
-    value="${value%\"}"; value="${value#\"}"
-    value="${value%\'}"; value="${value#\'}"
+    local key="$1" default="${2-}" line raw='' value found=0
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "Invalid .env key: $key"
+    [[ -f "$TOOLS_ENV_FILE" ]] || { printf '%s' "$default"; return; }
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ ^[[:space:]]*# ]] && continue
+        if [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*=(.*)$ ]]; then
+            raw="${BASH_REMATCH[1]}"
+            found=1
+        fi
+    done < "$TOOLS_ENV_FILE"
+
+    if (( ! found )); then
+        printf '%s' "$default"
+        return
+    fi
+    if ! value="$(env_value_unquote "$raw")"; then
+        die "Unclosed or malformed quoted value for $key in $TOOLS_ENV_FILE"
+    fi
     printf '%s' "${value:-$default}"
 }
 
@@ -103,17 +143,45 @@ ensure_env_value() {
 }
 
 set_env_value() {
-    local key="$1" value="$2"
-    if grep -Eq "^[[:space:]]*${key}[[:space:]]*=" "$TOOLS_ENV_FILE"; then
-        sed -i -E "s|^[[:space:]]*${key}[[:space:]]*=.*$|${key}=${value}|" "$TOOLS_ENV_FILE"
-    elif grep -Eq "^[[:space:]]*#[[:space:]]*${key}[[:space:]]*=" "$TOOLS_ENV_FILE"; then
-        # The key is documented as a commented placeholder in .env.example:
-        # fill it in where it stands instead of appending it at the end.
-        sed -i -E "0,/^[[:space:]]*#[[:space:]]*${key}[[:space:]]*=.*$/s||${key}=${value}|" "$TOOLS_ENV_FILE"
-    else
-        printf '%s=%s\n' "$key" "$value" >> "$TOOLS_ENV_FILE"
+    local key="$1" value="$2" line temp mode owner group
+    local active=0 found=0
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "Invalid .env key: $key"
+    [[ -f "$TOOLS_ENV_FILE" ]] || die ".env file not found: $TOOLS_ENV_FILE"
+    [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || die "Newlines are not allowed in .env values ($key)"
+
+    grep -Eq "^[[:space:]]*${key}[[:space:]]*=" "$TOOLS_ENV_FILE" && active=1
+    temp="$(mktemp "${TOOLS_ENV_FILE}.XXXXXX")" || die "Cannot create a temporary .env file"
+    if ! {
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if (( active )) && [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*= ]]; then
+                printf '%s=%s\n' "$key" "$value"
+                found=1
+            elif (( ! active && ! found )) && [[ "$line" =~ ^[[:space:]]*#[[:space:]]*${key}[[:space:]]*= ]]; then
+                printf '%s=%s\n' "$key" "$value"
+                found=1
+            else
+                printf '%s\n' "$line"
+            fi
+        done < "$TOOLS_ENV_FILE"
+        if (( ! found )); then
+            printf '%s=%s\n' "$key" "$value"
+        fi
+    } > "$temp"; then
+        rm -f "$temp"
+        die "Cannot update $TOOLS_ENV_FILE"
     fi
-    log "Set $key=$value in $TOOLS_ENV_FILE"
+
+    mode="$(stat -c %a "$TOOLS_ENV_FILE")"
+    owner="$(stat -c %u "$TOOLS_ENV_FILE")"
+    group="$(stat -c %g "$TOOLS_ENV_FILE")"
+    if [[ $EUID -eq 0 ]]; then
+        chown "$owner:$group" "$temp" || { rm -f "$temp"; die "Cannot preserve .env ownership"; }
+    fi
+    chmod "$mode" "$temp" && mv -f "$temp" "$TOOLS_ENV_FILE" || {
+        rm -f "$temp"
+        die "Cannot save $TOOLS_ENV_FILE"
+    }
+    log "Updated $key in $TOOLS_ENV_FILE"
 }
 
 # Compose short volume syntax ("source:target") reads a source that does not

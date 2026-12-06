@@ -61,9 +61,9 @@ Rules for this directory:
 
 ## The stack
 
-Only Zoraxy publishes a port. It writes its own route file from the
-`*_UPSTREAM` variables on every start (`zoraxy/provision.py`), so no route has to
-be configured by hand.
+Only Zoraxy publishes a port. Its provisioner creates the managed route when
+missing and updates it only while it remains untouched; user-owned and UI-edited
+routes are preserved. Upstreams come from `*_UPSTREAM` in `.env`.
 
 | Public path | Service | Data on the host |
 | --- | --- | --- |

@@ -1,17 +1,17 @@
 #!/bin/sh
 # Entry point of the Zoraxy gateway container.
 #
-#   1. write the route file from the *_UPSTREAM values of the environment;
+#   1. create/update the default route only if it has not been edited by a user;
 #   2. start Zoraxy with the image's own entry point.
 #
-# The route file is written on every start, so a changed .env needs only
-# "docker compose restart zoraxy" (./tools.sh zoraxy).
+# The provisioner records a hash of the generated route. User-edited and
+# user-owned routes are preserved on restarts and updates.
 set -eu
 
 log() { printf '[zoraxy] %s\n' "$*"; }
 
 # Zoraxy reads conf/proxy from its working directory (/opt/zoraxy/config).
-log "Writing the routes of the tools stack..."
+log "Checking the default routes (preserving Zoraxy UI edits)..."
 python3 /opt/zoraxy/provision.py --config-dir /opt/zoraxy/config
 
 log "Starting Zoraxy..."

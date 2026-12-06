@@ -42,8 +42,10 @@ stop_tools() {
     fi
 
     if docker_available; then
-        compose_tools down --remove-orphans
-        log "Tools containers stopped (the data is kept)."
+        # Stop/remove only services defined by this Compose file. Any orphan
+        # containers belonging to user-added services are left untouched.
+        compose_tools down
+        log "Tools containers stopped (the data and orphan services are kept)."
     else
         warn "Docker is not available: nothing to stop."
     fi
@@ -99,8 +101,8 @@ status_tools() {
     fi
 }
 
-# Recreate the containers (the zoraxy entrypoint writes the routes on start),
-# so a changed .env or an edited route takes effect.
+# Reconcile the Compose services. The Zoraxy entrypoint creates its default
+# route when absent and preserves user edits to existing route files.
 restart_zoraxy() {
     print_header "RESTART ZORAXY GATEWAY"
     require_docker
@@ -134,6 +136,9 @@ zoraxy_admin_reset() {
             y|Y|yes|YES) ;;
             *) log "Cancelled."; return 0 ;;
         esac
+    else
+        warn "Refusing to reset Zoraxy accounts without an interactive confirmation. Run '$0 zoraxy-admin-reset' in a terminal."
+        return 1
     fi
 
     log "Stopping the gateway..."
@@ -250,7 +255,8 @@ uninstall_tools() {
     fi
 
     if docker_available; then
-        compose_tools down --remove-orphans || true
+        # Do not remove containers for user-added/orphan services in the project.
+        compose_tools down || true
     fi
 
     log "The tools stack is uninstalled. Data is kept: $TOOLS_ENV_FILE, $BRIDGE_CFG,"

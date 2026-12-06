@@ -22,8 +22,9 @@ x-logging: &logging
 
 services:
   # ── Zoraxy: the only published service ─────────────────────────────────────
-  # Routes live in ./zoraxy/config/conf/proxy/web-tools.local.config, which
-  # the entrypoint script writes on every start from the *_UPSTREAM values.
+  # Routes live in ./zoraxy/config/conf/proxy/web-tools.local.config. The
+  # entrypoint creates it once, and only updates an untouched stack-generated
+  # file; Zoraxy UI edits and user-owned route files are preserved.
   # Zoraxy then serves http://<bind>:<port>/ and https://<bind>:<https-port>/
   # and forwards:
   #   /studio/       -> editor-studio:80
@@ -111,9 +112,9 @@ services:
     logging: *logging
 
   # ── Editor Studio: PHP + Apache ────────────────────────────────────────────
-  # data/ and scenarios/ belong to the host (the studio writes them); maps and
-  # mapres are mounted read-write / read-only. The entrypoint prepares the
-  # SQLite database on every start and prints the administrator password once.
+  # data/ and scenarios/ belong to the host; maps and mapres are read-write / read-only.
+  # SQLite is prepared on each start, while saved settings are preserved unless
+  # EDITOR_STUDIO_SYNC_CONFIG=1 is explicitly requested.
   editor-studio:
     build:
       context: ./editor-studio
@@ -146,6 +147,8 @@ services:
       EDITOR_DB_PASSWORD: '${EDITOR_DB_PASSWORD:-}'
       EDITOR_ADMIN_USER: '${EDITOR_ADMIN_USER:-admin}'
       EDITOR_STUDIO_INIT: '${EDITOR_STUDIO_INIT:-1}'
+      # Existing SQLite settings are preserved unless an explicit env sync is requested.
+      EDITOR_STUDIO_SYNC_CONFIG: '${EDITOR_STUDIO_SYNC_CONFIG:-0}'
       # Requests arrive from the Zoraxy container, not from loopback.
       EDITOR_ALLOW_REMOTE: '${EDITOR_ALLOW_REMOTE:-1}'
       EDITOR_ALLOWED_IPS: '${EDITOR_ALLOWED_IPS:-127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}'

@@ -7,9 +7,8 @@
 #   2. PHP_* replace the limits written in apache-config.conf;
 #   3. a mounted directory that is not writable is reported;
 #   4. the database of the studio is prepared (EDITOR_STUDIO_INIT=0 skips it):
-#      created on the first start, the password of the administrator is printed
-#      to the log of the container; the settings of the environment are applied
-#      on every start;
+#      a fresh database is seeded from the environment; existing saved settings
+#      are preserved unless EDITOR_STUDIO_SYNC_CONFIG=1 is explicitly set;
 #   5. the entry point of the image (apache2-foreground) is started.
 set -eu
 

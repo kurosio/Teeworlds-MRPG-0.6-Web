@@ -97,10 +97,10 @@ RemainAfterExit=yes
 User=$SERVICE_USER
 Group=$SERVICE_GROUP
 WorkingDirectory=$workdir
-# The routes are written by the zoraxy container's entry point on start, so
-# this command only has to bring every container up and wait for health.
+# The Zoraxy entry point safely checks its default route on start, preserving
+# user-owned/UI-edited routes; this command brings services up and waits for health.
 ExecStart="$workdir/tools.sh" compose-up
-ExecStop="$docker_bin" compose down --remove-orphans
+ExecStop="$docker_bin" compose down
 TimeoutStartSec=1800
 TimeoutStopSec=120
 StandardOutput=append:$log_file

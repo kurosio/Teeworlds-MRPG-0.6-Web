@@ -7,7 +7,7 @@ print_usage() {
 Usage: $0 [command]
 
 Setup:
-  install                 install/repair, enable autostart, build and start
+  install                 install/repair, build and start (preserve app and Zoraxy data)
   prepare                 create configuration and directories without starting
 
 Stack:
