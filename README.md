@@ -11,15 +11,17 @@ All web services run in a single Docker Compose stack behind Zoraxy.
 | Discord bridge | — | Outbound Discord and game-server connections |
 
 Only the Zoraxy port is published on the host. All other services communicate
-over the internal Compose network.
+over the internal Compose network. The gateway container writes its own route
+file on every start, so there is nothing to provision by hand.
 
 ## 1. Requirements
 
-- Linux with systemd (recommended).
+- Linux with systemd (recommended), or Windows with Docker Desktop.
 - Git.
 - Docker Compose 2.20 or newer. `tools.sh` offers to install Docker if it is missing.
 
-Python, Node.js, PHP and build tools are not required on the host.
+Python, Node.js, PHP and build tools are not required on the host: every
+application is built inside its image.
 
 ## 2. Step-by-step installation on Ubuntu/Debian: from apt-get to the first Docker start
 
@@ -73,8 +75,8 @@ cd web-tools
 
 ### Step 5 — Prepare and edit the configuration
 
-Create `.env`, `tools/discord/bridge.cfg`, data directories and Zoraxy routes
-without starting the containers:
+Create `.env`, `tools/discord/bridge.cfg` and the mounted directories without
+starting the containers:
 
 ```bash
 sudo ./tools.sh prepare
@@ -87,8 +89,8 @@ Set the values required for your server:
 - `EDITOR_DB_HOST`, `EDITOR_DB_PORT`, `EDITOR_DB_NAME`, `EDITOR_DB_USER` and
   `EDITOR_DB_PASSWORD` — access to the game MySQL/MariaDB database.
   `host.docker.internal` reaches a database on the Docker host.
-- `BIND_ADDRESS` — keep `127.0.0.1` for local-only access, or set `0.0.0.0`
-  before the first start to allow network access.
+- `BIND_ADDRESS` — `0.0.0.0` (default) for network access, `127.0.0.1` for
+  local-only access.
 - `ZORAXY_HTTP_PORT` — defaults to `80`; change it if that port is occupied.
 - `DISCORD_BOT_TOKEN` in `.env` or `token` in the `[discord]` section of
   `tools/discord/bridge.cfg`. Without a token, the bridge remains idle.
@@ -105,9 +107,10 @@ absolute paths through `MAPS_DIR`, `MAPRES_DIR` and `TRANSLATION_ROOT`.
 sudo ./tools.sh install
 ```
 
-`install` builds the application images, pulls the pinned Zoraxy image, starts
-the containers, waits for health checks and enables autostart through systemd.
-The first build can take several minutes.
+`install` builds the application images, pulls the pinned Zoraxy image, creates
+the systemd unit, starts the containers, waits for the health checks and enables
+autostart. The first build can take several minutes. The gateway container writes
+`zoraxy/config/conf/proxy/web-tools.local.config` itself on every start.
 
 On a server without systemd, start the same stack without an autostart unit:
 
@@ -131,9 +134,9 @@ port 80, create an SSH tunnel from your computer:
 ssh -L 8080:127.0.0.1:80 user@server
 ```
 
-Then open <http://127.0.0.1:8080/>. To expose HTTP directly instead, set
-`BIND_ADDRESS=0.0.0.0`, restart with `sudo ./tools.sh restart`, allow TCP port 80
-in the server firewall and open `http://SERVER_IP/`.
+Then open <http://127.0.0.1:8080/>. With the default `BIND_ADDRESS=0.0.0.0`
+the gateway is reachable directly at `http://SERVER_IP/`: allow TCP port 80 in
+the server firewall.
 
 The Zoraxy management UI remains on loopback port 8000. Access it through an
 SSH tunnel and create the administrator account on the first visit:
@@ -154,11 +157,12 @@ sudo ./tools.sh logs editor-studio
 
 ```bash
 sudo ./tools.sh restart      # restart the stack
+sudo ./tools.sh zoraxy       # recreate the containers and rewrite the routes
 sudo ./tools.sh update       # update sources and images, then restart
 sudo ./tools.sh stop         # stop containers while keeping data
 sudo ./tools.sh logs         # service and container logs
 sudo ./tools.sh doctor       # check the installation and diagnose problems
-sudo ./tools.sh test         # run tests and health checks
+sudo ./tools.sh test         # run the offline tests and the health checks
 ```
 
 Run `sudo ./tools.sh` without arguments to open the interactive menu.
@@ -168,31 +172,24 @@ Run `sudo ./tools.sh` without arguments to open the interactive menu.
 - Main settings: `.env`; bot token and Econ password: `tools/discord/bridge.cfg`.
 - Zoraxy accounts, certificates and routes: `zoraxy/config/`.
 - Editor Studio database and scenarios: `editor-studio/data/` and `editor-studio/scenarios/`.
-- Maps, textures and translations: `MAPS_DIR`, `MAPRES_DIR`, `TRANSLATION_ROOT`.
-  A standalone clone defaults to `maps/`, `data/mapres/` and `server_lang/`.
+- Maps, textures and translations: `MAPS_DIR`, `MAPRES_DIR`, `TRANSLATION_ROOT`
+  (default `maps/`, `data/mapres/` and `server_lang/` in this directory).
 
-By default, the gateway and management UI are available only on loopback. Before
-public access, set `BIND_ADDRESS`, restrict `EDITOR_ALLOWED_IPS`, change all
-default passwords and configure HTTPS in Zoraxy. The Docker socket is never
-mounted into containers.
+The gateway is published on `BIND_ADDRESS` (default `0.0.0.0`); the management UI
+only on `127.0.0.1`. Before exposing the stack, set `EDITOR_DB_PASSWORD`, the
+studio password and `VITE_ADMIN_*`, restrict `EDITOR_ALLOWED_IPS`, and configure
+HTTPS in Zoraxy. The Docker socket is never mounted into containers.
 
-## 6. Adding and removing services
+## 6. Adding another web service
 
-```bash
-sudo ./tools.sh add my-app \
-  --image ghcr.io/example/my-app:latest --port 8080 --path /my-app/
-
-sudo ./tools.sh services
-sudo ./tools.sh remove my-app
-```
-
-Additional services run only from images, receive a dedicated path in Zoraxy and
-do not publish host ports. Named volumes are kept after removal.
+Add the container to `docker-compose.yml` (image, `expose` port, `networks:
+[tools-net]`) and one line to `ROUTES` in `zoraxy/provision.py`; `./tools.sh
+zoraxy` then serves it on its own path. A service never publishes a host port.
 
 ## Windows
 
 Install Docker Desktop and run `run_docker_stack.bat`. Supported commands are
-`start`, `stop`, `restart`, `update`, `status`, `logs` and `services`.
+`start`, `stop`, `restart`, `update`, `status`, `logs` and `doctor`.
 
 ## Documentation
 

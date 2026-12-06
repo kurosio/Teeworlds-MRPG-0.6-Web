@@ -22,9 +22,13 @@ function apiBaseUrl(): string {
   const configured = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
   if (configured) return configured;
 
-  // Zoraxy strips /translations/ before forwarding. Relative requests keep
-  // the API on the same origin and work with a future virtual host or prefix.
-  return '';
+  // The editor is served under /translations/ by the gateway (and by the
+  // container itself): the API lives under the same prefix, so the document
+  // path is the base. A path that ends in a file name (/index.html) loses it;
+  // a directory path keeps its last segment. '' means the origin root.
+  const path = window.location.pathname;
+  const directory = /\/[^/]*\.[^/]*$/.test(path) ? path.replace(/\/[^/]*$/, '') : path;
+  return directory.replace(/\/$/, '');
 }
 
 async function fetchJsonWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 45000): Promise<Response> {

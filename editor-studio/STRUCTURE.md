@@ -921,16 +921,17 @@ separate layout for every table any more.
   of the table `tw_worlds`), the textures from `data/mapres/`. The directories are searched
   next to `web-tools/editor-studio` (that is, in the root of the repository) and are
   overridden by the environment variables `EDITOR_MAPS_DIR` and `EDITOR_MAPRES_DIR` — this is
-  needed if the editor stands separately from the game data:
+  needed if the editor stands separately from the game data.
+
+  The stack does not need those variables: `docker-compose.yml` mounts the host directories
+  inside the document root with the names the editor looks for, and the host paths come from
+  `.env` only:
 
   ```yaml
-  # docker-compose: mount the maps and the textures next to the editor
+  # docker-compose.yml (the defaults are in .env.example)
   volumes:
-    - ../maps:/var/www/maps:ro
-    - ../data/mapres:/var/www/mapres:ro
-  environment:
-    EDITOR_MAPS_DIR: /var/www/maps
-    EDITOR_MAPRES_DIR: /var/www/mapres
+    - '${MAPS_DIR:-./maps}:/var/www/html/maps'
+    - '${MAPRES_DIR:-./data/mapres}:/var/www/html/mapres:ro'
   ```
 
 ### Layout and responsiveness

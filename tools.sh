@@ -5,12 +5,11 @@
 #   sudo ./tools.sh update     update GitHub sources/images and restart
 #   sudo ./tools.sh urls       show gateway and service URLs
 #   sudo ./tools.sh doctor     diagnose the installation
-#   sudo ./tools.sh add ...    add an optional web service (see DOCKER.md)
 #
 # Implementation modules:
 #   scripts/common.sh    logging and validation
 #   scripts/config.sh    settings and paths
-#   scripts/docker.sh    Compose, provisioning and service management
+#   scripts/docker.sh    Compose, images and service management
 #   scripts/systemd.sh   autostart unit
 #   scripts/lifecycle.sh start/stop/update/uninstall
 #   scripts/checks.sh    tests and doctor

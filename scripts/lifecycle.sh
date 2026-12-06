@@ -7,8 +7,7 @@ start_tools() {
 
     if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
         # systemd needs the log directory before it opens the append: target.
-        ensure_tools_log_dir || warn "The log directory is missing: the service may fail to set up standard output."
-        ensure_unit_log_dir || true
+        ensure_tools_log_dir || warn "The log directory is missing: the service may fail to start."
         if run_sudo systemctl start "$TOOLS_SERVICE_NAME"; then
             log "Tools service started."
             tools_service_report
@@ -54,34 +53,26 @@ restart_tools() {
     print_header "RESTART TOOLS"
 
     if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
-        ensure_tools_log_dir || warn "The log directory is missing: the service may fail to set up standard output."
-        ensure_unit_log_dir || true
+        ensure_tools_log_dir || warn "The log directory is missing: the service may fail to start."
         if ! run_sudo systemctl restart "$TOOLS_SERVICE_NAME"; then
             warn "Tools service restart failed."
             tools_diagnostics
             return 1
         fi
-        if tools_service_is_active; then
-            log "Tools service restarted."
-            tools_service_report
-            return 0
-        fi
-        warn "Tools service did not come up after the restart."
-        tools_diagnostics
-        return 1
+        log "Tools service restarted."
+        tools_service_report
+        return 0
     fi
 
-    # No unit: "docker compose up" is idempotent — it starts what is down and
-    # recreates what changed, which is exactly a restart here.
+    # "docker compose up" is idempotent: it starts what is down and recreates
+    # what changed, which is exactly a restart here.
     start_tools
 }
 
 toggle_tools() {
     local running=0
     if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
-        if tools_service_is_active; then
-            running=1
-        fi
+        tools_service_is_active && running=1
     elif docker_available && [[ -n "$(compose_tools ps -q 2>/dev/null)" ]]; then
         running=1
     fi
@@ -108,16 +99,13 @@ status_tools() {
     fi
 }
 
+# Recreate the containers (the zoraxy entrypoint writes the routes on start),
+# so a changed .env or an edited route takes effect.
 restart_zoraxy() {
     print_header "RESTART ZORAXY GATEWAY"
     require_docker
     prepare_tools_stack || return 1
-    validate_tools_compose || return 1
-    local services=(zoraxy) name rest
-    while IFS=$'\t' read -r name rest; do
-        [[ -n "$name" ]] && services+=("$name")
-    done < <(services_python list)
-    compose_tools up -d --remove-orphans --wait "${services[@]}" || return 1
+    compose_up_core || return 1
     show_tools_urls
 }
 
@@ -148,23 +136,19 @@ rebuild_and_restart_tools() {
         return 1
     fi
     require_docker
+    prepare_tools_stack || return 1
+    pull_tools_images || return 1
 
     if has_systemd; then
-        # Refresh the unit as well as the images: its startup wrapper reads the
-        # current service catalog, and older units used a fixed service list.
-        prepare_tools_stack || return 1
-        pull_tools_images || return 1
+        # Recreate the unit as well: it may predate this version of tools.sh.
         install_tools_unit
         return 0
     fi
 
-    prepare_tools_stack || return 1
-    pull_tools_images || return 1
     if ! build_tools_images; then
         warn "The tools stack was not updated."
         return 1
     fi
-
     if ! compose_up_core; then
         warn "The tools stack did not start after the rebuild."
         tools_diagnostics
@@ -186,54 +170,21 @@ update_tools() {
 }
 
 update_tools_git() {
-    print_header "UPDATE GIT REPOSITORY (WEB-TOOLS)"
+    print_header "UPDATE GIT REPOSITORY"
 
     if [[ "$SKIP_GIT_PULL" == "1" ]]; then
         log "Git pull skipped (SKIP_GIT_PULL=1)."
         return 0
     fi
-    if ! command -v git >/dev/null 2>&1; then
-        warn "git not found: skipping the pull (install git or clone fresh)."
+    if ! command -v git >/dev/null 2>&1 || ! git -C "$WEB_TOOLS_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        warn "Not a git checkout: $WEB_TOOLS_DIR — skipping the pull."
         return 0
     fi
-
-    local top_level=""
-    top_level="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
-    if [[ -z "$top_level" ]]; then
-        warn "Not a git checkout: $SCRIPT_DIR — skipping the pull. Update the files manually or clone the repository."
-        return 0
+    if [[ -n "$(git -C "$WEB_TOOLS_DIR" status --porcelain 2>/dev/null)" ]]; then
+        warn "Local changes in $WEB_TOOLS_DIR — the update may fail; commit or stash them first."
     fi
-
-    if [[ -n "$(git -C "$top_level" status --porcelain 2>/dev/null)" ]]; then
-        warn "Local changes in $top_level — the update merge may fail; commit or stash them first."
-    fi
-
-    # A submodule checkout sits on a detached HEAD: switch to the default
-    # branch so the tools can move ahead of the pointer recorded in the main
-    # repository. Bump that pointer in the main repo when you commit there.
-    if ! git -C "$top_level" symbolic-ref -q HEAD >/dev/null 2>&1; then
-        local branch=""
-        branch="$(git -C "$top_level" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's|.*/||' || true)"
-        branch="${branch:-main}"
-        warn "Detached HEAD (submodule checkout?): switching to branch '$branch' before the pull."
-        git -C "$top_level" checkout "$branch" \
-            || die "Cannot switch to branch '$branch' in $top_level (local changes?): resolve manually, then run '$0 update' again."
-    fi
-
-    # Explicit origin/<branch>: a branch just created from a detached HEAD
-    # (submodule checkout) may not have an upstream configured yet.
-    local current_branch="" local_head remote_head
-    current_branch="$(git -C "$top_level" symbolic-ref --short -q HEAD || true)"
-    current_branch="${current_branch:-main}"
-    git -C "$top_level" fetch --prune origin "$current_branch" \
-        || die "git fetch failed in $top_level: check the connection and run '$0 update' again."
-    local_head="$(git -C "$top_level" rev-parse HEAD)"
-    remote_head="$(git -C "$top_level" rev-parse FETCH_HEAD)"
-    if [[ "$local_head" != "$remote_head" ]]; then
-        git -C "$top_level" merge --ff-only FETCH_HEAD \
-            || die "git update failed in $top_level (diverged or local changes): resolve manually, then run '$0 update' again."
-    else
-        log "Git repository is already current: $top_level"
+    if ! git -C "$WEB_TOOLS_DIR" pull --ff-only; then
+        die "git pull failed in $WEB_TOOLS_DIR: resolve it manually, then run '$0 update' again."
     fi
 }
 
@@ -263,4 +214,3 @@ uninstall_tools() {
     log "The tools stack is uninstalled. Data is kept: $TOOLS_ENV_FILE, $BRIDGE_CFG,"
     log "editor-studio/data and the Docker volumes. Full removal: 'docker compose down -v' in $WEB_TOOLS_DIR."
 }
-

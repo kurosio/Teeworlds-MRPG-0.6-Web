@@ -1,26 +1,26 @@
 @echo off
-rem Quick start of every utility in Docker through Zoraxy: Editor Studio, skins_api,
-rem the Discord bridge and the web translation editor.
+rem Every utility in Docker behind Zoraxy: Editor Studio, skins_api, the Discord
+rem bridge and the web translation editor.
 rem
-rem   run_docker_stack.bat              start everything (the images are built on the first run)
+rem   run_docker_stack.bat              start everything (images are built on the first run)
 rem   run_docker_stack.bat stop         stop the containers (the data is kept)
-rem   run_docker_stack.bat restart      reprovision routes and restart (no image rebuild)
-rem   run_docker_stack.bat update       git pull, pull images, cached rebuild and restart
+rem   run_docker_stack.bat restart      recreate the containers (routes are rewritten)
+rem   run_docker_stack.bat update       git pull, pull images, rebuild and restart
 rem   run_docker_stack.bat status       show the containers
 rem   run_docker_stack.bat logs         follow the logs
+rem   run_docker_stack.bat doctor       check the stack and show the URLs
 rem
 rem Settings: .env next to docker-compose.yml (created from .env.example on the
-rem first run). Every setting is described in DOCKER.md.
+rem first run). Every setting is described in .env.example and DOCKER.md.
 setlocal EnableExtensions
 
-rem When the file was opened with a double click, keep the window open at the end.
+rem Keep the window open when the file was opened with a double click.
 set "PAUSE_ON_EXIT="
 echo "%cmdcmdline%" | find /i "%~nx0" >nul 2>nul && set "PAUSE_ON_EXIT=1"
 
 rem The containers print UTF-8 (init-db.php writes Russian text).
 chcp 65001 >nul 2>nul
 
-rem Every command works in the directory of this file (docker-compose.yml, .env).
 set "EXIT_CODE=0"
 pushd "%~dp0"
 if errorlevel 1 (
@@ -35,14 +35,14 @@ if not defined ACTION set "ACTION=start"
 
 if /i "%ACTION%"=="start" goto :start
 if /i "%ACTION%"=="up" goto :start
-if /i "%ACTION%"=="stop" goto :simple
-if /i "%ACTION%"=="down" goto :simple
+if /i "%ACTION%"=="stop" goto :stop
+if /i "%ACTION%"=="down" goto :stop
 if /i "%ACTION%"=="restart" goto :restart
 if /i "%ACTION%"=="update" goto :update
-if /i "%ACTION%"=="status" goto :simple
-if /i "%ACTION%"=="ps" goto :simple
-if /i "%ACTION%"=="logs" goto :simple
-if /i "%ACTION%"=="services" goto :service_command
+if /i "%ACTION%"=="status" goto :status
+if /i "%ACTION%"=="ps" goto :status
+if /i "%ACTION%"=="logs" goto :logs
+if /i "%ACTION%"=="doctor" goto :doctor
 if /i "%ACTION%"=="help" goto :help
 if /i "%ACTION%"=="-h" goto :help
 if /i "%ACTION%"=="--help" goto :help
@@ -57,24 +57,6 @@ goto :done
 call :usage
 goto :done
 
-:simple
-call :require_docker
-if errorlevel 1 goto :fail
-if /i "%ACTION%"=="stop" docker compose down
-if /i "%ACTION%"=="down" docker compose down
-if /i "%ACTION%"=="status" docker compose ps
-if /i "%ACTION%"=="ps" docker compose ps
-if /i "%ACTION%"=="logs" docker compose logs -f --tail=200
-if errorlevel 1 goto :fail
-goto :done
-
-:service_command
-call :require_docker
-docker compose run --rm --no-deps --entrypoint python3 zoraxy-provisioner /work/zoraxy/services.py %*
-if errorlevel 1 goto :fail
-echo [docker] Run "run_docker_stack.bat restart" to apply catalog changes.
-goto :done
-
 :start
 call :require_docker
 if errorlevel 1 goto :fail
@@ -83,61 +65,28 @@ if not exist ".env" (
     copy /y ".env.example" ".env" >nul
     echo [docker] created .env from .env.example
 )
+if not exist "tools\discord\bridge.cfg" (
+    copy /y "tools\discord\bridge.cfg.example" "tools\discord\bridge.cfg" >nul
+    echo [docker] created tools\discord\bridge.cfg from bridge.cfg.example
+)
 
-rem Settings used by this script (KEY=value lines of .env, without quotes).
-call :read_env BIND_ADDRESS 127.0.0.1
+rem Directories mounted from the host (paths relative to this file).
+call :read_env MAPS_DIR ./maps
+call :read_env MAPRES_DIR ./data/mapres
+call :read_env TRANSLATION_ROOT ./server_lang
+call :mkdir_if_missing "%MAPS_DIR%" "the studio will not see the maps"
+call :mkdir_if_missing "%MAPRES_DIR%" "the studio will not see the textures"
+call :mkdir_if_missing "%TRANSLATION_ROOT%" "the translation editor will not see the files"
+
+rem The zoraxy container writes its route file on start: no extra step here.
+echo [docker] starting the containers (the first run builds the images and can take a few minutes)...
+docker compose up -d --build --wait --remove-orphans
+if errorlevel 1 goto :start_failed
+
+call :read_env BIND_ADDRESS 0.0.0.0
 call :read_env ZORAXY_HTTP_PORT 80
 call :read_env ZORAXY_ADMIN_PORT 8000
-call :read_env TRANSLATION_ROOT ../server_lang
-call :read_env MAPS_DIR ../maps
-call :read_env MAPRES_DIR ../data/mapres
-call :read_env DISCORD_BOT_TOKEN
-
-rem Directories mounted from the host.
-if not exist "%TRANSLATION_ROOT%" (
-    mkdir "%TRANSLATION_ROOT%"
-    if errorlevel 1 (
-        echo [docker] ERROR: cannot create "%TRANSLATION_ROOT%"
-        goto :fail
-    )
-    echo [docker] created "%TRANSLATION_ROOT%"
-)
-if not exist "%MAPS_DIR%" echo [docker] WARNING: MAPS_DIR="%MAPS_DIR%" does not exist: the studio will not see the maps
-if not exist "%MAPRES_DIR%" echo [docker] WARNING: MAPRES_DIR="%MAPRES_DIR%" does not exist: the studio will not see the textures
-
-rem The Discord bridge is part of the stack like the other containers; without
-rem a bot token it stays idle.
-set "BRIDGE_CFG=tools\discord\bridge.cfg"
-set "BRIDGE_EXAMPLE=tools\discord\bridge.cfg.example"
-if not exist "%BRIDGE_CFG%" (
-    copy /y "%BRIDGE_EXAMPLE%" "%BRIDGE_CFG%" >nul
-    echo [docker] created %BRIDGE_CFG% from %BRIDGE_EXAMPLE%
-)
-call :read_token
-
-set "BRIDGE_STATE=idle - no bot token in %BRIDGE_CFG% or .env"
-if defined DISCORD_BOT_TOKEN goto :discord_on
-if not defined TOKEN goto :discord_ready
-if /i "%TOKEN%"=="YOUR_DISCORD_BOT_TOKEN" goto :discord_ready
-if "%TOKEN%"=="...." goto :discord_ready
-:discord_on
-set "BRIDGE_STATE=started - logs: run_docker_stack.bat logs"
-:discord_ready
-
-rem Editor Studio prepares its database on every start: the password of the
-rem administrator is printed in its log on the first start.
-echo [docker] starting the containers (the first run builds the images and can take a few minutes)...
-docker compose run --rm --no-deps zoraxy-provisioner
-if errorlevel 1 goto :start_failed
-
-docker compose up -d --build --wait --remove-orphans zoraxy skins-api editor-studio web-translate-editor
-if errorlevel 1 goto :start_failed
-call :start_custom_services
-if errorlevel 1 goto :start_failed
-
-rem The bridge is optional: a problem there does not stop the other utilities.
-docker compose up -d --no-deps discord-bridge
-if errorlevel 1 echo [docker] WARNING: the Discord bridge did not start. Read its log: run_docker_stack.bat logs
+set "BRIDGE_STATE=idle - no bot token in tools\discord\bridge.cfg or .env"
 
 set "URL_HOST=%BIND_ADDRESS%"
 if /i "%URL_HOST%"=="127.0.0.1" set "URL_HOST=localhost"
@@ -149,42 +98,37 @@ if not "%ZORAXY_HTTP_PORT%"=="80" set "URL_SUFFIX=:%ZORAXY_HTTP_PORT%"
 set "GATEWAY_URL=http://%URL_HOST%%URL_SUFFIX%/"
 
 echo.
-echo [docker] Web gateway:          %GATEWAY_URL%
-echo [docker] Editor Studio:        %GATEWAY_URL%studio/
-echo [docker] skins_api:            %GATEWAY_URL%skins-api/health
-echo [docker] Web translate editor: %GATEWAY_URL%translations/
+echo [docker] Web gateway:           %GATEWAY_URL%
+echo [docker] Editor Studio:         %GATEWAY_URL%studio/
+echo [docker] Translation editor:   %GATEWAY_URL%translations/
+echo [docker] skins_api:             %GATEWAY_URL%skins-api/health
 echo [docker] Zoraxy administration: http://127.0.0.1:%ZORAXY_ADMIN_PORT%/
 echo [docker] Discord bridge:       %BRIDGE_STATE%
 echo.
-echo [docker] Editor Studio log ^(the password of the administrator is printed on the first start^):
+echo [docker] Editor Studio log (the administrator password is printed on the first start):
 docker compose logs --tail=15 editor-studio
 
 if not defined NO_BROWSER start "" "%GATEWAY_URL%"
 goto :done
 
+:stop
+call :require_docker
+if errorlevel 1 goto :fail
+docker compose down --remove-orphans
+if errorlevel 1 goto :fail
+goto :done
+
 :restart
 call :require_docker
 if errorlevel 1 goto :fail
-if not exist ".env" (
-    echo [docker] ERROR: .env is missing. Run "run_docker_stack.bat start" first.
-    goto :fail
-)
-echo [docker] reprovisioning Zoraxy routes...
-docker compose run --rm --no-deps zoraxy-provisioner
-if errorlevel 1 goto :fail
-docker compose up -d --wait --remove-orphans zoraxy skins-api editor-studio web-translate-editor
-if errorlevel 1 goto :fail
-call :start_custom_services
-if errorlevel 1 goto :fail
+docker compose up -d --wait --remove-orphans
+if errorlevel 1 goto :start_failed
+echo [docker] containers recreated.
 goto :done
 
 :update
 call :require_docker
 if errorlevel 1 goto :fail
-if not exist ".env" (
-    echo [docker] ERROR: .env is missing. Run "run_docker_stack.bat start" first.
-    goto :fail
-)
 where git >nul 2>nul
 if errorlevel 1 (
     echo [docker] WARNING: git not found: skipping the repository update.
@@ -200,59 +144,43 @@ if errorlevel 1 (
 echo [docker] pulling registry images...
 docker compose pull zoraxy
 if errorlevel 1 goto :fail
-call :pull_custom_services
-if errorlevel 1 goto :fail
 docker compose build --parallel
 if errorlevel 1 goto :fail
-docker compose run --rm --no-deps zoraxy-provisioner
-if errorlevel 1 goto :fail
-docker compose up -d --wait --remove-orphans zoraxy skins-api editor-studio web-translate-editor
-if errorlevel 1 goto :fail
-call :start_custom_services
-if errorlevel 1 goto :fail
+docker compose up -d --wait --remove-orphans
+if errorlevel 1 goto :start_failed
 echo [docker] update completed.
 goto :done
 
+:status
+call :require_docker
+if errorlevel 1 goto :fail
+docker compose ps
+if errorlevel 1 goto :fail
+goto :done
+
+:logs
+call :require_docker
+if errorlevel 1 goto :fail
+docker compose logs -f --tail=200
+if errorlevel 1 goto :fail
+goto :done
+
+:doctor
+call :require_docker
+if errorlevel 1 goto :fail
+docker compose config -q
+if errorlevel 1 echo [docker] ERROR: docker-compose.yml or .env is invalid.
+docker compose ps
+echo.
+echo [docker] Public paths: /  /studio/  /translations/  /skins-api/health
+goto :done
+
 :start_failed
-echo [docker] ERROR: the containers did not start. Check that ZORAXY_HTTP_PORT is free and run "docker compose logs" for details.
+echo [docker] ERROR: the containers did not start. Check that the Zoraxy port is free.
 echo [docker] The state of the containers and the last lines of their logs:
 docker compose ps -a
-docker compose logs --tail=30
+docker compose logs --tail=40
 goto :fail
-
-rem Start optional image services after the core stack. Their names come from
-rem the same generated catalog used by Zoraxy; no service publishes a host port.
-:start_custom_services
-set "SERVICE_LIST=%TEMP%\mrpg-services-%RANDOM%.txt"
-docker compose run --rm --no-deps --entrypoint python3 zoraxy-provisioner /work/zoraxy/services.py list >"%SERVICE_LIST%" 2>nul
-if errorlevel 1 (
-    del /q "%SERVICE_LIST%" >nul 2>nul
-    exit /b 1
-)
-set "CUSTOM_START_FAILED="
-for /f "usebackq tokens=1" %%N in ("%SERVICE_LIST%") do (
-    docker compose up -d --no-deps %%N
-    if errorlevel 1 set "CUSTOM_START_FAILED=1"
-)
-del /q "%SERVICE_LIST%" >nul 2>nul
-if defined CUSTOM_START_FAILED exit /b 1
-exit /b 0
-
-:pull_custom_services
-set "SERVICE_LIST=%TEMP%\mrpg-services-%RANDOM%.txt"
-docker compose run --rm --no-deps --entrypoint python3 zoraxy-provisioner /work/zoraxy/services.py list >"%SERVICE_LIST%" 2>nul
-if errorlevel 1 (
-    del /q "%SERVICE_LIST%" >nul 2>nul
-    exit /b 1
-)
-set "CUSTOM_PULL_FAILED="
-for /f "usebackq tokens=1" %%N in ("%SERVICE_LIST%") do (
-    docker compose pull %%N
-    if errorlevel 1 set "CUSTOM_PULL_FAILED=1"
-)
-del /q "%SERVICE_LIST%" >nul 2>nul
-if defined CUSTOM_PULL_FAILED exit /b 1
-exit /b 0
 
 :require_docker
 where docker >nul 2>nul
@@ -267,33 +195,41 @@ if errorlevel 1 (
 )
 docker compose version >nul 2>nul
 if errorlevel 1 (
-    echo [docker] ERROR: "docker compose" ^(Compose v2^) not found. Update Docker Desktop.
+    echo [docker] ERROR: "docker compose" (Compose v2) not found. Update Docker Desktop.
     exit /b 1
+)
+exit /b 0
+
+rem Creates a mounted host directory; a missing one is a warning, not a failure.
+:mkdir_if_missing
+if not exist "%~1" (
+    mkdir "%~1" 2>nul
+    if errorlevel 1 (
+        echo [docker] WARNING: cannot create "%~1": %~2
+    ) else (
+        echo [docker] created "%~1"
+    )
 )
 exit /b 0
 
 :usage
 echo Usage: run_docker_stack.bat [action]
 echo.
-echo   start (default)   provision routes, build images if needed, start every
-echo                     until they are healthy and open the Zoraxy web gateway
+echo   start (default)   build the images if needed and start every container
 echo   stop              stop and remove the containers (the data is kept)
-echo   restart           reprovision routes and restart (no image rebuild)
-echo   update            git pull, pull registry images, cached rebuild and restart
+echo   restart           recreate the containers (the routes are rewritten)
+echo   update            git pull, pull registry images, rebuild and restart
 echo   status            show the containers
 echo   logs              follow the logs of every container
-echo   services list    list optional web services
-echo   services add NAME --image IMAGE --port PORT --path /prefix/
-echo                    then run "restart" to apply
+echo   doctor            check the configuration and show the container state
 echo.
-echo Settings: .env next to docker-compose.yml ^(see DOCKER.md^).
+echo Settings: .env next to docker-compose.yml (see .env.example and DOCKER.md).
 exit /b 0
 
 rem Usage: call :read_env NAME [DEFAULT]
-rem Sets NAME to the value of the NAME=value line of .env (the last one wins), or to
-rem DEFAULT when there is none. A comment (" # ..."), quotes and spaces around the
-rem value are removed. The value must not contain "!" (ports, addresses and paths).
-rem FOR /F reads .env: empty lines are skipped, the line ending (CRLF or LF) is dropped.
+rem Sets NAME to the value of the NAME=value line of .env (the last one wins), or
+rem to DEFAULT when there is none. A comment (" # ..."), quotes and spaces around
+rem the value are removed. The value must not contain "!" (ports and paths).
 :read_env
 setlocal EnableDelayedExpansion
 set "V="
@@ -329,28 +265,6 @@ set "T=!T:~1!"
 goto :read_env_comment_loop
 :read_env_comment_end
 set "V=!KEEP!"
-exit /b 0
-
-rem Usage: call :read_token
-rem Sets TOKEN to the value of the first "token = ..." line of bridge.cfg.
-:read_token
-setlocal EnableDelayedExpansion
-set "TOKEN="
-for /f "usebackq tokens=1,* delims== " %%A in ("%BRIDGE_CFG%") do (
-    if /i "%%A"=="token" if not defined TOKEN call :read_token_take "%%B"
-)
-endlocal & set "TOKEN=%TOKEN%"
-exit /b 0
-
-:read_token_take
-set "T=%~1"
-if not defined T exit /b 0
-:read_token_take_ltrim
-if "!T:~0,1!"==" " set "T=!T:~1!" & goto :read_token_take_ltrim
-:read_token_take_rtrim
-if "!T:~-1!"==" " set "T=!T:~0,-1!" & goto :read_token_take_rtrim
-set "T=!T:"=!"
-set "TOKEN=!T!"
 exit /b 0
 
 :fail

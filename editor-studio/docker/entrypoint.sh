@@ -112,7 +112,7 @@ check_writable() {
     fi
     log "WARNING: $dir is not writable by $WORKER ($(id -u "$WORKER"):$(id -g "$WORKER"))."
     log "         Start the stack with tools.sh (it passes the ids of the owner of web-tools),"
-    log "         set EDITOR_STUDIO_UID / EDITOR_STUDIO_GID in web-tools/.env, or chown the directory on the host."
+    log "         set EDITOR_STUDIO_UID / EDITOR_STUDIO_GID in .env, or chown the directory on the host."
 }
 
 if [ -n "${EDITOR_STUDIO_UID:-}" ] || [ -n "${EDITOR_STUDIO_GID:-}" ]; then

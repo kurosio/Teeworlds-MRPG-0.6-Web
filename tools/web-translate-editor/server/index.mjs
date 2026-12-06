@@ -854,44 +854,51 @@ const server = http.createServer(async (req, res) => {
 
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
 
-    if (req.method === 'GET' && url.pathname === '/api/health') {
+    // The gateway (Zoraxy) may forward the public prefix (/translations/...)
+    // unstripped. Both forms are the same API: drop the prefix when present.
+    const publicPrefix = '/translations';
+    const pathname = url.pathname === publicPrefix || url.pathname.startsWith(publicPrefix + '/')
+      ? (url.pathname.slice(publicPrefix.length) || '/')
+      : url.pathname;
+
+    if (req.method === 'GET' && pathname === '/api/health') {
       await handleHealth(req, res);
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/api/bootstrap') {
+    if (req.method === 'GET' && pathname === '/api/bootstrap') {
       await handleGetBootstrap(req, res);
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/api/translations/manifest') {
+    if (req.method === 'GET' && pathname === '/api/translations/manifest') {
       await handleGetTranslationManifest(req, res);
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/api/translations') {
+    if (req.method === 'GET' && pathname === '/api/translations') {
       await handleGetTranslations(req, res);
       return;
     }
 
 
-    if (req.method === 'GET' && url.pathname === '/api/change-requests') {
+    if (req.method === 'GET' && pathname === '/api/change-requests') {
       await handleGetChangeRequests(req, res);
       return;
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/change-requests') {
+    if (req.method === 'POST' && pathname === '/api/change-requests') {
       await handleCreateChangeRequest(req, res);
       return;
     }
 
-    const approveRequestMatch = url.pathname.match(/^\/api\/change-requests\/([^/]+)\/approve$/);
+    const approveRequestMatch = pathname.match(/^\/api\/change-requests\/([^/]+)\/approve$/);
     if (approveRequestMatch && req.method === 'POST') {
       await handleApproveChangeRequest(req, res, decodeURIComponent(approveRequestMatch[1]));
       return;
     }
 
-    const requestMatch = url.pathname.match(/^\/api\/change-requests\/([^/]+)$/);
+    const requestMatch = pathname.match(/^\/api\/change-requests\/([^/]+)$/);
     if (requestMatch && req.method === 'PATCH') {
       await handleUpdateChangeRequest(req, res, decodeURIComponent(requestMatch[1]));
       return;
@@ -902,50 +909,50 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/api/event-settings') {
+    if (req.method === 'GET' && pathname === '/api/event-settings') {
       await handleGetEventSettings(req, res);
       return;
     }
 
-    if (req.method === 'PATCH' && url.pathname === '/api/event-settings') {
+    if (req.method === 'PATCH' && pathname === '/api/event-settings') {
       await handleUpdateEventSettings(req, res);
       return;
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/top-contributors/reset') {
+    if (req.method === 'POST' && pathname === '/api/top-contributors/reset') {
       await handleResetTopContributors(req, res);
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/api/top-contributors') {
+    if (req.method === 'GET' && pathname === '/api/top-contributors') {
       await handleGetTopContributors(req, res);
       return;
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/top-contributors') {
+    if (req.method === 'POST' && pathname === '/api/top-contributors') {
       await handleSaveTopContributors(req, res);
       return;
     }
 
 
-    const applyMatch = url.pathname.match(/^\/api\/translations\/([a-zA-Z0-9_-]+)\/apply$/);
+    const applyMatch = pathname.match(/^\/api\/translations\/([a-zA-Z0-9_-]+)\/apply$/);
     if (req.method === 'POST' && applyMatch) {
       await handleApplyTranslationChanges(req, res, applyMatch[1]);
       return;
     }
 
-    const saveMatch = url.pathname.match(/^\/api\/translations\/([a-zA-Z0-9_-]+)$/);
+    const saveMatch = pathname.match(/^\/api\/translations\/([a-zA-Z0-9_-]+)$/);
     if (req.method === 'POST' && saveMatch) {
       await handleSaveTranslation(req, res, saveMatch[1]);
       return;
     }
 
-    if (url.pathname.startsWith('/api/')) {
+    if (pathname.startsWith('/api/')) {
       sendJson(res, 404, { error: 'API route not found' });
       return;
     }
 
-    await handleStatic(req, res, url.pathname);
+    await handleStatic(req, res, pathname);
   } catch (error) {
     console.error(error);
     sendJson(res, error?.statusCode || 500, {

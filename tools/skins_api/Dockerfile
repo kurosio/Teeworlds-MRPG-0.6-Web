@@ -19,10 +19,9 @@ RUN pip install --no-cache-dir -r requires.txt
 COPY main.py ./
 COPY skins ./skins
 
-# /app/skins is the cache of the downloaded sheets (a volume in compose) and
-# holds default.png, the sheet used for unknown skins. The process runs as an
-# unprivileged user without a passwd entry; the volume is created with this
-# ownership when the stack starts for the first time.
+# /app/skins is the cache of the downloaded sheets (inside the container, not a
+# volume) and holds default.png, the sheet used for unknown skins. The process
+# runs as an unprivileged user without a passwd entry and needs /app writable.
 RUN chown -R 10001:10001 /app
 
 USER 10001:10001

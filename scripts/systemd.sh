@@ -21,10 +21,6 @@ install_root_file() {
     rm -f "$tmpfile"
 }
 
-write_unit_file() {
-    install_root_file "$1" 0644
-}
-
 tools_service_is_active() {
     run_sudo systemctl is-active --quiet "$TOOLS_SERVICE_NAME"
 }
@@ -49,15 +45,13 @@ EOF2
     log "Logrotate config installed: $LOGROTATE_FILE"
 }
 
-# Creates (or recreates) the systemd unit of the tools stack, enables it for
-# autostart, builds the images and starts the stack. The tools are the point
-# of this command: without Docker, without images or when the start fails the
-# command fails.
+# Creates (or recreates) the systemd unit, enables it for autostart, builds the
+# images and starts the stack.
 install_tools_unit() {
     print_header "INSTALL TOOLS SYSTEMD SERVICE (DOCKER)"
 
     if ! ensure_docker; then
-        die "Docker is required for the tools stack ($TOOLS_COMPOSE_FILE): nothing was installed. Install Docker, or run '$0 install --no-systemd' on a machine without systemd (Docker is still required)."
+        die "Docker is required for the tools stack ($TOOLS_COMPOSE_FILE): nothing was installed. Install Docker, or run '$0 install --no-systemd' (Docker is still required)."
     fi
     require_docker
     prepare_tools_stack || die "Tools stack preparation failed (see the messages above)."
@@ -65,7 +59,7 @@ install_tools_unit() {
     detect_docker_service
 
     if [[ "$SERVICE_USER" != "root" && $EUID -ne 0 ]] && ! sudo -u "$SERVICE_USER" "$DOCKER_BIN" info >/dev/null 2>&1; then
-        warn "User '$SERVICE_USER' cannot use Docker: the service will fail. Add it to the docker group or set SERVICE_USER=root."
+        warn "User '$SERVICE_USER' cannot use Docker: the service will fail. Set SERVICE_USER=root or add it to the docker group."
     fi
 
     stop_and_disable_unit "$TOOLS_SERVICE_NAME"
@@ -73,22 +67,14 @@ install_tools_unit() {
     # % is a specifier in unit files.
     local docker_bin="${DOCKER_BIN//%/%%}"
     local workdir="${WEB_TOOLS_DIR//%/%%}"
-    local log_dir="${TOOLS_LOG_FILE%/*}"
-    [[ "$log_dir" != "$TOOLS_LOG_FILE" ]] || log_dir="."
-    log_dir="${log_dir//%/%%}"
-    local log_file="${TOOLS_LOG_FILE//%/%%}"
     local docker_service="${DOCKER_SERVICE//%/%%}"
-    local manager_script="${WEB_TOOLS_DIR//%/%%}/tools.sh"
+    local log_file="${TOOLS_LOG_FILE//%/%%}"
 
-    # systemd opens the append: targets before it spawns anything, so this
-    # directory has to exist now and at every later start. An ExecStartPre
-    # cannot create it (see the comment in the unit below): the installer and
-    # the stable default path are what keep the service starting.
+    # systemd opens the append: target before it spawns anything: create it now.
     ensure_tools_log_dir || die "The log directory of $TOOLS_LOG_FILE cannot be created: check TOOLS_LOG_FILE."
 
     # ExecStart runs the wrapper itself: a checkout whose file mode got lost
-    # (copied with an archive tool or from Windows) fails with "Permission
-    # denied" and the service never starts.
+    # (copied from Windows or an archive) would fail with "Permission denied".
     local exec="$WEB_TOOLS_DIR/tools.sh"
     if [[ -f "$exec" && ! -x "$exec" ]]; then
         if chmod +x "$exec" 2>/dev/null || run_sudo chmod +x "$exec" 2>/dev/null; then
@@ -98,7 +84,7 @@ install_tools_unit() {
         fi
     fi
 
-    write_unit_file "$TOOLS_SERVICE_UNIT_PATH" <<EOF2
+    install_root_file "$TOOLS_SERVICE_UNIT_PATH" 0644 <<EOF2
 [Unit]
 Description=MMO Tee Worlds tools stack (Zoraxy: Editor Studio, skins_api, Discord bridge, translation editor)
 After=network-online.target $docker_service
@@ -111,20 +97,9 @@ RemainAfterExit=yes
 User=$SERVICE_USER
 Group=$SERVICE_GROUP
 WorkingDirectory=$workdir
-# Do not add an ExecStartPre that creates $log_dir: systemd opens the append:
-# target while spawning the first process of the unit, before any ExecStartPre
-# runs, so such a line never executes when the directory is missing (the
-# service fails with "Failed to set up standard output ... 209/STDOUT").
-# The directory is created by '$0 install' and lives inside the checkout.
-# Reprovision on every service start/restart, including reboot, without a
-# browser session, a private write API or host credentials for the container.
-# The pinned image contains Python 3; no host Python is needed on this path.
-ExecStartPre="$docker_bin" compose run --rm --no-deps zoraxy-provisioner
-# The wrapper includes optional services from the catalog on every start, so
-# adding a service does not require rewriting this unit. The Discord bridge is
-# optional and starts afterwards without failing the unit.
-ExecStart="$manager_script" compose-up
-ExecStartPost=-"$docker_bin" compose up -d --no-deps discord-bridge
+# The routes are written by the zoraxy container's entry point on start, so
+# this command only has to bring every container up and wait for health.
+ExecStart="$workdir/tools.sh" compose-up
 ExecStop="$docker_bin" compose down --remove-orphans
 TimeoutStartSec=1800
 TimeoutStopSec=120

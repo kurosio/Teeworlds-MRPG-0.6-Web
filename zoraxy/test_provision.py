@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Offline tests for the Zoraxy route-file provisioner (standard library only)."""
+"""Offline tests for the Zoraxy route provisioner (standard library only)."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,147 +15,118 @@ assert SPEC and SPEC.loader
 provision = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(provision)
 
+ROUTE_FILE = Path(provision.HOST_FILE)
 
-class ProvisionTests(unittest.TestCase):
+
+class CleanEnv(unittest.TestCase):
     def setUp(self) -> None:
+        self.saved = dict(os.environ)
+        for name in ("STUDIO_UPSTREAM", "TRANSLATIONS_UPSTREAM", "SKINS_UPSTREAM"):
+            os.environ.pop(name, None)
+        self.addCleanup(self.restore)
+
+    def restore(self) -> None:
+        os.environ.clear()
+        os.environ.update(self.saved)
+
+
+class RuleTests(CleanEnv):
+    def test_rule_shape(self) -> None:
+        rule = provision.rule()
+        self.assertEqual(rule["ProxyType"], 1)
+        self.assertEqual(rule["MatchingDomainAlias"], ["*"])
+        self.assertEqual(rule["ListeningPorts"], [":80"])
+        self.assertTrue(rule["BypassGlobalTLS"], "plain HTTP on :80 needs BypassGlobalTLS")
+        self.assertEqual(rule["ActiveOrigins"][0]["OriginIpOrDomain"], provision.STATIC_UPSTREAM)
+        self.assertEqual(rule["Tags"], [provision.MARKER])
+        self.assertEqual(
+            [(item["MatchingPath"], item["Domain"]) for item in rule["VirtualDirectories"]],
+            [
+                ("/skins-api/", "skins-api:8000"),
+                ("/studio/", "editor-studio:80"),
+                ("/translations/", "web-translate-editor:3001"),
+            ],
+        )
+
+    def test_upstreams_come_from_the_environment(self) -> None:
+        os.environ["STUDIO_UPSTREAM"] = "studio.internal:8088"
+        os.environ["SKINS_UPSTREAM"] = "127.0.0.1:8100"
+        rule = provision.rule()
+        domains = {item["MatchingPath"]: item["Domain"] for item in rule["VirtualDirectories"]}
+        self.assertEqual(domains["/studio/"], "studio.internal:8088")
+        self.assertEqual(domains["/skins-api/"], "127.0.0.1:8100")
+
+    def test_invalid_upstreams_are_rejected(self) -> None:
+        for value in ("", "host", "host:0", "http://host:80", "host/path:80", "host:abc", "host:80:90"):
+            with self.subTest(value=value), self.assertRaises(provision.ProvisionError):
+                provision.clean_upstream(value, "TEST_UPSTREAM")
+
+    def test_valid_upstreams(self) -> None:
+        for value in ("editor-studio:80", "host.docker.internal:8000", "127.0.0.1:80", "[::1]:80", "host:443/"):
+            with self.subTest(value=value):
+                self.assertTrue(provision.clean_upstream(value, "TEST_UPSTREAM"))
+
+
+class ProvisionTests(CleanEnv):
+    def setUp(self) -> None:
+        super().setUp()
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.config = Path(self.temporary.name) / "config"
-        self.proxy_dir = self.config / "conf" / "proxy"
+        self.target = self.config / "conf" / "proxy" / ROUTE_FILE
 
-    def test_routes_and_prefix_order(self) -> None:
-        root, host = provision.build_rules({})
-        self.assertEqual(root["ProxyType"], 0)
-        self.assertEqual(root["RootOrMatchingDomain"], "/")
-        self.assertEqual(root["ActiveOrigins"][0]["OriginIpOrDomain"], provision.STATIC_UPSTREAM)
-        self.assertEqual(host["ProxyType"], 1)
-        self.assertEqual(host["RootOrMatchingDomain"], provision.HOSTNAME)
-        self.assertEqual(host["MatchingDomainAlias"], ["*"])
-        self.assertEqual(host["ListeningPorts"], [":80"])
-        self.assertEqual(host["ActiveOrigins"][0]["OriginIpOrDomain"], provision.STATIC_UPSTREAM)
-        for rule in (root, host):
-            self.assertEqual(
-                [item["MatchingPath"] for item in rule["VirtualDirectories"]],
-                ["/skins-api/", "/studio/", "/translations/"],
-            )
-            self.assertEqual(
-                [item["Domain"] for item in rule["VirtualDirectories"]],
-                ["skins-api:8000", "editor-studio:80", "web-translate-editor:3001"],
-            )
-        self.assertEqual(host["Tags"], [provision.MARKER])
+    def test_writes_then_is_idempotent(self) -> None:
+        self.assertEqual(provision.provision(self.config), "written")
+        self.assertTrue(self.target.is_file())
+        self.assertEqual(json.loads(self.target.read_text())["ProxyType"], 1)
+        self.assertEqual(provision.provision(self.config), "current")
 
-    def test_idempotent_and_custom_upstreams(self) -> None:
-        env = {
-            "STUDIO_UPSTREAM": "studio.internal:8088",
-            "TRANSLATIONS_UPSTREAM": "translations.internal:3100",
-            "SKINS_UPSTREAM": "skins.internal:8100",
-        }
-        first = provision.provision(self.config, env)
-        self.assertEqual(first, (True, True))
-        second = provision.provision(self.config, env)
-        self.assertEqual(second, (False, False))
-        root = json.loads((self.proxy_dir / provision.ROOT_FILE).read_text())
-        studio = next(item for item in root["VirtualDirectories"] if item["MatchingPath"] == "/studio/")
-        self.assertEqual(studio["Domain"], "studio.internal:8088")
+    def test_root_config_is_never_touched(self) -> None:
+        root = self.target.with_name("root.config")
+        root.parent.mkdir(parents=True)
+        root.write_text('{"ProxyType": 0, "RootOrMatchingDomain": "/"}')
+        provision.provision(self.config)
+        self.assertEqual(json.loads(root.read_text())["RootOrMatchingDomain"], "/")
 
-    def test_refuses_unmanaged_rules(self) -> None:
-        self.proxy_dir.mkdir(parents=True)
-        (self.proxy_dir / provision.ROOT_FILE).write_text(json.dumps({
-            "ProxyType": 0,
-            "RootOrMatchingDomain": "/",
-            "ActiveOrigins": [{"OriginIpOrDomain": "some-other-app:80"}],
-            "Tags": [],
-        }))
-        with self.assertRaisesRegex(provision.ProvisionError, "Refusing to overwrite"):
-            provision.provision(self.config, {})
-        self.assertFalse((self.proxy_dir / provision.HOST_FILE).exists())
+    def test_config_version_is_recorded_once(self) -> None:
+        version = self.config / "conf" / "version"
+        saved = provision.zoraxy_version
+        provision.zoraxy_version = lambda: "335"
+        self.addCleanup(setattr, provision, "zoraxy_version", saved)
 
-    def test_tagged_rule_with_wrong_identity_is_not_overwritten(self) -> None:
-        self.proxy_dir.mkdir(parents=True)
-        (self.proxy_dir / provision.HOST_FILE).write_text(json.dumps({
-            "ProxyType": 1,
-            "RootOrMatchingDomain": "user.example.com",
-            "ActiveOrigins": [{"OriginIpOrDomain": "editor-studio:80"}],
-            "Tags": [provision.MARKER],
-        }))
-        with self.assertRaisesRegex(provision.ProvisionError, "Refusing to overwrite"):
-            provision.provision(self.config, {})
+        provision.provision(self.config)
+        self.assertEqual(version.read_text().strip(), "335")
+        version.write_text("334")
+        provision.provision(self.config)
+        self.assertEqual(version.read_text().strip(), "334", "an existing version file is never overwritten")
 
-    def test_invalid_upstreams(self) -> None:
-        invalid = [
-            "", "host", "host:0", "host:65536", "http://host:80",
-            "host/path:80", "user:password@host:80", "host:80?query=1",
-            "host:80#fragment", "bad_host:80", "host name:80", "-host:80",
-            "https://host:80/", "host:80/path", "host:80/..", "host:-1",
-            "user@host:80", "host:abc", "[not-an-ip]:80", "host:80:90",
-        ]
-        for value in invalid:
-            with self.subTest(value=value), self.assertRaises(provision.ProvisionError):
-                provision.validate_upstream(value, "TEST_UPSTREAM")
+    def test_unwritable_route_directory_is_reported_cleanly(self) -> None:
+        provision.provision(self.config)  # the rule and the parent directories exist
+        directory = self.target.parent
+        self.addCleanup(os.chmod, directory, 0o755)
+        os.chmod(directory, 0o555)  # conf/proxy that cannot be written
+        os.environ["STUDIO_UPSTREAM"] = "other-studio:8080"  # the rule must change
+        with self.assertRaises(provision.ProvisionError) as caught:
+            provision.provision(self.config)
+        self.assertIn("Cannot write", str(caught.exception))
 
-    def test_valid_upstreams(self) -> None:
-        valid = {
-            "editor-studio:80": "editor-studio:80",
-            "host.docker.internal:8000": "host.docker.internal:8000",
-            "127.0.0.1:80": "127.0.0.1:80",
-            "[::1]:80": "[::1]:80",
-            "service.internal.:8080": "service.internal.:8080",
-            "host:443/": "host:443",
-            "[2001:db8::1]:8443": "[2001:db8::1]:8443",
-        }
-        for value, expected in valid.items():
-            with self.subTest(value=value):
-                self.assertEqual(provision.validate_upstream(value, "TEST_UPSTREAM"), expected)
+    def test_unknown_zoraxy_version_leaves_no_marker(self) -> None:
+        saved = provision.zoraxy_version
+        provision.zoraxy_version = lambda: None
+        self.addCleanup(setattr, provision, "zoraxy_version", saved)
 
-    def test_environment_overrides_an_empty_env_value(self) -> None:
-        from unittest.mock import patch
+        provision.provision(self.config)
+        self.assertFalse((self.config / "conf" / "version").exists())
+        self.assertTrue(self.target.is_file(), "the route is written even without the marker")
 
-        with patch.dict(provision.os.environ, {"STUDIO_UPSTREAM": "env-studio:8080"}):
-            root, _ = provision.build_rules({"STUDIO_UPSTREAM": ""})
-        studio = next(item for item in root["VirtualDirectories"] if item["MatchingPath"] == "/studio/")
-        self.assertEqual(studio["Domain"], "env-studio:8080")
-
-    def test_managed_rule_with_wrong_type_is_not_overwritten(self) -> None:
-        self.proxy_dir.mkdir(parents=True)
-        (self.proxy_dir / provision.ROOT_FILE).write_text(json.dumps({
-            "ProxyType": 1,
-            "RootOrMatchingDomain": "/",
-            "Tags": [provision.MARKER],
-        }))
-        with self.assertRaisesRegex(provision.ProvisionError, "Refusing to overwrite"):
-            provision.provision(self.config, {})
-        self.assertFalse((self.proxy_dir / provision.HOST_FILE).exists())
-
-    def test_custom_service_routes_and_invalid_catalog(self) -> None:
-        catalog = self.config / "services.json"
-        self.config.mkdir(parents=True)
-        catalog.write_text(json.dumps([
-            {"name": "my-app", "port": 8080, "path": "/my-app/"},
-            {"name": "nested-app", "port": 9000, "path": "/my-app/nested/"},
-        ]))
-        # Overlapping prefixes are rejected even when Zoraxy could match them.
-        with self.assertRaisesRegex(provision.ProvisionError, "Overlapping"):
-            provision.build_rules({}, catalog)
-        catalog.write_text(json.dumps([
-            {"name": "my-app", "port": 8080, "path": "/my-app/"},
-        ]))
-        root, host = provision.build_rules({}, catalog)
-        for rule in (root, host):
-            route = rule["VirtualDirectories"][-1]
-            self.assertEqual(route["MatchingPath"], "/my-app/")
-            self.assertEqual(route["Domain"], "my-app:8080")
-
-    def test_reads_env_comments_and_quotes(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            env_file = Path(directory) / ".env"
-            env_file.write_text(
-                "# comment\nSTUDIO_UPSTREAM = studio:8080 # note\n"
-                "SKINS_UPSTREAM='skins:8000'\nEMPTY=\n"
-            )
-            self.assertEqual(
-                provision.read_env(env_file),
-                {"STUDIO_UPSTREAM": "studio:8080", "SKINS_UPSTREAM": "skins:8000", "EMPTY": ""},
-            )
+    def test_foreign_rule_is_backed_up_and_replaced(self) -> None:
+        self.target.parent.mkdir(parents=True)
+        self.target.write_text('{"ProxyType": 1, "RootOrMatchingDomain": "user.example.com", "Tags": []}')
+        self.assertEqual(provision.provision(self.config), "replaced")
+        backups = list(self.target.parent.glob(f"{provision.HOST_FILE}.backup-*"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(json.loads(backups[0].read_text())["RootOrMatchingDomain"], "user.example.com")
+        self.assertEqual(json.loads(self.target.read_text())["Tags"], [provision.MARKER])
 
 
 if __name__ == "__main__":

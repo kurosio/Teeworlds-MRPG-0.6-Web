@@ -1,101 +1,85 @@
 # Zoraxy gateway
 
-Zoraxy is the single browser entry point for the Docker stack. The applications
+Zoraxy is the single browser entry point of the Docker stack. The applications
 have no host ports; they are reachable only on the private Compose network.
 
-| public path | upstream |
-| --- | --- |
-| `/` | Zoraxy native static server, `zoraxy/www/html/index.html` |
-| `/studio/` | `editor-studio:80` |
-| `/translations/` | `web-translate-editor:3001` |
-| `/skins-api/` | `skins-api:8000` |
-| `/<service>/` | optional service from `services.json` |
+| public path | upstream | served by |
+| --- | --- | --- |
+| `/` | Zoraxy's built-in static server (`zoraxy/www/html/index.html`) | `127.0.0.1:5487` |
+| `/studio/` | `editor-studio:80` | virtual directory |
+| `/translations/` | `web-translate-editor:3001` | virtual directory |
+| `/skins-api/` | `skins-api:8000` | virtual directory |
 
-The public listener is `BIND_ADDRESS:ZORAXY_HTTP_PORT` (default
-`127.0.0.1:80`). The management UI is published separately on loopback only,
-`127.0.0.1:ZORAXY_ADMIN_PORT` (default `8000`). Authentication stays enabled.
+The public listener is `BIND_ADDRESS:ZORAXY_HTTP_PORT` (default `0.0.0.0:80`).
+The management UI is published on loopback only, `127.0.0.1:ZORAXY_ADMIN_PORT`
+(default `8000`; container port is always `8000`), with authentication enabled.
+On the first visit Zoraxy asks to create the administrator account.
 
-## Automated route files
+## One route file
 
-Zoraxy does not provide a stable public write API for proxy rules. The stack
-therefore uses its supported JSON configuration files followed by a restart:
+`provision.py` writes exactly one route file,
+`config/conf/proxy/web-tools.local.config` (plus Zoraxy's `conf/version` marker
+when it is missing, see below), and nothing else:
 
-- `config/conf/proxy/root.config` — the default route and all three virtual
-  directories, used by Zoraxy's primary listener;
-- `config/conf/proxy/web-tools.local.config` — the same virtual directories on
-  a host rule, with alias `*` and secondary listener `:80`.
+* it is a **host rule** (`ProxyType: 1`) whose alias is `*`, so every request
+  matches it whatever the `Host` header is (an IP address, `localhost`, a
+  domain);
+* `ListeningPorts: [":80"]` gives it a secondary plain-HTTP listener;
+* `BypassGlobalTLS: true` is what makes port 80 serve the request. The official
+  image starts its primary listener with TLS on 443 and, because port 80 is
+  free inside the container, also an HTTP listener there. Both the secondary
+  listener and that HTTP listener hand a request to the rule when the rule
+  bypasses the global TLS setting, so the public port works either way;
+* its only origin is Zoraxy's own static server (port 5487), so `/` shows the
+  landing page from `zoraxy/www/html`;
+* the three virtual directories forward the public paths.
 
-The official v3.3.5 image starts its primary listener with TLS on port 443 and
-does not expose the inbound-port/TLS flags through its entrypoint. The managed
-secondary listener is the file-based plain-HTTP path for container port 80. Its
-wildcard alias makes `localhost`, IP addresses and arbitrary `Host` headers work,
-and the host rule supplies the trailing-slash redirect for `/studio`,
-`/translations` and `/skins-api`.
+`root.config` is **not** written. Zoraxy only falls back to the root rule when no
+host rule matches, and the `*` alias always matches, so a root rule created in
+the web UI keeps working.
 
-`services.py` manages optional image-based services in `services.json` and
-generates the Compose include plus the landing-page link list. Use
-`./tools.sh add`, `./tools.sh services` and `./tools.sh remove`; see
-[DOCKER.md](../DOCKER.md#quick-addremove-of-web-services).
+`provision.py` also creates `config/conf/version` when it is absent (the number
+comes from `zoraxy -version=true` inside the image, so no version is pinned in
+the code) and never overwrites it. Zoraxy migrates route files only when its
+start-up flag `-cfgupgrade=true` is in effect; the stack passes
+`CFGUPGRADE=false`, and the version marker is the second guard: with a
+non-empty `conf/proxy/` and no version file, Zoraxy would treat the rule as a
+v3.0.7 file and rewrite it through old structs.
 
-`provision.py` is idempotent, writes atomically, validates every upstream, and
-refuses to overwrite a rule that does not carry the
-`managed-by-teeworlds-tools` tag. It never automates an administrator login,
-session cookie or CSRF token.
-
-Provisioning happens automatically in two ways:
-
-- `tools.sh prepare`, `start`, `install`, `build`, `update` and `zoraxy` run
-  host Python 3.10+ when present, otherwise the same one-shot container;
-- `run_docker_stack.bat start` and `restart`, and plain Compose commands, use
-  the one-shot `zoraxy-provisioner` service:
-
-```bash
-docker compose up -d --build --wait                 # build/start (first provision if needed)
-docker compose run --rm --no-deps zoraxy-provisioner # reprovision after .env changes
-docker compose restart zoraxy
-```
-
-The provisioner has `profiles: ['!*']`: it is not part of a plain `up` or `up
---wait`, but explicit `run`/`up zoraxy-provisioner` still executes it. The
-systemd unit's `ExecStartPre` invokes it on every start/restart/reboot; Windows
-and Linux Compose workflows invoke it explicitly too. Existing route files are
-otherwise preserved.
-
-To reprovision after changing an upstream without rebuilding the applications:
+The file is rewritten by `entrypoint.sh` on **every** container start, so a
+changed upstream needs only a restart:
 
 ```bash
-sudo ./tools.sh zoraxy
-# or, without the wrapper:
-docker compose run --rm --no-deps zoraxy-provisioner
-docker compose restart zoraxy
+sudo ./tools.sh zoraxy          # docker compose up -d --wait  (recreates zoraxy)
 ```
 
-The pinned image is `zoraxydocker/zoraxy:v3.3.5`. A replacement image must
-include Python 3.10 or newer because the one-shot provisioner uses the image's
-Python interpreter.
+A `web-tools.local.config` that was not written by this stack (no
+`managed-by-teeworlds-tools` tag) is kept next to it as
+`web-tools.local.config.backup-<time>` and replaced: the stack must start.
+
+Validate the rule without touching anything:
+
+```bash
+python3 zoraxy/provision.py --check
+```
 
 ## Management and security
 
-Open <http://127.0.0.1:8000/> on the Docker host and create the administrator
-on the first visit. From another machine, forward the host's loopback management
-port through SSH:
+Open <http://127.0.0.1:8000/> on the Docker host. From another machine, forward
+the loopback port:
 
 ```bash
 ssh -L 8000:127.0.0.1:8000 user@server
 # then open http://127.0.0.1:8000
 ```
 
-If `ZORAXY_ADMIN_PORT` is changed, use that port on the right-hand side of the
-SSH command. The management port is never bound to `0.0.0.0`, even when the
-public gateway is.
-
-The Docker socket is deliberately not mounted: route management does not need
-it, and mounting it would give Zoraxy root-equivalent control of the host.
-`NOAUTH=false` is fixed in Compose. Plugins are optional and live in `plugin/`.
+The management port is never bound to `0.0.0.0`. The Docker socket is not
+mounted: route management does not need it, and mounting it would give Zoraxy
+root-equivalent control of the host.
 
 ## Persistent state
 
-`config/` is runtime data: accounts, the Zoraxy database, logs, certificates and
-loaded route files are ignored by Git. Back up the whole directory when moving
-the stack. `provision.py` recreates only routing; it does not recreate accounts.
-The tracked `config/conf/proxy/.gitkeep` merely keeps the directory in Git.
+`config/` and `plugin/` are runtime data (accounts, the Zoraxy database, logs,
+certificates, the route file) and are ignored by Git. Back up the whole
+`zoraxy/config` directory when moving the stack. `provision.py` recreates only
+the routing; it does not recreate accounts.

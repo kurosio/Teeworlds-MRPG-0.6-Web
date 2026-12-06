@@ -2,13 +2,9 @@
 # the password of the game database and the Discord token.
 .env
 
-# Generated optional-service catalog, Compose include and public link list.
-zoraxy/services.json
-zoraxy/www/html/services.json
-docker-compose.services.yml
-
-# Zoraxy runtime state is created by tools.sh before the first start. Keep the
-# provisioner and static landing page, not accounts, databases or certificates.
+# Zoraxy runtime state (accounts, certificates, logs and the route file that the
+# entrypoint rewrites on every start). Keep the provisioner, the entrypoint and
+# the static landing page.
 zoraxy/config/*
 !zoraxy/config/conf/
 zoraxy/config/conf/*
@@ -32,8 +28,8 @@ editor-studio/data/*.db
 # Editor Studio CSS build dependencies
 editor-studio/node_modules/
 
-# Standalone host directories (created by tools.sh on a standalone checkout;
-# only the .gitkeep placeholders are tracked — the contents are server data):
+# Host directories (created by tools.sh; only the .gitkeep placeholders are
+# tracked — the contents are server data):
 maps/*
 !maps/.gitkeep
 server_lang/*

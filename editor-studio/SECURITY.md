@@ -127,7 +127,9 @@ point).
 4. **Proxy**: if the studio stands behind a reverse proxy and real IPs are needed in the audit
    and the limits, list the proxies in the `trusted_proxies` setting or in env
    `EDITOR_STUDIO_TRUSTED_PROXIES=10.0.0.0/8,...`. Do not trust the headers "just in case" —
-   an empty list is safer.
+   an empty list is safer. In the Docker stack the list is left empty: requests arrive from
+   the gateway container, and the access rule of the stack is `EDITOR_ALLOW_REMOTE` +
+   `EDITOR_ALLOWED_IPS` (`.env`), not the client headers.
 5. **Guest access** is turned off with the global switch if guests are not needed; give the
    accounts the minimum tabs, an expiry date and individual limits. Deleted or disabled
    accounts lose access immediately.

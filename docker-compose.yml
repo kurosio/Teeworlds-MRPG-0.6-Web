@@ -1,27 +1,19 @@
-# Every utility of the repository in Docker behind Zoraxy: Editor Studio,
-# skins_api, the Discord bridge and the web translation editor.
+# Every utility of the repository in one Docker Compose stack behind Zoraxy.
 #
-#   Ubuntu:   ./tools.sh install   Windows:  run_docker_stack.bat
+#   Linux:    sudo ./tools.sh install      (systemd autostart + build + start)
+#   Windows:  run_docker_stack.bat        (build + start)
 #
-# The same stack without the wrappers:
-#   cp .env.example .env                                         (once; the wrappers do it)
-#   cp tools/discord/bridge.cfg.example tools/discord/bridge.cfg (once; the wrappers do it)
-#   docker compose run --rm --no-deps zoraxy-provisioner   (once, and after route changes)
+# Without the wrappers:
+#   cp .env.example .env
 #   docker compose up -d --build --wait
+#   docker compose restart zoraxy          # after changing an *_UPSTREAM value
 #
-# The provisioner is not part of a plain `up`/`up --wait`; invoke it explicitly.
-# Only Zoraxy publishes host ports: the public HTTP gateway and its loopback-only
-# management UI. Applications use the private Compose network.
-# Settings: .env next to this file. Description: DOCKER.md.
+# Settings: .env next to this file. Documentation: DOCKER.md.
+#
+# Only Zoraxy publishes host ports. Everything else talks over the private
+# Compose network, and Zoraxy forwards the public paths to the services.
 name: teeworlds-tools
 
-# Optional services added by "tools.sh add". Compose ignores this file while
-# it is absent; tools.sh keeps a minimal file after the first service command.
-include:
-  - path: ./docker-compose.services.yml
-    required: false
-
-# One rotated log file set for every container.
 x-logging: &logging
   driver: json-file
   options:
@@ -29,58 +21,48 @@ x-logging: &logging
     max-file: '3'
 
 services:
-  # ── Zoraxy route provisioning ──────────────────────────────────────────────
-  # The pinned image contains Python 3. This one-shot container provisions
-  # routes without host Python. It is idempotent and never overwrites unmanaged
-  # proxy rules. tools.sh uses host Python when available, otherwise this path.
-  zoraxy-provisioner:
-    # Explicit only: `docker compose run --rm --no-deps zoraxy-provisioner`.
-    # Excluding it from default profiles avoids an unfinished one-shot being
-    # treated as a failed dependency by `docker compose up --wait`.
-    profiles: ['!*']
-    image: '${ZORAXY_IMAGE:-zoraxydocker/zoraxy:v3.3.5}'
-    restart: 'no'
-    working_dir: /work/zoraxy
-    entrypoint: ['python3']
-    command: ['/work/zoraxy/provision.py', '--config-dir', '/work/zoraxy/config']
-    environment:
-      STUDIO_UPSTREAM: '${STUDIO_UPSTREAM:-editor-studio:80}'
-      TRANSLATIONS_UPSTREAM: '${TRANSLATIONS_UPSTREAM:-web-translate-editor:3001}'
-      SKINS_UPSTREAM: '${SKINS_UPSTREAM:-skins-api:8000}'
-    volumes:
-      - ./zoraxy:/work/zoraxy
-    logging: *logging
-
-  # ── Zoraxy: the single HTTP entry point and management UI ──────────────────
-  # Route rules live in ./zoraxy/config/conf/proxy/*.config. The managed host
-  # rule opens a secondary plain-HTTP listener on container port 80; the
-  # image's primary TLS listener on 443 stays internal. No browser login,
-  # private write API or Docker socket is needed for provisioning.
+  # ── Zoraxy: the only published service ─────────────────────────────────────
+  # Routes live in ./zoraxy/config/conf/proxy/web-tools.local.config, which
+  # the entrypoint script writes on every start from the *_UPSTREAM values.
+  # Zoraxy then serves http://<bind>:<port>/ and forwards:
+  #   /studio/       -> editor-studio:80
+  #   /translations/ -> web-translate-editor:3001
+  #   /skins-api/    -> skins-api:8000
   zoraxy:
     image: '${ZORAXY_IMAGE:-zoraxydocker/zoraxy:v3.3.5}'
     init: true
     restart: unless-stopped
     ports:
-      - '${BIND_ADDRESS:-127.0.0.1}:${ZORAXY_HTTP_PORT:-80}:80'
-      # Authentication stays enabled. Loopback publishing makes the UI usable
-      # on Docker Desktop and through an SSH tunnel without exposing it to LAN.
-      - '127.0.0.1:${ZORAXY_ADMIN_PORT:-8000}:${ZORAXY_ADMIN_PORT:-8000}'
+      - '${BIND_ADDRESS:-0.0.0.0}:${ZORAXY_HTTP_PORT:-80}:80'
+      # The management UI stays on loopback: reach it through an SSH tunnel.
+      - '127.0.0.1:${ZORAXY_ADMIN_PORT:-8000}:8000'
     volumes:
+      # Accounts, certificates, logs and the route file (persist across updates).
       - ./zoraxy/config:/opt/zoraxy/config
       - ./zoraxy/plugin:/opt/zoraxy/plugin
-      # Zoraxy's native static server serves <webroot>/html. Keep accounts,
-      # databases and certificates in config/ and only mount the landing page.
+      # The landing page (the image's native static server reads www/html).
       - ./zoraxy/www:/opt/zoraxy/www:ro
+      # The entrypoint writes the route file before Zoraxy starts.
+      - ./zoraxy/entrypoint.sh:/opt/zoraxy/entrypoint.sh:ro
+      - ./zoraxy/provision.py:/opt/zoraxy/provision.py:ro
+    entrypoint: ['sh', '/opt/zoraxy/entrypoint.sh']
     environment:
       TZ: '${TZ:-Etc/UTC}'
-      PORT: '${ZORAXY_ADMIN_PORT:-8000}'
+      # Management UI port inside the container. The host publishes it on
+      # 127.0.0.1:ZORAXY_ADMIN_PORT, so the two numbers may differ.
+      PORT: '8000'
       NOAUTH: 'false'
       FASTGEOIP: 'false'
       MDNS: 'false'
       ENABLELOG: 'true'
       DB: 'auto'
-      CFGUPGRADE: 'true'
+      # The entrypoint writes the route file before Zoraxy reads it, and
+      # provision.py records conf/version, so no config migration is needed.
+      CFGUPGRADE: 'false'
       WEBROOT: '/opt/zoraxy/www'
+      STUDIO_UPSTREAM: '${STUDIO_UPSTREAM:-editor-studio:80}'
+      TRANSLATIONS_UPSTREAM: '${TRANSLATIONS_UPSTREAM:-web-translate-editor:3001}'
+      SKINS_UPSTREAM: '${SKINS_UPSTREAM:-skins-api:8000}'
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     depends_on:
@@ -93,21 +75,15 @@ services:
     networks:
       - tools-net
     healthcheck:
-      # Check both the authenticated management listener and the actual HTTP
-      # landing page. BusyBox wget is included in the pinned Alpine image.
-      # $$ escapes Compose interpolation: the shell inside the container must
-      # expand $PORT itself. A plain $ is replaced at "compose config" time
-      # with an empty string and a "PORT is not set" warning.
-      test: ['CMD-SHELL', 'nc -z 127.0.0.1 "$$PORT" && wget -q -O /dev/null http://127.0.0.1/']
+      # The public listener of the managed rule: the landing page on /.
+      test: ['CMD', 'python3', '-c', "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1/', timeout=5).status == 200 else 1)"]
       interval: 30s
       timeout: 10s
-      retries: 3
-      start_period: 20s
+      retries: 5
+      start_period: 40s
     logging: *logging
 
-  # ── skins_api ───────────────────────────────────────────────────────────────
-  # Renders the skins used as avatars. Zoraxy exposes /skins-api/ and the
-  # standalone Studio image can also use its own same-path proxy.
+  # ── skins_api: renders the skins used as avatars ───────────────────────────
   skins-api:
     build:
       context: ./tools/skins_api
@@ -127,22 +103,16 @@ services:
       start_period: 20s
     logging: *logging
 
-  # ── Editor Studio ───────────────────────────────────────────────────────────
-  # PHP + Apache. data/ (SQLite database, guests, requests), scenarios/ and the
-  # maps are directories of the host: the studio writes into them. The entry
-  # point of the image prepares data/editor-studio.sqlite on every start.
+  # ── Editor Studio: PHP + Apache ────────────────────────────────────────────
+  # data/ and scenarios/ belong to the host (the studio writes them); maps and
+  # mapres are mounted read-write / read-only. The entrypoint prepares the
+  # SQLite database on every start and prints the administrator password once.
   editor-studio:
     build:
       context: ./editor-studio
       dockerfile: Dockerfile
     image: teeworlds-tools/editor-studio:latest
-    # The entry point prepares the database and stops with an error when it
-    # cannot (for example data/ is not writable). Three attempts, then the
-    # container stays stopped and "docker compose up --wait" fails at once
-    # instead of restarting it forever. A crash of Apache is restarted too.
     restart: 'on-failure:3'
-    # The studio proxies /skins-api/ to this service: it starts when skins_api
-    # answers, so the avatars of the pages never hit a backend that is not up.
     depends_on:
       skins-api:
         condition: service_healthy
@@ -151,55 +121,45 @@ services:
     volumes:
       - ./editor-studio/data:/var/www/html/data
       - ./editor-studio/scenarios:/var/www/html/scenarios
-      - '${MAPS_DIR:-../maps}:/var/www/html/maps'
-      - '${MAPRES_DIR:-../data/mapres}:/var/www/html/mapres:ro'
-      # SSH keys for the "SSH servers" tab (create manually: ssh-keygen -t ed25519 -N "" -f ...):
-      # - ./editor-studio/ssh-keys:/run/editor-ssh-keys:ro
+      - '${MAPS_DIR:-./maps}:/var/www/html/maps'
+      - '${MAPRES_DIR:-./data/mapres}:/var/www/html/mapres:ro'
     environment:
-      # uid/gid of the host user (set by tools.sh on Linux) so that the
-      # Apache worker can write into the mounted directories.
+      # uid/gid of the Apache worker (tools.sh sets them to the owner of the
+      # checkout on Linux; 33:33 = www-data otherwise).
       EDITOR_STUDIO_UID: '${EDITOR_STUDIO_UID:-}'
       EDITOR_STUDIO_GID: '${EDITOR_STUDIO_GID:-}'
-      EDITOR_MAPS_DIR: /var/www/html/maps
-      EDITOR_MAPRES_DIR: /var/www/html/mapres
-      # Zoraxy is the trusted reverse proxy; PHP resolves this Compose service
-      # name to its current container address before trusting X-Forwarded-For.
-      EDITOR_STUDIO_TRUSTED_PROXIES: '${EDITOR_STUDIO_TRUSTED_PROXIES:-zoraxy}'
-      # External browser path. Zoraxy strips /studio/ before forwarding; this
-      # keeps generated discovery URLs and the session cookie under /studio/.
+      # The browser path of the studio behind Zoraxy (cookies, links).
       EDITOR_BASE_PATH: '${EDITOR_BASE_PATH:-/studio}'
-      # PHP limits (empty = the values of apache-config.conf).
-      PHP_MEMORY_LIMIT: '${PHP_MEMORY_LIMIT:-}'
-      PHP_UPLOAD_MAX_FILESIZE: '${PHP_UPLOAD_MAX_FILESIZE:-}'
-      PHP_POST_MAX_SIZE: '${PHP_POST_MAX_SIZE:-}'
-      PHP_MAX_EXECUTION_TIME: '${PHP_MAX_EXECUTION_TIME:-}'
-      # The database of the studio: prepared on every start from these values
-      # (docker/editor-studio-init). EDITOR_STUDIO_INIT=0 skips that step.
-      EDITOR_STUDIO_INIT: '${EDITOR_STUDIO_INIT:-1}'
+      EDITOR_SKINS_API: '${EDITOR_SKINS_API:-/skins-api/render?}'
+      # Game database used by the studio (host.docker.internal = this host).
       EDITOR_DB_HOST: '${EDITOR_DB_HOST:-host.docker.internal}'
       EDITOR_DB_PORT: '${EDITOR_DB_PORT:-3306}'
       EDITOR_DB_NAME: '${EDITOR_DB_NAME:-mrpg_shared}'
       EDITOR_DB_USER: '${EDITOR_DB_USER:-mrpg_user}'
       EDITOR_DB_PASSWORD: '${EDITOR_DB_PASSWORD:-}'
       EDITOR_ADMIN_USER: '${EDITOR_ADMIN_USER:-admin}'
-      EDITOR_SKINS_API: '${EDITOR_SKINS_API:-/skins-api/render?}'
+      EDITOR_STUDIO_INIT: '${EDITOR_STUDIO_INIT:-1}'
+      # Requests arrive from the Zoraxy container, not from loopback.
       EDITOR_ALLOW_REMOTE: '${EDITOR_ALLOW_REMOTE:-1}'
       EDITOR_ALLOWED_IPS: '${EDITOR_ALLOWED_IPS:-127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}'
+      PHP_MEMORY_LIMIT: '${PHP_MEMORY_LIMIT:-}'
+      PHP_UPLOAD_MAX_FILESIZE: '${PHP_UPLOAD_MAX_FILESIZE:-}'
+      PHP_POST_MAX_SIZE: '${PHP_POST_MAX_SIZE:-}'
+      PHP_MAX_EXECUTION_TIME: '${PHP_MAX_EXECUTION_TIME:-}'
     extra_hosts:
-      # The game database on the host: host.docker.internal (see DOCKER.md).
       - 'host.docker.internal:host-gateway'
     networks:
       - tools-net
     healthcheck:
-      test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://localhost/api/ai.php?action=openapi']
+      # A public endpoint that needs neither the game database nor a login.
+      test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://127.0.0.1/api/ai.php?action=openapi']
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 40s
+      start_period: 60s
     logging: *logging
 
-  # ── Web translation editor ──────────────────────────────────────────────────
-  # Node.js: the built Vite frontend and the API for server_lang.
+  # ── Web translation editor: Vite frontend + Node API ───────────────────────
   web-translate-editor:
     build:
       context: ./tools/web-translate-editor
@@ -210,13 +170,11 @@ services:
     image: teeworlds-tools/web-translate-editor:latest
     init: true
     restart: unless-stopped
-    # uid/gid of the host user (set by tools.sh on Linux): the editor saves
-    # the translations into the mounted directory.
     user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
     expose:
       - '3001'
     volumes:
-      - '${TRANSLATION_ROOT:-../server_lang}:/data/server_lang'
+      - '${TRANSLATION_ROOT:-./server_lang}:/data/server_lang'
     environment:
       HOST: 0.0.0.0
       PORT: '3001'
@@ -231,35 +189,23 @@ services:
       start_period: 20s
     logging: *logging
 
-  # ── Discord bridge ──────────────────────────────────────────────────────────
-  # Part of the stack like the others. Without a bot token the container stays
-  # idle (the image starts main.py with --idle-if-unconfigured) until a token
-  # is set in tools/discord/bridge.cfg or DISCORD_BOT_TOKEN and it is restarted.
-  # The config is mounted read-only. Inside a container 127.0.0.1 is the
-  # container itself: use host = host.docker.internal in [econ] (the game server
-  # must not bind its console to localhost only) and SKINS_PUBLIC_URL in .env.
+  # ── Discord bridge: outbound Discord and game-server connections only ──────
+  # Without a bot token the container stays idle (no restart loop).
   discord-bridge:
     build:
       context: ./tools/discord
       dockerfile: Dockerfile
     image: teeworlds-tools/discord-bridge:latest
     init: true
-    # An invalid bridge.cfg or a rejected bot token stops the process: three
-    # attempts, then the container stays stopped (the reason is in its log and
-    # in "tools.sh doctor") instead of restarting forever.
     restart: 'on-failure:3'
     volumes:
       - ./tools/discord/bridge.cfg:/app/bridge.cfg:ro
-      # muted_players.json and bridge_disabled.json
       - discord-state:/app/state
     environment:
       DISCORD_BRIDGE_CONFIG: /app/bridge.cfg
       DISCORD_BRIDGE_STATE_DIR: /app/state
       DISCORD_BOT_TOKEN: '${DISCORD_BOT_TOKEN:-}'
       ECON_PASSWORD: '${ECON_PASSWORD:-}'
-      # The avatars are downloaded by Discord itself: this address must be
-      # reachable from the internet through Zoraxy, for example
-      # https://tools.example.com/skins-api/render.
       DISCORD_SKIN_API_URL: '${SKINS_PUBLIC_URL:-}'
     extra_hosts:
       - 'host.docker.internal:host-gateway'
