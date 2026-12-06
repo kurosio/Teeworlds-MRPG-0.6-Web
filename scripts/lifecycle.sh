@@ -6,6 +6,9 @@ start_tools() {
     print_header "START TOOLS"
 
     if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
+        # systemd needs the log directory before it opens the append: target.
+        ensure_tools_log_dir || warn "The log directory is missing: the service may fail to set up standard output."
+        ensure_unit_log_dir || true
         if run_sudo systemctl start "$TOOLS_SERVICE_NAME"; then
             log "Tools service started."
             tools_service_report
@@ -51,6 +54,8 @@ restart_tools() {
     print_header "RESTART TOOLS"
 
     if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
+        ensure_tools_log_dir || warn "The log directory is missing: the service may fail to set up standard output."
+        ensure_unit_log_dir || true
         if ! run_sudo systemctl restart "$TOOLS_SERVICE_NAME"; then
             warn "Tools service restart failed."
             tools_diagnostics

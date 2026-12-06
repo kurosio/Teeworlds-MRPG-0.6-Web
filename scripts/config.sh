@@ -22,8 +22,22 @@ TOOLS_SERVICE_UNIT_PATH="${TOOLS_SERVICE_UNIT_PATH:-/etc/systemd/system/$TOOLS_S
 SERVICE_USER="${SERVICE_USER:-root}"
 SERVICE_GROUP="${SERVICE_GROUP:-root}"
 
-LOG_DIR="${LOG_DIR:-/root/mmorpg/mmoteeworlds}"
-TOOLS_LOG_FILE="${TOOLS_LOG_FILE:-$LOG_DIR/tools.log}"
+# Runtime state of the tools stack: the log file of the systemd unit.
+#
+# The path must exist at every service start. systemd opens the
+# StandardOutput=/StandardError=append: targets itself, before it runs any
+# ExecStartPre, so a missing directory fails the whole start with
+# "Failed to set up standard output ... status=209/STDOUT" and the unit never
+# reaches the ExecStartPre lines that used to create it. A fixed path under
+# /root or /var only works when some earlier installer created it; after a
+# reboot, a "systemctl restart" or a re-clone it is simply gone.
+#
+# Therefore the log lives next to the checkout, which always exists, and every
+# command that starts the service re-creates the directory first. TOOLS_LOG_FILE
+# (or LOG_DIR, kept for older environments) still overrides the location; an
+# absolute path is required because the unit runs with WorkingDirectory set.
+TOOLS_STATE_DIR="${TOOLS_STATE_DIR:-${LOG_DIR:-$WEB_TOOLS_DIR/var}}"
+TOOLS_LOG_FILE="${TOOLS_LOG_FILE:-$TOOLS_STATE_DIR/tools.log}"
 LOGROTATE_FILE="${LOGROTATE_FILE:-/etc/logrotate.d/mmoteeworlds-tools}"
 
 DOCKER_BIN="${DOCKER_BIN:-}"
@@ -58,6 +72,7 @@ TOOLS_SERVICE_NAME=$TOOLS_SERVICE_NAME
 TOOLS_SERVICE_UNIT_PATH=$TOOLS_SERVICE_UNIT_PATH
 SERVICE_USER=$SERVICE_USER
 SERVICE_GROUP=$SERVICE_GROUP
+TOOLS_STATE_DIR=$TOOLS_STATE_DIR
 TOOLS_LOG_FILE=$TOOLS_LOG_FILE
 LOGROTATE_FILE=$LOGROTATE_FILE
 DOCKER_BIN=${DOCKER_BIN:-docker}
@@ -76,6 +91,9 @@ validate_config() {
     [[ -n "$TOOLS_COMPOSE_FILE" ]] || die "TOOLS_COMPOSE_FILE is empty"
     [[ -d "$WEB_TOOLS_DIR" ]] || die "web-tools directory not found: $WEB_TOOLS_DIR (set WEB_TOOLS_DIR)"
     [[ -f "$TOOLS_COMPOSE_FILE" ]] || die "Compose file not found: $TOOLS_COMPOSE_FILE — clone the full web-tools repository (or init the submodule: git submodule update --init web-tools)."
+    # Absolute: the units run with WorkingDirectory=$WEB_TOOLS_DIR, so a
+    # relative log path would resolve differently inside the service.
+    [[ "$TOOLS_LOG_FILE" == /* ]] || die "TOOLS_LOG_FILE must be an absolute path, got: $TOOLS_LOG_FILE"
     log "Configuration validation passed."
 }
 

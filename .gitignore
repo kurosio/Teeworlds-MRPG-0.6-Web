@@ -41,6 +41,10 @@ server_lang/*
 data/mapres/*
 !data/mapres/.gitkeep
 
+# Runtime state of the tools stack (unit log; created by tools.sh install):
+var/*
+!var/.gitkeep
+
 # Python bytecode (host runs of the Discord bridge tests create these):
 __pycache__/
 *.py[cod]

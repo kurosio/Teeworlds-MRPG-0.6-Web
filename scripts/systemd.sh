@@ -32,6 +32,7 @@ tools_service_is_active() {
 create_tools_logrotate_config() {
     print_header "CREATE TOOLS LOGROTATE CONFIG"
 
+    ensure_tools_log_dir || warn "The log directory is missing: the unit will not start until it exists."
     install_root_file "$LOGROTATE_FILE" 0600 <<EOF2
 $TOOLS_LOG_FILE {
     daily
@@ -72,10 +73,30 @@ install_tools_unit() {
     # % is a specifier in unit files.
     local docker_bin="${DOCKER_BIN//%/%%}"
     local workdir="${WEB_TOOLS_DIR//%/%%}"
-    local log_dir="${LOG_DIR//%/%%}"
+    local log_dir="${TOOLS_LOG_FILE%/*}"
+    [[ "$log_dir" != "$TOOLS_LOG_FILE" ]] || log_dir="."
+    log_dir="${log_dir//%/%%}"
     local log_file="${TOOLS_LOG_FILE//%/%%}"
     local docker_service="${DOCKER_SERVICE//%/%%}"
     local manager_script="${WEB_TOOLS_DIR//%/%%}/tools.sh"
+
+    # systemd opens the append: targets before it spawns anything, so this
+    # directory has to exist now and at every later start. An ExecStartPre
+    # cannot create it (see the comment in the unit below): the installer and
+    # the stable default path are what keep the service starting.
+    ensure_tools_log_dir || die "The log directory of $TOOLS_LOG_FILE cannot be created: check TOOLS_LOG_FILE."
+
+    # ExecStart runs the wrapper itself: a checkout whose file mode got lost
+    # (copied with an archive tool or from Windows) fails with "Permission
+    # denied" and the service never starts.
+    local exec="$WEB_TOOLS_DIR/tools.sh"
+    if [[ -f "$exec" && ! -x "$exec" ]]; then
+        if chmod +x "$exec" 2>/dev/null || run_sudo chmod +x "$exec" 2>/dev/null; then
+            log "Made $exec executable."
+        else
+            warn "Cannot make $exec executable: run 'chmod +x $exec', then '$0 install'."
+        fi
+    fi
 
     write_unit_file "$TOOLS_SERVICE_UNIT_PATH" <<EOF2
 [Unit]
@@ -90,8 +111,11 @@ RemainAfterExit=yes
 User=$SERVICE_USER
 Group=$SERVICE_GROUP
 WorkingDirectory=$workdir
-ExecStartPre=/usr/bin/mkdir -p "$log_dir"
-ExecStartPre=/usr/bin/touch "$log_file"
+# Do not add an ExecStartPre that creates $log_dir: systemd opens the append:
+# target while spawning the first process of the unit, before any ExecStartPre
+# runs, so such a line never executes when the directory is missing (the
+# service fails with "Failed to set up standard output ... 209/STDOUT").
+# The directory is created by '$0 install' and lives inside the checkout.
 # Reprovision on every service start/restart, including reboot, without a
 # browser session, a private write API or host credentials for the container.
 # The pinned image contains Python 3; no host Python is needed on this path.

@@ -98,6 +98,14 @@ tools_doctor() {
         fi
     else
         doctor_ok "Unit: $TOOLS_SERVICE_UNIT_PATH"
+        # The log directory is opened by systemd before ExecStartPre runs: if
+        # it is missing the service cannot start at all, whatever else is fine.
+        local log_dir="${TOOLS_LOG_FILE%/*}"
+        if [[ -d "$log_dir" ]]; then
+            doctor_ok "Log directory: $log_dir"
+        else
+            doctor_fail "Log directory is missing: $log_dir — systemd cannot open $TOOLS_LOG_FILE and the service fails with 209/STDOUT: 'sudo mkdir -p $log_dir && sudo $0 install'"
+        fi
         if run_sudo systemctl is-enabled "$TOOLS_SERVICE_NAME" >/dev/null 2>&1; then
             doctor_ok "Autostart: enabled"
         else
@@ -260,6 +268,20 @@ run_tools_tests() {
     done
     if ! bash -n "$WEB_TOOLS_DIR/tools.sh"; then
         warn "tools.sh has invalid syntax"
+        rc=1
+    fi
+
+    # ── Unit log path (offline) ──
+    # systemd opens StandardOutput=append: while spawning the first process of
+    # the unit, before any ExecStartPre: a mkdir/touch there never runs when the
+    # directory is missing and the service dies with 209/STDOUT. The directory
+    # has to come from the installer and a path that survives reboots.
+    if grep -Eq '^ExecStartPre=(\+|!|-)?/usr/bin/(mkdir|touch)( |$)' "$WEB_TOOLS_DIR/scripts/systemd.sh"; then
+        warn "scripts/systemd.sh still creates the unit log directory in ExecStartPre: systemd opens it earlier."
+        rc=1
+    fi
+    if [[ "$TOOLS_LOG_FILE" != /* ]]; then
+        warn "TOOLS_LOG_FILE is not an absolute path: ${TOOLS_LOG_FILE:-empty}"
         rc=1
     fi
 

@@ -61,7 +61,9 @@ One run:
 4. provisions `zoraxy/config/conf/proxy/root.config` and `web-tools.local.config` with the
    supported Zoraxy file format (no browser automation or private API);
 5. creates `/etc/systemd/system/mmoteeworlds-tools.service` and enables autostart
-   (`systemctl enable`);
+   (`systemctl enable`); the log the unit writes is `web-tools/var/tools.log`
+   (`TOOLS_LOG_FILE` overrides it, and the directory must exist before the
+   service starts — systemd opens the file before any command of the unit runs);
 6. builds the application images, pulls the pinned Zoraxy image, and starts the gateway and
    applications; the studio prepares its own database when its container starts;
 7. prints the gateway URLs and the studio administrator password if this run generated one.
@@ -95,7 +97,9 @@ bridge. Every problem is marked `[FAIL]` or `[WARN]` together with what to do.
 
 - `stop` runs `docker compose down`: the containers are removed, the data (directories and
   volumes) stays.
-- After a reboot the service starts by itself — it runs after `docker.service`.
+- After a reboot the service starts by itself — it runs after `docker.service`. It writes its
+  log to `web-tools/var/tools.log`; `TOOLS_LOG_FILE` in the environment of `tools.sh` moves it
+  (the directory is created by `install`, `start` and `restart`).
 - `../deploy.sh build` (update and build of the game, in the main repository) delegates to
   `tools.sh update`: it pulls this repository, rebuilds the images and restarts the service.
   `UPDATE_TOOLS=0` skips that step, `TOOLS_REQUIRED=1` makes a tools failure fail the build.
@@ -350,6 +354,11 @@ The file `web-tools/.env` is created on the first run. Format: `KEY=value`, with
 | `DISCORD_BOT_TOKEN`, `ECON_PASSWORD` | empty | bot token and econ password instead of `bridge.cfg` |
 | `SKINS_PUBLIC_URL` | empty | public Zoraxy URL of `skins_api` for Discord avatars, for example `https://tools.example.com/skins-api/render` |
 
+`TOOLS_LOG_FILE`, `LOG_DIR` and `TOOLS_STATE_DIR` are read from the environment of `tools.sh`
+(not from `.env`), because the systemd unit needs them at install time: the unit log defaults to
+`web-tools/var/tools.log`. The directory must exist whenever the service starts — systemd opens
+the file before any command in the unit runs.
+
 The studio administrator password is not stored in `.env`: it is generated on the first start.
 Change it in the studio settings or with this command (from the `web-tools` directory):
 
@@ -521,6 +530,7 @@ exactly is broken.
 | --- | --- |
 | `mmoteeworlds-tools.service` not found | `sudo ./tools.sh install` |
 | the service does not start | `sudo ./tools.sh doctor`, then `sudo ./tools.sh logs` |
+| `Failed to set up standard output … status=209/STDOUT` | the unit log directory is missing: `TOOLS_LOG_FILE` (default `web-tools/var/tools.log`) is opened by systemd before `ExecStartPre` runs. `sudo mkdir -p <dir>`, then `sudo ./tools.sh install` |
 | a port is busy | change `ZORAXY_HTTP_PORT` in `.env` and restart the service; `tools.sh` warns about a busy gateway port in advance |
 | the gateway starts but a tool returns 404 | run `sudo ./tools.sh zoraxy`, then `sudo ./tools.sh doctor` and `sudo ./tools.sh logs zoraxy` |
 | `Refusing to overwrite unmanaged Zoraxy rule` | back up and remove the conflicting `root.config` or `web-tools.local.config`, then run `sudo ./tools.sh zoraxy` |

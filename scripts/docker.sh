@@ -405,6 +405,23 @@ tools_diagnostics() {
     echo
     echo "--- $TOOLS_LOG_FILE (last 30 lines) ---"
     run_sudo tail -n 30 "$TOOLS_LOG_FILE" 2>/dev/null || true
+    # The classic one: the unit cannot open its log before it runs anything,
+    # so the failure mentions the output setup and nothing of the stack.
+    local journal=""
+    journal="$(run_sudo journalctl -u "$TOOLS_SERVICE_NAME" -n 50 --no-pager 2>/dev/null || true)"
+    if grep -Fq 'Failed to set up standard output' <<<"$journal"; then
+        echo
+        echo "The service could not open its log file, so it stopped before running anything:"
+        echo "  log file:   $TOOLS_LOG_FILE"
+        echo "  directory:  ${TOOLS_LOG_FILE%/*}"
+        if [[ ! -d "${TOOLS_LOG_FILE%/*}" ]]; then
+            echo "The directory does not exist. Create it (or use the default inside the checkout):"
+            echo "  sudo mkdir -p '${TOOLS_LOG_FILE%/*}'"
+            echo "  sudo $0 install    # recreates the unit with the current log path"
+        else
+            echo "The directory exists: check that root may write there and that the path is correct."
+        fi
+    fi
     if docker_available; then
         echo
         echo "--- containers ---"
