@@ -172,7 +172,7 @@ check_tools_ports() {
     stack_exists && return 0
 
     local key port holders
-    for key in ZORAXY_HTTP_PORT ZORAXY_ADMIN_PORT; do
+    for key in ZORAXY_HTTP_PORT ZORAXY_HTTPS_PORT ZORAXY_ADMIN_PORT; do
         port="$(env_file_value "$key" '')"
         [[ "$port" =~ ^[0-9]+$ ]] || continue
         holders="$(ss -ltnpH "sport = :$port" 2>/dev/null || true)"

@@ -223,7 +223,10 @@ working; the `*` alias matches every `Host` header (IP address, `localhost`, a
 domain) before Zoraxy could fall back to the root rule. The official v3.3.5
 image starts its primary listener with TLS on internal port 443 and does not
 expose inbound-port/TLS flags through its entrypoint: the secondary plain-HTTP
-listener plus `BypassGlobalTLS` is what serves the public port without TLS.
+listener plus `BypassGlobalTLS` is what serves the public port without TLS,
+while the published 443 (`ZORAXY_HTTPS_PORT`) is that primary TLS listener and
+serves the same rule over HTTPS (a self-signed certificate until one is added
+in the management UI).
 The applications are still unpublished host ports.
 
 After changing an upstream in `.env` apply it without rebuilding anything:
@@ -244,7 +247,8 @@ the `managed-by-teeworlds-tools` tag) is kept as
 `web-tools.local.config.backup-<time>` next to it. Details: `zoraxy/README.md`.
 
 The public gateway listens on `BIND_ADDRESS:ZORAXY_HTTP_PORT` (default
-`0.0.0.0:80`).
+`0.0.0.0:80`) and on `BIND_ADDRESS:ZORAXY_HTTPS_PORT` (default `0.0.0.0:443`,
+TLS).
 
 The management UI is published only on `127.0.0.1:ZORAXY_ADMIN_PORT` (default
 `8000`; inside the container it is always `8000`). Open
@@ -298,8 +302,9 @@ The file `web-tools/.env` is created on the first run. Format: `KEY=value`, with
 | key | default | meaning |
 | --- | --- | --- |
 | `TZ` | `Etc/UTC` | time zone of the gateway container (log timestamps, certificates) |
-| `BIND_ADDRESS` | `0.0.0.0` | address of the public gateway port: `0.0.0.0` — every interface, `127.0.0.1` — this machine only |
+| `BIND_ADDRESS` | `0.0.0.0` | address of the public gateway ports: `0.0.0.0` — every interface, `127.0.0.1` — this machine only |
 | `ZORAXY_HTTP_PORT` | `80` | public HTTP port of Zoraxy; change it when port 80 is occupied |
+| `ZORAXY_HTTPS_PORT` | `443` | public HTTPS port of Zoraxy (the TLS listener inside the container); change it when port 443 is occupied |
 | `ZORAXY_ADMIN_PORT` | `8000` | management port, always published on `127.0.0.1`; use the same host-side port in an SSH tunnel |
 | `ZORAXY_IMAGE` | `zoraxydocker/zoraxy:v3.3.5` | pinned gateway image; the stack mounts its entrypoint script and needs the Python 3 of the image |
 | `STUDIO_UPSTREAM`, `TRANSLATIONS_UPSTREAM`, `SKINS_UPSTREAM` | `editor-studio:80`, `web-translate-editor:3001`, `skins-api:8000` | upstream `host:port` values written into the Zoraxy routes; normally no change is needed |
@@ -410,11 +415,12 @@ its Apache `/skins-api/` proxy handles the same path.
 
 ## Network and security
 
-- Only Zoraxy publishes host ports: the HTTP gateway on `BIND_ADDRESS` (default `0.0.0.0`)
-  and the management UI on `127.0.0.1:8000`. The management port never moves to `0.0.0.0`.
+- Only Zoraxy publishes host ports: the HTTP gateway on `BIND_ADDRESS` (default `0.0.0.0`),
+  the HTTPS gateway on `BIND_ADDRESS` (same address) and the management UI on `127.0.0.1:8000`.
+  The management port never moves to `0.0.0.0`.
   Before the first start on a public server set `EDITOR_DB_PASSWORD`, the studio password and
-  `VITE_ADMIN_*`, restrict `EDITOR_ALLOWED_IPS`, and forward only `ZORAXY_HTTP_PORT` in the
-  firewall.
+  `VITE_ADMIN_*`, restrict `EDITOR_ALLOWED_IPS`, and forward only `ZORAXY_HTTP_PORT` and
+  `ZORAXY_HTTPS_PORT` in the firewall.
 - Keep management authentication enabled. The Docker socket is not mounted: the routes are
   plain files, and mounting the socket would grant root-equivalent host access.
 - The studio accepts requests from the Docker network (`EDITOR_ALLOWED_IPS`), because they
@@ -515,7 +521,7 @@ exactly is broken.
 | `mmoteeworlds-tools.service` not found | `sudo ./tools.sh install` |
 | the service does not start | `sudo ./tools.sh doctor`, then `sudo ./tools.sh logs` |
 | `Failed to set up standard output … status=209/STDOUT` | the directory of the unit log is missing: systemd opens `TOOLS_LOG_FILE` (default `var/tools.log`) before it runs anything, so the directory must exist. `sudo mkdir -p <dir>`, then `sudo ./tools.sh install` |
-| a port is busy | change `ZORAXY_HTTP_PORT` in `.env` and restart the service; `tools.sh` warns about a busy gateway port in advance |
+| a port is busy | change `ZORAXY_HTTP_PORT` or `ZORAXY_HTTPS_PORT` in `.env` and restart the service; `tools.sh` warns about a busy gateway port in advance |
 | the gateway starts but a tool returns 404 | run `sudo ./tools.sh zoraxy` (recreates the containers and rewrites the routes), then `sudo ./tools.sh doctor` and `sudo ./tools.sh logs zoraxy` |
 | a page shows a Zoraxy error page or a blank site | the route file is missing or stale: `sudo ./tools.sh zoraxy`, then look at the `[zoraxy]` lines of `sudo ./tools.sh logs zoraxy` |
 | `… is not writable by www-data` in the studio log | see "File permissions"; restart the service through `tools.sh` |

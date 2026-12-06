@@ -186,11 +186,21 @@ tools_gateway_url() {
     printf 'http://%s%s/' "$host" "$suffix"
 }
 
+tools_gateway_https_url() {
+    local host port suffix=""
+    host="$(tools_public_host)"
+    port="$(env_file_value ZORAXY_HTTPS_PORT 443)"
+    [[ "$port" == "443" ]] || suffix=":$port"
+    printf 'https://%s%s/' "$host" "$suffix"
+}
+
 show_tools_urls() {
-    local gateway admin_port
+    local gateway https_gateway admin_port
     gateway="$(tools_gateway_url)"
+    https_gateway="$(tools_gateway_https_url)"
     admin_port="$(env_file_value ZORAXY_ADMIN_PORT 8000)"
     printf '  Gateway:              %s\n' "$gateway"
+    printf '  Gateway (HTTPS):      %s\n' "$https_gateway"
     printf '  Editor Studio:        %sstudio/\n' "$gateway"
     printf '  Translation editor:   %stranslations/\n' "$gateway"
     printf '  Skins API health:     %sskins-api/health\n' "$gateway"

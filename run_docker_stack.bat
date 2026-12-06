@@ -85,6 +85,7 @@ if errorlevel 1 goto :start_failed
 
 call :read_env BIND_ADDRESS 0.0.0.0
 call :read_env ZORAXY_HTTP_PORT 80
+call :read_env ZORAXY_HTTPS_PORT 443
 call :read_env ZORAXY_ADMIN_PORT 8000
 set "BRIDGE_STATE=idle - no bot token in tools\discord\bridge.cfg or .env"
 findstr /r /c:"^[ ]*token[ ]*=[ ]*[^ ]" "tools\discord\bridge.cfg" >nul 2>nul && set "BRIDGE_STATE=running - bot token found (see: docker compose logs -f discord-bridge)"
@@ -99,8 +100,11 @@ set "URL_SUFFIX="
 if not "%ZORAXY_HTTP_PORT%"=="80" set "URL_SUFFIX=:%ZORAXY_HTTP_PORT%"
 set "GATEWAY_URL=http://%URL_HOST%%URL_SUFFIX%/"
 
+set "GATEWAY_HTTPS_URL=https://%URL_HOST%/"
+if not "%ZORAXY_HTTPS_PORT%"=="443" set "GATEWAY_HTTPS_URL=https://%URL_HOST%:%ZORAXY_HTTPS_PORT%/"
 echo.
 echo [docker] Web gateway:           %GATEWAY_URL%
+echo [docker] Web gateway (HTTPS):   %GATEWAY_HTTPS_URL%
 echo [docker] Editor Studio:         %GATEWAY_URL%studio/
 echo [docker] Translation editor:   %GATEWAY_URL%translations/
 echo [docker] skins_api:             %GATEWAY_URL%skins-api/health

@@ -24,7 +24,8 @@ services:
   # ── Zoraxy: the only published service ─────────────────────────────────────
   # Routes live in ./zoraxy/config/conf/proxy/web-tools.local.config, which
   # the entrypoint script writes on every start from the *_UPSTREAM values.
-  # Zoraxy then serves http://<bind>:<port>/ and forwards:
+  # Zoraxy then serves http://<bind>:<port>/ and https://<bind>:<https-port>/
+  # and forwards:
   #   /studio/       -> editor-studio:80
   #   /translations/ -> web-translate-editor:3001
   #   /skins-api/    -> skins-api:8000
@@ -34,6 +35,8 @@ services:
     restart: unless-stopped
     ports:
       - '${BIND_ADDRESS:-0.0.0.0}:${ZORAXY_HTTP_PORT:-80}:80'
+      # The primary listener of the image: TLS on 443 inside the container.
+      - '${BIND_ADDRESS:-0.0.0.0}:${ZORAXY_HTTPS_PORT:-443}:443'
       # The management UI stays on loopback: reach it through an SSH tunnel.
       - '127.0.0.1:${ZORAXY_ADMIN_PORT:-8000}:8000'
     volumes:
@@ -75,8 +78,12 @@ services:
     networks:
       - tools-net
     healthcheck:
-      # The public listener of the managed rule: the landing page on /.
-      test: ['CMD', 'python3', '-c', "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1/', timeout=5).status == 200 else 1)"]
+      # The public listeners of the managed rule: the landing page on /,
+      # plain HTTP on 80 and the primary TLS listener on 443. HTTPS is
+      # probed with an unverified context (the gateway ships a self-signed
+      # certificate until one is added in the management UI); plain HTTP
+      # on 443 is accepted as well in case TLS mode was turned off there.
+      test: ['CMD', 'python3', '-c', "import ssl, sys, urllib.request\nctx = ssl._create_unverified_context()\ndef ok(url, **kw):\n    try:\n        return urllib.request.urlopen(url, timeout=5, **kw).status == 200\n    except Exception:\n        return False\nsys.exit(0 if ok('http://127.0.0.1/') and (ok('https://127.0.0.1:443/', context=ctx) or ok('http://127.0.0.1:443/')) else 1)"]
       interval: 30s
       timeout: 10s
       retries: 5

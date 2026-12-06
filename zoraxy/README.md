@@ -10,7 +10,11 @@ have no host ports; they are reachable only on the private Compose network.
 | `/translations/` | `web-translate-editor:3001` | virtual directory |
 | `/skins-api/` | `skins-api:8000` | virtual directory |
 
-The public listener is `BIND_ADDRESS:ZORAXY_HTTP_PORT` (default `0.0.0.0:80`).
+The public listener is `BIND_ADDRESS:ZORAXY_HTTP_PORT` (default `0.0.0.0:80`);
+the same routes are also served over TLS on `BIND_ADDRESS:ZORAXY_HTTPS_PORT`
+(default `0.0.0.0:443`, the image's primary listener). Until a certificate is
+added in the management UI, HTTPS uses Zoraxy's self-signed certificate, so
+browsers show a warning.
 The management UI is published on loopback only, `127.0.0.1:ZORAXY_ADMIN_PORT`
 (default `8000`; container port is always `8000`), with authentication enabled.
 On the first visit Zoraxy asks to create the administrator account.
@@ -30,6 +34,11 @@ when it is missing, see below), and nothing else:
   free inside the container, also an HTTP listener there. Both the secondary
   listener and that HTTP listener hand a request to the rule when the rule
   bypasses the global TLS setting, so the public port works either way;
+* the primary TLS listener on 443 serves the same rule (host routing matches
+  on the `Host` header only), so `:443` is deliberately **not** listed in
+  `ListeningPorts`: that would start a second plain-HTTP listener on 443 and
+  race the TLS one. Publishing `ZORAXY_HTTPS_PORT` in `docker-compose.yml`
+  exposes HTTPS;
 * its only origin is Zoraxy's own static server (port 5487), so `/` shows the
   landing page from `zoraxy/www/html`;
 * the three virtual directories forward the public paths.

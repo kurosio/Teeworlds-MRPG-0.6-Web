@@ -10,7 +10,8 @@ All web services run in a single Docker Compose stack behind Zoraxy.
 | Skins API | `/skins-api/` | Skin rendering |
 | Discord bridge | — (no web page: `./tools.sh bridge` shows its state) | Outbound Discord and game-server connections |
 
-Only the Zoraxy port is published on the host. All other services communicate
+Only the Zoraxy ports are published on the host (HTTP, HTTPS and the
+loopback-only management UI). All other services communicate
 over the internal Compose network. The gateway container writes its own route
 file on every start, so there is nothing to provision by hand.
 
@@ -92,6 +93,8 @@ Set the values required for your server:
 - `BIND_ADDRESS` — `0.0.0.0` (default) for network access, `127.0.0.1` for
   local-only access.
 - `ZORAXY_HTTP_PORT` — defaults to `80`; change it if that port is occupied.
+- `ZORAXY_HTTPS_PORT` — defaults to `443`; the HTTPS gateway port, change it if
+  that port is occupied.
 - `DISCORD_BOT_TOKEN` in `.env` or `token` in the `[discord]` section of
   `tools/discord/bridge.cfg`. Without a token, the bridge remains idle.
 - For a game server on the same host, set `host = host.docker.internal` in the
@@ -135,8 +138,9 @@ ssh -L 8080:127.0.0.1:80 user@server
 ```
 
 Then open <http://127.0.0.1:8080/>. With the default `BIND_ADDRESS=0.0.0.0`
-the gateway is reachable directly at `http://SERVER_IP/`: allow TCP port 80 in
-the server firewall.
+the gateway is reachable directly at `http://SERVER_IP/` (and at
+`https://SERVER_IP/` once a certificate is configured in Zoraxy): allow TCP
+ports 80 and 443 in the server firewall.
 
 The Zoraxy management UI remains on loopback port 8000. Access it through an
 SSH tunnel:
@@ -205,10 +209,12 @@ Run `sudo ./tools.sh` without arguments to open the interactive menu.
 - Maps, textures and translations: `MAPS_DIR`, `MAPRES_DIR`, `TRANSLATION_ROOT`
   (default `maps/`, `data/mapres/` and `server_lang/` in this directory).
 
-The gateway is published on `BIND_ADDRESS` (default `0.0.0.0`); the management UI
-only on `127.0.0.1`. Before exposing the stack, set `EDITOR_DB_PASSWORD`, the
-studio password and `VITE_ADMIN_*`, restrict `EDITOR_ALLOWED_IPS`, and configure
-HTTPS in Zoraxy. The Docker socket is never mounted into containers.
+The gateway is published on `BIND_ADDRESS` (default `0.0.0.0`), on HTTP
+(`ZORAXY_HTTP_PORT`, default `80`) and HTTPS (`ZORAXY_HTTPS_PORT`, default
+`443`); the management UI only on `127.0.0.1`. Before exposing the stack, set
+`EDITOR_DB_PASSWORD`, the studio password and `VITE_ADMIN_*`, restrict
+`EDITOR_ALLOWED_IPS`, and configure HTTPS in Zoraxy. The Docker socket is never
+mounted into containers.
 
 ## 6. Adding another web service
 

@@ -11,7 +11,8 @@ host rule matches, and the ``*`` alias always matches, so ``root.config`` stays
 untouched (a user rule there keeps working). ``BypassGlobalTLS`` is required:
 the official image starts its primary listener with TLS on 443, and only a rule
 that bypasses it is served by the plain :80 listener instead of being redirected
-to HTTPS.
+to HTTPS. The TLS listener on 443 serves the same rule itself, so HTTPS works
+once docker-compose.yml publishes the port.
 
 Settings come from the environment of the container (docker-compose.yml passes
 STUDIO_UPSTREAM, TRANSLATIONS_UPSTREAM and SKINS_UPSTREAM from .env).
@@ -37,6 +38,11 @@ HOST_FILE = "web-tools.local.config"
 HOSTNAME = "web-tools.local"
 STATIC_UPSTREAM = "127.0.0.1:5487"  # Zoraxy's built-in static server (www/html)
 HTTP_LISTENER = ":80"
+# The primary listener of the image is TLS on :443 and serves this rule as
+# well (host routing matches on the Host header only), so :443 must NOT be
+# listed here: ListeningPorts starts extra plain-HTTP listeners, which would
+# race the TLS listener for the port. Publishing 443 in docker-compose.yml is
+# all that is needed for HTTPS.
 
 # public path -> (environment variable, default upstream)
 ROUTES = (

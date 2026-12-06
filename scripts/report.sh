@@ -25,7 +25,7 @@ tools_diagnostics() {
         compose_tools logs --tail=30 2>&1 || true
     fi
     echo
-    echo "What to check: a free ZORAXY_HTTP_PORT in $TOOLS_ENV_FILE, the permissions"
+    echo "What to check: a free ZORAXY_HTTP_PORT / ZORAXY_HTTPS_PORT in $TOOLS_ENV_FILE, the permissions"
     echo "of the mounted directories, and 'docker compose config' in $WEB_TOOLS_DIR."
     echo "Then run: sudo $0 install"
 }
