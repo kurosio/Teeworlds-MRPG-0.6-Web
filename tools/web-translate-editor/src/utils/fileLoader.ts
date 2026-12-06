@@ -120,8 +120,9 @@ export async function loadFromServerApi(): Promise<LoadResult> {
 
 
 /**
- * Load only language list and file versions from the backend.
- * Used for cheap polling so large localization files are not fetched every few seconds.
+ * Load only the language list and the file versions. The full payload below
+ * carries the same list, so this is one extra small request used only to show
+ * the real loading state before the large payload arrives.
  */
 export async function loadServerManifest(): Promise<LoadResult> {
   const result: LoadResult = { languages: [], files: {}, errors: [] };

@@ -639,10 +639,7 @@ if ($rpcMethod !== 'tools/call' || (string)($rpcParams['name'] ?? '') !== 'previ
     editor_release_session_lock();
 }
 $account = $IS_ADMIN ? null : editor_guest_user();
-$guestCfg = guest_cfg();
-$effectiveLimits = $IS_ADMIN
-    ? ['max_pending' => $guestCfg['max_pending'], 'cooldown' => $guestCfg['cooldown'], 'max_operations' => 500, 'custom' => false]
-    : guest_effective_limits($account);
+$effectiveLimits = ai_effective_limits($IS_ADMIN, $account);
 
 try {
     // ── MCP resources/list, resources/templates/list & resources/read ───────
@@ -689,14 +686,7 @@ try {
         ai_require_scope('read');
         $uri = trim((string)($rpcParams['uri'] ?? ''));
         if ($uri === 'mrpg://manifest') {
-            $man = ai_build_manifest($ROLE, $account, [
-                'nickname' => ['min' => CR_NICK_MIN, 'max' => CR_NICK_MAX],
-                'message' => ['min' => CR_MESSAGE_MIN, 'max' => CR_MESSAGE_MAX],
-                'max_operations' => $effectiveLimits['max_operations'],
-                'max_pending' => $effectiveLimits['max_pending'],
-                'cooldown' => $effectiveLimits['cooldown'],
-                'max_scenario_bytes' => SCENARIO_MAX_BYTES,
-            ], null, true);
+            $man = ai_build_manifest($ROLE, $account, ai_manifest_limits($effectiveLimits), null, true);
             mcp_respond_rpc($rpcId, [
                 'contents' => [['uri' => $uri, 'mimeType' => 'application/json', 'text' => (string)json_encode($man, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]],
             ]);

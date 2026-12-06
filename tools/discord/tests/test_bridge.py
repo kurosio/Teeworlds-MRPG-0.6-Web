@@ -307,6 +307,62 @@ class TokenAndIdleTests(unittest.TestCase):
         idle.assert_not_called()
         self.assertIn("no game servers", errors.getvalue())
 
+    def test_unreadable_config_is_reported_as_such(self):
+        """A root-owned 0600 bridge.cfg in the container must not read as "no token"."""
+        import main
+        self.write(BASE_CONFIG)  # a token IS set, the file is just unreadable
+        os.chmod(self.path, 0o000)
+        self.addCleanup(os.chmod, self.path, 0o600)
+        if os.access(self.path, os.R_OK):
+            self.skipTest("permissions are not enforced for this user (root)")
+
+        errors = io.StringIO()
+        with mock.patch.object(main.signal, "signal"):
+            with mock.patch.object(main.threading, "Event") as event:
+                event.return_value.wait.side_effect = KeyboardInterrupt
+                with contextlib.redirect_stderr(errors):
+                    self.assertEqual(main.run([self.path, "--idle-if-unconfigured"]), 0)
+        message = errors.getvalue()
+        self.assertIn("cannot read", message)
+        self.assertIn(self.path, message)
+        self.assertIn("chmod 644", message)
+
+    def test_unreadable_config_with_env_token_stays_idle(self):
+        """A token in $DISCORD_BOT_TOKEN used to start the bridge into an unreadable file."""
+        import main
+        self.write(BASE_CONFIG)
+        os.chmod(self.path, 0o000)
+        self.addCleanup(os.chmod, self.path, 0o600)
+        if os.access(self.path, os.R_OK):
+            self.skipTest("permissions are not enforced for this user (root)")
+
+        errors = io.StringIO()
+        with mock.patch.dict(main.os.environ, {"DISCORD_BOT_TOKEN": "from-env"}, clear=False):
+            with mock.patch.object(main.signal, "signal"):
+                with mock.patch.object(main.threading, "Event") as event:
+                    event.return_value.wait.side_effect = KeyboardInterrupt
+                    with contextlib.redirect_stderr(errors):
+                        self.assertEqual(main.run([self.path, "--idle-if-unconfigured"]), 0)
+        self.assertIn("cannot read", errors.getvalue())
+
+    def test_readable_config_without_token_keeps_the_plain_message(self):
+        import main
+        self.write(BASE_CONFIG.replace("token = test-token", "token = YOUR_DISCORD_BOT_TOKEN"))
+        errors = io.StringIO()
+        with mock.patch.object(main.signal, "signal"):
+            with mock.patch.object(main.threading, "Event") as event:
+                event.return_value.wait.side_effect = KeyboardInterrupt
+                with contextlib.redirect_stderr(errors):
+                    self.assertEqual(main.run([self.path, "--idle-if-unconfigured"]), 0)
+        self.assertIn("token is not set", errors.getvalue())
+        self.assertNotIn("cannot read", errors.getvalue())
+
+    def test_config_file_problem(self):
+        self.write("[discord]\ntoken = real\n")
+        self.assertIsNone(cfg.config_file_problem(self.path, env={}))
+        # a missing file is reported by the parser, not as a readability problem
+        self.assertIsNone(cfg.config_file_problem("/nonexistent/x.cfg", env={}))
+
     def test_idle_waits_and_explains(self):
         import main
         errors = io.StringIO()

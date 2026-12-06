@@ -20,7 +20,7 @@ function AutoLoader() {
         beginFileLoading(manifest);
       }
     }).catch(() => {
-      // Manifest is only used to show real loading state before the full payload arrives.
+      // The manifest only paints the loading state before the full payload arrives.
     });
 
     loadFromServerApi().then(result => {

@@ -414,35 +414,6 @@ function validate_operation(array $op, array $whitelist): ?string
     return null; // valid
 }
 
-function encode_json_cols_sync(array $data, array $jsonCols): array
-{
-    return encode_json_cols($data, $jsonCols);
-}
-
-/** Текущая строка цели сравнения (только чтение, prepared statement). */
-function sync_fetch_row(mysqli $mysqli, array $R, int $id): ?array
-{
-    $colSql = '`' . $R['pk'] . '`, ' . implode(', ', array_map(fn($c) => '`' . $c . '`', $R['columns']));
-    $stmt = $mysqli->prepare("SELECT {$colSql} FROM `{$R['table']}` WHERE `{$R['pk']}` = ? LIMIT 1");
-    if ($stmt === false) return null;
-    $stmt->bind_param('i', $id);
-    $stmt->execute();
-    $res = $stmt->get_result();
-    $row = $res ? $res->fetch_assoc() : null;
-    $stmt->close();
-    return $row ?: null;
-}
-
-function bind_type_for_value_sync(mixed $value): string
-{
-    return bind_type_for_value($value);
-}
-
-function normalize_bind_value_sync(mixed $value, string $type): mixed
-{
-    return normalize_bind_value($value, $type);
-}
-
 function apply_operations(mysqli $mysqli, array $operations, array $whitelist): array
 {
     $results = [];
@@ -467,7 +438,7 @@ function apply_operations(mysqli $mysqli, array $operations, array $whitelist): 
                     $data = $op['data'] ?? [];
                     // Sanitize: only whitelisted columns
                     $data = array_intersect_key($data, array_flip($cols));
-                    $data = encode_json_cols_sync($data, $jsonCols);
+                    $data = encode_json_cols($data, $jsonCols);
 
                     if (empty($data)) {
                         throw new RuntimeException("Пустые данные для создания");
@@ -486,9 +457,9 @@ function apply_operations(mysqli $mysqli, array $operations, array $whitelist): 
                     $vals = [];
                     foreach ($keys as $k) {
                         $v = $data[$k];
-                        $t = bind_type_for_value_sync($v);
+                        $t = bind_type_for_value($v);
                         $types .= $t;
-                        $vals[] = normalize_bind_value_sync($v, $t);
+                        $vals[] = normalize_bind_value($v, $t);
                     }
                     $stmt->bind_param($types, ...$vals);
                     if (!$stmt->execute()) {
@@ -510,7 +481,7 @@ function apply_operations(mysqli $mysqli, array $operations, array $whitelist): 
                     $id = (int)$op['id'];
                     $data = $op['data'] ?? [];
                     $data = array_intersect_key($data, array_flip($cols));
-                    $data = encode_json_cols_sync($data, $jsonCols);
+                    $data = encode_json_cols($data, $jsonCols);
 
                     if (empty($data)) {
                         throw new RuntimeException("Пустые данные для обновления");
@@ -519,7 +490,9 @@ function apply_operations(mysqli $mysqli, array $operations, array $whitelist): 
                     // Форма записывает в историю весь набор полей, где NULL уже
                     // заменён на '' или 0. Пишем только реально отличающиеся
                     // колонки, иначе NULL в целевой базе станет пустой строкой.
-                    $current = sync_fetch_row($mysqli, $R, $id);
+                    // Тот же prepared-чтение, что и везде; сломанный запрос теперь
+                    // падает с ошибкой, а не выглядит как «строки нет».
+                    $current = crud_fetch_row($mysqli, $R, $id);
                     if ($table === 'tw_nodes_collecting') validate_collecting_node(array_replace($current ?? [], $data));
                     if ($table === 'tw_quests_board_list') validate_quest_board_link($mysqli, array_replace($current ?? [], $data), $id);
                     if ($current) {
@@ -546,9 +519,9 @@ function apply_operations(mysqli $mysqli, array $operations, array $whitelist): 
                     $vals = [];
                     foreach ($keys as $k) {
                         $v = $data[$k];
-                        $t = bind_type_for_value_sync($v);
+                        $t = bind_type_for_value($v);
                         $types .= $t;
-                        $vals[] = normalize_bind_value_sync($v, $t);
+                        $vals[] = normalize_bind_value($v, $t);
                     }
                     $types .= 'i';
                     $vals[] = $id;

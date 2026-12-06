@@ -149,22 +149,13 @@ function ai_fail(string $code, string $message, int $status = 400, ?string $fiel
 
 function ai_read_body(): array
 {
-    $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
-    if ($len > CR_MAX_BODY_BYTES) {
-        ai_fail('payload_too_large', 'Слишком большой запрос (максимум 2 МБ).', 413);
-    }
-    $raw = editor_request_raw_body(CR_MAX_BODY_BYTES + 1);
-    if ($raw === '') {
-        return [];
-    }
-    if (strlen($raw) > CR_MAX_BODY_BYTES) {
-        ai_fail('payload_too_large', 'Слишком большой запрос (максимум 2 МБ).', 413);
-    }
-    $data = json_decode($raw, true, 128);
-    if (!is_array($data)) {
-        ai_fail('invalid_json', 'Некорректный JSON в теле запроса.', 400);
-    }
-    return $data;
+    // The AI API keeps its own error format (code + field) for the raw reader.
+    return editor_read_json_body(
+        CR_MAX_BODY_BYTES,
+        'payload_too_large',
+        128,
+        static fn(string $code, string $message, int $status): never => ai_fail($code, $message, $status)
+    );
 }
 
 /** Простой фильтр в URL: JSON в `?filter={...}` или пара `?filter_key=...&filter_value=...`. */
@@ -192,11 +183,6 @@ function ai_parse_query_filter(): array
     return [];
 }
 
-function ai_validation_http_status(array $errors): int
-{
-    return ai_http_status_for_validation_errors($errors);
-}
-
 try {
     if ($action === '') {
         ai_fail('missing_action', 'Укажите параметр ?action=...', 400, 'action');
@@ -207,24 +193,14 @@ try {
     }
 
     $account = $IS_ADMIN ? null : editor_guest_user();
-    $guestCfg = guest_cfg();
-    $effectiveLimits = $IS_ADMIN
-        ? ['max_pending' => $guestCfg['max_pending'], 'cooldown' => $guestCfg['cooldown'], 'max_operations' => 500, 'custom' => false]
-        : guest_effective_limits($account);
+    $effectiveLimits = ai_effective_limits($IS_ADMIN, $account);
 
     // ── GET manifest ────────────────────────────────────────────────────────
     if ($action === 'manifest') {
         $includeSchemas = ((string)($_GET['include_schemas'] ?? '1')) !== '0';
         respond([
             'ok' => true,
-            'manifest' => ai_build_manifest($ROLE, $account, [
-                'nickname' => ['min' => CR_NICK_MIN, 'max' => CR_NICK_MAX],
-                'message' => ['min' => CR_MESSAGE_MIN, 'max' => CR_MESSAGE_MAX],
-                'max_operations' => $effectiveLimits['max_operations'],
-                'max_pending' => $effectiveLimits['max_pending'],
-                'cooldown' => $effectiveLimits['cooldown'],
-                'max_scenario_bytes' => SCENARIO_MAX_BYTES,
-            ], null, $includeSchemas),
+            'manifest' => ai_build_manifest($ROLE, $account, ai_manifest_limits($effectiveLimits), null, $includeSchemas),
         ]);
     }
 
@@ -234,8 +210,7 @@ try {
         $allowed = ai_allowed_resources($ROLE, null, $includeExamples);
         $target = trim((string)($_GET['resource'] ?? ''));
         if ($target !== '') {
-            $known = isset(editor_resources()[$target]) || isset(ai_schema_lookups()[$target]) || in_array($target, ['scenarios', 'maps'], true);
-            if (!$known) {
+            if (!isset(editor_resources()[$target]) && !isset(ai_schema_lookups()[$target]) && !in_array($target, ['scenarios', 'maps'], true)) {
                 ai_fail('unknown_resource', "Неизвестный ресурс «{$target}».", 404, 'resource');
             }
             if (!isset($allowed[$target])) {
@@ -284,16 +259,7 @@ try {
     // ── GET list ────────────────────────────────────────────────────────────
     if ($action === 'list') {
         $resource = trim((string)($_GET['resource'] ?? ''));
-        if ($resource === '') {
-            ai_fail('missing_required_field', 'Укажите параметр resource.', 400, 'resource');
-        }
-        $known = isset(editor_resources()[$resource]) || isset(ai_schema_lookups()[$resource]) || in_array($resource, ['scenarios', 'maps'], true);
-        if (!$known) {
-            ai_fail('unknown_resource', "Неизвестный ресурс «{$resource}».", 404, 'resource');
-        }
-        if (!ai_can_read_resource($resource, $ROLE)) {
-            ai_fail('resource_forbidden', "Доступ к ресурсу «{$resource}» запрещён вашей учётной записи.", 403, 'resource');
-        }
+        ai_require_readable_resource($resource, $ROLE, ['scenarios', 'maps']);
 
         $search = trim((string)($_GET['search'] ?? ($_GET['q'] ?? '')));
         $limit = clamp_int($_GET['limit'] ?? null, 1, 500, 50);
@@ -395,17 +361,7 @@ try {
             if (!ai_can_read_resource('maps', $ROLE)) {
                 ai_fail('resource_forbidden', 'Доступ к картам не выдан вашей учётной записи.', 403, 'resource');
             }
-            $worldParam = $_GET['world'] ?? ($_GET['world_id'] ?? ($_GET['id'] ?? null));
-            $pathParam = isset($_GET['path']) ? trim((string)$_GET['path']) : null;
-            $worldId = null;
-            if ($worldParam !== null && (string)$worldParam !== '') {
-                $worldId = crud_record_id((string)$worldParam, 'worlds');
-                if ($worldId === null) {
-                    ai_fail('invalid_id', 'Некорректный ID мира (ожидается целое >= 0).', 400, 'id');
-                }
-            } elseif ($pathParam === null || $pathParam === '') {
-                ai_fail('missing_required_field', 'Укажите world / world_id / id или относительный path карты.', 400, 'id');
-            }
+            [$worldId, $pathParam] = ai_map_target_from_query(['world', 'world_id', 'id']);
             $mapOpts = [
                 'include_entities' => ((string)($_GET['include_entities'] ?? '0')) === '1',
                 'include_minimap' => ((string)($_GET['include_minimap'] ?? '1')) !== '0',
@@ -457,17 +413,7 @@ try {
         if (!ai_can_read_resource('maps', $ROLE)) {
             ai_fail('resource_forbidden', 'Доступ к картам не выдан вашей учётной записи.', 403, 'resource');
         }
-        $worldParam = $_GET['world'] ?? ($_GET['world_id'] ?? ($_GET['id'] ?? null));
-        $pathParam = isset($_GET['path']) ? trim((string)$_GET['path']) : null;
-        $worldId = null;
-        if ($worldParam !== null && (string)$worldParam !== '') {
-            $worldId = crud_record_id((string)$worldParam, 'worlds');
-            if ($worldId === null) {
-                ai_fail('invalid_id', 'Некорректный ID мира (ожидается целое >= 0).', 400, 'id');
-            }
-        } elseif ($pathParam === null || $pathParam === '') {
-            ai_fail('missing_required_field', 'Укажите world / world_id / id или относительный path карты.', 400, 'id');
-        }
+        [$worldId, $pathParam] = ai_map_target_from_query(['world', 'world_id', 'id']);
 
         $renderOpts = [
             'mode' => trim((string)($_GET['mode'] ?? 'hybrid')),
@@ -528,16 +474,7 @@ try {
     // ── GET similar (поиск похожих существующих записей, анти-дубли) ─────────
     if ($action === 'similar') {
         $resource = trim((string)($_GET['resource'] ?? ''));
-        if ($resource === '') {
-            ai_fail('missing_required_field', 'Укажите параметр resource.', 400, 'resource');
-        }
-        $known = isset(editor_resources()[$resource]) || isset(ai_schema_lookups()[$resource]);
-        if (!$known) {
-            ai_fail('unknown_resource', "Неизвестный ресурс «{$resource}».", 404, 'resource');
-        }
-        if (!ai_can_read_resource($resource, $ROLE)) {
-            ai_fail('resource_forbidden', "Доступ к ресурсу «{$resource}» запрещён вашей учётной записи.", 403, 'resource');
-        }
+        ai_require_readable_resource($resource, $ROLE, []);
         $query = trim((string)($_GET['name'] ?? ($_GET['q'] ?? ($_GET['search'] ?? ''))));
         if ($query === '') {
             ai_fail('missing_required_field', 'Укажите название для сравнения (параметр name или q).', 400, 'name');
@@ -566,16 +503,7 @@ try {
     // ── GET get ─────────────────────────────────────────────────────────────
     if ($action === 'get') {
         $resource = trim((string)($_GET['resource'] ?? ''));
-        if ($resource === '') {
-            ai_fail('missing_required_field', 'Укажите параметр resource.', 400, 'resource');
-        }
-        $known = isset(editor_resources()[$resource]) || isset(ai_schema_lookups()[$resource]) || in_array($resource, ['scenarios', 'maps'], true);
-        if (!$known) {
-            ai_fail('unknown_resource', "Неизвестный ресурс «{$resource}».", 404, 'resource');
-        }
-        if (!ai_can_read_resource($resource, $ROLE)) {
-            ai_fail('resource_forbidden', "Доступ к ресурсу «{$resource}» запрещён вашей учётной записи.", 403, 'resource');
-        }
+        ai_require_readable_resource($resource, $ROLE, ['scenarios', 'maps']);
 
         $includeRefs = ((string)($_GET['include_references'] ?? '0')) === '1';
 
@@ -617,17 +545,7 @@ try {
         $db = db_connect();
         try {
             if ($resource === 'maps') {
-                $worldParam = $_GET['world'] ?? ($_GET['id'] ?? null);
-                $pathParam = isset($_GET['path']) ? trim((string)$_GET['path']) : null;
-                $worldId = null;
-                if ($worldParam !== null && (string)$worldParam !== '') {
-                    $worldId = crud_record_id((string)$worldParam, 'worlds');
-                    if ($worldId === null) {
-                        ai_fail('invalid_id', 'Некорректный ID мира (ожидается целое >= 0).', 400, 'id');
-                    }
-                } elseif ($pathParam === null || $pathParam === '') {
-                    ai_fail('missing_required_field', 'Укажите world / id или относительный path карты.', 400, 'id');
-                }
+                [$worldId, $pathParam] = ai_map_target_from_query(['world', 'id']);
                 $loaded = ai_map_load_bytes($db, $worldId, $pathParam);
                 if (empty($loaded['available']) || !is_string($loaded['bytes'])) {
                     respond([
@@ -745,13 +663,7 @@ try {
         $resource = trim((string)($_GET['resource'] ?? ''));
         $rawId = trim((string)($_GET['id'] ?? ($_GET['file'] ?? '')));
         if ($resource !== '' && $rawId !== '') {
-            $known = isset(editor_resources()[$resource]) || isset(ai_schema_lookups()[$resource]) || $resource === 'scenarios';
-            if (!$known) {
-                ai_fail('unknown_resource', "Неизвестный ресурс «{$resource}».", 404, 'resource');
-            }
-            if (!ai_can_read_resource($resource, $ROLE)) {
-                ai_fail('resource_forbidden', "Доступ к ресурсу «{$resource}» запрещён.", 403, 'resource');
-            }
+            ai_require_readable_resource($resource, $ROLE, ['scenarios'], 'Доступ к ресурсу «%s» запрещён.');
             $idArg = $resource === 'scenarios' ? $rawId : crud_record_id($rawId, $resource);
             if ($idArg === null) {
                 ai_fail('invalid_id', 'Некорректный ID записи.', 400, 'id');
@@ -944,7 +856,7 @@ try {
             $val = ai_validate_operations($db, $rawOps, $ROLE, null, null, $maxOps);
             if (!$val['valid']) {
                 $first = $val['errors'][0];
-                $status = ai_validation_http_status($val['errors']);
+                $status = ai_http_status_for_validation_errors($val['errors']);
                 ai_fail(
                     (string)($first['code'] ?? 'validation_failed'),
                     (string)($first['message'] ?? 'Проверка операций завершилась с ошибками.'),
@@ -1053,7 +965,7 @@ try {
             $val = ai_validate_operations($db, $rawOps, $ROLE, null, null, $maxOps);
             if (!$val['valid']) {
                 $first = $val['errors'][0];
-                $status = ai_validation_http_status($val['errors']);
+                $status = ai_http_status_for_validation_errors($val['errors']);
                 ai_fail(
                     (string)($first['code'] ?? 'validation_failed'),
                     (string)($first['message'] ?? 'Проверка операций завершилась с ошибками.'),

@@ -27,21 +27,8 @@ function map_edit_guard(): void
     if ($contentType !== 'application/octet-stream') {
         map_edit_fail('content_type', 'Ожидается двоичный файл карты.', 415);
     }
-    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
-    if ($origin === '' || strtolower($origin) === 'null') {
-        map_edit_fail('origin', 'Заголовок Origin обязателен.', 403);
-    }
-    $parts = parse_url($origin);
-    $scheme = strtolower((string)($parts['scheme'] ?? ''));
-    $originHost = strtolower((string)($parts['host'] ?? ''));
-    $originPort = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
-    $requestHost = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
-    $requestParts = parse_url('//' . $requestHost);
-    $requestName = strtolower((string)($requestParts['host'] ?? ''));
-    $requestPort = isset($requestParts['port']) ? (int)$requestParts['port'] : $originPort;
-    if (!in_array($scheme, ['http', 'https'], true) || $originHost === ''
-        || $originHost !== $requestName || $originPort !== $requestPort) {
-        map_edit_fail('origin', 'Запрос с постороннего сайта отклонён.', 403);
+    if (!editor_origin_matches_host()) {
+        map_edit_fail('origin', 'Запрос с постороннего сайта или без заголовка Origin отклонён.', 403);
     }
     editor_csrf_verify();
 }
@@ -56,7 +43,11 @@ function map_edit_resolve(string $root, string $relative): ?string
     return ddnet_map_resolve($root, $relative);
 }
 
-/** Switch layer is CSwitchTileExtra per cell: number, type, flags, delay. */
+/**
+ * Switch layer is CSwitchTileExtra per cell: number, type, flags, delay. The
+ * wrapper keeps the named entry point that the endpoint's contract and its
+ * tests refer to.
+ */
 function map_edit_expand_switch(string $plain, int $count): string
 {
     return ddnet_expand_switch($plain, $count);

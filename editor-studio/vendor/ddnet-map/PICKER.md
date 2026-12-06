@@ -275,4 +275,5 @@ locations with numbered labels. `highlightTiles=199,200,201` without
 data is read separately from gameplay tiles (including old tilemap v2 layouts).
 `preview=1` disables coordinate placement/apply; pan, zoom, layers and measuring
 remain available. Without `highlightLayer=switch`, existing gameplay highlights
-are unchanged. See [collecting nodes](../../../../docs/collecting-nodes.md).
+are unchanged. Collecting nodes themselves are described in
+[STRUCTURE.md](../../STRUCTURE.md#collecting-nodes).

@@ -77,6 +77,26 @@ The management port is never bound to `0.0.0.0`. The Docker socket is not
 mounted: route management does not need it, and mounting it would give Zoraxy
 root-equivalent control of the host.
 
+### The login of the management UI
+
+Zoraxy ships **no default account**. The first visit shows *Account Setup*: enter
+the username and password you want and press **Confirm**. Nothing in this stack
+creates or prints a Zoraxy credential — not `.env`, not the container log, not
+`provision.py`.
+
+Once an account exists the page is *Login* and the credentials are the ones
+chosen at setup. There is no "forgot password" in the UI; the account table can
+be dropped with the binary's own flag, which keeps every route and certificate:
+
+```bash
+sudo ./tools.sh zoraxy-admin         # 0 accounts = the setup page will appear
+sudo ./tools.sh zoraxy-admin-reset   # stop zoraxy, run -reset_ac, start it again
+```
+
+The state lives in the database next to `conf/` (started with `docker compose`,
+that is `zoraxy/config/sys.db`). Removing `config/` also removes every account,
+but it takes certificates and user rules with it.
+
 ## Persistent state
 
 `config/` and `plugin/` are runtime data (accounts, the Zoraxy database, logs,

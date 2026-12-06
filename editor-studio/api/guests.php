@@ -32,19 +32,7 @@ const GUEST_NAME_MAX = 48;
 
 function guests_read_body(): array
 {
-    $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
-    if ($len > 65536) {
-        respond(['ok' => false, 'error' => 'Слишком большой запрос.'], 413);
-    }
-    $raw = editor_request_raw_body(65537);
-    if ($raw === '') {
-        return [];
-    }
-    $data = json_decode($raw, true, 16);
-    if (!is_array($data)) {
-        respond(['ok' => false, 'error' => 'Некорректный JSON'], 400);
-    }
-    return $data;
+    return editor_read_json_body(65536, 'payload_too_large', 16);
 }
 
 function guests_clean_name(mixed $raw): string

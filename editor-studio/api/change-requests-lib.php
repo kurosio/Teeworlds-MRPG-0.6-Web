@@ -150,12 +150,6 @@ function cr_assert_id(string $id): string
     return $id;
 }
 
-/** Все изменения запросов сериализуются транзакцией SQLite. */
-function cr_with_lock(callable $fn): mixed
-{
-    return store_tx($fn);
-}
-
 function cr_load(string $id): ?array
 {
     cr_assert_id($id);
@@ -238,11 +232,6 @@ function cr_delete(string $id): void
 }
 
 /** Экранирование пользовательского текста для LIKE … ESCAPE '\'. */
-function cr_like_escape(string $value): string
-{
-    return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
-}
-
 /**
  * Постраничная выборка запросов из SQLite (индексы по статусу и гостю),
  * вместо загрузки всех документов в память.
@@ -270,7 +259,7 @@ function cr_query_list(array $filters, int $limit, int $offset): array
     }
     $q = trim((string)($filters['q'] ?? ''));
     if ($q !== '') {
-        $like = '%' . cr_like_escape($q) . '%';
+        $like = '%' . store_like_escape($q) . '%';
         $where[] = "(id LIKE ? ESCAPE '\\' OR nickname LIKE ? ESCAPE '\\' OR guest_login LIKE ? ESCAPE '\\'"
             . " OR message LIKE ? ESCAPE '\\' OR payload LIKE ? ESCAPE '\\')";
         array_push($params, $like, $like, $like, $like, $like);
@@ -283,7 +272,7 @@ function cr_query_list(array $filters, int $limit, int $offset): array
             throw new CrInputError('Неизвестный раздел: ' . $resource);
         }
         $where[] = "payload LIKE ? ESCAPE '\\'";
-        $params[] = '%"resource":"' . cr_like_escape($resource) . '"%';
+        $params[] = '%"resource":"' . store_like_escape($resource) . '"%';
     }
 
     $sqlWhere = $where ? (' WHERE ' . implode(' AND ', $where)) : '';
@@ -296,14 +285,7 @@ function cr_query_list(array $filters, int $limit, int $offset): array
     $stmt->execute($params);
     $total = (int)$stmt->fetchColumn();
 
-    $stmt = $pdo->prepare('SELECT payload FROM change_requests' . $sqlWhere . $order . ' LIMIT ? OFFSET ?');
-    $i = 1;
-    foreach ($params as $param) {
-        $stmt->bindValue($i++, $param);
-    }
-    $stmt->bindValue($i++, max(1, $limit), PDO::PARAM_INT);
-    $stmt->bindValue($i, max(0, $offset), PDO::PARAM_INT);
-    $stmt->execute();
+    $stmt = store_pdo_paged($pdo, 'SELECT payload FROM change_requests' . $sqlWhere . $order . ' LIMIT ? OFFSET ?', $params, $limit, $offset);
 
     $rows = [];
     foreach ($stmt->fetchAll() as $row) {
@@ -879,26 +861,15 @@ function cr_order_ops(array $ops): array
 // ── Analysis ─────────────────────────────────────────────────────────────────
 
 /**
- * Сравнение значений вынесено в db-resources.php (нужно и прямому сохранению
- * через db-crud.php): NULL, '' и 0 означают одно и то же «нет значения».
- * Здесь только тонкие обёртки, чтобы не расходились правила анализа запросов.
+ * Value prepared for display (JSON columns pretty printed). Comparison and
+ * decoding live in db-resources.php, which the direct save path uses as well:
+ * NULL, '' and 0 mean the same "no value" for both.
  */
-function cr_decode_json_value(mixed $v): mixed
-{
-    return editor_decode_json_value($v);
-}
-
-function cr_values_equal(mixed $a, mixed $b, bool $isJson): bool
-{
-    return editor_values_equal($a, $b, $isJson);
-}
-
-/** Value prepared for display (JSON columns pretty printed). */
 function cr_display_value(mixed $v, bool $isJson): mixed
 {
     if ($v === null) return null;
     if ($isJson) {
-        $d = cr_decode_json_value($v);
+        $d = editor_decode_json_value($v);
         if (is_array($d)) return json_encode($d, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
     }
     return is_scalar($v) ? (string)$v : json_encode($v, JSON_UNESCAPED_UNICODE);
@@ -1216,7 +1187,7 @@ function cr_analyze(mysqli $db, array $ops): array
             foreach ($op['data'] as $col => $val) {
                 $isJson = in_array($col, $jsonCols, true);
                 $before = $current[$col] ?? null;
-                if (cr_values_equal($before, $val, $isJson)) continue;
+                if (editor_values_equal($before, $val, $isJson)) continue;
                 $snap[$col] = $before;
                 $change = ['column' => $col, 'before' => cr_display_value($before, $isJson), 'after' => cr_display_value($val, $isJson), 'json' => $isJson];
                 if (isset($refs[$col])) {
@@ -1353,7 +1324,7 @@ function cr_detect_conflicts(mysqli $db, array $ops, bool $forUpdate = false): a
         $changed = [];
         foreach ($before as $col => $val) {
             if (!in_array($col, $R['columns'], true)) continue;
-            if (!cr_values_equal($current[$col] ?? null, $val, in_array($col, $jsonCols, true))) $changed[] = $col;
+            if (!editor_values_equal($current[$col] ?? null, $val, in_array($col, $jsonCols, true))) $changed[] = $col;
         }
         if ($changed) {
             $conflicts[] = [

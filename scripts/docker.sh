@@ -30,6 +30,22 @@ compose_tools() {
     ( cd "$WEB_TOOLS_DIR" && "${DOCKER_BIN:-docker}" compose "$@" )
 }
 
+# True when the container of a service exists (any state) / is running. One
+# place for the pipelines that the report, the doctor and the lifecycle
+# commands used to repeat.
+service_exists() {
+    [[ -n "$(compose_tools ps -q "$1" 2>/dev/null)" ]]
+}
+
+service_running() {
+    [[ -n "$(compose_tools ps -q --status running "$1" 2>/dev/null)" ]]
+}
+
+# True when at least one container of the stack exists.
+stack_exists() {
+    [[ -n "$(compose_tools ps -q 2>/dev/null)" ]]
+}
+
 validate_tools_compose() {
     if ! compose_tools config -q; then
         warn "'docker compose config' failed in $WEB_TOOLS_DIR: check $TOOLS_COMPOSE_FILE and $TOOLS_ENV_FILE."
@@ -151,23 +167,9 @@ ensure_docker() {
     return 1
 }
 
-bridge_token_is_set() {
-    local token=""
-    token="$(env_file_value DISCORD_BOT_TOKEN '')"
-    [[ -n "$token" ]] && return 0
-    [[ -f "$BRIDGE_CFG" ]] || return 1
-    token="$(sed -n '/^[[:space:]]*\[discord\]/,/^[[:space:]]*\[/p' "$BRIDGE_CFG" \
-             | sed -n 's/^[[:space:]]*token[[:space:]]*=[[:space:]]*//p' | tail -n 1)"
-    token="$(printf '%s' "$token" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-    case "$token" in
-        ""|"...."|YOUR_DISCORD_BOT_TOKEN) return 1 ;;
-    esac
-    return 0
-}
-
 check_tools_ports() {
     command -v ss >/dev/null 2>&1 || return 0
-    [[ -n "$(compose_tools ps -q 2>/dev/null)" ]] && return 0
+    stack_exists && return 0
 
     local key port holders
     for key in ZORAXY_HTTP_PORT ZORAXY_ADMIN_PORT; do
@@ -220,8 +222,24 @@ prepare_tools_stack() {
     if [[ ! -f "$BRIDGE_CFG" ]]; then
         [[ -f "$BRIDGE_CFG_EXAMPLE" ]] || die "Neither $BRIDGE_CFG nor $BRIDGE_CFG_EXAMPLE exists."
         cp "$BRIDGE_CFG_EXAMPLE" "$BRIDGE_CFG"
-        chmod 600 "$BRIDGE_CFG" 2>/dev/null || true
+        # The image runs as uid 10001 and mounts the file read-only: mode 600
+        # owned by root would make the bridge look unconfigured forever (it is
+        # git-ignored and holds the token, so 644 keeps the host unchanged).
+        chmod 644 "$BRIDGE_CFG" 2>/dev/null || true
         log "Created $BRIDGE_CFG from $BRIDGE_CFG_EXAMPLE"
+    fi
+    # A bridge.cfg of an earlier checkout may be 0600 (root-owned or not): the
+    # container runs as uid 10001 and can only read it with the "other" bit.
+    if [[ -f "$BRIDGE_CFG" ]]; then
+        local bridge_mode
+        bridge_mode="$(stat -c %a "$BRIDGE_CFG" 2>/dev/null || true)"
+        if [[ "$bridge_mode" =~ ^[0-7]+$ ]] && (( (8#$bridge_mode & 8#004) == 0 )); then
+            if chmod 644 "$BRIDGE_CFG" 2>/dev/null; then
+                log "bridge.cfg made readable for the bridge container (mode 644): $BRIDGE_CFG"
+            else
+                warn "Cannot make $BRIDGE_CFG readable by the bridge container: sudo chmod 644 '$BRIDGE_CFG'."
+            fi
+        fi
     fi
     if [[ $EUID -eq 0 && "$TOOLS_UID" != "0" ]]; then
         chown "$TOOLS_UID:$TOOLS_GID" "$TOOLS_ENV_FILE" "$BRIDGE_CFG" 2>/dev/null || true
@@ -311,51 +329,4 @@ compose_up_core() {
     else
         compose_tools up -d --wait --remove-orphans || return 1
     fi
-}
-
-tools_diagnostics() {
-    print_header "TOOLS SERVICE DIAGNOSTICS"
-    if [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
-        run_sudo systemctl status "$TOOLS_SERVICE_NAME" --no-pager -n 20 2>&1 || true
-        echo
-        echo "--- $TOOLS_LOG_FILE (last 30 lines) ---"
-        run_sudo tail -n 30 "$TOOLS_LOG_FILE" 2>/dev/null || true
-    fi
-    if docker_available; then
-        echo
-        echo "--- containers ---"
-        compose_tools ps -a 2>&1 || true
-        echo
-        echo "--- container logs (last 30 lines) ---"
-        compose_tools logs --tail=30 2>&1 || true
-    fi
-    echo
-    echo "What to check: a free ZORAXY_HTTP_PORT in $TOOLS_ENV_FILE, the permissions"
-    echo "of the mounted directories, and 'docker compose config' in $WEB_TOOLS_DIR."
-    echo "Then run: sudo $0 install"
-}
-
-tools_service_report() {
-    local password_line
-    echo
-    log "The tools stack is running through Zoraxy:"
-    show_tools_urls
-    if [[ "$(env_file_value BIND_ADDRESS 0.0.0.0)" == "127.0.0.1" ]]; then
-        log "The gateway is published on 127.0.0.1 only: set BIND_ADDRESS=0.0.0.0 in $TOOLS_ENV_FILE to reach it from another machine."
-    fi
-
-    # The studio prints the password when it creates the database.
-    password_line="$(compose_tools logs --no-log-prefix editor-studio 2>/dev/null \
-                     | grep -F 'Пароль администратора: ' | grep -vF 'без изменений' | tail -n 1 || true)"
-    if [[ -n "$password_line" ]]; then
-        log "Editor Studio — ${password_line#"${password_line%%[![:space:]]*}"}"
-    fi
-
-    if [[ -z "$(compose_tools ps -q --status running discord-bridge 2>/dev/null)" ]]; then
-        warn "The Discord bridge container is not running: 'sudo $0 logs discord-bridge'."
-    elif ! bridge_token_is_set; then
-        log "Discord bridge: idle until a bot token is set in $BRIDGE_CFG ([discord] token) or DISCORD_BOT_TOKEN in $TOOLS_ENV_FILE."
-    fi
-    log "Open the gateway in a browser and create the Zoraxy administrator on its first visit."
-    log "Check everything: sudo $0 doctor"
 }

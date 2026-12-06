@@ -43,6 +43,61 @@ function ai_effective_guest_pages(?array $override = null): array
     return $override !== null ? array_values($override) : editor_guest_pages();
 }
 
+/**
+ * Действующие лимиты гостя: у администратора — общие настройки, у гостя — с
+ * учётом его аккаунта. Одна функция на REST (api/ai.php) и MCP (api/mcp.php):
+ * оба собирали этот массив одинаково, но с разными размерами (600–700 строк).
+ */
+function ai_effective_limits(bool $isAdmin, ?array $account): array
+{
+    if ($isAdmin) {
+        $cfg = guest_cfg();
+        return [
+            'max_pending' => $cfg['max_pending'],
+            'cooldown' => $cfg['cooldown'],
+            'max_operations' => 500,
+            'custom' => false,
+        ];
+    }
+    return guest_effective_limits($account);
+}
+
+/** The limits block that api/ai.php and api/mcp.php pass to ai_build_manifest(). */
+function ai_manifest_limits(array $effectiveLimits): array
+{
+    return [
+        'nickname' => ['min' => CR_NICK_MIN, 'max' => CR_NICK_MAX],
+        'message' => ['min' => CR_MESSAGE_MIN, 'max' => CR_MESSAGE_MAX],
+        'max_operations' => $effectiveLimits['max_operations'],
+        'max_pending' => $effectiveLimits['max_pending'],
+        'cooldown' => $effectiveLimits['cooldown'],
+        'max_scenario_bytes' => SCENARIO_MAX_BYTES,
+    ];
+}
+
+/**
+ * Известен ли ресурс и можно ли его читать этой роли.
+ *
+ * Четыре обработчика api/ai.php проверяли это одинаково (и одинаково
+ * ошибались текстом), а набор «виртуальных» ресурсов у них отличался, поэтому
+ * он передаётся параметром. Отказ — сразу ответом, код и поле ошибки прежние.
+ *
+ * @param list<string> $virtual ресурсы без таблицы: scenarios, maps
+ */
+function ai_require_readable_resource(string $resource, string $role, array $virtual, string $message = 'Доступ к ресурсу «%s» запрещён вашей учётной записи.'): void
+{
+    if ($resource === '') {
+        ai_fail('missing_required_field', 'Укажите параметр resource.', 400, 'resource');
+    }
+    $known = isset(editor_resources()[$resource]) || isset(ai_schema_lookups()[$resource]) || in_array($resource, $virtual, true);
+    if (!$known) {
+        ai_fail('unknown_resource', "Неизвестный ресурс «{$resource}».", 404, 'resource');
+    }
+    if (!ai_can_read_resource($resource, $role)) {
+        ai_fail('resource_forbidden', sprintf($message, $resource), 403, 'resource');
+    }
+}
+
 function ai_can_read_resource(string $resource, string $role, ?array $guestPages = null): bool
 {
     if ($role === EDITOR_ROLE_ADMIN) {
@@ -1004,9 +1059,34 @@ function ai_map_find_dirs(): array
     return ddnet_map_existing_dirs(load_cfg(), 'EDITOR_MAPS_DIR', ['maps', 'data/maps'], 'maps_dir');
 }
 
-function ai_map_resolve_relative(string $dir, string $relative): ?string
+/**
+ * Мир и путь карты из GET-параметров. Три обработчика api/ai.php (analyze,
+ * screenshot, get) разбирали их одинаково и повторяли одинаковые ошибки, но с
+ * разным набором синонимов параметра мира — он и передаётся сюда.
+ *
+ * @param list<string> $idParams синонимы ID мира в порядке приоритета
+ * @return array{0: ?int, 1: ?string} [ID мира, относительный путь карты]
+ */
+function ai_map_target_from_query(array $idParams): array
 {
-    return ddnet_map_resolve($dir, $relative);
+    $worldParam = null;
+    foreach ($idParams as $name) {
+        if (isset($_GET[$name])) {
+            $worldParam = $_GET[$name];
+            break;
+        }
+    }
+    $pathParam = isset($_GET['path']) ? trim((string)$_GET['path']) : null;
+    $worldId = null;
+    if ($worldParam !== null && (string)$worldParam !== '') {
+        $worldId = crud_record_id((string)$worldParam, 'worlds');
+        if ($worldId === null) {
+            ai_fail('invalid_id', 'Некорректный ID мира (ожидается целое >= 0).', 400, 'id');
+        }
+    } elseif ($pathParam === null || $pathParam === '') {
+        ai_fail('missing_required_field', 'Укажите ' . implode(' / ', $idParams) . ' или относительный path карты.', 400, 'id');
+    }
+    return [$worldId, $pathParam];
 }
 
 function ai_map_load_bytes(?mysqli $db, ?int $worldId, ?string $rawPath): array
@@ -1040,7 +1120,7 @@ function ai_map_load_bytes(?mysqli $db, ?int $worldId, ?string $rawPath): array
     }
     foreach (ai_map_find_dirs() as $dir) {
         foreach ($candidates as $cand) {
-            $file = ai_map_resolve_relative($dir, $cand);
+            $file = ddnet_map_resolve($dir, $cand);
             if ($file !== null && filesize($file) <= AI_MAP_MAX_BYTES) {
                 $bytes = @file_get_contents($file);
                 if (is_string($bytes)) {
@@ -4046,7 +4126,7 @@ function ai_cr_revise(
     string $actorName,
     string $channelLabel = 'AI API'
 ): array {
-    return cr_with_lock(function () use (
+    return store_tx(function () use (
         $requestId,
         $expectedVersion,
         $kept,
@@ -4125,7 +4205,7 @@ function ai_cr_submit(
     string $userAgent,
     string $via
 ): array {
-    return cr_with_lock(function () use (
+    return store_tx(function () use (
         $keyHash,
         $account,
         $effectiveLimits,
@@ -4196,7 +4276,7 @@ function ai_cr_submit(
 /** Добавляет сообщение в переписку по Change Request и отмечает прочитанным отправителем. */
 function ai_cr_reply(array $req, string $msgRole, string $authorId, string $authorName, string $text): array
 {
-    return cr_with_lock(function () use ($req, $msgRole, $authorId, $authorName, $text): array {
+    return store_tx(function () use ($req, $msgRole, $authorId, $authorName, $text): array {
         $created = cr_msg_add((string)$req['id'], $msgRole, $authorId, $authorName, $text);
         cr_msg_mark_read((string)$req['id'], $msgRole);
         $fresh = cr_load((string)$req['id']) ?? $req;
@@ -4209,7 +4289,7 @@ function ai_cr_reply(array $req, string $msgRole, string $authorId, string $auth
 /** Отзывает ожидающий Change Request под SQLite-блокировкой. */
 function ai_cr_withdraw(string $reqId, bool $isAdmin): array
 {
-    return cr_with_lock(function () use ($reqId, $isAdmin): array {
+    return store_tx(function () use ($reqId, $isAdmin): array {
         $req = cr_load_visible($reqId, $isAdmin);
         if ($req['status'] !== 'pending') {
             throw new CrInputError('Можно отозвать только запрос на рассмотрении.', 409, ['code' => 'request_not_pending']);

@@ -4,6 +4,7 @@
 #   docker run --rm -p 8000:8000 teeworlds-tools/skins-api
 #
 # The stack of all utilities: web-tools/docker-compose.yml (see web-tools/DOCKER.md).
+# Pillow ships manylinux wheels: no compiler, no libjpeg/zlib headers needed.
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -21,8 +22,11 @@ COPY skins ./skins
 
 # /app/skins is the cache of the downloaded sheets (inside the container, not a
 # volume) and holds default.png, the sheet used for unknown skins. The process
-# runs as an unprivileged user without a passwd entry and needs /app writable.
-RUN chown -R 10001:10001 /app
+# runs as an unprivileged user without a passwd entry and needs /app writable:
+# make the two writable directories, not the read-only sources.
+RUN mkdir -p /app/skins \
+    && chown -R 10001:10001 /app/skins \
+    && chmod 755 /app
 
 USER 10001:10001
 

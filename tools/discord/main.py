@@ -18,8 +18,8 @@ import threading
 from typing import Optional
 
 # Project imports (discord is imported after the config is validated: a broken config fails fast)
-from config import (BridgeConfig, ConfigError, CONFIG_ENV_VAR, TOKEN_ENV_VAR, load_config, resolve_config_path,
-                    token_is_set)
+from config import (BridgeConfig, ConfigError, CONFIG_ENV_VAR, TOKEN_ENV_VAR, config_file_problem,
+                    load_config, resolve_config_path, token_is_set)
 
 logger = logging.getLogger("TeeworldsBridge")
 shutdown_task: Optional[asyncio.Task] = None
@@ -96,16 +96,21 @@ async def main(config: BridgeConfig) -> int:
     return exit_code
 
 
-def idle(config_path: str) -> int:
+def idle(config_path: str, reason: Optional[str] = None) -> int:
     """No bot token: the process waits instead of failing.
 
     The Docker image starts the bridge this way, so that the container of the
     stack stays up (and does not restart in a loop) until a token is set.
     SIGTERM/SIGINT stop it at once: as PID 1 of a container a process without
     handlers would ignore them and wait for the kill timeout of Docker.
+
+    ``reason`` replaces the default "no token" text when the file itself cannot
+    be read: an unreadable bridge.cfg does not mean that no token is set.
     """
-    print(f"The Discord token is not set in {config_path} ([discord] token) or ${TOKEN_ENV_VAR}: "
-          "the bridge is idle. Set it and restart the container.", file=sys.stderr, flush=True)
+    print(reason or
+          (f"The Discord token is not set in {config_path} ([discord] token) or ${TOKEN_ENV_VAR}: "
+           "the bridge is idle. Set it and restart the container."),
+          file=sys.stderr, flush=True)
 
     stop = threading.Event()
 
@@ -157,8 +162,16 @@ def parse_args(argv=None) -> argparse.Namespace:
 def run(argv=None) -> int:
     args = parse_args(argv)
 
-    if args.idle_if_unconfigured and not token_is_set(args.config):
-        return idle(resolve_config_path(args.config))
+    if args.idle_if_unconfigured:
+        # An unreadable file (a root-owned 0600 mount, the container uid) is not
+        # the same as "no token": it is also fatal with a token in the
+        # environment, because the servers live in the file. Report it and keep
+        # the container up instead of restarting into the same error.
+        problem = config_file_problem(args.config)
+        if problem:
+            return idle(resolve_config_path(args.config), problem)
+        if not token_is_set(args.config):
+            return idle(resolve_config_path(args.config))
 
     try:
         config = load_config(args.config)

@@ -187,14 +187,14 @@ echo $failed === 0 ? "crud helpers: ok\n" : "crud helpers: {$failed} failed\n";
 const { output: libOutput } = await run(`<?php
 require '${VFS_ROOT}/api/change-requests-lib.php';
 $checks = [
-    cr_values_equal(null, '', false),
-    cr_values_equal(null, 0, false),
-    !cr_values_equal(5, 0, false),
-    cr_values_equal('7', 7, false),
+    editor_values_equal(null, '', false),
+    editor_values_equal(null, 0, false),
+    !editor_values_equal(5, 0, false),
+    editor_values_equal('7', 7, false),
 ];
-echo in_array(false, $checks, true) ? "cr_values_equal: FAIL\\n" : "cr_values_equal: ok\\n";
+echo in_array(false, $checks, true) ? "editor_values_equal: FAIL\\n" : "editor_values_equal: ok\\n";
 `);
-if (!libOutput.includes('cr_values_equal: ok')) errors.push(libOutput.trim());
+if (!libOutput.includes('editor_values_equal: ok')) errors.push(libOutput.trim());
 process.stdout.write(libOutput);
 
 // ── Временные ID ингредиентов крафта заменяются ID из БД ────────────────────

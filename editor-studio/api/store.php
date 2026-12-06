@@ -44,6 +44,16 @@ function store_dir(): string
 }
 
 /** Единственное подключение на запрос (при смене EDITOR_STUDIO_SQLITE в тестах переоткрывается). */
+/**
+ * Экранирование значения для `LIKE ... ESCAPE '\'` (три копии одной замены
+ * жили в store.php и change-requests-lib.php). Живёт здесь, потому что
+ * store.php — базовый модуль: его подключает db-core.php, а не наоборот.
+ */
+function store_like_escape(string $value): string
+{
+    return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+}
+
 function store_db(): PDO
 {
     static $pdo = null;
@@ -796,7 +806,7 @@ function store_audit_list(array $filters, int $limit, int $offset): array
         $params[] = (string)$filters['actor_id'];
     }
     if (!empty($filters['q'])) {
-        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], (string)$filters['q']) . '%';
+        $like = '%' . store_like_escape((string)$filters['q']) . '%';
         $where[] = "(action LIKE ? ESCAPE '\\' OR actor_name LIKE ? ESCAPE '\\'"
             . " OR actor_id LIKE ? ESCAPE '\\' OR request_id LIKE ? ESCAPE '\\')";
         array_push($params, $like, $like, $like, $like);
@@ -808,14 +818,7 @@ function store_audit_list(array $filters, int $limit, int $offset): array
     $stmt->execute($params);
     $total = (int)$stmt->fetchColumn();
 
-    $stmt = $pdo->prepare('SELECT * FROM audit_log' . $sqlWhere . ' ORDER BY id DESC LIMIT ? OFFSET ?');
-    $i = 1;
-    foreach ($params as $param) {
-        $stmt->bindValue($i++, $param);
-    }
-    $stmt->bindValue($i++, max(1, $limit), PDO::PARAM_INT);
-    $stmt->bindValue($i, max(0, $offset), PDO::PARAM_INT);
-    $stmt->execute();
+    $stmt = store_pdo_paged($pdo, 'SELECT * FROM audit_log' . $sqlWhere . ' ORDER BY id DESC LIMIT ? OFFSET ?', $params, $limit, $offset);
 
     $rows = [];
     foreach ($stmt->fetchAll() as $row) {
@@ -920,6 +923,24 @@ function store_history_prune(): void
  *              actor_role?:string, request_id?:string, state?:string} $filters
  * @return array{rows:list<array>, total:int}
  */
+/**
+ * Выполняет запрос с ?-параметрами и добавляет LIMIT/OFFSET как INTEGER.
+ * PDO не умеет отдавать их строкой, поэтому три места (журнал, история,
+ * запросы) собирали один и тот же цикл bindValue — теперь он здесь.
+ */
+function store_pdo_paged(PDO $pdo, string $sql, array $params, int $limit, int $offset): PDOStatement
+{
+    $stmt = $pdo->prepare($sql);
+    $i = 1;
+    foreach ($params as $param) {
+        $stmt->bindValue($i++, $param);
+    }
+    $stmt->bindValue($i++, max(1, $limit), PDO::PARAM_INT);
+    $stmt->bindValue($i, max(0, $offset), PDO::PARAM_INT);
+    $stmt->execute();
+    return $stmt;
+}
+
 function store_history_list(array $filters, int $limit, int $offset): array
 {
     $where = [];
@@ -940,7 +961,7 @@ function store_history_list(array $filters, int $limit, int $offset): array
     }
     $q = trim((string)($filters['q'] ?? ''));
     if ($q !== '') {
-        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+        $like = '%' . store_like_escape($q) . '%';
         $where[] = "(label LIKE ? ESCAPE '\\' OR resource LIKE ? ESCAPE '\\'"
             . " OR actor_name LIKE ? ESCAPE '\\' OR actor_id LIKE ? ESCAPE '\\'"
             . " OR request_id LIKE ? ESCAPE '\\' OR table_name LIKE ? ESCAPE '\\'"
@@ -954,14 +975,7 @@ function store_history_list(array $filters, int $limit, int $offset): array
     $stmt->execute($params);
     $total = (int)$stmt->fetchColumn();
 
-    $stmt = $pdo->prepare('SELECT * FROM db_history' . $sqlWhere . ' ORDER BY id DESC LIMIT ? OFFSET ?');
-    $i = 1;
-    foreach ($params as $param) {
-        $stmt->bindValue($i++, $param);
-    }
-    $stmt->bindValue($i++, max(1, $limit), PDO::PARAM_INT);
-    $stmt->bindValue($i, max(0, $offset), PDO::PARAM_INT);
-    $stmt->execute();
+    $stmt = store_pdo_paged($pdo, 'SELECT * FROM db_history' . $sqlWhere . ' ORDER BY id DESC LIMIT ? OFFSET ?', $params, $limit, $offset);
 
     $rows = [];
     foreach ($stmt->fetchAll() as $row) {

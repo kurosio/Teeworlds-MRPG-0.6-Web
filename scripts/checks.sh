@@ -12,7 +12,7 @@ tools_doctor() {
     DOCTOR_FAILURES=0
     DOCTOR_WARNINGS=0
 
-    local version service state output log_dir studio_uid host_uid gateway
+    local version service state output log_dir studio_uid host_uid gateway bridge_log admins
 
     # ── Docker ──
     if ! docker_available; then
@@ -48,7 +48,16 @@ tools_doctor() {
         doctor_warn ".env not found: it is created from $TOOLS_ENV_EXAMPLE on the next start"
     fi
     if [[ -f "$BRIDGE_CFG" ]]; then
-        doctor_ok "Discord bridge config: $BRIDGE_CFG"
+        if bridge_cfg_unreadable; then
+            doctor_fail "Discord bridge config is not readable by uid 10001 (the container): chmod 644 '$BRIDGE_CFG'"
+        else
+            doctor_ok "Discord bridge config: $BRIDGE_CFG"
+        fi
+        if bridge_token_is_set; then
+            doctor_ok "Discord bot token: set"
+        else
+            doctor_warn "Discord bot token is not set: the bridge stays idle (tools/discord/bridge.cfg [discord] token, or DISCORD_BOT_TOKEN in .env)"
+        fi
     else
         doctor_warn "bridge.cfg not found: the Discord bridge stays idle (created on the next start)"
     fi
@@ -101,7 +110,7 @@ tools_doctor() {
 
     # ── containers ──
     for service in zoraxy skins-api editor-studio web-translate-editor discord-bridge; do
-        if [[ -n "$(compose_tools ps -q --status running "$service" 2>/dev/null)" ]]; then
+        if service_running "$service"; then
             state="$(compose_tools ps --format '{{.Status}}' "$service" 2>/dev/null | head -n 1 || true)"
             case "$state" in
                 *unhealthy*) doctor_fail "$service: $state" ;;
@@ -113,8 +122,38 @@ tools_doctor() {
         fi
     done
 
+    # ── the Discord bridge ──
+    # "running" is not enough: without a token the process idles by design, and
+    # an unreadable bridge.cfg looks exactly like a missing token from outside.
+    if service_running discord-bridge; then
+        bridge_log="$(compose_tools logs --no-log-prefix --tail=80 discord-bridge 2>/dev/null || true)"
+        if grep -Fq 'is idle' <<<"$bridge_log"; then
+            if bridge_cfg_unreadable; then
+                doctor_fail "discord-bridge: idle, cannot read $BRIDGE_CFG ('sudo chmod 644 $BRIDGE_CFG' and 'sudo $0 restart')"
+            else
+                doctor_warn "discord-bridge: idle, no bot token (tools/discord/bridge.cfg [discord] token or DISCORD_BOT_TOKEN); the container is up on purpose"
+            fi
+        elif grep -Fq 'Logged in as' <<<"$bridge_log"; then
+            doctor_ok "discord-bridge: logged in to Discord"
+        else
+            doctor_warn "discord-bridge: running, not logged in yet ('sudo $0 logs discord-bridge')"
+        fi
+    fi
+
+    # ── the Zoraxy management account ──
+    # There is no default login and the stack generates none: 0 accounts is the
+    # normal state until the first visit of the management UI.
+    if service_running zoraxy; then
+        admins="$(zoraxy_admin_count)"
+        case "$admins" in
+            "")  doctor_info "Zoraxy management: whether an account exists is unknown — open http://127.0.0.1:$(env_file_value ZORAXY_ADMIN_PORT 8000)/ (Login page = an account exists, Account Setup = none)" ;;
+            0)   doctor_info "Zoraxy management: no administrator yet — the first visit shows 'Account Setup' (create your own login)" ;;
+            *)   doctor_ok "Zoraxy management: $admins administrator account(s); a forgotten one: '$0 zoraxy-admin-reset'" ;;
+        esac
+    fi
+
     # ── the studio ──
-    if [[ -n "$(compose_tools ps -q --status running editor-studio 2>/dev/null)" ]]; then
+    if service_running editor-studio; then
         if output="$(compose_tools exec -T editor-studio php tools/init-db.php --describe 2>&1)"; then
             doctor_ok "Editor Studio: the administrator password is set"
         elif grep -Fq 'НЕ ЗАДАН' <<<"$output"; then
@@ -132,7 +171,7 @@ tools_doctor() {
     fi
 
     # ── the gateway and the public paths ──
-    if [[ -n "$(compose_tools ps -q --status running zoraxy 2>/dev/null)" ]]; then
+    if service_running zoraxy; then
         if command -v curl >/dev/null 2>&1; then
             gateway="$(tools_gateway_url)"
             doctor_check_url "Gateway" "$gateway"
@@ -189,8 +228,23 @@ run_tools_tests() {
             warn "Invalid shell syntax: $module"
             rc=1
         fi
+        # A module that tools.sh does not source is dead code: catch it here.
+        if ! grep -qF "scripts/${module##*/}\"" "$WEB_TOOLS_DIR/tools.sh"; then
+            warn "Not sourced by tools.sh: $module"
+            rc=1
+        fi
     done
     bash -n "$WEB_TOOLS_DIR/tools.sh" || { warn "tools.sh has invalid syntax"; rc=1; }
+
+    # Every command of the usage text must be handled by cli.sh.
+    local command
+    while read -r command; do
+        [[ -n "$command" ]] || continue
+        if ! grep -qE "(^|[|[:space:]])${command}([|)])" "$WEB_TOOLS_DIR/scripts/cli.sh"; then
+            warn "The usage text lists '$command' but cli.sh does not handle it"
+            rc=1
+        fi
+    done < <(print_usage | grep -oE '^  [a-z][a-z-]*' | tr -d ' ')
 
     # provision.py is plain Python: the tests run on the host, without Docker.
     if command -v python3 >/dev/null 2>&1 &&
@@ -218,7 +272,7 @@ run_tools_tests() {
     fi
 
     # Health of the running stack.
-    if docker_available && [[ -n "$(compose_tools ps -q --status running 2>/dev/null)" ]]; then
+    if docker_available && service_running zoraxy; then
         if command -v curl >/dev/null 2>&1; then
             local gateway
             gateway="$(tools_gateway_url)"

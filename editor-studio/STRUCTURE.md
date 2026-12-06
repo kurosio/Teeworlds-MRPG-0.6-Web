@@ -460,7 +460,7 @@ expressed in different ways, and values must be compared with one function, not 
   draft) and `request-context.js` (the edit of a request by an administrator).
 - **`api/db-resources.php`** — the same rules on the server: `editor_values_equal()`,
   `editor_value_canonical()`, `editor_value_is_empty()`, `editor_decode_json_value()`. The
-  wrapper `cr_values_equal()` in `change-requests-lib.php` calls them, there are no own copies
+  request analysis in `change-requests-lib.php` calls these directly; there are no own copies
   of the rules.
 - **An empty field is not written.** `db-crud.php` (`action=update`) and `db-sync.php`
   (`apply_operations`) first read the current row and write only the columns that really
@@ -474,65 +474,36 @@ expressed in different ways, and values must be compared with one function, not 
 
 ## 5) Synchronization between databases
 
-The synchronization module allows applying changes from one DB to another safely.
+A change made in one DB is applied to another DB through a checked operation log: `DBCrud`
+records every create/update/delete into the history (localStorage), the toolbar of the editor
+shows the number of unapplied operations, and before applying the server compares the schemas
+of both databases and runs the operations in one transaction. The tables that take part in the
+synchronization are set by the map in settings.html (both directions / download only / not
+synchronized).
 
-### How it works
+Where the code is: `api/db-sync.php` (server), `editor-core/db-sync.js` (history and UI),
+`db-crud.js` (recording of the operations), `editor-theme.css` (the modal).
 
-1. **Automatic recording**: all CRUD operations (create/update/delete) through `DBCrud` are
-   automatically recorded in the history (localStorage).
-2. **Synchronization button**: appears in the toolbar of every editor with a badge (the number
-   of unapplied operations).
-3. **Schema checks**: before applying, the structures of the source and of the target DB are
-   compared.
-4. **Safe applying**: the operations run in a transaction with full validation.
-
-### Components
-
-- **api/db-sync.php** — the server API (comparison of schemas, applying operations, the map of
-  tables and the reverse loading from the target DB)
-- **editor-core/db-sync.js** — the client module (history, UI, API)
-- **The section in settings.html** — configuring the profiles of target connections
-- **The synchronization map in settings.html** — the table of directions (both sides / only
-  download / not synchronized)
-
-### Security
-
-- Whitelist of tables and columns
-- Comparison of schemas before applying
-- Transactions (all-or-nothing)
-- Confirmation with the phrase "Apply"
-- Limit of 1000 operations at a time
+The full guide — profiles, the synchronization map, reverse loading, the limits and the
+troubleshooting — is in [SYNC_GUIDE.md](SYNC_GUIDE.md). Keep the details there: this file
+describes the structure and should not repeat them.
 
 ### General API security rules
 
-- **The role is checked before the action.** A guest gets 403 on any write
-  (`guest_action_guard`), an administrator has full access.
-- **A write is only a JSON-POST from the same host** (`guard_write_actions()`):
-  `Content-Type: application/json` and `Origin` are checked. Reading stays available with a
-  normal GET. This way a request cannot be forged from a third-party site.
-- **A CSRF token in every POST.** The server requires the header `X-Editor-CSRF` with the
-  session token (synchronizer token): the token is issued by `api/auth.php?action=csrf` and in
-  the status/login/logout responses, rotated on login and logout; the Origin check is only an
-  additional layer.
-- **Sessions are limited in time**: idle 12 hours, absolute 7 days (settings
-  `session_idle_seconds`/`session_absolute_seconds` with clamps), the cookie is
-  `SameSite=Strict` with the path only to the studio directory, the session ID is rotated on
-  login/logout/expiry.
-- **Everything important is written to the audit**: logins, changes of guest accounts,
-  sending, revisions, administrator decisions (including bulk ones) — the table `audit_log`;
-  the administrator has the tab "Audit log".
-- **The client IP is not taken blindly from headers**: `X-Forwarded-For`/`X-Real-IP` are taken
-  into account only if `REMOTE_ADDR` belongs to the trusted proxies (the setting
-  `trusted_proxies` or the env `EDITOR_STUDIO_TRUSTED_PROXIES`, empty by default).
-- **Error details do not go to the client.** `editor_safe_message()` passes only messages
-  written for the user, replaces the others with a generic text and writes them to the server
-  log.
-- **The check of external addresses** (Settings → "Test connection") does not go into the
-  local network and does not follow redirects — otherwise the server could be used as a proxy
-  into the internal network.
+Four rules that every endpoint follows, because they shape the code you write:
 
-For details see [SYNC_GUIDE.md](SYNC_GUIDE.md). The threat model, the measures in place and
-the deployment checklist are in [SECURITY.md](SECURITY.md).
+- **The role is checked before the action.** A guest gets 403 on any write
+  (`guest_action_guard`); reading is limited by the tabs granted to the account.
+- **A write is a JSON-POST from the same host** (`guard_write_actions()`:
+  `Content-Type: application/json` plus an `Origin` check) **with the `X-Editor-CSRF` header**
+  from `api/auth.php?action=csrf`. Reading stays a plain GET.
+- **Details do not go to the client**: `editor_safe_message()` passes user-facing messages only,
+  the rest goes to the server log with a stable error `code`.
+- **The client IP comes from `X-Forwarded-For` only behind a trusted proxy** (the
+  `trusted_proxies` setting, empty by default).
+
+The complete list — sessions, limits, idempotency, the audit log, headers — is in
+[SECURITY.md](SECURITY.md); the threat model and the deployment checklist are there too.
 
 ### Rules for requests and dialogs
 
@@ -1238,9 +1209,13 @@ not allow "dangling" references.
 
 ### Collecting nodes
 
-`nodes-collecting-editor.html` edits `tw_nodes_collecting` via the shared CRUD runtime.
-Schema migration, map-settings import and switch preview options:
-[docs/collecting-nodes.md](../../docs/collecting-nodes.md).
+`nodes-collecting-editor.html` edits `tw_nodes_collecting` through the shared CRUD runtime
+(`DbEditor.mount`, the resource in `api/db-resources.php`). The row is `SwitchID` (the map
+switch the node is drawn on, 1–255), `Type` (`ore` / `plant` / `fish` → the tiles 199/200/201
+of `editor-core/collecting-properties.js`), `Level`, `Health` and `Properties` — the drops in
+the text format `[item_id/amount/chance,...]`, where `amount` 0 keeps the legacy random 1–2.
+"Preview linked nodes on map" opens the point map of the world with the tile of the type and
+the switch highlighted.
 
 ## Change history and revert
 

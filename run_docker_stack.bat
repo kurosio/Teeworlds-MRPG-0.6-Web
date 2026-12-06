@@ -87,6 +87,8 @@ call :read_env BIND_ADDRESS 0.0.0.0
 call :read_env ZORAXY_HTTP_PORT 80
 call :read_env ZORAXY_ADMIN_PORT 8000
 set "BRIDGE_STATE=idle - no bot token in tools\discord\bridge.cfg or .env"
+findstr /r /c:"^[ ]*token[ ]*=[ ]*[^ ]" "tools\discord\bridge.cfg" >nul 2>nul && set "BRIDGE_STATE=running - bot token found (see: docker compose logs -f discord-bridge)"
+findstr /r /c:"^DISCORD_BOT_TOKEN=." ".env" >nul 2>nul && set "BRIDGE_STATE=running - bot token found (see: docker compose logs -f discord-bridge)"
 
 set "URL_HOST=%BIND_ADDRESS%"
 if /i "%URL_HOST%"=="127.0.0.1" set "URL_HOST=localhost"

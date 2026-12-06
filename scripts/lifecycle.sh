@@ -73,7 +73,7 @@ toggle_tools() {
     local running=0
     if has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
         tools_service_is_active && running=1
-    elif docker_available && [[ -n "$(compose_tools ps -q 2>/dev/null)" ]]; then
+    elif docker_available && stack_exists; then
         running=1
     fi
 
@@ -107,6 +107,48 @@ restart_zoraxy() {
     prepare_tools_stack || return 1
     compose_up_core || return 1
     show_tools_urls
+}
+
+# Zoraxy has no default account: the first visit of the management UI opens the
+# Account Setup page, where the administrator username AND password are chosen.
+# There is no reset in the web UI, so the account table is dropped with the
+# binary's own -reset_ac flag; the next visit creates a new account. Routing,
+# certificates and everything else in zoraxy/config survive.
+# Drops the Zoraxy account table with the binary's own flag. The database is a
+# bolt file that the running process locks, so the gateway is stopped for the
+# few seconds the reset takes.
+zoraxy_admin_reset() {
+    print_header "RESET THE ZORAXY ADMINISTRATOR ACCOUNT"
+    require_docker
+    if ! stack_exists; then
+        warn "The tools stack is not running: 'sudo $0 start' first."
+        return 1
+    fi
+    warn "Every Zoraxy login is removed. Routes, certificates and settings are kept."
+    warn "The next visit of the management UI creates a new administrator."
+
+    local answer=""
+    if [[ -t 0 ]]; then
+        read -r -p "Continue? [y/N] " answer || answer="n"
+        case "$answer" in
+            y|Y|yes|YES) ;;
+            *) log "Cancelled."; return 0 ;;
+        esac
+    fi
+
+    log "Stopping the gateway..."
+    compose_tools stop zoraxy >/dev/null 2>&1 || true
+
+    # The image's entry point is replaced: the reset has to run the binary.
+    if ! compose_tools run --rm --no-deps --entrypoint zoraxy zoraxy -reset_ac; then
+        warn "The reset failed: see the output above ('sudo $0 logs zoraxy')."
+        warn "The gateway is stopped; 'sudo $0 start' brings it back."
+        return 1
+    fi
+
+    restart_zoraxy
+    log "Zoraxy logins were removed."
+    zoraxy_admin_report
 }
 
 logs_tools() {

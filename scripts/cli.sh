@@ -9,12 +9,24 @@ Usage: $0 [command]
 Setup:
   install                 install/repair, enable autostart, build and start
   prepare                 create configuration and directories without starting
-  update                  update GitHub sources/images and restart
 
 Stack:
   start | stop | restart | status | logs [service...]
   build                   rebuild the images and restart
-  urls | doctor | test | config | zoraxy
+  zoraxy                  recreate the containers and rewrite the routes
+  update                  update the sources and the images, then restart
+
+Checks:
+  doctor                  diagnose the installation
+  test                    offline tests and health checks
+  urls | config           URLs, paths and settings
+
+Discord bridge (no web page: it connects outwards only):
+  bridge                  container, config, token and the last log lines
+
+Zoraxy management UI (127.0.0.1:8000, loopback or SSH tunnel):
+  zoraxy-admin            is there an administrator account yet, and where to sign in
+  zoraxy-admin-reset      forget the password: drop the accounts, create a new one
 
 Other:
   compose <args...>       run Docker Compose directly
@@ -42,6 +54,9 @@ handle_cli() {
         status|ps)  status_tools ;;
         urls)       show_tools_urls ;;
         zoraxy)     restart_zoraxy ;;
+        zoraxy-admin) zoraxy_admin_report ;;
+        zoraxy-admin-reset) zoraxy_admin_reset ;;
+        bridge|discord) bridge_status ;;
         logs)       logs_tools "$@" ;;
         build)      rebuild_and_restart_tools ;;
         update)     update_tools ;;
@@ -74,8 +89,15 @@ main_menu() {
         echo "11. Doctor"
         echo "12. Configuration"
 
+        echo "--- Discord bridge (no web page) ---"
+        echo "13. Bridge: container, config, token, last log lines"
+
+        echo "--- Zoraxy management UI (127.0.0.1:8000) ---"
+        echo "14. Administrator: state and where to sign in"
+        echo "15. Reset the administrator (forgot the password)"
+
         echo "--- Other ---"
-        echo "13. Uninstall (data is kept)"
+        echo "16. Uninstall (data is kept)"
         echo " 0. Exit"
 
         local choice=""
@@ -94,7 +116,10 @@ main_menu() {
             10) run_tools_tests || true ;;
             11) tools_doctor || true ;;
             12) show_config_summary ;;
-            13) uninstall_tools || true ;;
+            13) bridge_status || true ;;
+            14) zoraxy_admin_report ;;
+            15) zoraxy_admin_reset || true ;;
+            16) uninstall_tools || true ;;
             0) echo "Goodbye."; break ;;
             "") warn "No input."; break ;;
             *) warn "Invalid choice: $choice" ;;

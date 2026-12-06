@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Optional
 
 import httpx
-import numpy as np
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 from urllib.parse import quote
@@ -77,6 +76,19 @@ _PIECES: tuple[_Piece, ...] = (
 # helpers
 # ------------------------------
 
+# Python 3.11 rounds halves to even, the old numpy path rounded them up:
+# one helper keeps both halves of the arithmetic identical to it.
+def _byte(value: float) -> int:
+    """0..255 of a rounded float, as numpy.clip(numpy.floor(v + 0.5), 0, 255)."""
+    return max(0, min(255, int(value + 0.5)))
+
+
+def _twcode_channel(value: float) -> int:
+    """0..255 of a hue channel: the same np.clip(np.floor(v * 255 + 0.5)) as before."""
+    scaled = value * 255.0 + 0.5
+    return max(0, min(255, int(scaled)))
+
+
 def _bad_request(msg: str) -> HTTPException:
     return HTTPException(status_code=400, detail=msg)
 
@@ -116,7 +128,7 @@ def _twcode_rgba(code: int) -> tuple[int, int, int, int]:
     l = (((code & 255) / 2) + 128) / 255.0
 
     if s == 0.0:
-        v = int(np.clip(np.floor(l * 255.0 + 0.5), 0, 255))
+        v = _twcode_channel(l)
         return (v, v, v, 255)
 
     t2 = l * (1 + s) if l < 0.5 else l + s - l * s
@@ -132,13 +144,35 @@ def _twcode_rgba(code: int) -> tuple[int, int, int, int]:
             v = t1 + (t2 - t1) * (2 / 3 - t) * 6
         else:
             v = t1
-        return int(np.clip(np.floor(v * 255.0 + 0.5), 0, 255))
+        return _twcode_channel(v)
 
     return (hue_to_rgb(h + 1 / 3), hue_to_rgb(h), hue_to_rgb(h - 1 / 3), 255)
 
 
 # recolor sheet
+def _scale_table(channel: int) -> list[int]:
+    """Table for the sum of the three channels (0..765) of one output channel.
+
+    The grey level of a pixel is (r + g + b) / 3, so indexing a precomputed
+    table by the integer sum avoids any float work in the pixel loop while
+    keeping the rounding of the previous numpy implementation.
+    """
+    scale = channel / 255.0
+    return [_byte((total / 3.0) * scale) for total in range(766)]
+
+
+def _alpha_table(alpha: int) -> list[int]:
+    scale = alpha / 255.0
+    return [_byte(value * scale) for value in range(256)]
+
+
 def _recolor_sheet(sheet: Image.Image, body: Optional[int], foot: Optional[int]) -> Image.Image:
+    """Recolours the sheet with pure Python: no numpy, a 256x128 loop.
+
+    Every pixel keeps its shading (the grey level scales the chosen colour) and
+    its alpha, exactly as the previous numpy implementation produced it; the
+    tables move the arithmetic out of the loop.
+    """
     if body is None and foot is None:
         return sheet
 
@@ -148,32 +182,39 @@ def _recolor_sheet(sheet: Image.Image, body: Optional[int], foot: Optional[int])
 
     br, bg, bb, ba = _twcode_rgba(body_code)
     fr, fg, fb, fa = _twcode_rgba(foot_code)
+    body_rgb = (_scale_table(br), _scale_table(bg), _scale_table(bb))
+    foot_rgb = (_scale_table(fr), _scale_table(fg), _scale_table(fb))
+    body_alpha = _alpha_table(ba)
+    foot_alpha = _alpha_table(fa)
 
-    rgba = np.array(sheet.convert("RGBA"), dtype=np.uint8)
-    h, w = rgba.shape[:2]
-
-    # legs mask
-    y0 = int(h * _LEG_Y0_FRAC)
-    y1 = int(h * _LEG_Y1_FRAC)
+    rgba = sheet.convert("RGBA")
+    w, h = rgba.size
+    src = rgba.tobytes()
+    # legs: the right-most quarter, the centre half of the height
+    y0, y1 = int(h * _LEG_Y0_FRAC), int(h * _LEG_Y1_FRAC)
     x0 = int(w * _LEG_X0_FRAC)
-    legs = np.zeros((h, w), dtype=bool)
-    legs[y0:y1, x0:w] = True
+    legs_row = bytes(1 if (x >= x0) else 0 for x in range(w))
 
-    # grayscale (preserve shading) -> recolor via channel scaling
-    gray = rgba[..., :3].astype(np.float32).mean(axis=2)[..., None]
-    body_rgb = gray * (np.array([br, bg, bb], dtype=np.float32) / 255.0)
-    foot_rgb = gray * (np.array([fr, fg, fb], dtype=np.float32) / 255.0)
+    out = bytearray(len(src))
+    pos = 0
+    for y in range(h):
+        legs = legs_row if y0 <= y < y1 else None
+        for x in range(w):
+            r, g, b, a = src[pos], src[pos + 1], src[pos + 2], src[pos + 3]
+            total = r + g + b
+            if legs is not None and legs[x]:
+                out[pos] = foot_rgb[0][total]
+                out[pos + 1] = foot_rgb[1][total]
+                out[pos + 2] = foot_rgb[2][total]
+                out[pos + 3] = foot_alpha[a]
+            else:
+                out[pos] = body_rgb[0][total]
+                out[pos + 1] = body_rgb[1][total]
+                out[pos + 2] = body_rgb[2][total]
+                out[pos + 3] = body_alpha[a]
+            pos += 4
 
-    body_a = rgba[..., 3].astype(np.float32) * (ba / 255.0)
-    foot_a = rgba[..., 3].astype(np.float32) * (fa / 255.0)
-
-    out_rgb = np.where(legs[..., None], foot_rgb, body_rgb)
-    out_a = np.where(legs, foot_a, body_a)
-
-    rgba[..., :3] = np.clip(np.floor(out_rgb + 0.5), 0, 255).astype(np.uint8)
-    rgba[..., 3] = np.clip(np.floor(out_a + 0.5), 0, 255).astype(np.uint8)
-
-    return Image.fromarray(rgba, mode="RGBA")
+    return Image.frombytes("RGBA", (w, h), bytes(out))
 
 
 # crop utility

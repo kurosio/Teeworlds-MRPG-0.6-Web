@@ -54,20 +54,7 @@ function cr_assert_token_scope(string $scope): void
 
 function cr_read_body(): array
 {
-    $len = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
-    if ($len > CR_MAX_BODY_BYTES) {
-        respond(['ok' => false, 'error' => 'Слишком большой запрос (максимум 2 МБ).'], 413);
-    }
-    $raw = editor_request_raw_body(CR_MAX_BODY_BYTES + 1);
-    if ($raw === '') return [];
-    if (strlen($raw) > CR_MAX_BODY_BYTES) {
-        respond(['ok' => false, 'error' => 'Слишком большой запрос (максимум 2 МБ).'], 413);
-    }
-    $data = json_decode($raw, true, 64);
-    if (!is_array($data)) {
-        respond(['ok' => false, 'error' => 'Некорректный JSON'], 400);
-    }
-    return $data;
+    return editor_read_json_body(CR_MAX_BODY_BYTES, 'payload_too_large', 64);
 }
 
 /** Идентичность для лимитов частоты: аккаунт (или администратор), не сессия. */
@@ -255,7 +242,7 @@ try {
             respond(['ok' => false, 'error' => 'Диалог по этому запросу достиг предела (1000 сообщений).'], 409);
         }
 
-        $message = cr_with_lock(function () use ($req, $role, $authorId, $authorName, $text) {
+        $message = store_tx(function () use ($req, $role, $authorId, $authorName, $text) {
             $message = cr_msg_add((string)$req['id'], $role, $authorId, $authorName, $text);
             // Автор сообщения уже видел диалог — его ответы помечаем прочитанными.
             cr_msg_mark_read((string)$req['id'], $role);
@@ -320,7 +307,7 @@ try {
 
         $ip = get_request_ip();
         $keyHash = $idempotencyKey !== '' ? hash('sha256', $account['id'] . '|' . $idempotencyKey) : '';
-        $result = cr_with_lock(function () use ($limits, $nickname, $message, $finalOps, $analysis, $ip, $account, $keyHash) {
+        $result = store_tx(function () use ($limits, $nickname, $message, $finalOps, $analysis, $ip, $account, $keyHash) {
             // Повторная проверка под блокировкой: параллельный запрос мог
             // успеть создать запрос с тем же ключом первым.
             if ($keyHash !== '') {
@@ -407,7 +394,7 @@ try {
         }
         $body = cr_read_body();
         $id = (string)($body['id'] ?? '');
-        $req = cr_with_lock(function () use ($id, $IS_ADMIN) {
+        $req = store_tx(function () use ($id, $IS_ADMIN) {
             $req = cr_load_visible($id, $IS_ADMIN);
             if ($req['status'] !== 'pending') throw new CrInputError('Можно отозвать только запрос на рассмотрении.', 409);
             $req['status'] = 'withdrawn';
@@ -433,7 +420,7 @@ try {
             : (string)$actor['id'];
         $actorName = $IS_ADMIN ? $actorId : (string)$actor['name'];
 
-        $req = cr_with_lock(function () use ($id, $version, $body, $IS_ADMIN, $guest, $actorRole, $actorId, $actorName) {
+        $req = store_tx(function () use ($id, $version, $body, $IS_ADMIN, $guest, $actorRole, $actorId, $actorName) {
             $req = cr_load_visible($id, $IS_ADMIN);
             if ($req['status'] !== 'pending') {
                 throw new CrInputError('Редактировать можно только запрос на рассмотрении.', 409, ['code' => 'request_not_pending']);
@@ -532,7 +519,7 @@ try {
         }
         $adminUser = (string)($_SESSION['editor_studio_user'] ?? 'admin');
 
-        $result = cr_with_lock(function () use ($id, $force, $version, $comment, $adminUser) {
+        $result = store_tx(function () use ($id, $force, $version, $comment, $adminUser) {
             $req = cr_load_visible($id, true);
             if ($req['status'] !== 'pending') throw new CrInputError('Запрос уже обработан (статус: ' . $req['status'] . ').', 409);
             $currentVersion = max(1, (int)($req['version'] ?? 1));
@@ -636,7 +623,7 @@ try {
         $id = (string)($body['id'] ?? '');
         $comment = cr_substr(cr_clean_text($body['comment'] ?? '', true), CR_COMMENT_MAX);
         $adminUser = (string)($_SESSION['editor_studio_user'] ?? 'admin');
-        $req = cr_with_lock(function () use ($id, $comment, $adminUser) {
+        $req = store_tx(function () use ($id, $comment, $adminUser) {
             $req = cr_load_visible($id, true);
             if ($req['status'] !== 'pending') throw new CrInputError('Запрос уже обработан (статус: ' . $req['status'] . ').', 409);
             $req['status'] = 'rejected';
@@ -652,7 +639,7 @@ try {
     if ($action === 'delete') {
         $body = cr_read_body();
         $id = (string)($body['id'] ?? '');
-        cr_with_lock(function () use ($id) {
+        store_tx(function () use ($id) {
             cr_load_visible($id, true);
             cr_delete($id);
         });
@@ -674,7 +661,7 @@ try {
         }
         $comment = cr_substr(cr_clean_text($body['comment'] ?? '', true), CR_COMMENT_MAX);
         $adminUser = (string)($_SESSION['editor_studio_user'] ?? 'admin');
-        $results = cr_with_lock(function () use ($ids, $op, $comment, $adminUser) {
+        $results = store_tx(function () use ($ids, $op, $comment, $adminUser) {
             $out = [];
             foreach ($ids as $rawId) {
                 $id = (string)$rawId;

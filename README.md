@@ -8,7 +8,7 @@ All web services run in a single Docker Compose stack behind Zoraxy.
 | Editor Studio | `/studio/` | Maps, database, quests and scenarios |
 | Translation editor | `/translations/` | Server language files |
 | Skins API | `/skins-api/` | Skin rendering |
-| Discord bridge | — | Outbound Discord and game-server connections |
+| Discord bridge | — (no web page: `./tools.sh bridge` shows its state) | Outbound Discord and game-server connections |
 
 Only the Zoraxy port is published on the host. All other services communicate
 over the internal Compose network. The gateway container writes its own route
@@ -139,13 +139,32 @@ the gateway is reachable directly at `http://SERVER_IP/`: allow TCP port 80 in
 the server firewall.
 
 The Zoraxy management UI remains on loopback port 8000. Access it through an
-SSH tunnel and create the administrator account on the first visit:
+SSH tunnel:
 
 ```bash
 ssh -L 8000:127.0.0.1:8000 user@server
 ```
 
 Then open <http://127.0.0.1:8000/>.
+
+**There is no default Zoraxy login and no password is generated for it.** On the
+very first visit the page shows **Account Setup** — one username field, a
+password and a password confirmation, with a green **Confirm** button. Type the
+administrator username and password you want there; nothing has to be created
+beforehand. Afterwards the same page becomes **Login** and accepts that account.
+
+If you see **Login** instead of **Account Setup**, an account already exists:
+either you (or somebody else) created it earlier, or this container still uses
+an older `zoraxy/config/` directory. Log in with that account, or drop every
+Zoraxy login so that the setup page comes back:
+
+```bash
+sudo ./tools.sh zoraxy-admin          # is an account there, and where to sign in
+sudo ./tools.sh zoraxy-admin-reset    # remove the accounts, create a new one
+```
+
+The reset removes only the logins. Routes, certificates and the rest of
+`zoraxy/config/` stay as they are.
 
 The Editor Studio administrator password is printed in the log on first start:
 
@@ -158,11 +177,22 @@ sudo ./tools.sh logs editor-studio
 ```bash
 sudo ./tools.sh restart      # restart the stack
 sudo ./tools.sh zoraxy       # recreate the containers and rewrite the routes
+sudo ./tools.sh zoraxy-admin # Zoraxy management login: exists, where to sign in
 sudo ./tools.sh update       # update sources and images, then restart
 sudo ./tools.sh stop         # stop containers while keeping data
 sudo ./tools.sh logs         # service and container logs
 sudo ./tools.sh doctor       # check the installation and diagnose problems
 sudo ./tools.sh test         # run the offline tests and the health checks
+```
+
+The Discord bridge is part of the stack, but it never shows a web page: it only
+connects outwards, to Discord and to the Econ port of the game servers. Its state
+is in its own log:
+
+```bash
+sudo ./tools.sh bridge        # container, config, token, last log lines
+sudo ./tools.sh doctor        # token set? config readable? logged in?
+sudo ./tools.sh logs discord-bridge   # follow the log ("is idle", "logged in", Econ links)
 ```
 
 Run `sudo ./tools.sh` without arguments to open the interactive menu.
@@ -193,6 +223,8 @@ Install Docker Desktop and run `run_docker_stack.bat`. Supported commands are
 
 ## Documentation
 
+- [STRUCTURE.md](STRUCTURE.md) — the map of the repository: which file does what and
+  which guide to read next.
 - [DOCKER.md](DOCKER.md) — installation, database, Zoraxy and maintenance.
 - [zoraxy/README.md](zoraxy/README.md) — route configuration.
 

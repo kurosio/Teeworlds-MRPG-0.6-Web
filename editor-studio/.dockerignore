@@ -41,8 +41,15 @@ data/*
 !data/.gitkeep
 !data/db-config.example.json
 
-# Node modules
+# Node modules and the tests of the studio: they are run in the checkout
+# (`npm test`, `npm run check`), never inside the image (DOCKER.md, "Tests"),
+# and together they are a third of the context. The tools stay: the image
+# serves editor-studio/tools/init-db.php (databases and the admin password).
 node_modules/
+tests/
+package.json
+package-lock.json
+tailwind.config.cjs
 
 # Build artifacts
 dist/

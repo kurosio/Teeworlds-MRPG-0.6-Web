@@ -131,6 +131,33 @@ normalize_path_env_values() {
     done
 }
 
+# The bridge image runs as uid 10001 (no passwd entry) and mounts bridge.cfg
+# read-only: a file of another owner with mode 0600 is invisible there and the
+# container idles as if no token were set. Detects that case on the host.
+bridge_cfg_unreadable() {
+    [[ -f "$BRIDGE_CFG" ]] || return 1
+    local owner mode
+    owner="$(stat -c %u "$BRIDGE_CFG" 2>/dev/null || echo 0)"
+    mode="$(stat -c %a "$BRIDGE_CFG" 2>/dev/null || echo 0)"
+    # 0644 and looser are readable by any uid; 0600/0640 belong to their owner.
+    [[ "$owner" == "10001" ]] && return 1
+    (( (8#$mode & 8#004) == 0 ))
+}
+
+bridge_token_is_set() {
+    local token=""
+    token="$(env_file_value DISCORD_BOT_TOKEN '')"
+    [[ "$token" == *.* && "$token" != "...." ]] && return 0
+    [[ -f "$BRIDGE_CFG" ]] || return 1
+    token="$(sed -n '/^[[:space:]]*\[discord\]/,/^[[:space:]]*\[/p' "$BRIDGE_CFG" \
+             | sed -n 's/^[[:space:]]*token[[:space:]]*=[[:space:]]*//p' | tail -n 1)"
+    token="$(printf '%s' "$token" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    # A real token contains dots ("MTIz.abc.def"); the placeholders of the
+    # example file ("....", YOUR_DISCORD_BOT_TOKEN) and an empty value do not.
+    [[ "$token" == *.* && "$token" != "...." ]] || return 1
+    return 0
+}
+
 tools_host_path() {
     case "$1" in
         /*) printf '%s' "$1" ;;

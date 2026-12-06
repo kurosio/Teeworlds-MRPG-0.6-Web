@@ -11,7 +11,8 @@
 #   scripts/config.sh    settings and paths
 #   scripts/docker.sh    Compose, images and service management
 #   scripts/systemd.sh   autostart unit
-#   scripts/lifecycle.sh start/stop/update/uninstall
+#   scripts/lifecycle.sh start/stop/update/uninstall (actions)
+#   scripts/report.sh    summary, diagnostics, Zoraxy and bridge state (output)
 #   scripts/checks.sh    tests and doctor
 #   scripts/cli.sh       commands and interactive menu
 set -Eeuo pipefail
@@ -31,6 +32,8 @@ source "$SCRIPT_DIR/scripts/docker.sh"
 source "$SCRIPT_DIR/scripts/systemd.sh"
 # shellcheck source=scripts/lifecycle.sh
 source "$SCRIPT_DIR/scripts/lifecycle.sh"
+# shellcheck source=scripts/report.sh
+source "$SCRIPT_DIR/scripts/report.sh"
 # shellcheck source=scripts/checks.sh
 source "$SCRIPT_DIR/scripts/checks.sh"
 # shellcheck source=scripts/cli.sh

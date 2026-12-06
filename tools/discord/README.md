@@ -61,6 +61,17 @@ server status), `discord_bot/` (bot, cogs, webhook), `tests/`.
    `DISCORD_BOT_TOKEN` and `ECON_PASSWORD` in `.env`. Without a token the bridge
    stays idle and does not block the web services.
 
+   The image runs as uid 10001, so `bridge.cfg` must be readable by any user:
+   `tools.sh` writes it as `0644`. A `chmod 600` file (or a root-owned one from
+   an earlier checkout) makes the bridge idle with "the Discord bridge cannot
+   read … as uid 10001" in its log; fix it with
+   `sudo chmod 644 tools/discord/bridge.cfg && sudo ./tools.sh restart`.
+
+   The bridge has no web page and no status endpoint: it connects outwards only.
+   `./tools.sh bridge` shows the container, the config file, the token and the
+   last log lines; `./tools.sh doctor` reports the same checks; the full log is
+   `./tools.sh logs discord-bridge`.
+
    Validate a running container with:
 
    ```sh

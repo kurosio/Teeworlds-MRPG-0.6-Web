@@ -190,7 +190,13 @@ services:
     logging: *logging
 
   # ── Discord bridge: outbound Discord and game-server connections only ──────
-  # Without a bot token the container stays idle (no restart loop).
+  # Without a bot token the container stays idle (no restart loop). The bridge
+  # has no web page: its state is only in its log (./tools.sh logs discord-bridge,
+  # ./tools.sh doctor).
+  # The image runs as uid 10001 and mounts bridge.cfg read-only, so the file has
+  # to be readable by any user. tools.sh writes it as 0644 (it is git-ignored and
+  # holds the token); a 0600 file copied from an older checkout makes the
+  # container idle with "config file is not readable by uid 10001".
   discord-bridge:
     build:
       context: ./tools/discord

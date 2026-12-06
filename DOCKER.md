@@ -142,13 +142,16 @@ npm run check
 npm test
 ```
 
+`./tools.sh test` also checks that every module in `scripts/` is sourced by `tools.sh`
+and that every command of the usage text is handled by `scripts/cli.sh`, so a
+module or a command cannot silently fall out of the CLI.
+
 The full Studio suite uses optional `php-wasm` packages when installed
 (`npm install --no-save php-wasm @php-wasm/node @php-wasm/universal`). Tests
 that compare with the game repository expect the main checkout next to
-`web-tools` (or symlinks/copies at the paths documented in those tests).
-`./tools.sh test` runs the same checks on the host and then checks the live
-gateway endpoints when the stack is running. Docker image builds and live
-Zoraxy routing require Docker and cannot be verified by the offline tests.
+`web-tools` (or symlinks/copies at the paths documented in those tests). Docker
+image builds and live Zoraxy routing require Docker and cannot be verified by
+the offline tests.
 
 ## Dedicated utilities server (standalone clone)
 
@@ -253,6 +256,20 @@ ssh -L 8000:127.0.0.1:8000 user@server
 # Open http://127.0.0.1:8000 and create the administrator on the first visit.
 ```
 
+**The first visit creates the administrator.** Zoraxy ships no default account: the page
+shows *Account Setup* (username, password, confirmation, **Confirm**) until one exists, and
+*Login* afterwards. Nothing in the stack generates a Zoraxy password, and there is none to find
+in `.env` or in the logs.
+
+When *Login* appears but the password is unknown (an account from an earlier install, a
+forgotten one), the web UI has no reset. Drop the account table with Zoraxy's own flag and
+create a new account on the next visit:
+
+```bash
+sudo ./tools.sh zoraxy-admin         # state: 0 accounts = the setup page will appear
+sudo ./tools.sh zoraxy-admin-reset   # removes every Zoraxy login, keeps routes and certificates
+```
+
 Keep `NOAUTH=false`. The Compose service deliberately does not mount
 `/var/run/docker.sock`: route management does not need it, and the socket would
 give Zoraxy root-equivalent control of the Docker host. `zoraxy/config/` is
@@ -345,12 +362,30 @@ container itself**, so the database host is set explicitly: `EDITOR_DB_HOST=host
 
 ## Discord bridge
 
-The bridge container starts together with the stack. Until a bot token is set it waits and does
-nothing (its log explains how to set the token); the other utilities keep working.
+The bridge has **no web page**: it opens outbound connections only (to Discord and to the Econ
+port of the game servers), so it does not appear in the landing page or behind a gateway path.
+Everything about it is in its container log and in `doctor`:
+
+```bash
+sudo ./tools.sh bridge        # container state, config mode, token, last log lines
+sudo ./tools.sh doctor        # token set? bridge.cfg readable? logged in?
+sudo ./tools.sh logs discord-bridge   # follow the log ("is idle", "logged in as ...", Econ links)
+```
+
+There are two states, and both keep the container up (a token is not required to start it):
+
+- **idle** — no bot token, or a `bridge.cfg` that the container cannot read. The log line says
+  which of the two it is; the other utilities keep working.
+- **logged in** — the token works and the bridge connects the configured servers.
 
 The token is set in `web-tools/tools/discord/bridge.cfg` (`[discord] token`) or in
 `DISCORD_BOT_TOKEN` in `.env`. After changing it restart the service:
 `sudo systemctl restart mmoteeworlds-tools`.
+
+The image runs as uid 10001 and mounts `bridge.cfg` read-only, so the file must be readable by
+any user. `tools.sh` creates it as `0644`; a file recreated by hand with `chmod 600` (or owned by
+root from an earlier checkout) makes the bridge idle with "the Discord bridge cannot read … as uid
+10001" in its log. Fix: `sudo chmod 644 tools/discord/bridge.cfg && sudo ./tools.sh restart`.
 
 Inside the container `127.0.0.1` is the container itself, so in `bridge.cfg`:
 
@@ -489,5 +524,8 @@ exactly is broken.
 | `Could not connect: …` in the studio | see "Database"; check `EDITOR_DB_*` |
 | 502/503 on a gateway path | the corresponding application is not healthy: `sudo ./tools.sh doctor`, then `sudo ./tools.sh logs` |
 | the bridge does not connect to the game server | `econ_host = host.docker.internal` and `ec_bindaddr` not `localhost`; check with `doctor` |
-| the bridge does nothing | no bot token in `bridge.cfg`; see "Discord bridge" |
+| the bridge does nothing, nothing about it in the web UI | it has no web page by design: `sudo ./tools.sh bridge` and `sudo ./tools.sh doctor`; the log line says "idle" (no token) or names the Econ links |
+| the bridge log says `the Discord bridge cannot read … as uid 10001` | `sudo chmod 644 tools/discord/bridge.cfg && sudo ./tools.sh restart` (the image runs as uid 10001, the file is mounted read-only) |
 | the bridge restarts all the time | invalid `bridge.cfg` or token: the container makes three attempts and stops, the reason is in its log |
+| the Zoraxy UI shows *Login*, but no username or password is known | Zoraxy has no default account and the stack generates none: `sudo ./tools.sh zoraxy-admin` tells whether an account exists, `sudo ./tools.sh zoraxy-admin-reset` removes the accounts so that the *Account Setup* page comes back (routes and certificates are kept) |
+| the Zoraxy UI shows *Account Setup* | that is the first visit: choose the username and password there and press **Confirm**; there is nothing to look up beforehand |

@@ -204,7 +204,7 @@ def provision(config_dir: Path) -> str:
     except OSError as exc:
         raise ProvisionError(f"Cannot write {target}: {exc}") from exc
     if record_version(config_dir):
-        print(f"[INFO] Zoraxy config version recorded in conf/version")
+        print("[INFO] Zoraxy config version recorded in conf/version")
     if written:
         return "replaced" if replaced else "written"
     return "current"

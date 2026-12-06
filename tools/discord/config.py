@@ -11,6 +11,7 @@ import configparser
 import logging
 import os
 import re
+import stat
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Mapping, Optional
 
@@ -311,6 +312,41 @@ def load_config(path: Optional[str] = None, env: Optional[Mapping[str, str]] = N
     env = os.environ if env is None else env
     path = resolve_config_path(path, env)
     return parse_config(read_config_parser(path), env, path)
+
+
+def config_file_problem(path: Optional[str] = None, env: Optional[Mapping[str, str]] = None) -> Optional[str]:
+    """Why the config file cannot be *read*, or None when it can.
+
+    The file is mounted read-only into the container, which runs as an
+    unprivileged user: a file of a mode such as 0600 owned by root stays
+    invisible there and the bridge either looks unconfigured or crashes at
+    start. Naming the file, the uid and the mode turns that into a one-line fix
+    (see main.py --idle-if-unconfigured).
+
+    A missing file is not a readability problem: read_config_parser() reports it
+    with the command that creates it.
+    """
+    target = resolve_config_path(path, env)
+    if not os.path.isfile(target):
+        return None
+    try:
+        with open(target, "rb") as stream:
+            stream.read(1)
+    except OSError as error:
+        return (f"the Discord bridge cannot read {target} as uid {os.geteuid()} "
+                f"({error.strerror or error}; mode {config_file_mode(target)}). "
+                f"The container user is 10001 and the file is mounted read-only: "
+                f"run 'sudo chmod 644 {target}' (or set user: in docker-compose.yml) "
+                f"and restart the container")
+    return None
+
+
+def config_file_mode(path: str) -> str:
+    """The permission bits of ``path`` as four octal digits, or "?" when unknown."""
+    try:
+        return oct(stat.S_IMODE(os.stat(path).st_mode))[2:].zfill(4)
+    except OSError:
+        return "?"
 
 
 def token_is_set(path: Optional[str] = None, env: Optional[Mapping[str, str]] = None) -> bool:

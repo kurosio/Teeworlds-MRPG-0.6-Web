@@ -50,13 +50,13 @@ RUN install -m 0755 /var/www/html/docker/entrypoint.sh /usr/local/bin/editor-stu
 RUN a2dissite 000-default.conf && \
     a2ensite editor-studio.conf
 
+# The two writable trees only: chown of the whole context walked every file
+# (and the mounts are re-owned by the entrypoint on each start anyway).
 RUN mkdir -p \
     /var/www/html/scenarios \
     /var/www/html/data/db-dumps \
-    && chown -R www-data:www-data /var/www/html \
-    && chmod -R 755 /var/www/html \
-    && chmod -R 775 /var/www/html/scenarios \
-    && chmod -R 775 /var/www/html/data
+    && chown www-data:www-data /var/www/html/scenarios /var/www/html/data \
+    && chmod -R 775 /var/www/html/scenarios /var/www/html/data
 
 EXPOSE 80
 

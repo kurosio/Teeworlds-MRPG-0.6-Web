@@ -129,23 +129,50 @@ function editor_request_raw_body(int $maxBytes = 0): string
     return $raw === false ? '' : (string)$raw;
 }
 
-function read_json_body(): array
-{
-    // Read one byte past the limit so oversized bodies cannot be silently
-    // truncated into valid JSON (or accepted as an empty/partial request).
-    $maxBytes = 4 * 1024 * 1024;
-    $raw = editor_request_raw_body($maxBytes);
-    if (strlen($raw) > $maxBytes) {
-        respond(['ok' => false, 'error' => 'Тело запроса слишком большое'], 413);
+/**
+ * Тело запроса как массив JSON — единственное место, где оно читается.
+ *
+ * Четыре копии этого разбора жили в db-core.php, ai.php, change-requests.php и
+ * guests.php и расходились в мелочах (лимит, глубина, текст ошибки). Отличия,
+ * которые действительно нужны, стали параметрами:
+ *   $maxBytes  — потолок тела; на байт больше читается, чтобы обрезанное тело
+ *                не приняли за валидный JSON;
+ *   $fail      — чем отвечать: respond() для обычного API (по умолчанию),
+ *                ai_fail() для AI API (у него свой код и поле ошибки);
+ *   $depth     — глубина json_decode.
+ */
+function editor_read_json_body(
+    int $maxBytes,
+    string $tooLargeCode = 'payload_too_large',
+    int $depth = 512,
+    ?callable $fail = null
+): array {
+    $fail ??= static function (string $code, string $message, int $status): never {
+        respond(['ok' => false, 'code' => $code, 'error' => $message], $status);
+    };
+
+    // CONTENT_LENGTH проверяется до чтения: большое тело не грузим в память.
+    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxBytes) {
+        $fail($tooLargeCode, 'Слишком большой запрос.', 413);
     }
+    $raw = editor_request_raw_body($maxBytes + 1);
     if ($raw === '') {
         return [];
     }
-    $data = json_decode($raw, true);
-    if (json_last_error() !== JSON_ERROR_NONE || !is_array($data)) {
-        respond(['ok' => false, 'error' => 'Некорректный JSON'], 400);
+    if (strlen($raw) > $maxBytes) {
+        $fail($tooLargeCode, 'Слишком большой запрос.', 413);
+    }
+    $data = json_decode($raw, true, $depth);
+    if (!is_array($data)) {
+        $fail('invalid_json', 'Некорректный JSON в теле запроса.', 400);
     }
     return $data;
+}
+
+/** Тело обычного API: 4 МБ, глубина 512. */
+function read_json_body(): array
+{
+    return editor_read_json_body(4 * 1024 * 1024);
 }
 
 // ── Configuration ────────────────────────────────────────────────────────────
@@ -1047,6 +1074,39 @@ function guest_action_guard(string $role, string $action, array $allowedActions)
  * sent cross-site without a CORS preflight) and Origin, when present, must
  * match the host.
  */
+/**
+ * Origin of the request points at this host?
+ *
+ * Never trust X-Forwarded-Host here: an untrusted client can supply it. Origin
+ * on a different port or scheme is a different security origin. HTTPS may
+ * terminate at a reverse proxy, so PHP can see HTTP while the browser correctly
+ * sends an HTTPS Origin: Host is the externally visible authority, only an
+ * explicit Host port is compared, and a missing one means Origin's scheme
+ * default (80/443) rather than PHP's internal scheme.
+ *
+ * A missing Origin answers false; callers decide what that means for them
+ * (a plain 403 for JSON writes, a named error code for the map endpoint).
+ */
+function editor_origin_matches_host(): bool
+{
+    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    if ($origin === '' || strtolower($origin) === 'null') {
+        return false;
+    }
+    $parts = parse_url($origin);
+    $scheme = strtolower((string)($parts['scheme'] ?? ''));
+    $originHost = strtolower((string)($parts['host'] ?? ''));
+    $originPort = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
+    $requestHost = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    $requestParts = parse_url('//' . $requestHost);
+    $requestName = strtolower((string)($requestParts['host'] ?? ''));
+    $requestPort = isset($requestParts['port']) ? (int)$requestParts['port'] : $originPort;
+    return in_array($scheme, ['http', 'https'], true)
+        && $originHost !== ''
+        && $originHost === $requestName
+        && $originPort === $requestPort;
+}
+
 function require_same_origin_json_post(): void
 {
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
@@ -1062,26 +1122,7 @@ function require_same_origin_json_post(): void
     if (editor_ai_token_actor() !== null) {
         return;
     }
-    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
-    // Never trust X-Forwarded-Host here: an untrusted client can supply it.
-    // Origin on a different port or scheme is a different security origin.
-    if ($origin === '' || strtolower($origin) === 'null') {
-        respond(['ok' => false, 'code' => 'missing_origin', 'error' => 'Заголовок Origin обязателен'], 403);
-    }
-    $parts = parse_url($origin);
-    $scheme = strtolower((string)($parts['scheme'] ?? ''));
-    $originHost = strtolower((string)($parts['host'] ?? ''));
-    $originPort = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
-    $requestHost = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
-    $requestParts = parse_url('//' . $requestHost);
-    $requestName = strtolower((string)($requestParts['host'] ?? ''));
-    // HTTPS may terminate at a reverse proxy, so PHP can see HTTP while the
-    // browser correctly sends an HTTPS Origin. Host is the externally visible
-    // authority; only compare an explicit Host port. When Host has no port,
-    // use Origin's scheme default (80/443) rather than PHP's internal scheme.
-    $requestPort = isset($requestParts['port']) ? (int)$requestParts['port'] : $originPort;
-    if (!in_array($scheme, ['http', 'https'], true) || $originHost === ''
-        || $originHost !== $requestName || $originPort !== $requestPort) {
+    if (!editor_origin_matches_host()) {
         respond(['ok' => false, 'code' => 'cross_origin_forbidden', 'error' => 'Запрос с постороннего сайта отклонён'], 403);
     }
     // Второй рубеж: синхронизаторный CSRF-токен сессии (см. editor_csrf_token).
