@@ -1,0 +1,31 @@
+# Local settings of the Docker stack (docker-compose.yml): ports, paths,
+# the password of the game database and the Discord token.
+.env
+
+# Runtime data of Editor Studio (paths relative to web-tools/; moved here from
+# the main repository .gitignore so this checkout is self-contained.
+# data/change-requests/ is already covered by editor-studio/.gitignore):
+editor-studio/data/db-dumps/
+editor-studio/data/db-sync-config.json
+editor-studio/data/*.sqlite
+editor-studio/data/*.sqlite-*
+editor-studio/data/*.json
+!editor-studio/data/db-config.example.json
+editor-studio/data/*.db
+data/db-dumps/
+
+# Editor Studio CSS build dependencies
+editor-studio/node_modules/
+
+# Standalone host directories (created by tools.sh on a standalone checkout;
+# only the .gitkeep placeholders are tracked — the contents are server data):
+maps/*
+!maps/.gitkeep
+server_lang/*
+!server_lang/.gitkeep
+data/mapres/*
+!data/mapres/.gitkeep
+
+# Python bytecode (host runs of the Discord bridge tests create these):
+__pycache__/
+*.py[cod]
