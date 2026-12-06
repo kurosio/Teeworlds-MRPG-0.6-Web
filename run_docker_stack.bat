@@ -62,11 +62,27 @@ call :require_docker
 if errorlevel 1 goto :fail
 
 if not exist ".env" (
+    if not exist ".env.example" (
+        echo [docker] ERROR: .env.example is missing.
+        goto :fail
+    )
     copy /y ".env.example" ".env" >nul
+    if errorlevel 1 (
+        echo [docker] ERROR: could not create .env from .env.example.
+        goto :fail
+    )
     echo [docker] created .env from .env.example
 )
 if not exist "tools\discord\bridge.cfg" (
+    if not exist "tools\discord\bridge.cfg.example" (
+        echo [docker] ERROR: bridge.cfg.example is missing.
+        goto :fail
+    )
     copy /y "tools\discord\bridge.cfg.example" "tools\discord\bridge.cfg" >nul
+    if errorlevel 1 (
+        echo [docker] ERROR: could not create tools\discord\bridge.cfg from its example.
+        goto :fail
+    )
     echo [docker] created tools\discord\bridge.cfg from bridge.cfg.example
 )
 
@@ -75,13 +91,27 @@ call :read_env MAPS_DIR ./maps
 call :read_env MAPRES_DIR ./data/mapres
 call :read_env TRANSLATION_ROOT ./server_lang
 call :mkdir_if_missing "%MAPS_DIR%" "the studio will not see the maps"
+if errorlevel 1 goto :fail
 call :mkdir_if_missing "%MAPRES_DIR%" "the studio will not see the textures"
+if errorlevel 1 goto :fail
 call :mkdir_if_missing "%TRANSLATION_ROOT%" "the translation editor will not see the files"
+if errorlevel 1 goto :fail
+
+docker compose config -q
+if errorlevel 1 (
+    echo [docker] ERROR: docker-compose.yml or .env is invalid; no containers were started.
+    goto :fail
+)
+
+rem Snapshot current images so a failed build/recreate can restore the previous stack.
+call :snapshot_images
+if errorlevel 1 goto :fail
 
 rem Zoraxy creates its default route if absent and preserves user UI edits.
 echo [docker] starting the containers (the first run builds the images and can take a few minutes)...
 docker compose up -d --build --wait
 if errorlevel 1 goto :start_failed
+call :clear_recovery
 
 call :read_env BIND_ADDRESS 0.0.0.0
 call :read_env ZORAXY_HTTP_PORT 80
@@ -121,42 +151,109 @@ goto :done
 call :require_docker
 if errorlevel 1 goto :fail
 docker compose down
-if errorlevel 1 goto :fail
+if errorlevel 1 (
+    echo [docker] ERROR: the stack could not be stopped.
+    goto :fail
+)
 goto :done
 
 :restart
 call :require_docker
 if errorlevel 1 goto :fail
+docker compose config -q
+if errorlevel 1 (
+    echo [docker] ERROR: docker-compose.yml or .env is invalid; no restart was attempted.
+    goto :fail
+)
+call :snapshot_images
+if errorlevel 1 goto :fail
 rem Do not remove orphan containers for user-added services.
 docker compose up -d --wait
 if errorlevel 1 goto :start_failed
-echo [docker] containers recreated.
+call :clear_recovery
+echo [docker] containers reconciled.
 goto :done
 
 :update
 call :require_docker
 if errorlevel 1 goto :fail
-where git >nul 2>nul
+
+rem Never let an ordinary update reapply .env values to saved Studio settings.
+if not defined EDITOR_STUDIO_SYNC_CONFIG call :read_env EDITOR_STUDIO_SYNC_CONFIG 0
+if /i "%EDITOR_STUDIO_SYNC_CONFIG%"=="1" (
+    echo [docker] ERROR: update stopped: EDITOR_STUDIO_SYNC_CONFIG=1 would overwrite saved Editor Studio settings.
+    echo [docker] Set it to 0 for updates; for an intentional sync use:
+    echo [docker] docker compose exec -e EDITOR_STUDIO_SYNC_CONFIG=1 editor-studio editor-studio-init
+    goto :fail
+)
+
+docker compose config -q
 if errorlevel 1 (
-    echo [docker] WARNING: git not found: skipping the repository update.
-) else (
-    git rev-parse --is-inside-work-tree >nul 2>nul
-    if errorlevel 1 (
-        echo [docker] WARNING: not a Git checkout: skipping the repository update.
-    ) else (
-        git pull --ff-only
-        if errorlevel 1 goto :fail
-    )
+    echo [docker] ERROR: invalid Compose/.env configuration; no update was attempted.
+    goto :fail
+)
+set "UPDATE_OLD_REV="
+set "UPDATE_GIT_CHECKOUT="
+set "GIT_STATUS_FILE=%TEMP%\teeworlds-tools-git-status-%RANDOM%-%RANDOM%.tmp"
+where git >nul 2>nul
+if errorlevel 1 goto :update_no_git
+git rev-parse --is-inside-work-tree >nul 2>nul
+if errorlevel 1 goto :update_not_checkout
+
+git status --porcelain --untracked-files=normal > "%GIT_STATUS_FILE%"
+if errorlevel 1 (
+    del /q "%GIT_STATUS_FILE%" >nul 2>nul
+    echo [docker] ERROR: cannot check the Git worktree; refusing to update.
+    goto :fail
+)
+for %%F in ("%GIT_STATUS_FILE%") do if %%~zF GTR 0 (
+    del /q "%GIT_STATUS_FILE%" >nul 2>nul
+    echo [docker] ERROR: local tracked or untracked changes are present; update refused.
+    git status --short
+    echo [docker] Commit/stash changes first, or update manually without pulling.
+    goto :fail
+)
+del /q "%GIT_STATUS_FILE%" >nul 2>nul
+for /f "delims=" %%H in ('git rev-parse --verify HEAD 2^>nul') do set "UPDATE_OLD_REV=%%H"
+if not defined UPDATE_OLD_REV (
+    echo [docker] ERROR: cannot record the current Git revision; refusing to update.
+    goto :fail
+)
+set "UPDATE_GIT_CHECKOUT=1"
+goto :update_snapshot
+
+:update_no_git
+echo [docker] WARNING: git not found: skipping the repository update.
+goto :update_snapshot
+
+:update_not_checkout
+echo [docker] WARNING: not a Git checkout: skipping the repository update.
+
+:update_snapshot
+call :snapshot_images
+if errorlevel 1 goto :fail
+if defined UPDATE_GIT_CHECKOUT (
+    git pull --ff-only
+    if errorlevel 1 goto :update_failed
+    docker compose config -q
+    if errorlevel 1 goto :update_failed
 )
 echo [docker] pulling registry images...
 docker compose pull zoraxy
-if errorlevel 1 goto :fail
+if errorlevel 1 goto :update_failed
 docker compose build --parallel
-if errorlevel 1 goto :fail
-rem Do not remove orphan containers for user-added services.
+if errorlevel 1 goto :update_failed
+rem Compose recreates only changed services and retains named/bind-mounted data.
 docker compose up -d --wait
-if errorlevel 1 goto :start_failed
+if errorlevel 1 goto :update_failed
+call :clear_recovery
 echo [docker] update completed.
+goto :done
+
+:update_failed
+echo [docker] ERROR: update failed; restoring the previous source and container images.
+call :rollback_update
+set "EXIT_CODE=1"
 goto :done
 
 :status
@@ -177,18 +274,167 @@ goto :done
 call :require_docker
 if errorlevel 1 goto :fail
 docker compose config -q
-if errorlevel 1 echo [docker] ERROR: docker-compose.yml or .env is invalid.
+if errorlevel 1 (
+    echo [docker] ERROR: docker-compose.yml or .env is invalid.
+    goto :fail
+)
 docker compose ps
+if errorlevel 1 goto :fail
 echo.
 echo [docker] Public paths: /  /studio/  /translations/  /skins-api/health
 goto :done
 
 :start_failed
 echo [docker] ERROR: the containers did not start. Check that the Zoraxy port is free.
+if defined RECOVERY_READY (
+    echo [docker] restoring the previous image set and container state...
+    call :rollback_stack
+)
 echo [docker] The state of the containers and the last lines of their logs:
 docker compose ps -a
 docker compose logs --tail=40
 goto :fail
+
+:snapshot_images
+set "RECOVERY_READY="
+set "STACK_HAD_CONTAINERS=0"
+set "RECOVERY_ID=%RANDOM%-%RANDOM%"
+set "SNAPSHOT_ERROR="
+docker compose ps -a >nul 2>nul
+if errorlevel 1 exit /b 1
+for %%S in (zoraxy skins-api editor-studio web-translate-editor discord-bridge) do call :snapshot_service %%S
+if defined SNAPSHOT_ERROR (
+    echo [docker] ERROR: could not snapshot every existing service image; update was not attempted.
+    call :clear_recovery
+    exit /b 1
+)
+set "RECOVERY_READY=1"
+echo [docker] rollback snapshot ready (existing containers: %STACK_HAD_CONTAINERS%).
+exit /b 0
+
+:snapshot_service
+for /f "tokens=1" %%C in ('docker compose ps -a -q %~1 2^>nul') do if not defined OLD_REF_%~1 (
+    set "SNAPSHOT_ERROR=1"
+    for /f "tokens=1,* delims=;" %%I in ('docker inspect --format "{{.Image}};{{.Config.Image}}" %%C 2^>nul') do (
+        docker image tag "%%I" "teeworlds-tools/rollback-%RECOVERY_ID%-%~1:previous" >nul
+        if errorlevel 1 exit /b 1
+        set "OLD_REF_%~1=%%J"
+        set "BACKUP_%~1=teeworlds-tools/rollback-%RECOVERY_ID%-%~1:previous"
+        set "STACK_HAD_CONTAINERS=1"
+        set "SNAPSHOT_ERROR="
+    )
+)
+if defined SNAPSHOT_ERROR exit /b 1
+exit /b 0
+
+:restore_images
+set "RECOVERY_FAILED="
+for %%S in (zoraxy skins-api editor-studio web-translate-editor discord-bridge) do if defined BACKUP_%%S call :restore_service %%S
+if defined RECOVERY_FAILED exit /b 1
+exit /b 0
+
+:restore_service
+set "IMAGE_REF="
+set "BACKUP_TAG="
+for /f "tokens=1,* delims==" %%A in ('set OLD_REF_%~1 2^>nul') do set "IMAGE_REF=%%B"
+for /f "tokens=1,* delims==" %%A in ('set BACKUP_%~1 2^>nul') do set "BACKUP_TAG=%%B"
+if not defined IMAGE_REF set "RECOVERY_FAILED=1"
+if not defined BACKUP_TAG set "RECOVERY_FAILED=1"
+echo %IMAGE_REF%| findstr /c:"@" >nul
+if errorlevel 1 (
+    docker image tag "%BACKUP_TAG%" "%IMAGE_REF%"
+    if errorlevel 1 set "RECOVERY_FAILED=1"
+)
+exit /b 0
+
+:rollback_stack
+if not defined RECOVERY_READY exit /b 0
+call :restore_images
+if errorlevel 1 goto :rollback_stack_failed
+if "%STACK_HAD_CONTAINERS%"=="1" (
+    docker compose up -d --wait
+    if errorlevel 1 goto :rollback_stack_failed
+) else (
+    docker compose down
+    if errorlevel 1 goto :rollback_stack_failed
+)
+call :clear_recovery
+echo [docker] previous container images/state restored; persistent data and volumes were kept.
+exit /b 0
+
+:rollback_stack_failed
+echo [docker] WARNING: automatic container recovery was incomplete; snapshot tags are retained.
+call :show_recovery_tags
+exit /b 1
+
+:rollback_update
+set "ROLLBACK_SAFE=1"
+if not defined UPDATE_GIT_CHECKOUT goto :rollback_reconcile
+set "ROLLBACK_STATUS_FILE=%TEMP%\teeworlds-tools-rollback-status-%RANDOM%-%RANDOM%.tmp"
+git status --porcelain --untracked-files=normal > "%ROLLBACK_STATUS_FILE%"
+if errorlevel 1 set "ROLLBACK_SAFE=0"
+for %%F in ("%ROLLBACK_STATUS_FILE%") do if %%~zF GTR 0 set "ROLLBACK_SAFE=0"
+del /q "%ROLLBACK_STATUS_FILE%" >nul 2>nul
+if "%ROLLBACK_SAFE%"=="0" goto :rollback_no_source_reset
+set "UPDATE_CURRENT_REV="
+for /f "delims=" %%H in ('git rev-parse --verify HEAD 2^>nul') do set "UPDATE_CURRENT_REV=%%H"
+if not defined UPDATE_CURRENT_REV set "ROLLBACK_SAFE=0"
+if "%ROLLBACK_SAFE%"=="0" goto :rollback_no_source_reset
+if "%UPDATE_CURRENT_REV%"=="%UPDATE_OLD_REV%" goto :rollback_reconcile
+git reset --hard "%UPDATE_OLD_REV%"
+if errorlevel 1 set "ROLLBACK_SAFE=0"
+if "%ROLLBACK_SAFE%"=="1" echo [docker] restored Git to the pre-update revision %UPDATE_OLD_REV%.
+if "%ROLLBACK_SAFE%"=="0" goto :rollback_no_source_reset
+goto :rollback_reconcile
+
+:rollback_no_source_reset
+echo [docker] WARNING: worktree changed during update; refusing to reset source files.
+
+:rollback_reconcile
+if "%ROLLBACK_SAFE%"=="1" goto :rollback_stack_only
+call :restore_images
+if errorlevel 1 echo [docker] WARNING: one or more image tags could not be restored.
+echo [docker] service reconciliation was skipped to avoid combining mismatched source and images.
+call :show_recovery_tags
+exit /b 1
+
+:rollback_stack_only
+call :rollback_stack
+if errorlevel 1 exit /b 1
+exit /b 0
+
+:clear_recovery
+for %%S in (zoraxy skins-api editor-studio web-translate-editor discord-bridge) do call :remove_recovery_tag %%S
+set "RECOVERY_READY="
+set "STACK_HAD_CONTAINERS="
+set "RECOVERY_ID="
+set "SNAPSHOT_ERROR="
+set "RECOVERY_FAILED="
+set "UPDATE_OLD_REV="
+set "UPDATE_GIT_CHECKOUT="
+exit /b 0
+
+:remove_recovery_tag
+set "BACKUP_TAG="
+for /f "tokens=1,* delims==" %%A in ('set BACKUP_%~1 2^>nul') do set "BACKUP_TAG=%%B"
+if not defined BACKUP_TAG goto :remove_recovery_vars
+docker image rm "%BACKUP_TAG%" >nul 2>nul
+if errorlevel 1 echo [docker] WARNING: could not remove temporary tag %BACKUP_TAG%.
+:remove_recovery_vars
+set "BACKUP_%~1="
+set "OLD_REF_%~1="
+exit /b 0
+
+:show_recovery_tags
+echo [docker] retained recovery image tags:
+for %%S in (zoraxy skins-api editor-studio web-translate-editor discord-bridge) do call :show_recovery_tag %%S
+exit /b 0
+
+:show_recovery_tag
+set "BACKUP_TAG="
+for /f "tokens=1,* delims==" %%A in ('set BACKUP_%~1 2^>nul') do set "BACKUP_TAG=%%B"
+if defined BACKUP_TAG echo   %BACKUP_TAG%
+exit /b 0
 
 :require_docker
 where docker >nul 2>nul
@@ -201,22 +447,39 @@ if errorlevel 1 (
     echo [docker] ERROR: Docker is not running. Start Docker Desktop and run this file again.
     exit /b 1
 )
-docker compose version >nul 2>nul
+docker compose version --short >nul 2>nul
 if errorlevel 1 (
     echo [docker] ERROR: "docker compose" (Compose v2) not found. Update Docker Desktop.
     exit /b 1
 )
+set "COMPOSE_VERSION="
+for /f "delims=" %%V in ('docker compose version --short 2^>nul') do if not defined COMPOSE_VERSION set "COMPOSE_VERSION=%%V"
+set "COMPOSE_VERSION=%COMPOSE_VERSION:v=%"
+for /f "tokens=1,2 delims=." %%A in ("%COMPOSE_VERSION%") do (
+    set "COMPOSE_MAJOR=%%A"
+    set "COMPOSE_MINOR=%%B"
+)
+echo(%COMPOSE_MAJOR%| findstr /r "^[0-9][0-9]*$" >nul
+if errorlevel 1 goto :compose_version_old
+echo(%COMPOSE_MINOR%| findstr /r "^[0-9][0-9]*$" >nul
+if errorlevel 1 goto :compose_version_old
+if %COMPOSE_MAJOR% LSS 2 goto :compose_version_old
+if %COMPOSE_MAJOR% EQU 2 if %COMPOSE_MINOR% LSS 20 goto :compose_version_old
 exit /b 0
 
-rem Creates a mounted host directory; a missing one is a warning, not a failure.
+:compose_version_old
+echo [docker] ERROR: Docker Compose 2.20 or newer is required for --wait and safe bind mounts (found "%COMPOSE_VERSION%").
+exit /b 1
+
+rem Create a mounted host directory before Compose (create_host_path is disabled).
 :mkdir_if_missing
 if not exist "%~1" (
     mkdir "%~1" 2>nul
     if errorlevel 1 (
-        echo [docker] WARNING: cannot create "%~1": %~2
-    ) else (
-        echo [docker] created "%~1"
+        echo [docker] ERROR: cannot create "%~1": %~2
+        exit /b 1
     )
+    echo [docker] created "%~1"
 )
 exit /b 0
 

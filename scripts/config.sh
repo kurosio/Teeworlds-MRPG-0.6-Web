@@ -20,6 +20,7 @@ TOOLS_SERVICE_NAME="${TOOLS_SERVICE_NAME:-mmoteeworlds-tools.service}"
 TOOLS_SERVICE_UNIT_PATH="${TOOLS_SERVICE_UNIT_PATH:-/etc/systemd/system/$TOOLS_SERVICE_NAME}"
 SERVICE_USER="${SERVICE_USER:-root}"
 SERVICE_GROUP="${SERVICE_GROUP:-root}"
+TOOLS_SERVICES=(zoraxy skins-api editor-studio web-translate-editor discord-bridge)
 
 # Log of the systemd unit. The path must exist at every start: systemd opens
 # StandardOutput=append: itself, before it runs anything. It lives inside the
@@ -74,17 +75,33 @@ validate_config() {
 }
 
 check_dependencies() {
-    local cmd
-    for cmd in grep sed awk date tee mktemp stat find; do
-        require_command "$cmd"
-    done
+    local action="${1:-}"
+    require_commands awk cat date grep head id rm sed stat tail tr
+
+    case "$action" in
+        install|prepare|start|restart|zoraxy|zoraxy-admin-reset)
+            require_commands chmod chgrp chown cp mkdir ;;
+    esac
+    case "$action" in
+        install|test)
+            require_commands mktemp ;;
+    esac
+    case "$action" in
+        install)
+            require_commands install ;;
+        test)
+            require_commands ln mv readlink touch ;;
+    esac
 }
 
 check_optional_dependencies() {
-    local cmd
-    for cmd in curl ss systemctl docker git logrotate; do
-        command -v "$cmd" >/dev/null 2>&1 || warn "Optional command not found: $cmd"
+    local command
+    for command in curl ss systemctl git logrotate; do
+        command -v "$command" >/dev/null 2>&1 || warn "Optional command not found: $command"
     done
+    if [[ -z "$DOCKER_BIN" ]] && ! command -v docker >/dev/null 2>&1; then
+        warn "Optional command not found: docker"
+    fi
 }
 
 env_value_unquote() {
@@ -136,21 +153,52 @@ env_file_value() {
     printf '%s' "${value:-$default}"
 }
 
-ensure_env_value() {
-    local key="$1" value="$2"
-    [[ -n "$(env_file_value "$key" '')" ]] && return 0
-    set_env_value "$key" "$value"
+# Match Compose's precedence: an explicitly set process environment variable
+# wins over .env; `${VAR:-default}` treats that empty value as the default.
+tools_setting() {
+    local key="$1" default="${2-}" value
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "Invalid setting name: $key"
+    if [[ ${!key+x} ]]; then
+        value="${!key}"
+        printf '%s' "${value:-$default}"
+        return
+    fi
+    value="$(env_file_value "$key" "$default")"
+    printf '%s' "$value"
+}
+
+guard_update_config() {
+    local sync_config="${EDITOR_STUDIO_SYNC_CONFIG:-$(env_file_value EDITOR_STUDIO_SYNC_CONFIG 0)}"
+    case "$sync_config" in
+        1)
+            warn "Update/rebuild aborted: EDITOR_STUDIO_SYNC_CONFIG=1 would reapply .env values to the existing Editor Studio database."
+            warn "Set it to 0 for routine updates. Apply a deliberate sync separately with: docker compose exec -e EDITOR_STUDIO_SYNC_CONFIG=1 editor-studio editor-studio-init"
+            return 1
+            ;;
+        0|'') return 0 ;;
+        *)
+            warn "EDITOR_STUDIO_SYNC_CONFIG='$sync_config' is invalid; the Studio initializer treats it as 0 and preserves saved settings."
+            return 0
+            ;;
+    esac
 }
 
 set_env_value() {
-    local key="$1" value="$2" line temp mode owner group
+    local key="$1" value="$2" line temp mode owner group target="$TOOLS_ENV_FILE"
     local active=0 found=0
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "Invalid .env key: $key"
     [[ -f "$TOOLS_ENV_FILE" ]] || die ".env file not found: $TOOLS_ENV_FILE"
     [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || die "Newlines are not allowed in .env values ($key)"
 
-    grep -Eq "^[[:space:]]*${key}[[:space:]]*=" "$TOOLS_ENV_FILE" && active=1
-    temp="$(mktemp "${TOOLS_ENV_FILE}.XXXXXX")" || die "Cannot create a temporary .env file"
+    # Update the file behind a symlink, not the symlink itself. This keeps a
+    # centrally managed .env link intact when paths or container IDs are fixed.
+    if [[ -L "$TOOLS_ENV_FILE" ]]; then
+        target="$(readlink -f -- "$TOOLS_ENV_FILE")" || die "Cannot resolve .env symlink: $TOOLS_ENV_FILE"
+        [[ -f "$target" ]] || die ".env symlink does not point to a regular file: $TOOLS_ENV_FILE"
+    fi
+
+    grep -Eq "^[[:space:]]*${key}[[:space:]]*=" "$target" && active=1
+    temp="$(mktemp "${target}.XXXXXX")" || die "Cannot create a temporary .env file"
     if ! {
         while IFS= read -r line || [[ -n "$line" ]]; do
             if (( active )) && [[ "$line" =~ ^[[:space:]]*${key}[[:space:]]*= ]]; then
@@ -162,7 +210,7 @@ set_env_value() {
             else
                 printf '%s\n' "$line"
             fi
-        done < "$TOOLS_ENV_FILE"
+        done < "$target"
         if (( ! found )); then
             printf '%s=%s\n' "$key" "$value"
         fi
@@ -171,50 +219,45 @@ set_env_value() {
         die "Cannot update $TOOLS_ENV_FILE"
     fi
 
-    mode="$(stat -c %a "$TOOLS_ENV_FILE")"
-    owner="$(stat -c %u "$TOOLS_ENV_FILE")"
-    group="$(stat -c %g "$TOOLS_ENV_FILE")"
+    mode="$(stat -c %a "$target")"
+    owner="$(stat -c %u "$target")"
+    group="$(stat -c %g "$target")"
     if [[ $EUID -eq 0 ]]; then
         chown "$owner:$group" "$temp" || { rm -f "$temp"; die "Cannot preserve .env ownership"; }
     fi
-    chmod "$mode" "$temp" && mv -f "$temp" "$TOOLS_ENV_FILE" || {
+    chmod "$mode" "$temp" && mv -f "$temp" "$target" || {
         rm -f "$temp"
         die "Cannot save $TOOLS_ENV_FILE"
     }
     log "Updated $key in $TOOLS_ENV_FILE"
 }
 
-# Compose short volume syntax ("source:target") reads a source that does not
-# look like a path as the name of a Docker volume, so a bare MAPS_DIR=maps
-# breaks the whole project. Give such values the ./ path shape.
-normalize_path_env_values() {
-    local key value
-    for key in MAPS_DIR MAPRES_DIR TRANSLATION_ROOT; do
-        value="$(env_file_value "$key" '')"
-        case "$value" in
-            ''|.|..|/*|./*|../*|~/*|*:*) continue ;;
-        esac
-        set_env_value "$key" "./$value"
-        log "Normalized $key=$value to ./$value in $TOOLS_ENV_FILE (Compose needs a path, not a volume name)."
-    done
-}
-
-# The bridge image runs as uid 10001 (no passwd entry) and mounts bridge.cfg
-# read-only: a file of another owner with mode 0600 is invisible there and the
-# container idles as if no token were set. Detects that case on the host.
+# The bridge image runs as uid/gid 10001. compose_tools adds a non-root config
+# group when it has group-read access; private 0640 files stay non-world-readable.
 bridge_cfg_unreadable() {
     [[ -f "$BRIDGE_CFG" ]] || return 1
-    local owner mode
+    local owner group mode
     owner="$(stat -c %u "$BRIDGE_CFG" 2>/dev/null || echo 0)"
+    group="$(stat -c %g "$BRIDGE_CFG" 2>/dev/null || echo 0)"
     mode="$(stat -c %a "$BRIDGE_CFG" 2>/dev/null || echo 0)"
-    # 0644 and looser are readable by any uid; 0600/0640 belong to their owner.
-    [[ "$owner" == "10001" ]] && return 1
-    (( (8#$mode & 8#004) == 0 ))
+    [[ "$mode" =~ ^[0-7]+$ ]] || return 0
+    [[ "$owner" == "10001" ]] && (( (8#$mode & 8#400) != 0 )) && return 1
+    [[ "$group" != "0" ]] && (( (8#$mode & 8#040) != 0 )) && return 1
+    (( (8#$mode & 8#004) != 0 )) && return 1
+    return 0
+}
+
+bridge_cfg_world_readable() {
+    [[ -f "$BRIDGE_CFG" ]] || return 1
+    local mode
+    mode="$(stat -c %a "$BRIDGE_CFG" 2>/dev/null || echo 0)"
+    [[ "$mode" =~ ^[0-7]+$ ]] || return 1
+    (( (8#$mode & 8#004) != 0 ))
 }
 
 bridge_token_is_set() {
     local token=""
-    token="$(env_file_value DISCORD_BOT_TOKEN '')"
+    token="$(tools_setting DISCORD_BOT_TOKEN '')"
     [[ "$token" == *.* && "$token" != "...." ]] && return 0
     [[ -f "$BRIDGE_CFG" ]] || return 1
     token="$(sed -n '/^[[:space:]]*\[discord\]/,/^[[:space:]]*\[/p' "$BRIDGE_CFG" \
@@ -235,7 +278,7 @@ tools_host_path() {
 
 tools_public_host() {
     local bind host
-    bind="$(env_file_value BIND_ADDRESS 0.0.0.0)"
+    bind="$(tools_setting BIND_ADDRESS 0.0.0.0)"
     case "$bind" in
         0.0.0.0|::|"*"|"")
             host="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -249,7 +292,7 @@ tools_public_host() {
 tools_gateway_url() {
     local host port suffix=""
     host="$(tools_public_host)"
-    port="$(env_file_value ZORAXY_HTTP_PORT 80)"
+    port="$(tools_setting ZORAXY_HTTP_PORT 80)"
     [[ "$port" == "80" ]] || suffix=":$port"
     printf 'http://%s%s/' "$host" "$suffix"
 }
@@ -257,7 +300,7 @@ tools_gateway_url() {
 tools_gateway_https_url() {
     local host port suffix=""
     host="$(tools_public_host)"
-    port="$(env_file_value ZORAXY_HTTPS_PORT 443)"
+    port="$(tools_setting ZORAXY_HTTPS_PORT 443)"
     [[ "$port" == "443" ]] || suffix=":$port"
     printf 'https://%s%s/' "$host" "$suffix"
 }
@@ -266,7 +309,7 @@ show_tools_urls() {
     local gateway https_gateway admin_port
     gateway="$(tools_gateway_url)"
     https_gateway="$(tools_gateway_https_url)"
-    admin_port="$(env_file_value ZORAXY_ADMIN_PORT 8000)"
+    admin_port="$(tools_setting ZORAXY_ADMIN_PORT 8000)"
     printf '  Gateway:              %s\n' "$gateway"
     printf '  Gateway (HTTPS):      %s\n' "$https_gateway"
     printf '  Editor Studio:        %sstudio/\n' "$gateway"

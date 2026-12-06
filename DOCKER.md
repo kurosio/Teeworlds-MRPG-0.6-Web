@@ -55,10 +55,10 @@ Bare `./tools.sh` is the one-action form: on a terminal it opens the menu; witho
 One run:
 
 1. creates `.env` from `.env.example` and `tools/discord/bridge.cfg` from
-   `bridge.cfg.example` when they are missing;
-2. writes the uid/gid of the owner of the checkout into `.env` — the containers write into the
-   host directories as that user — and creates `maps/`, `data/mapres/`,
-   `server_lang/` and `editor-studio/data/`;
+   `bridge.cfg.example` only when they are missing; existing config contents are preserved;
+2. passes the resolved container uid/gid to Compose without editing `.env`, creates missing bind
+   directories, and validates the exact Compose config and host ports before writing a new unit;
+   a normal Update does not edit existing user config, create host paths, or change data ownership;
 3. creates `/etc/systemd/system/mmoteeworlds-tools.service` and enables autostart
    (`systemctl enable`); the log the unit writes is `var/tools.log`
    (`TOOLS_LOG_FILE` overrides it, and the directory must exist before the
@@ -77,12 +77,13 @@ Management:
 sudo ./tools.sh doctor        # check the whole stack and learn what to fix
 sudo ./tools.sh urls          # gateway and links to every tool
 sudo ./tools.sh zoraxy        # reconcile routes without overwriting user edits
-sudo ./tools.sh update        # fetch GitHub once, pull new images, cached rebuild, restart
+sudo ./tools.sh update        # safe fast-forward, rebuild and restart without rewriting host config
 sudo ./tools.sh status        # service and containers status
 sudo ./tools.sh logs          # journal of the service and of the containers
 sudo ./tools.sh build         # rebuild the images and restart
 sudo ./tools.sh test          # offline unit tests + health endpoints of the running stack
-sudo ./tools.sh install       # recreate the service, rebuild images and start (data is kept)
+sudo ./tools.sh install       # install/preserve the unit, rebuild images and start (data is kept)
+sudo ./tools.sh uninstall     # remove autostart/stack containers (all data is kept)
 sudo systemctl start mmoteeworlds-tools      # stop | restart | status
 ```
 
@@ -90,10 +91,42 @@ Without systemd (or with `--no-systemd` / `TOOLS_NO_SYSTEMD=1`) the same command
 plain `docker compose` — no unit, no autostart.
 
 `install` is not a data-reset command: it rebuilds/reconciles the declared containers and
-recreates the managed systemd unit, but does not delete `zoraxy/config`, Studio SQLite data,
-bind-mounted web-service data or Docker volumes. There is currently no scripted full-wipe
-action; the prompt in `install_docker` only asks permission to install Docker when it is missing.
+creates the systemd unit only when it is missing; an existing unit and logrotate policy are
+preserved. It does not delete `zoraxy/config`, Studio SQLite data, bind-mounted web-service data
+or Docker volumes. If a first install fails, only the new unit/logrotate files from that attempt
+are removed; generated `.env`/bridge config and data directories are kept. There is currently no
+scripted full-wipe action; the prompt in `install_docker` only asks permission to install Docker
+when it is missing.
 Routine Compose commands do not use `--remove-orphans` or `down -v`.
+
+#### Update safety
+
+`update` is deliberately non-destructive. Before pulling, it refuses to proceed if the Git
+checkout contains local tracked or untracked changes; review/commit or stash those files, or use
+`sudo env SKIP_GIT_PULL=1 ./tools.sh update` to rebuild the current checkout without pulling. Ignored
+runtime files such as `.env`, `tools/discord/bridge.cfg`, `zoraxy/config/`, Studio data, maps and
+translations are not pulled from Git. Compose updates recreate changed containers while keeping
+bind mounts and named volumes; they do not run `down -v` or prune orphan services.
+
+Before a build/update/reconcile can replace running images, the wrappers tag the images used by
+existing containers under temporary local recovery references. If deployment fails, `update`
+restores the old image references and, for a clean Git checkout, resets the source to the previous
+commit before reconciling the stack. A failed first start removes only containers created by that
+attempt. If files change during deployment, automatic Git reset is refused to protect those edits;
+recovery references are retained when the old stack cannot be made healthy. The scripts never
+restore by deleting or recreating bind-mounted data or named volumes. The Windows wrapper applies
+the same Git/image recovery rules.
+
+With systemd, an active stack is reconciled through Compose, leaving the existing unit and
+logrotate policy untouched and avoiding an unknown user-defined `ExecStop`; an inactive existing
+unit is started without a restart. `install` remains the explicit install/repair action for those
+host files. A missing unit is created on first install. The Zoraxy provisioner only updates its own
+unchanged route, and preserves user-edited, foreign, or symlinked routes. Editor Studio settings are
+migrated in place; routine updates preserve the SQLite configuration. If
+`EDITOR_STUDIO_SYNC_CONFIG=1` is set in `.env` or the process environment, `update` stops before
+pulling because that option would overwrite saved Studio settings with `.env`; set it back to `0`
+for routine updates. Apply a deliberate one-time sync using the documented `docker compose exec`
+command instead.
 
 `tools.sh doctor` checks Docker, Compose, `.env` and `bridge.cfg`, the route file the
 gateway writes, directory permissions, the unit and autostart, the state and health of every
@@ -103,6 +136,13 @@ the game database. Every problem is marked `[FAIL]` or `[WARN]` together with wh
 - `stop` runs `docker compose down`: this removes only containers declared by this stack;
   bind-mounted data and named volumes stay. The wrapper does not use `--remove-orphans`, so
   user-added web-service containers in the same Compose project are not removed.
+- `uninstall` preflights Docker, stops/disables a present systemd unit, and runs plain
+  `docker compose down`; it removes the unit only after Compose cleanup succeeds. It leaves
+  `.env`, `bridge.cfg`, logrotate, bind-mounted data and named volumes untouched; user-added/orphan
+  containers are not removed. It removes a present autostart unit even if `--no-systemd` is set.
+  If Docker is unavailable, it aborts without changing the unit or Compose state. If systemd cannot
+  verify, stop, or disable the unit, it aborts before Compose cleanup or unit removal. If Compose
+  cleanup fails, the stopped/disabled unit file is retained and data is kept.
 - After a reboot the service starts by itself — it runs after `docker.service`. It writes its
   log to `web-tools/var/tools.log`; `TOOLS_LOG_FILE` in the environment of `tools.sh` moves it
   (the directory is created by `install`, `start` and `restart`).
@@ -113,12 +153,6 @@ the game database. Every problem is marked `[FAIL]` or `[WARN]` together with wh
   the game is updated as usual.
 - The Discord bridge does not hold back the other utilities: if it fails to start, the service
   stays active and `doctor` reports it.
-
-The studio administrator password after the first start:
-
-```bash
-sudo ./tools.sh logs
-```
 
 ### Windows
 
@@ -149,9 +183,10 @@ npm run check
 npm test
 ```
 
-`./tools.sh test` also checks that every module in `scripts/` is sourced by `tools.sh`
-and that every command of the usage text is handled by `scripts/cli.sh`, so a
-module or a command cannot silently fall out of the CLI.
+`./tools.sh test` also checks that every module in `scripts/` is sourced by `tools.sh`,
+that every command of the usage text is handled by `scripts/cli.sh`, and that lifecycle safeguards
+preserve systemd configuration and user data across install, update, recovery and uninstall. The
+Git tests use an isolated temporary repository and do not change this checkout.
 
 The full Studio suite uses optional `php-wasm` packages when installed
 (`npm install --no-save php-wasm @php-wasm/node @php-wasm/universal`). Tests
@@ -162,42 +197,11 @@ the offline tests.
 
 ## Dedicated utilities server (standalone clone)
 
-`tools.sh` and the whole stack are self-contained in this directory, so the utilities can run
-on a separate server from a standalone clone of this repository (or of the `web-tools`
-submodule — see `WEB_TOOLS_SUBMODULE.md` in the main repository's `docs/`):
+The stack is self-contained and needs no main game checkout; use the [README](README.md) to clone and install it.
 
-```bash
-git clone https://github.com/kurosio/Teeworlds-MRPG-0.6-Web.git web-tools
-cd web-tools
-sudo ./tools.sh install     # Docker check/install, .env, unit + autostart, build, start
-sudo ./tools.sh doctor      # verify everything
-```
-
-The defaults are local directories of the checkout — `MAPS_DIR=./maps`,
-`MAPRES_DIR=./data/mapres`, `TRANSLATION_ROOT=./server_lang` — and `tools.sh` creates them on
-the first run. Copy your maps, textures and translations there. Keep the `./` path form: Compose
-treats a bare `MAPS_DIR=maps` as the name of a Docker volume and then refuses to load the project
-(`service "editor-studio" refers to undefined volume maps`); `.env` files that already contain
-such bare values are normalized on the next run. To use directories elsewhere on this server,
-set absolute paths in `.env` instead:
-
-```ini
-MAPS_DIR=/srv/mrpg/maps
-MAPRES_DIR=/srv/mrpg/data/mapres
-TRANSLATION_ROOT=/srv/mrpg/server_lang
-EDITOR_DB_HOST=<database host reachable from this server>
-```
-
-One-command updates from then on:
-
-```bash
-sudo ./tools.sh update      # git pull + rebuild + restart (+ doctor summary)
-sudo ./tools.sh test        # offline unit tests + health endpoints
-sudo ./tools.sh logs        # service journal + container logs
-```
-
-On a machine without systemd, `./tools.sh start --no-systemd` (or
-`TOOLS_NO_SYSTEMD=1 ./tools.sh update`) runs everything through plain `docker compose`.
+`tools.sh prepare` creates the default local map, texture and translation paths. Set absolute
+paths and `EDITOR_DB_HOST` in `.env` when those resources/database live elsewhere; existing values
+are preserved. See [Settings](#settings-env) for the variable reference.
 
 ## Updating everything (both servers)
 
@@ -335,9 +339,9 @@ The file `web-tools/.env` is created on the first run. Format: `KEY=value`, with
 | `PHP_MEMORY_LIMIT`, `PHP_UPLOAD_MAX_FILESIZE`, `PHP_POST_MAX_SIZE`, `PHP_MAX_EXECUTION_TIME` | empty | PHP limits; empty — the values of `apache-config.conf` |
 | `TRANSLATION_ROOT` | `./server_lang` | the `server_lang` directory |
 | `VITE_ADMIN_USERNAME`, `VITE_ADMIN_PASSWORD_HASH` | `admin`, SHA-256 of `admin` | access to the translation editor (baked into the build) |
-| `HOST_UID`, `HOST_GID` | owner of `web-tools` | uid/gid of the translation editor (filled in by `tools.sh`) |
-| `EDITOR_STUDIO_UID`, `EDITOR_STUDIO_GID` | owner of `web-tools` | uid/gid of the Apache worker (filled in by `tools.sh`) |
-| `DISCORD_BOT_TOKEN`, `ECON_PASSWORD` | empty | bot token and econ password instead of `bridge.cfg` |
+| `HOST_UID`, `HOST_GID` | owner of `web-tools` | uid/gid of the translation editor; `tools.sh` supplies the default to Compose without editing `.env` |
+| `EDITOR_STUDIO_UID`, `EDITOR_STUDIO_GID` | owner of `web-tools` (or `33:33` for a root-owned checkout) | uid/gid of the Apache worker; `tools.sh` supplies the default to Compose without editing `.env` |
+| `DISCORD_BOT_TOKEN` | empty | optional bot token instead of `[discord] token` in `bridge.cfg`; Econ passwords are per server in `bridge.cfg` and are not an `.env` setting |
 | `SKINS_PUBLIC_URL` | empty | public Zoraxy URL of `skins_api` for Discord avatars, for example `https://tools.example.com/skins-api/render` |
 
 Existing Editor Studio settings live in `editor-studio/data/editor-studio.sqlite` and are not
@@ -409,13 +413,18 @@ There are two states, and both keep the container up (a token is not required to
 - **logged in** — the token works and the bridge connects the configured servers.
 
 The token is set in `web-tools/tools/discord/bridge.cfg` (`[discord] token`) or in
-`DISCORD_BOT_TOKEN` in `.env`. After changing it restart the service:
+`DISCORD_BOT_TOKEN` in `.env`. Each active `[server:TAG]` section must also have its own
+`econ_password`; a password in `[econ]` or `ECON_PASSWORD` is no longer used. Copy an old shared
+password to every server section yourself and remove any stale `.env` line; `tools.sh update`
+never edits existing config files. After changing the bridge config restart the service:
 `sudo systemctl restart mmoteeworlds-tools`.
 
-The image runs as uid 10001 and mounts `bridge.cfg` read-only, so the file must be readable by
-any user. `tools.sh` creates it as `0644`; a file recreated by hand with `chmod 600` (or owned by
-root from an earlier checkout) makes the bridge idle with "the Discord bridge cannot read … as uid
-10001" in its log. Fix: `sudo chmod 644 tools/discord/bridge.cfg && sudo ./tools.sh restart`.
+The image runs as uid 10001 and mounts `bridge.cfg` read-only. `tools.sh prepare` creates the file
+with mode `0640` and normalizes regular config-file permissions to that private group-readable
+mode without changing contents; Compose grants the container the file's group, so the Discord
+token and Econ passwords are not world-readable. This also repairs legacy `0600` and `0644` files.
+If the file is a symlink or is managed manually, grant the container group read access:
+`sudo chgrp 10001 -- tools/discord/bridge.cfg && sudo chmod 640 -- tools/discord/bridge.cfg`.
 
 Inside the container `127.0.0.1` is the container itself, so in `bridge.cfg`:
 
@@ -462,18 +471,20 @@ its Apache `/skins-api/` proxy handles the same path.
 
 ## File permissions (Linux)
 
-The studio and the translation editor write into directories of the machine, so `tools.sh`
-writes the uid/gid of the owner of this checkout into `.env`: `HOST_UID`, `HOST_GID`
-(translation editor) and `EDITOR_STUDIO_UID`, `EDITOR_STUDIO_GID` (Apache worker of the
-studio). The files stay yours.
+The studio and translation editor write into host-mounted directories. Compose uses explicit
+`HOST_UID`/`HOST_GID` and `EDITOR_STUDIO_UID`/`EDITOR_STUDIO_GID` values from `.env` when set;
+otherwise `tools.sh` passes the checkout owner's IDs to Compose for that invocation without
+writing them into `.env`. A root-owned checkout uses the non-root defaults `33:33` for Apache and
+`1000:1000` for the translation editor.
 
-If the checkout belongs to `root` and `tools.sh` runs as root, the studio stays on uid 33
-(`www-data` — Apache does not run as root) and `editor-studio/data`, `editor-studio/scenarios`
-and `maps` get the owner `33:33`.
-
-To set other uid/gid: `sudo env TOOLS_UID=1000 TOOLS_GID=1000 ./tools.sh install`,
-or write the values into `.env` by hand. If a directory is not writable, the studio container
-writes about it in its log and stops: `sudo ./tools.sh logs`.
+`tools.sh prepare` creates missing bind directories and aligns a mismatched writable tree with the
+container UID/GID; it does not change file contents. **Update does not run preparation, edit existing
+user config, create bind/log paths, or change data ownership.** It stops with a diagnostic if a
+required path is missing. If ownership is intentionally different, set the matching IDs in `.env`.
+To choose an override just for installation, use
+`sudo env TOOLS_UID=1000 TOOLS_GID=1000 ./tools.sh install`. `doctor` reports the actual owner,
+mode and expected container writer; if writes fail, inspect the app logs before changing ownership:
+`sudo ./tools.sh logs`.
 
 ## Studio SSH keys
 
@@ -500,8 +511,10 @@ before Zoraxy starts, so a plain `up` is enough:
 
 ```bash
 cd web-tools
-cp .env.example .env
-cp tools/discord/bridge.cfg.example tools/discord/bridge.cfg
+(umask 077; cp .env.example .env)
+(umask 077; cp tools/discord/bridge.cfg.example tools/discord/bridge.cfg)
+# Linux: Compose adds gid 10001 to the bridge; keep secrets private but group-readable.
+sudo chgrp 10001 -- tools/discord/bridge.cfg && sudo chmod 640 -- tools/discord/bridge.cfg
 docker compose up -d --build --wait     # routes, applications, health checks, gateway
 docker compose logs zoraxy              # written routes and gateway startup
 docker compose logs editor-studio       # administrator password on the first run
@@ -555,7 +568,7 @@ exactly is broken.
 | 502/503 on a gateway path | the corresponding application is not healthy: `sudo ./tools.sh doctor`, then `sudo ./tools.sh logs` |
 | the bridge does not connect to the game server | `econ_host = host.docker.internal` and `ec_bindaddr` not `localhost`; check with `doctor` |
 | the bridge does nothing, nothing about it in the web UI | it has no web page by design: `sudo ./tools.sh bridge` and `sudo ./tools.sh doctor`; the log line says "idle" (no token) or names the Econ links |
-| the bridge log says `the Discord bridge cannot read … as uid 10001` | `sudo chmod 644 tools/discord/bridge.cfg && sudo ./tools.sh restart` (the image runs as uid 10001, the file is mounted read-only) |
+| the bridge log says `the Discord bridge cannot read … as uid 10001` | `sudo chgrp 10001 -- tools/discord/bridge.cfg && sudo chmod 640 -- tools/discord/bridge.cfg && sudo ./tools.sh restart` (the container runs as uid 10001 and receives the file group) |
 | the bridge restarts all the time | invalid `bridge.cfg` or token: the container makes three attempts and stops, the reason is in its log |
 | the Zoraxy UI shows *Login*, but no username or password is known | Zoraxy has no default account and the stack generates none: `sudo ./tools.sh zoraxy-admin` tells whether an account exists, `sudo ./tools.sh zoraxy-admin-reset` removes the accounts so that the *Account Setup* page comes back (routes and certificates are kept) |
 | the Zoraxy UI shows *Account Setup* | that is the first visit: choose the username and password there and press **Confirm**; there is nothing to look up beforehand |

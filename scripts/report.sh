@@ -1,33 +1,64 @@
 #!/usr/bin/env bash
-# Read-only reports: the post-install summary, diagnostics, and the state of the
-# Zoraxy management account and of the Discord bridge.
-#
-# Nothing here changes anything (zoraxy_admin_reset does; it lives in
-# scripts/lifecycle.sh with the other actions). Keeping the reports apart from
-# the commands that start, stop and build keeps each module about one thing.
-#
-# Sourced by tools.sh; this file is not a standalone command.
+# Read-only reports and status commands; sourced by tools.sh.
 
 tools_diagnostics() {
     print_header "TOOLS SERVICE DIAGNOSTICS"
+
     if [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; then
-        run_sudo systemctl status "$TOOLS_SERVICE_NAME" --no-pager -n 20 2>&1 || true
+        echo "--- systemd status ---"
+        run_sudo systemctl status "$TOOLS_SERVICE_NAME" --no-pager -n 30 2>&1 || true
         echo
-        echo "--- $TOOLS_LOG_FILE (last 30 lines) ---"
-        run_sudo tail -n 30 "$TOOLS_LOG_FILE" 2>/dev/null || true
+        echo "--- systemd journal (last 60 lines) ---"
+        run_sudo journalctl -u "$TOOLS_SERVICE_NAME" -n 60 --no-pager 2>&1 || true
+        echo
+        echo "--- $TOOLS_LOG_FILE (last 40 lines) ---"
+        run_sudo tail -n 40 "$TOOLS_LOG_FILE" 2>&1 || true
     fi
+
+    local compose_valid=0
+    if [[ -f "$TOOLS_COMPOSE_FILE" && -f "$TOOLS_ENV_FILE" ]]; then
+        echo
+        echo "--- Compose configuration validation ---"
+        if validate_tools_compose; then
+            log "Compose configuration is valid."
+            compose_valid=1
+        fi
+    else
+        warn "Compose validation needs both $TOOLS_COMPOSE_FILE and $TOOLS_ENV_FILE."
+    fi
+
+    if (( compose_valid )); then
+        echo
+        echo "--- Zoraxy host-port preflight ---"
+        ( check_tools_ports ) || true
+        echo
+        echo "--- bind-mount paths and ownership ---"
+        tools_check_mount_directories || true
+    fi
+
     if docker_available; then
         echo
         echo "--- containers ---"
         compose_tools ps -a 2>&1 || true
         echo
-        echo "--- container logs (last 30 lines) ---"
-        compose_tools logs --tail=30 2>&1 || true
+        echo "--- container logs (last 40 lines) ---"
+        compose_tools logs --tail=40 2>&1 || true
+    else
+        warn "Docker daemon is unavailable; container state/log inspection was skipped."
     fi
+
+    if [[ -f "$BRIDGE_CFG" ]] && bridge_cfg_unreadable; then
+        warn "$BRIDGE_CFG is unreadable by the bridge container (uid 10001). For a private file: sudo chgrp 10001 -- '$BRIDGE_CFG' && sudo chmod 640 -- '$BRIDGE_CFG'."
+    elif [[ -f "$BRIDGE_CFG" ]] && bridge_cfg_world_readable; then
+        warn "$BRIDGE_CFG is world-readable and contains secrets; run '$0 prepare' to restrict it to private group-readable mode 640."
+    fi
+
     echo
-    echo "What to check: a free ZORAXY_HTTP_PORT / ZORAXY_HTTPS_PORT in $TOOLS_ENV_FILE, the permissions"
-    echo "of the mounted directories, and 'docker compose config' in $WEB_TOOLS_DIR."
-    echo "Then run: sudo $0 install"
+    echo "Port conflict: stop the listed process/container or choose a free port in $TOOLS_ENV_FILE."
+    echo "Write permission: the directory owner/mode above is compared with the container uid;"
+    echo "  see the service logs before changing ownership. Update never chowns user data."
+    echo "Compose validation: the exact Docker diagnostic and reproduction command are shown above."
+    echo "Fix the cause, then run: sudo $0 install"
 }
 
 tools_service_report() {
@@ -49,7 +80,7 @@ tools_service_report() {
     if ! service_running discord-bridge; then
         warn "The Discord bridge container is not running: 'sudo $0 logs discord-bridge'."
     elif bridge_cfg_unreadable; then
-        warn "The Discord bridge cannot read $BRIDGE_CFG (uid 10001 in the image): 'sudo chmod 644 $BRIDGE_CFG' and 'sudo $0 restart'."
+        warn "The Discord bridge cannot read $BRIDGE_CFG (uid 10001 in the image): 'sudo chgrp 10001 -- $BRIDGE_CFG && sudo chmod 640 -- $BRIDGE_CFG', then 'sudo $0 restart'."
     elif ! bridge_token_is_set; then
         log "Discord bridge: idle until a bot token is set in $BRIDGE_CFG ([discord] token) or DISCORD_BOT_TOKEN in $TOOLS_ENV_FILE."
     else
@@ -62,8 +93,7 @@ tools_service_report() {
 }
 
 zoraxy_admin_count() {
-    # Prints the number of administrator accounts, or nothing when unknown.
-    # The image has netcat; the management port listens inside the container.
+    # Query the management count via in-container netcat; blank means unknown.
     compose_tools exec -T zoraxy sh -c '
         printf "GET /api/auth/userCount HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n" |
             nc -w 3 127.0.0.1 "${PORT:-8000}" 2>/dev/null |
@@ -91,7 +121,7 @@ zoraxy_admin_report() {
             log "Zoraxy has no administrator yet: open the management UI and choose the username and password"
             log "on the 'Account Setup' page (there is no default login — nothing was generated before)."
             ;;
-        1|2|3|4|5|6|7|8|9|*)
+        *)
             log "Zoraxy already has an administrator ($users account(s)): sign in with your own username and password."
             log "If it is lost, run 'sudo $0 zoraxy-admin-reset'."
             ;;
@@ -103,8 +133,7 @@ zoraxy_admin_report() {
     return 0
 }
 
-# The bridge has no web page: one command that answers "is it up, is it
-# configured, is it connected" — the question the landing page cannot answer.
+# Check bridge state, config and connection; it has no web page.
 bridge_status() {
     print_header "DISCORD BRIDGE"
     require_docker
@@ -117,7 +146,9 @@ bridge_status() {
 
     if bridge_cfg_unreadable; then
         warn "  config:    $BRIDGE_CFG is not readable by uid 10001 (the container)"
-        warn "             fix: sudo chmod 644 $BRIDGE_CFG && sudo $0 restart"
+        warn "             fix: sudo chgrp 10001 -- '$BRIDGE_CFG' && sudo chmod 640 -- '$BRIDGE_CFG' && sudo $0 restart"
+    elif bridge_cfg_world_readable; then
+        warn "  config:    $BRIDGE_CFG is world-readable; run 'sudo $0 prepare' to restrict its mode without changing its contents"
     elif [[ -f "$BRIDGE_CFG" ]]; then
         log "  config:    $BRIDGE_CFG (mode $(stat -c %a "$BRIDGE_CFG" 2>/dev/null || echo '?'))"
     else

@@ -55,7 +55,6 @@ channel_id = 200
 status_level = CRITICAL
 
 [econ]
-password = secret
 """
 
 # The same lines are asserted by the C++ tests (src/test/announce.cpp, AnnounceProtocol.Golden*):
@@ -81,7 +80,7 @@ def config_for(servers, server_options=None, **econ) -> cfg.BridgeConfig:
     ini = ""
     for index, (tag, server) in enumerate(servers.items()):
         port = server if isinstance(server, int) else server.port
-        ini += f"\n[server:{tag}]\necon_port = {port}\ngame_address = 10.0.0.{index + 1}:8303\n"
+        ini += f"\n[server:{tag}]\necon_port = {port}\necon_password = secret\ngame_address = 10.0.0.{index + 1}:8303\n"
         for option, value in (server_options or {}).get(tag, {}).items():
             ini += f"{option} = {'' if value is None else value}\n"   # None = the option is empty
     return make_config(ini, base)
@@ -107,6 +106,7 @@ class ConfigTests(unittest.TestCase):
 [server:EU]
 name = Europe
 econ_port = 7310
+econ_password = secret
 game_address = 1.2.3.4:8310
 
 [server:RU]
@@ -134,52 +134,59 @@ enabled = false
         config = make_config("""
 [server:EU]
 econ_port = 7310
+econ_password = secret
 
 [server:CN]
 econ_port = 7311
+econ_password = secret
 channel_id = 500
 """)
         self.assertEqual([server.channel_id for server in config.servers], [100, 500])
 
     def test_chat_channel_is_required_somewhere(self):
         base = BASE_CONFIG.replace("channel_id = 100\n", "")
-        config = make_config("[server:EU]\necon_port = 7310\nchannel_id = 500\n"
-                             "[server:CN]\necon_port = 7311\nchannel_id = 500\n", base)
+        config = make_config("[server:EU]\necon_port = 7310\necon_password = secret\nchannel_id = 500\n"
+                             "[server:CN]\necon_port = 7311\necon_password = secret\nchannel_id = 500\n", base)
         self.assertIsNone(config.discord.channel_id)
         self.assertEqual([server.channel_id for server in config.servers], [500, 500])
 
-        problems = self.problems("[server:EU]\necon_port = 7310\nchannel_id = 500\n"
-                                 "[server:CN]\necon_port = 7311\n", base)
+        problems = self.problems("[server:EU]\necon_port = 7310\necon_password = secret\nchannel_id = 500\n"
+                                 "[server:CN]\necon_port = 7311\necon_password = secret\n", base)
         self.assertIn("[server:CN] channel_id is required (or set channel_id in [discord])", problems)
 
     def test_region_defaults_to_the_name(self):
-        config = make_config("[server:EU]\nname = MRPG Europe\necon_port = 7310\n"
-                             "[server:CN]\nname = MRPG China\necon_port = 7311\nregion = China\n")
+        config = make_config("[server:EU]\nname = MRPG Europe\necon_port = 7310\necon_password = secret\n"
+                             "[server:CN]\nname = MRPG China\necon_port = 7311\necon_password = secret\nregion = China\n")
         self.assertEqual([(server.name, server.region) for server in config.servers],
                          [("MRPG Europe", "MRPG Europe"), ("MRPG China", "China")])
 
     def test_region_is_limited(self):
-        problems = self.problems("[server:EU]\necon_port = 7310\nregion = " + "x" * 65 + "\n")
+        problems = self.problems("[server:EU]\necon_port = 7310\necon_password = secret\nregion = " + "x" * 65 + "\n")
         self.assertTrue(any("region must be at most 64 characters" in problem for problem in problems))
         # the name is the default region: it is cut the same way (and is not an error)
-        config = make_config("[server:EU]\necon_port = 7310\nname = " + "y" * 100 + "\n")
+        config = make_config("[server:EU]\necon_port = 7310\necon_password = secret\nname = " + "y" * 100 + "\n")
         self.assertEqual((config.servers[0].name, config.servers[0].region), ("y" * 100, "y" * 64))
 
     def test_announce_section_was_removed(self):
-        problems = self.problems("[server:EU]\necon_port = 7310\n[announce]\nchannel_id = 300\n")
+        problems = self.problems("[server:EU]\necon_port = 7310\necon_password = secret\n[announce]\nchannel_id = 300\n")
         self.assertTrue(any("[announce] was removed" in problem for problem in problems))
 
     def test_passwords_are_not_in_repr(self):
-        config = make_config("[server:EU]\necon_port = 7310\n")
+        config = make_config("[server:EU]\necon_port = 7310\necon_password = secret\n")
         self.assertNotIn("secret", repr(config))
         self.assertNotIn("test-token", repr(config))
 
     def test_environment_overrides(self):
         base = BASE_CONFIG.replace("token = test-token", "token = YOUR_DISCORD_BOT_TOKEN")
-        config = make_config("[server:EU]\necon_port = 7310\n", base,
-                             env={"DISCORD_BOT_TOKEN": "from-env", "ECON_PASSWORD": "env-pass"})
+        config = make_config("[server:EU]\necon_port = 7310\necon_password = cfg-pass\n", base,
+                             env={"DISCORD_BOT_TOKEN": "from-env", "ECON_PASSWORD": "ignored-env-pass"})
         self.assertEqual(config.discord.token, "from-env")
-        self.assertEqual(config.servers[0].econ_password, "env-pass")
+        self.assertEqual(config.servers[0].econ_password, "cfg-pass")
+
+    def test_econ_password_environment_is_not_an_override(self):
+        problems = self.problems("[server:EU]\necon_port = 7310\n", env={"ECON_PASSWORD": "env-pass"})
+        self.assertTrue(any("econ_password is not set" in problem for problem in problems))
+        self.assertFalse(any("env-pass" in problem for problem in problems))
 
     def test_password_may_contain_comment_characters(self):
         config = make_config("[server:EU]\necon_port = 7310\necon_password = a#b;c%d\n")
@@ -201,7 +208,8 @@ channel_id = 500
         self.assertTrue(any("duplicate tag" in p for p in problems))
 
     def test_duplicate_econ_endpoint(self):
-        problems = self.problems("[server:EU]\necon_port = 7310\n[server:RU]\necon_port = 7310\n")
+        problems = self.problems("[server:EU]\necon_port = 7310\necon_password = eu-secret\n"
+                                 "[server:RU]\necon_port = 7310\necon_password = ru-secret\n")
         self.assertTrue(any("already used by [server:EU]" in p for p in problems))
 
     def test_invalid_values_are_all_reported(self):
@@ -224,22 +232,33 @@ econ_prot = 5
         self.assertIn("[server:RU] econ_port is required", text)
 
     def test_missing_password(self):
-        base = BASE_CONFIG.replace("password = secret", "password = CHANGE_ME")
-        problems = self.problems("[server:EU]\necon_port = 7310\n", base)
+        problems = self.problems("[server:EU]\necon_port = 7310\n")
         self.assertTrue(any("econ_password is not set" in p for p in problems))
+
+    def test_shared_econ_password_is_rejected(self):
+        base = BASE_CONFIG.replace("[econ]\n", "[econ]\npassword = legacy-shared\n")
+        problems = self.problems("[server:EU]\necon_port = 7310\necon_password = secret\n", base)
+        self.assertTrue(any("password is no longer supported in [econ]" in p for p in problems))
 
     def test_unknown_section(self):
         problems = self.problems("[server:EU]\necon_port = 1\n[servers]\nx = 1\n")
         self.assertTrue(any("unknown section" in p for p in problems))
 
-    def test_example_config_is_valid(self):
+    def test_example_config_requires_a_per_server_password(self):
         example = os.path.join(os.path.dirname(HERE), "bridge.cfg.example")
-        config = cfg.load_config(example, env={"DISCORD_BOT_TOKEN": "t", "ECON_PASSWORD": "p"})
-        self.assertEqual([server.tag for server in config.servers], ["EU"])
-        # as shipped the example must be refused: it has no token and no password
         with self.assertRaises(cfg.ConfigError) as caught:
-            cfg.load_config(example, env={})
-        self.assertEqual(len(caught.exception.problems), 2)
+            cfg.load_config(example, env={"DISCORD_BOT_TOKEN": "t"})
+        self.assertTrue(any("econ_password is not set" in problem for problem in caught.exception.problems))
+
+        with open(example, encoding="utf-8") as config_file:
+            text = config_file.read().replace("econ_password = CHANGE_ME", "econ_password = server-secret")
+        with tempfile.TemporaryDirectory() as directory:
+            configured = os.path.join(directory, "bridge.cfg")
+            with open(configured, "w", encoding="utf-8") as config_file:
+                config_file.write(text)
+            config = cfg.load_config(configured, env={"DISCORD_BOT_TOKEN": "t", "ECON_PASSWORD": "ignored"})
+        self.assertEqual([server.tag for server in config.servers], ["EU"])
+        self.assertEqual(config.servers[0].econ_password, "server-secret")
 
     def test_missing_file_and_relative_log_path(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -248,7 +267,7 @@ econ_prot = 5
                 cfg.load_config(path, env={})
             with open(path, "w", encoding="utf-8") as config_file:
                 config_file.write(BASE_CONFIG.replace("[logging]", "[logging]\nfile = logs.txt")
-                                  + "[server:EU]\necon_port = 7310\n")
+                                  + "[server:EU]\necon_port = 7310\necon_password = secret\n")
             config = cfg.load_config(path, env={})
             self.assertEqual(config.logging.file, os.path.join(directory, "logs.txt"))
 
@@ -289,7 +308,7 @@ class TokenAndIdleTests(unittest.TestCase):
 
     def test_configured_bridge_is_not_idle(self):
         import main
-        self.write(BASE_CONFIG + "[server:EU]\necon_port = 7310\n")
+        self.write(BASE_CONFIG + "[server:EU]\necon_port = 7310\necon_password = secret\n")
         output = io.StringIO()
         with mock.patch.object(main, "idle") as idle:
             with contextlib.redirect_stdout(output):
@@ -325,7 +344,7 @@ class TokenAndIdleTests(unittest.TestCase):
         message = errors.getvalue()
         self.assertIn("cannot read", message)
         self.assertIn(self.path, message)
-        self.assertIn("chmod 644", message)
+        self.assertIn("chmod 640", message)
 
     def test_unreadable_config_with_env_token_stays_idle(self):
         """A token in $DISCORD_BOT_TOKEN used to start the bridge into an unreadable file."""
@@ -401,7 +420,7 @@ class TokenAndIdleTests(unittest.TestCase):
 
     def test_check_connections(self):
         import main
-        template = BASE_CONFIG + "[server:EU]\necon_port = {open}\n[server:RU]\necon_port = {closed}\n"
+        template = BASE_CONFIG + "[server:EU]\necon_port = {open}\necon_password = eu-secret\n[server:RU]\necon_port = {closed}\necon_password = ru-secret\n"
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
@@ -426,7 +445,7 @@ class TokenAndIdleTests(unittest.TestCase):
         self.assertEqual(connection.recv(16), b"")
 
         # every endpoint reachable
-        self.write(BASE_CONFIG + f"[server:EU]\necon_port = {open_port}\n")
+        self.write(BASE_CONFIG + f"[server:EU]\necon_port = {open_port}\necon_password = secret\n")
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(main.run([self.path, "--check-connections"]), 0)
 
@@ -439,9 +458,9 @@ class TokenAndIdleTests(unittest.TestCase):
         self.assertIn("no game servers", errors.getvalue())
 
     def test_skin_api_url_from_the_environment(self):
-        self.write(BASE_CONFIG + "[server:EU]\necon_port = 7310\n")
+        self.write(BASE_CONFIG + "[server:EU]\necon_port = 7310\necon_password = secret\n")
         self.assertEqual(cfg.load_config(self.path, env={}).bridge.skin_api_url, "http://127.0.0.1:8000/render")
-        self.write(BASE_CONFIG + "[bridge]\nskin_api_url = http://cfg:8000/render\n[server:EU]\necon_port = 7310\n")
+        self.write(BASE_CONFIG + "[bridge]\nskin_api_url = http://cfg:8000/render\n[server:EU]\necon_port = 7310\necon_password = secret\n")
         self.assertEqual(cfg.load_config(self.path, env={}).bridge.skin_api_url, "http://cfg:8000/render")
         config = cfg.load_config(self.path, env={"DISCORD_SKIN_API_URL": " http://public:8000/render "})
         self.assertEqual(config.bridge.skin_api_url, "http://public:8000/render")
@@ -451,7 +470,7 @@ class TokenAndIdleTests(unittest.TestCase):
 
 class AnnounceConfigTests(unittest.TestCase):
     def test_disabled_by_default(self):
-        config = make_config("[server:EU]\necon_port = 7310\n")
+        config = make_config("[server:EU]\necon_port = 7310\necon_password = secret\n")
         announce = config.servers[0].announce
         self.assertFalse(config.announce_enabled)
         self.assertIsNone(announce.channel_id)
@@ -466,6 +485,7 @@ class AnnounceConfigTests(unittest.TestCase):
         config = make_config("""
 [server:EU]
 econ_port = 7310
+econ_password = secret
 announce_channel_id = 300
 announce_role_id = 400
 announce_self_assign_role = true
@@ -511,16 +531,19 @@ announce_queue_size = 0
         config = make_config("""
 [server:EU]
 econ_port = 7310
+econ_password = eu-secret
 announce_channel_id = 300
 announce_role_id = 400
 
 [server:CN]
 econ_port = 7311
+econ_password = cn-secret
 announce_channel_id = 500
 announce_events = boss_spawn
 
 [server:RU]
 econ_port = 7312
+econ_password = ru-secret
 """)
         eu, cn, ru = config.servers
         self.assertEqual([server.announce.channel_id for server in (eu, cn, ru)], [300, 500, None])

@@ -12,31 +12,54 @@ tools_doctor() {
     DOCTOR_FAILURES=0
     DOCTOR_WARNINGS=0
 
-    local version service state output log_dir studio_uid host_uid gateway bridge_log admins
+    local version service state output log_dir gateway bridge_log admins port_status
+    local docker_ok=0
 
     # ── Docker ──
-    if ! docker_available; then
-        doctor_fail "Docker is not available: 'sudo env INSTALL_DOCKER=1 $0 install', or check 'systemctl status docker'"
-        printf '\nDoctor: %d problem(s), %d warning(s).\n' "$DOCTOR_FAILURES" "$DOCTOR_WARNINGS"
-        return 1
-    fi
-    DOCKER_BIN="${DOCKER_BIN:-$(command -v docker)}"
-    doctor_ok "Docker: $DOCKER_BIN"
-    version="$("$DOCKER_BIN" compose version --short 2>/dev/null | head -n 1 || true)"
-    version="${version#v}"
-    if [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] && (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 20) )); then
-        doctor_ok "Docker Compose $version"
+    if docker_available; then
+        docker_ok=1
+        DOCKER_BIN="${DOCKER_BIN:-$(command -v docker)}"
+        doctor_ok "Docker: $DOCKER_BIN"
+        version="$("$DOCKER_BIN" compose version --short 2>/dev/null | head -n 1 || true)"
+        version="${version#v}"
+        if [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] && (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 20) )); then
+            doctor_ok "Docker Compose $version"
+        else
+            doctor_fail "Docker Compose 2.20 or newer is required (found: ${version:-none})"
+        fi
     else
-        doctor_fail "Docker Compose v2.20 or newer is required (found: ${version:-none})"
+        doctor_fail "Docker daemon is unavailable: 'sudo env INSTALL_DOCKER=1 $0 install', or check 'systemctl status docker'"
     fi
 
     # ── configuration ──
+    local compose_valid=0
     if [[ ! -f "$TOOLS_COMPOSE_FILE" ]]; then
         doctor_fail "Compose file not found: $TOOLS_COMPOSE_FILE"
-    elif compose_tools config -q >/dev/null 2>&1; then
-        doctor_ok "Compose file and .env are valid"
+    elif [[ ! -f "$TOOLS_ENV_FILE" ]]; then
+        doctor_warn ".env not found: run '$0 prepare' or '$0 install' to create it"
+    elif command -v "${DOCKER_BIN:-docker}" >/dev/null 2>&1; then
+        if validate_tools_compose; then
+            doctor_ok "Compose file and .env are valid"
+            compose_valid=1
+        else
+            doctor_fail "'docker compose config' failed; see the exact error above"
+        fi
     else
-        doctor_fail "'docker compose config' fails in $WEB_TOOLS_DIR: check $TOOLS_COMPOSE_FILE and $TOOLS_ENV_FILE"
+        doctor_warn "Compose validation skipped: Docker CLI is not installed"
+    fi
+    if (( compose_valid )); then
+        if check_tools_ports; then
+            doctor_ok "Zoraxy host ports are available (or belong to this running stack)"
+        else
+            port_status=$?
+            if (( port_status == 2 )); then
+                doctor_warn "Zoraxy host-port availability could not be fully confirmed; resolve the unavailable host-socket or Docker checks above, or let Compose report a remaining bind conflict."
+            else
+                doctor_fail "Zoraxy host ports are invalid, duplicated, or already in use; see the exact holder above"
+            fi
+        fi
+    elif command -v ss >/dev/null 2>&1; then
+        doctor_info "Host-port validation was skipped because Compose configuration is invalid"
     fi
     if [[ -f "$TOOLS_ENV_FILE" ]]; then
         if [[ "$(stat -c %a "$TOOLS_ENV_FILE" 2>/dev/null || true)" =~ ^(600|400)$ ]]; then
@@ -47,9 +70,14 @@ tools_doctor() {
     else
         doctor_warn ".env not found: it is created from $TOOLS_ENV_EXAMPLE on the next start"
     fi
+    if [[ -f "$TOOLS_ENV_FILE" ]] && grep -Eq '^[[:space:]]*ECON_PASSWORD[[:space:]]*=' "$TOOLS_ENV_FILE"; then
+        doctor_warn "Legacy ECON_PASSWORD in .env is ignored. Move a password to every active [server:TAG] in $BRIDGE_CFG, then remove the stale line manually."
+    fi
     if [[ -f "$BRIDGE_CFG" ]]; then
         if bridge_cfg_unreadable; then
-            doctor_fail "Discord bridge config is not readable by uid 10001 (the container): chmod 644 '$BRIDGE_CFG'"
+            doctor_fail "Discord bridge config is not readable by uid 10001: 'sudo chgrp 10001 -- $BRIDGE_CFG && sudo chmod 640 -- $BRIDGE_CFG'"
+        elif bridge_cfg_world_readable; then
+            doctor_warn "Discord bridge config is world-readable and contains secrets; run '$0 prepare' to restrict it to private group-readable mode 640."
         else
             doctor_ok "Discord bridge config: $BRIDGE_CFG"
         fi
@@ -101,15 +129,23 @@ tools_doctor() {
     fi
 
     # ── host directories the containers write ──
-    studio_uid="$(env_file_value EDITOR_STUDIO_UID 33)"
-    host_uid="$(env_file_value HOST_UID 1000)"
-    doctor_check_dir "Studio data" "$WEB_TOOLS_DIR/editor-studio/data" "$studio_uid"
-    doctor_check_dir "Maps" "$(tools_host_path "$(env_file_value MAPS_DIR ./maps)")" "$studio_uid"
-    doctor_check_dir "Textures (read only)" "$(tools_host_path "$(env_file_value MAPRES_DIR ./data/mapres)")"
-    doctor_check_dir "Translations" "$(tools_host_path "$(env_file_value TRANSLATION_ROOT ./server_lang)")" "$host_uid"
+    if (( compose_valid )); then
+        if tools_mount_inventory; then
+            local mount_index
+            for mount_index in "${!TOOLS_MOUNT_PATHS[@]}"; do
+                doctor_check_dir "${TOOLS_MOUNT_LABELS[$mount_index]}" "${TOOLS_MOUNT_PATHS[$mount_index]}" \
+                    "${TOOLS_MOUNT_UIDS[$mount_index]}" "${TOOLS_MOUNT_GIDS[$mount_index]}"
+            done
+        else
+            doctor_fail "Could not resolve the host bind-mount settings; see the configuration errors above"
+        fi
+    else
+        doctor_info "Bind-mount owner checks were skipped until Compose configuration is valid"
+    fi
 
     # ── containers ──
-    for service in zoraxy skins-api editor-studio web-translate-editor discord-bridge; do
+    if (( docker_ok )); then
+      for service in "${TOOLS_SERVICES[@]}"; do
         if service_running "$service"; then
             state="$(compose_tools ps --format '{{.Status}}' "$service" 2>/dev/null | head -n 1 || true)"
             case "$state" in
@@ -129,7 +165,7 @@ tools_doctor() {
         bridge_log="$(compose_tools logs --no-log-prefix --tail=80 discord-bridge 2>/dev/null || true)"
         if grep -Fq 'is idle' <<<"$bridge_log"; then
             if bridge_cfg_unreadable; then
-                doctor_fail "discord-bridge: idle, cannot read $BRIDGE_CFG ('sudo chmod 644 $BRIDGE_CFG' and 'sudo $0 restart')"
+                doctor_fail "discord-bridge: idle, cannot read $BRIDGE_CFG ('sudo chgrp 10001 -- $BRIDGE_CFG && sudo chmod 640 -- $BRIDGE_CFG' and 'sudo $0 restart')"
             else
                 doctor_warn "discord-bridge: idle, no bot token (tools/discord/bridge.cfg [discord] token or DISCORD_BOT_TOKEN); the container is up on purpose"
             fi
@@ -146,7 +182,7 @@ tools_doctor() {
     if service_running zoraxy; then
         admins="$(zoraxy_admin_count)"
         case "$admins" in
-            "")  doctor_info "Zoraxy management: whether an account exists is unknown — open http://127.0.0.1:$(env_file_value ZORAXY_ADMIN_PORT 8000)/ (Login page = an account exists, Account Setup = none)" ;;
+            "")  doctor_info "Zoraxy management: whether an account exists is unknown — open http://127.0.0.1:$(tools_setting ZORAXY_ADMIN_PORT 8000)/ (Login page = an account exists, Account Setup = none)" ;;
             0)   doctor_info "Zoraxy management: no administrator yet — the first visit shows 'Account Setup' (create your own login)" ;;
             *)   doctor_ok "Zoraxy management: $admins administrator account(s); a forgotten one: '$0 zoraxy-admin-reset'" ;;
         esac
@@ -182,6 +218,9 @@ tools_doctor() {
             doctor_warn "curl not found: the HTTP checks were skipped"
         fi
     fi
+    else
+        doctor_info "Container, Discord, database, and HTTP checks were skipped because Docker is unavailable"
+    fi
 
     echo
     if (( DOCTOR_FAILURES > 0 )); then
@@ -193,20 +232,23 @@ tools_doctor() {
 }
 
 doctor_check_dir() {
-    local label="$1" dir="$2" expected="${3:-}" owner=""
+    local label="$1" dir="$2" expected_uid="${3:-}" expected_gid="${4:-}"
+    local owner group mode
     if [[ ! -d "$dir" ]]; then
-        doctor_warn "$label: $dir does not exist"
+        doctor_warn "$label: $dir is missing; run '$0 prepare' to create only the missing bind directory"
         return 0
     fi
-    if [[ -z "$expected" ]]; then
+    if [[ -z "$expected_uid" ]]; then
         doctor_ok "$label: $dir"
         return 0
     fi
-    owner="$(stat -c %u "$dir" 2>/dev/null || true)"
-    if [[ "$owner" == "$expected" ]]; then
-        doctor_ok "$label: $dir (owner $expected)"
+    owner="$(stat -c %u "$dir" 2>/dev/null || echo '?')"
+    group="$(stat -c %g "$dir" 2>/dev/null || echo '?')"
+    mode="$(stat -c %a "$dir" 2>/dev/null || echo '?')"
+    if [[ "$owner:$group" == "$expected_uid:$expected_gid" ]]; then
+        doctor_ok "$label: $dir (owner $owner:$group, mode $mode)"
     else
-        doctor_warn "$label: $dir is owned by ${owner:-unknown}, the container writes as $expected: chown -R $expected:$expected '$dir' or set the uid in $TOOLS_ENV_FILE"
+        doctor_warn "$label: $dir is owned by $owner:$group (mode $mode), container writes as $expected_uid:$expected_gid. Update leaves ownership unchanged; if writes fail, back up first and repair deliberately with 'sudo chown -R $expected_uid:$expected_gid -- $dir' or set matching IDs in $TOOLS_ENV_FILE."
     fi
 }
 
@@ -235,6 +277,20 @@ run_tools_tests() {
         fi
     done
     bash -n "$WEB_TOOLS_DIR/tools.sh" || { warn "tools.sh has invalid syntax"; rc=1; }
+    local entrypoint
+    for entrypoint in "$WEB_TOOLS_DIR/editor-studio/docker/entrypoint.sh" "$WEB_TOOLS_DIR/zoraxy/entrypoint.sh"; do
+        if [[ -f "$entrypoint" ]] && ! sh -n "$entrypoint"; then
+            warn "Invalid POSIX shell syntax: $entrypoint"
+            rc=1
+        fi
+    done
+    local service
+    for service in "${TOOLS_SERVICES[@]}"; do
+        if ! grep -qE "^[[:space:]]{2}${service}:" "$WEB_TOOLS_DIR/docker-compose.yml"; then
+            warn "Managed service '$service' is missing from docker-compose.yml"
+            rc=1
+        fi
+    done
 
     # Every command of the usage text must be handled by cli.sh.
     local command
@@ -251,7 +307,7 @@ run_tools_tests() {
     parser_test="$(mktemp)"
     if (
         TOOLS_ENV_FILE="$parser_test"
-        trap 'rm -f -- "$TOOLS_ENV_FILE" "${TOOLS_ENV_FILE}".*' EXIT
+        trap 'rm -rf -- "$parser_test" "${parser_test}".*' EXIT
         printf '%s\n' \
             'VALUE=first' \
             'VALUE=last # comment' \
@@ -275,10 +331,31 @@ run_tools_tests() {
         set_env_value PLACEHOLDER filled >/dev/null
         [[ "$(env_file_value PLACEHOLDER fallback)" == "filled" ]]
         [[ "$(stat -c %a "$TOOLS_ENV_FILE")" == "600" ]]
+
+        link_dir="${parser_test}.linkdir"
+        mkdir -p "$link_dir"
+        printf 'LINKED=before\n' > "$link_dir/source.env"
+        ln -s source.env "$link_dir/.env"
+        TOOLS_ENV_FILE="$link_dir/.env"
+        set_env_value LINKED after >/dev/null
+        [[ -L "$TOOLS_ENV_FILE" ]]
+        [[ "$(env_file_value LINKED fallback)" == "after" ]]
+        [[ "$(cat "$link_dir/source.env")" == 'LINKED=after' ]]
+
+        TOOLS_ENV_FILE="$parser_test"
+        printf 'EDITOR_STUDIO_SYNC_CONFIG=1\n' >> "$TOOLS_ENV_FILE"
+        if guard_update_config >/dev/null 2>&1; then
+            exit 1
+        fi
     ); then
         log ".env parsing tests passed."
     else
         warn ".env parsing tests FAILED."
+        rc=1
+    fi
+
+    if ! bash "$WEB_TOOLS_DIR/scripts/tests/update-safety.sh"; then
+        warn "Update-safety regression tests FAILED."
         rc=1
     fi
 
@@ -293,6 +370,15 @@ run_tools_tests() {
             rc=1
         fi
     done
+
+    if ! grep -Fq 'EDITOR_STUDIO_SYNC_CONFIG' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq 'git status --porcelain --untracked-files=normal' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq 'Docker Compose 2.20 or newer' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq ':snapshot_images' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq ':rollback_update' "$WEB_TOOLS_DIR/run_docker_stack.bat"; then
+        warn "Windows update is missing its saved-config, dirty-worktree, Compose-version, or rollback guard."
+        rc=1
+    fi
 
     # provision.py is plain Python: the tests run on the host, without Docker.
     if command -v python3 >/dev/null 2>&1 &&

@@ -159,6 +159,40 @@ class ProvisionTests(CleanEnv):
         self.assertEqual(provision.provision(self.config), "preserved")
         self.assertEqual(self.target.read_text(encoding="utf-8"), before)
 
+    def test_symlink_route_and_target_are_preserved_on_update(self) -> None:
+        provision.provision(self.config)
+        target = self.target.with_name("user-route.config")
+        target.write_text(self.target.read_text(encoding="utf-8"), encoding="utf-8")
+        self.target.unlink()
+        self.target.symlink_to(target)
+        before = target.read_text(encoding="utf-8")
+        os.environ["STUDIO_UPSTREAM"] = "other-studio:8080"
+
+        self.assertEqual(provision.provision(self.config), "preserved")
+        self.assertTrue(self.target.is_symlink())
+        self.assertEqual(target.read_text(encoding="utf-8"), before)
+
+    def test_dangling_symlink_is_not_replaced_by_default_route(self) -> None:
+        self.target.parent.mkdir(parents=True)
+        self.target.symlink_to(self.target.with_name("external-route.config"))
+
+        self.assertEqual(provision.provision(self.config), "preserved")
+        self.assertTrue(self.target.is_symlink())
+        self.assertFalse(self.target.with_name("external-route.config").exists())
+
+    def test_dangling_version_symlink_is_not_written_through(self) -> None:
+        version = self.config / "conf" / "version"
+        external = self.config / "external-version"
+        version.parent.mkdir(parents=True)
+        version.symlink_to(external)
+        saved = provision.zoraxy_version
+        provision.zoraxy_version = lambda: "335"
+        self.addCleanup(setattr, provision, "zoraxy_version", saved)
+
+        provision.provision(self.config)
+        self.assertTrue(version.is_symlink())
+        self.assertFalse(external.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

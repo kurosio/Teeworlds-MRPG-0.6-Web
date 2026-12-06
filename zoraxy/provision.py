@@ -204,6 +204,9 @@ def zoraxy_version() -> str | None:
 def record_version(config_dir: Path) -> bool:
     """Create Zoraxy's conf/version when it is missing; never overwrite it."""
     path = config_dir / "conf" / "version"
+    if path.is_symlink():
+        print(f"[WARN] {path} is a symlink: preserving it and its target", file=sys.stderr)
+        return False
     if path.exists():
         return False
     version = zoraxy_version()
@@ -226,6 +229,17 @@ def provision(config_dir: Path) -> str:
     proxy_dir = config_dir / "conf" / "proxy"
     target = proxy_dir / HOST_FILE
     content = json.dumps(rule(), indent=1, ensure_ascii=False) + "\n"
+
+    # A symlink may intentionally point at configuration managed elsewhere.
+    # Never replace the link itself or write through it, including a dangling
+    # link that would otherwise look like a missing route.
+    if target.is_symlink():
+        print(
+            f"[WARN] {target} is a symlink: preserving it and its target",
+            file=sys.stderr,
+        )
+        report_config_version(config_dir)
+        return "preserved"
 
     if not target.exists():
         try:

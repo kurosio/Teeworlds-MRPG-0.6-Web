@@ -62,8 +62,9 @@ On a first start the route is created if no file with that name exists. On
 later starts, the provisioner updates it only when its contents still match the
 last stack-generated version. If the route has been edited in the Zoraxy UI,
 or a user-owned/legacy file occupies the name, it is **preserved** and a warning
-is logged; the provisioner never renames or replaces it. Existing legacy rules
-without a state hash are adopted only when they exactly match the current
+is logged; the provisioner never renames or replaces it. Symlinks (including
+dangling links) are preserved without writing through them. Existing legacy
+rules without a state hash are adopted only when they exactly match the current
 managed route.
 
 After changing an upstream in `.env`, run:

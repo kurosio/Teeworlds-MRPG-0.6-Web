@@ -23,16 +23,78 @@ require_docker() {
     version="$("$bin" compose version --short 2>/dev/null | head -n 1 || true)"
     version="${version#v}"
     [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] || die "'docker compose version' failed: Docker Compose v2 is required."
+    local major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}"
+    (( major > 2 || (major == 2 && minor >= 20) )) || die "Docker Compose 2.20 or newer is required for safe bind mounts and --wait (found $version)."
     log "Docker Compose $version ($bin)"
 }
 
-compose_tools() {
-    ( cd "$WEB_TOOLS_DIR" && "${DOCKER_BIN:-docker}" compose "$@" )
+# Resolve Compose IDs without editing the user's .env.
+tools_container_ids() {
+    local owner_uid owner_gid default_host_uid default_host_gid default_studio_uid default_studio_gid
+    owner_uid="$(stat -c %u "$WEB_TOOLS_DIR" 2>/dev/null)" || {
+        warn "Cannot determine the owner of $WEB_TOOLS_DIR."
+        return 1
+    }
+    owner_gid="$(stat -c %g "$WEB_TOOLS_DIR" 2>/dev/null)" || {
+        warn "Cannot determine the group of $WEB_TOOLS_DIR."
+        return 1
+    }
+
+    local preferred_uid="${TOOLS_UID:-$owner_uid}" preferred_gid="${TOOLS_GID:-$owner_gid}"
+    if [[ "$preferred_uid" == "0" ]]; then
+        default_host_uid=1000
+        default_studio_uid=33
+    else
+        default_host_uid="$preferred_uid"
+        default_studio_uid="$preferred_uid"
+    fi
+    if [[ "$preferred_gid" == "0" ]]; then
+        default_host_gid=1000
+        default_studio_gid=33
+    else
+        default_host_gid="$preferred_gid"
+        default_studio_gid="$preferred_gid"
+    fi
+
+    TOOLS_HOST_UID="$(tools_setting HOST_UID "$default_host_uid")"
+    TOOLS_HOST_GID="$(tools_setting HOST_GID "$default_host_gid")"
+    TOOLS_STUDIO_UID="$(tools_setting EDITOR_STUDIO_UID "$default_studio_uid")"
+    TOOLS_STUDIO_GID="$(tools_setting EDITOR_STUDIO_GID "$default_studio_gid")"
+
+    local key value
+    for key in TOOLS_HOST_UID TOOLS_HOST_GID TOOLS_STUDIO_UID TOOLS_STUDIO_GID; do
+        value="${!key}"
+        if [[ ! "$value" =~ ^[0-9]+$ ]] || [[ "$value" =~ ^0+$ ]]; then
+            warn "$key must be a positive numeric ID; got '$value'. Set HOST_UID/HOST_GID or EDITOR_STUDIO_UID/EDITOR_STUDIO_GID in $TOOLS_ENV_FILE."
+            return 1
+        fi
+    done
 }
 
-# True when the container of a service exists (any state) / is running. One
-# place for the pipelines that the report, the doctor and the lifecycle
-# commands used to repeat.
+compose_tools() {
+    local bridge_gid=10001 bridge_group mode
+    tools_container_ids || return 1
+    if [[ -f "$BRIDGE_CFG" ]]; then
+        mode="$(stat -c %a "$BRIDGE_CFG" 2>/dev/null || true)"
+        if [[ "$mode" =~ ^[0-7]+$ ]] && (( (8#$mode & 8#040) != 0 )); then
+            bridge_group="$(stat -c %g "$BRIDGE_CFG" 2>/dev/null || echo 10001)"
+            # Never add the container to the host's root group merely to read
+            # a root:root 0640 file; prepare should move it to gid 10001.
+            [[ "$bridge_group" != "0" ]] && bridge_gid="$bridge_group"
+        fi
+    fi
+    (
+        cd "$WEB_TOOLS_DIR" || exit 1
+        HOST_UID="$TOOLS_HOST_UID" HOST_GID="$TOOLS_HOST_GID" \
+            EDITOR_STUDIO_UID="$TOOLS_STUDIO_UID" EDITOR_STUDIO_GID="$TOOLS_STUDIO_GID" \
+            DISCORD_BRIDGE_GID="$bridge_gid" BRIDGE_CFG_PATH="$BRIDGE_CFG" \
+            "${DOCKER_BIN:-docker}" compose \
+                --project-directory "$WEB_TOOLS_DIR" --env-file "$TOOLS_ENV_FILE" \
+                -f "$TOOLS_COMPOSE_FILE" "$@"
+    )
+}
+
+# Container state helpers shared by reports, doctor and lifecycle.
 service_exists() {
     [[ -n "$(compose_tools ps -q "$1" 2>/dev/null)" ]]
 }
@@ -47,10 +109,26 @@ stack_exists() {
 }
 
 validate_tools_compose() {
-    if ! compose_tools config -q; then
-        warn "'docker compose config' failed in $WEB_TOOLS_DIR: check $TOOLS_COMPOSE_FILE and $TOOLS_ENV_FILE."
-        return 1
+    local output rc qdir qenv qcompose qdocker
+    if output="$(compose_tools config -q 2>&1)"; then
+        return 0
+    else
+        rc=$?
     fi
+
+    warn "docker compose config -q failed in $WEB_TOOLS_DIR (exit $rc). Exact diagnostic:"
+    if [[ -n "$output" ]]; then
+        printf '%s\n' "$output" >&2
+    else
+        warn "Compose returned no diagnostic output."
+    fi
+    printf -v qdir '%q' "$WEB_TOOLS_DIR"
+    printf -v qenv '%q' "$TOOLS_ENV_FILE"
+    printf -v qcompose '%q' "$TOOLS_COMPOSE_FILE"
+    printf -v qdocker '%q' "${DOCKER_BIN:-docker}"
+    warn "Reproduce with: cd $qdir && $qdocker compose --project-directory $qdir --env-file $qenv -f $qcompose config"
+    warn "Fix the reported YAML, .env interpolation, or bind-mount path; configuration files are not rewritten automatically."
+    return "$rc"
 }
 
 detect_docker_service() {
@@ -127,7 +205,11 @@ install_docker() {
     fi
 
     detect_docker_service
-    run_sudo systemctl enable --now "$DOCKER_SERVICE" || true
+    if command -v systemctl >/dev/null 2>&1; then
+        run_sudo systemctl enable --now "$DOCKER_SERVICE" || warn "Could not enable/start $DOCKER_SERVICE; start Docker manually before continuing."
+    else
+        warn "Docker is installed, but systemctl is unavailable; start the Docker daemon manually."
+    fi
     local _
     for _ in {1..30}; do
         if docker_available; then
@@ -145,13 +227,17 @@ ensure_docker() {
         return 0
     fi
 
-    if [[ -z "$(command -v docker 2>/dev/null || true)" ]]; then
+    if [[ -z "$(command -v "${DOCKER_BIN:-docker}" 2>/dev/null || true)" ]]; then
         install_docker
         return $?
     fi
 
     # Installed, but the daemon does not answer: it may simply be stopped.
     detect_docker_service
+    if ! command -v systemctl >/dev/null 2>&1; then
+        warn "Docker is installed but unavailable, and systemctl is not present to start $DOCKER_SERVICE."
+        return 1
+    fi
     warn "Docker is installed but does not answer: starting $DOCKER_SERVICE."
     if run_sudo systemctl start "$DOCKER_SERVICE" 2>/dev/null; then
         local _
@@ -167,37 +253,270 @@ ensure_docker() {
     return 1
 }
 
-check_tools_ports() {
-    command -v ss >/dev/null 2>&1 || return 0
-    stack_exists && return 0
-
-    local key port holders
-    for key in ZORAXY_HTTP_PORT ZORAXY_HTTPS_PORT ZORAXY_ADMIN_PORT; do
-        port="$(env_file_value "$key" '')"
-        [[ "$port" =~ ^[0-9]+$ ]] || continue
-        holders="$(ss -ltnpH "sport = :$port" 2>/dev/null || true)"
-        [[ -n "$holders" ]] || continue
-        warn "Port $port ($key) is already in use: $(printf '%s' "$holders" | head -n 1)"
-        warn "  Stop that process or change $key in $TOOLS_ENV_FILE."
-    done
+ensure_tools_docker() {
+    ensure_docker || return 1
+    require_docker
 }
 
-# Give a mounted directory to the container user, but only when it differs:
-# a recursive chown of a large maps/ directory on every start would be slow.
+tools_port_value() {
+    local key="$1" default="$2" value
+    value="$(tools_setting "$key" "$default")"
+    if [[ ! "$value" =~ ^[0-9]{1,5}$ ]] || [[ "$value" =~ ^0+$ ]] || (( 10#$value > 65535 )); then
+        warn "$key must be a port from 1 to 65535; got '$value'."
+        return 1
+    fi
+    printf '%s' "$((10#$value))"
+}
+
+check_tools_ports() {
+    local -a keys=(ZORAXY_HTTP_PORT ZORAXY_HTTPS_PORT ZORAXY_ADMIN_PORT)
+    local -a defaults=(80 443 8000)
+    local -a ports=() checked_ports=()
+    local index key port other holders containers conflict=0
+    local bind_address
+
+    for index in "${!keys[@]}"; do
+        key="${keys[$index]}"
+        if ! port="$(tools_port_value "$key" "${defaults[$index]}")"; then
+            conflict=1
+            ports+=("")
+            continue
+        fi
+        ports+=("$port")
+        for other in "${checked_ports[@]}"; do
+            if [[ "$other" == "$port" ]]; then
+                warn "$key=$port duplicates another Zoraxy published port. Give HTTP, HTTPS and admin distinct ports."
+                conflict=1
+            fi
+        done
+        checked_ports+=("$port")
+    done
+    (( conflict == 0 )) || return 1
+
+    # A running gateway in this Compose project is expected to hold its ports.
+    # Do not skip just because some unrelated stack container exists.
+    if service_running zoraxy; then
+        return 0
+    fi
+
+    local unchecked_ss="" unchecked_docker="" ss_inspected docker_inspected
+    bind_address="$(tools_setting BIND_ADDRESS 0.0.0.0)"
+    for index in "${!keys[@]}"; do
+        key="${keys[$index]}"
+        port="${ports[$index]}"
+        holders=""
+        ss_inspected=0
+        if command -v ss >/dev/null 2>&1; then
+            if holders="$(ss -ltnpH "sport = :$port" 2>/dev/null)"; then
+                ss_inspected=1
+            elif holders="$(ss -ltnH "sport = :$port" 2>/dev/null)"; then
+                ss_inspected=1
+            else
+                holders=""
+            fi
+        fi
+        containers=""
+        docker_inspected=0
+        if [[ -n "${DOCKER_BIN:-}" || -n "$(command -v docker 2>/dev/null || true)" ]]; then
+            if containers="$("${DOCKER_BIN:-docker}" ps --filter "publish=$port" --format '{{.Names}} ({{.Ports}})' 2>/dev/null)"; then
+                docker_inspected=1
+            else
+                containers=""
+            fi
+        fi
+        if (( ! ss_inspected )); then
+            unchecked_ss+="${unchecked_ss:+, }$key=$port"
+        fi
+        if (( ! docker_inspected )); then
+            unchecked_docker+="${unchecked_docker:+, }$key=$port"
+        fi
+        [[ -n "$holders" && -n "$containers" ]] && holders+=$'\n'
+        holders+="$containers"
+        [[ -n "$holders" ]] || continue
+
+        warn "Cannot publish Zoraxy port $port ($key, bind address $bind_address); it is already in use:"
+        printf '  %s\n' "$holders" >&2
+        if [[ "$key" == "ZORAXY_ADMIN_PORT" ]]; then
+            warn "Stop the process/container above or change ZORAXY_ADMIN_PORT in $TOOLS_ENV_FILE."
+        else
+            warn "Stop the process/container above or change $key in $TOOLS_ENV_FILE."
+        fi
+        conflict=1
+    done
+
+    (( conflict == 0 )) || return 1
+    if [[ -n "$unchecked_ss$unchecked_docker" ]]; then
+        warn "Port preflight is incomplete; ss could not inspect ${unchecked_ss:-none}, Docker could not inspect ${unchecked_docker:-none}. Compose will perform the final bind check."
+        return 2
+    fi
+    return 0
+}
+
+# Chown only when needed; recursive ownership changes can be expensive.
 tools_chown_tree() {
     local dir="$1" uid="$2" gid="$3"
     [[ -d "$dir" ]] || return 0
+    if [[ -L "$dir" ]]; then
+        warn "$dir is a symlink; its target ownership is left unchanged."
+        return 0
+    fi
     [[ "$(stat -c %u "$dir" 2>/dev/null)" == "$uid" ]] &&
         [[ "$(stat -c %g "$dir" 2>/dev/null)" == "$gid" ]] && return 0
-    if ! run_sudo chown -R "$uid:$gid" "$dir" 2>/dev/null; then
-        warn "Cannot change the owner of $dir to $uid:$gid: run as sudo or chown it yourself."
-        return 0
+    if ! run_sudo chown -R "$uid:$gid" -- "$dir"; then
+        warn "Cannot change the owner of $dir to $uid:$gid. Existing data was not removed; run 'sudo chown -R $uid:$gid -- '$dir'' only after checking the path."
+        return 1
     fi
     log "Owner of $dir set to $uid:$gid."
 }
 
-# Create .env and bridge.cfg when missing, set the uid/gid the containers write
-# with, and make sure the mounted directories exist.
+tools_mount_inventory() {
+    tools_container_ids || return 1
+
+    TOOLS_MOUNT_LABELS=("Studio data" "Studio scenarios" "Maps" "Textures (read only)" \
+        "Translations" "Zoraxy config" "Zoraxy plugins" "Zoraxy proxy config")
+    TOOLS_MOUNT_PATHS=("$WEB_TOOLS_DIR/editor-studio/data" "$WEB_TOOLS_DIR/editor-studio/scenarios" \
+        "$(tools_host_path "$(tools_setting MAPS_DIR ./maps)")" \
+        "$(tools_host_path "$(tools_setting MAPRES_DIR ./data/mapres)")" \
+        "$(tools_host_path "$(tools_setting TRANSLATION_ROOT ./server_lang)")" \
+        "$ZORAXY_CONFIG_DIR" "$WEB_TOOLS_DIR/zoraxy/plugin" \
+        "$ZORAXY_CONFIG_DIR/conf/proxy")
+    TOOLS_MOUNT_UIDS=("$TOOLS_STUDIO_UID" "$TOOLS_STUDIO_UID" "$TOOLS_STUDIO_UID" "" \
+        "$TOOLS_HOST_UID" "" "" "")
+    TOOLS_MOUNT_GIDS=("$TOOLS_STUDIO_GID" "$TOOLS_STUDIO_GID" "$TOOLS_STUDIO_GID" "" \
+        "$TOOLS_HOST_GID" "" "" "")
+}
+
+tools_ensure_mount_dir() {
+    local label="$1" dir="$2" uid="${3:-}" gid="${4:-}"
+    if [[ -d "$dir" ]]; then
+        if [[ -n "$uid" ]]; then
+            tools_chown_tree "$dir" "$uid" "$gid" || return 1
+        fi
+        return 0
+    fi
+    if [[ -e "$dir" || -L "$dir" ]]; then
+        warn "$label mount path is not a directory: $dir"
+        return 1
+    fi
+    if ! run_sudo mkdir -p -- "$dir"; then
+        warn "Cannot create $label mount directory: $dir"
+        return 1
+    fi
+    if [[ -n "$uid" ]] && ! run_sudo chown "$uid:$gid" -- "$dir"; then
+        warn "Created $dir but could not set its owner to $uid:$gid; fix it before starting the container."
+        return 1
+    fi
+    log "Created $label mount directory: $dir${uid:+ (owner $uid:$gid)}"
+}
+
+tools_ensure_mount_directories() {
+    tools_mount_inventory || return 1
+    local index
+    for index in "${!TOOLS_MOUNT_PATHS[@]}"; do
+        tools_ensure_mount_dir "${TOOLS_MOUNT_LABELS[$index]}" "${TOOLS_MOUNT_PATHS[$index]}" \
+            "${TOOLS_MOUNT_UIDS[$index]}" "${TOOLS_MOUNT_GIDS[$index]}" || return 1
+    done
+}
+
+tools_check_mount_directories() {
+    tools_mount_inventory || return 1
+    local index label dir uid gid owner group mode missing=0
+    for index in "${!TOOLS_MOUNT_PATHS[@]}"; do
+        label="${TOOLS_MOUNT_LABELS[$index]}"
+        dir="${TOOLS_MOUNT_PATHS[$index]}"
+        uid="${TOOLS_MOUNT_UIDS[$index]}"
+        gid="${TOOLS_MOUNT_GIDS[$index]}"
+        if [[ ! -d "$dir" ]]; then
+            warn "$label bind mount is missing or not a directory: $dir. Run '$0 prepare' to create missing paths; Update does not create or change them."
+            missing=1
+            continue
+        fi
+        if [[ -n "$uid" ]]; then
+            owner="$(stat -c %u "$dir" 2>/dev/null || echo '?')"
+            group="$(stat -c %g "$dir" 2>/dev/null || echo '?')"
+            mode="$(stat -c %a "$dir" 2>/dev/null || echo '?')"
+            if [[ "$owner:$group" != "$uid:$gid" ]]; then
+                warn "$label directory $dir is owned by $owner:$group (mode $mode); its container writer is $uid:$gid. Existing ownership is not changed by Update. If writes fail, back up first, then repair deliberately with 'sudo chown -R $uid:$gid -- $dir' or configure the matching IDs in $TOOLS_ENV_FILE."
+            fi
+        fi
+    done
+    return "$missing"
+}
+
+# Check configuration and bind paths without creating/changing user files.
+preflight_tools_stack() {
+    local port_status
+    if [[ ! -f "$TOOLS_ENV_FILE" ]]; then
+        warn ".env is missing: run '$0 prepare' or '$0 install' before starting the stack."
+        return 1
+    fi
+    if [[ ! -f "$BRIDGE_CFG" ]]; then
+        warn "Discord bridge config is missing: run '$0 prepare' or '$0 install' before starting the stack."
+        return 1
+    fi
+    validate_tools_compose || return 1
+    tools_check_mount_directories || return 1
+    if check_tools_ports; then
+        :
+    else
+        port_status=$?
+        (( port_status == 2 )) || return 1
+        warn "Port inspection is incomplete; proceeding to Compose, which will report a host bind conflict if one remains."
+    fi
+    if bridge_cfg_unreadable; then
+        warn "$BRIDGE_CFG is not readable by the bridge container's uid 10001; the bridge will idle until its permissions are fixed."
+        warn "For a private file, run: sudo chgrp 10001 -- '$BRIDGE_CFG' && sudo chmod 640 -- '$BRIDGE_CFG'"
+    elif bridge_cfg_world_readable; then
+        warn "$BRIDGE_CFG is world-readable and contains Discord/Econ secrets; run '$0 prepare' to restrict it to private group-readable mode 640."
+    fi
+}
+
+tools_prepare_bridge_cfg() {
+    local created=0
+    if [[ ! -e "$BRIDGE_CFG" && ! -L "$BRIDGE_CFG" ]]; then
+        [[ -f "$BRIDGE_CFG_EXAMPLE" ]] || {
+            warn "Neither $BRIDGE_CFG nor $BRIDGE_CFG_EXAMPLE exists."
+            return 1
+        }
+        ( umask 027; cp -- "$BRIDGE_CFG_EXAMPLE" "$BRIDGE_CFG" ) || {
+            warn "Cannot create $BRIDGE_CFG from $BRIDGE_CFG_EXAMPLE."
+            return 1
+        }
+        created=1
+    elif [[ ! -f "$BRIDGE_CFG" ]]; then
+        warn "$BRIDGE_CFG exists but is not a regular file."
+        return 1
+    fi
+
+    # Preserve user symlinks and only report target permissions.
+    if [[ -L "$BRIDGE_CFG" ]]; then
+        if bridge_cfg_unreadable; then
+            warn "$BRIDGE_CFG is a symlink whose target is not readable by the bridge container; adjust the target group/mode yourself."
+        elif bridge_cfg_world_readable; then
+            warn "$BRIDGE_CFG is a symlink to a world-readable file; make its target private without changing the symlink."
+        fi
+        return 0
+    fi
+
+    # Keep contents intact and make regular config private to uid 10001's group.
+    if [[ $EUID -eq 0 ]]; then
+        chgrp 10001 -- "$BRIDGE_CFG" 2>/dev/null || true
+    fi
+    if ! chmod 640 -- "$BRIDGE_CFG"; then
+        warn "Cannot set private mode 640 on $BRIDGE_CFG; fix its permissions before starting the bridge."
+        return 1
+    fi
+    if (( created )); then
+        log "Created private bridge config: $BRIDGE_CFG (mode 640)"
+    else
+        log "Ensured private bridge config permissions: $BRIDGE_CFG (mode 640)"
+    fi
+    if bridge_cfg_unreadable; then
+        warn "$BRIDGE_CFG is still not readable by uid 10001; run 'sudo chgrp 10001 -- $BRIDGE_CFG' or use a readable non-root group."
+    fi
+}
+
+# Create missing config/host paths; Update never calls this function.
 prepare_tools_stack() {
     print_header "PREPARE TOOLS STACK (DOCKER)"
 
@@ -206,109 +525,38 @@ prepare_tools_stack() {
         return 1
     fi
 
-    # The containers write into directories of the host as their owner.
-    local owner_uid owner_gid
-    owner_uid="$(stat -c %u "$WEB_TOOLS_DIR")"
-    owner_gid="$(stat -c %g "$WEB_TOOLS_DIR")"
-    TOOLS_UID="${TOOLS_UID:-$owner_uid}"
-    TOOLS_GID="${TOOLS_GID:-$owner_gid}"
-
-    if [[ ! -f "$TOOLS_ENV_FILE" ]]; then
-        [[ -f "$TOOLS_ENV_EXAMPLE" ]] || die "Neither $TOOLS_ENV_FILE nor $TOOLS_ENV_EXAMPLE exists."
-        cp "$TOOLS_ENV_EXAMPLE" "$TOOLS_ENV_FILE"
-        chmod 600 "$TOOLS_ENV_FILE" 2>/dev/null || true
-        log "Created $TOOLS_ENV_FILE from $TOOLS_ENV_EXAMPLE"
-    fi
-    if [[ ! -f "$BRIDGE_CFG" ]]; then
-        [[ -f "$BRIDGE_CFG_EXAMPLE" ]] || die "Neither $BRIDGE_CFG nor $BRIDGE_CFG_EXAMPLE exists."
-        cp "$BRIDGE_CFG_EXAMPLE" "$BRIDGE_CFG"
-        # The image runs as uid 10001 and mounts the file read-only: mode 600
-        # owned by root would make the bridge look unconfigured forever (it is
-        # git-ignored and holds the token, so 644 keeps the host unchanged).
-        chmod 644 "$BRIDGE_CFG" 2>/dev/null || true
-        log "Created $BRIDGE_CFG from $BRIDGE_CFG_EXAMPLE"
-    fi
-    # A bridge.cfg of an earlier checkout may be 0600 (root-owned or not): the
-    # container runs as uid 10001 and can only read it with the "other" bit.
-    if [[ -f "$BRIDGE_CFG" ]]; then
-        local bridge_mode
-        bridge_mode="$(stat -c %a "$BRIDGE_CFG" 2>/dev/null || true)"
-        if [[ "$bridge_mode" =~ ^[0-7]+$ ]] && (( (8#$bridge_mode & 8#004) == 0 )); then
-            if chmod 644 "$BRIDGE_CFG" 2>/dev/null; then
-                log "bridge.cfg made readable for the bridge container (mode 644): $BRIDGE_CFG"
-            else
-                warn "Cannot make $BRIDGE_CFG readable by the bridge container: sudo chmod 644 '$BRIDGE_CFG'."
-            fi
-        fi
-    fi
-    if [[ $EUID -eq 0 && "$TOOLS_UID" != "0" ]]; then
-        chown "$TOOLS_UID:$TOOLS_GID" "$TOOLS_ENV_FILE" "$BRIDGE_CFG" 2>/dev/null || true
+    if [[ ! -e "$TOOLS_ENV_FILE" && ! -L "$TOOLS_ENV_FILE" ]]; then
+        [[ -f "$TOOLS_ENV_EXAMPLE" ]] || {
+            warn "Neither $TOOLS_ENV_FILE nor $TOOLS_ENV_EXAMPLE exists."
+            return 1
+        }
+        ( umask 077; cp -- "$TOOLS_ENV_EXAMPLE" "$TOOLS_ENV_FILE" ) || {
+            warn "Cannot create $TOOLS_ENV_FILE from $TOOLS_ENV_EXAMPLE."
+            return 1
+        }
+        chmod 600 -- "$TOOLS_ENV_FILE" || {
+            warn "Cannot set private permissions on $TOOLS_ENV_FILE."
+            return 1
+        }
+        log "Created private environment file: $TOOLS_ENV_FILE (mode 600)"
+    elif [[ ! -f "$TOOLS_ENV_FILE" ]]; then
+        warn ".env exists but is not a regular file: $TOOLS_ENV_FILE"
+        return 1
     fi
 
-    # Compose reads a bare MAPS_DIR=maps as a named volume and refuses the
-    # project; keep the values path-shaped.
-    normalize_path_env_values
-
-    # A run as root keeps the users of the images (www-data 33, node 1000):
-    # writing the uid 0 into .env would make the containers write as root.
-    if [[ "$TOOLS_UID" != "0" ]]; then
-        ensure_env_value HOST_UID "$TOOLS_UID"
-        ensure_env_value HOST_GID "$TOOLS_GID"
-        ensure_env_value EDITOR_STUDIO_UID "$TOOLS_UID"
-        ensure_env_value EDITOR_STUDIO_GID "$TOOLS_GID"
-    fi
-    # Everything else (ports, image tag, upstreams) has its default in
-    # .env.example and docker-compose.yml: it is not copied into .env here.
-
-    # Directories mounted from the host. A missing one is created: Docker would
-    # otherwise make it root-owned and the containers could not write into it.
-    local studio_data studio_scenarios maps_dir mapres_dir translations_dir
-    studio_data="$WEB_TOOLS_DIR/editor-studio/data"
-    studio_scenarios="$WEB_TOOLS_DIR/editor-studio/scenarios"
-    maps_dir="$(tools_host_path "$(env_file_value MAPS_DIR ./maps)")"
-    mapres_dir="$(tools_host_path "$(env_file_value MAPRES_DIR ./data/mapres)")"
-    translations_dir="$(tools_host_path "$(env_file_value TRANSLATION_ROOT ./server_lang)")"
-
-    local dir
-    for dir in "$studio_data" "$studio_scenarios" "$maps_dir" "$mapres_dir" \
-        "$translations_dir" "$ZORAXY_CONFIG_DIR/conf/proxy"; do
-        if [[ ! -d "$dir" ]]; then
-            if run_sudo mkdir -p "$dir"; then
-                log "Created $dir"
-            else
-                warn "Cannot create $dir"
-            fi
-        fi
-    done
-
-    # Who writes what: the studio saves data/, scenarios/ and maps/ as its
-    # worker user (www-data 33 when the stack runs as root), the translation
-    # editor saves server_lang/ as HOST_UID. Without root a directory of
-    # another user is skipped with a warning.
-    local studio_uid=33 studio_gid=33 editor_uid=1000 editor_gid=1000
-    if [[ "$TOOLS_UID" != "0" ]]; then
-        studio_uid="$TOOLS_UID"; studio_gid="$TOOLS_GID"
-        editor_uid="$TOOLS_UID"; editor_gid="$TOOLS_GID"
-    fi
-
-    tools_chown_tree "$studio_data" "$studio_uid" "$studio_gid"
-    tools_chown_tree "$studio_scenarios" "$studio_uid" "$studio_gid"
-    tools_chown_tree "$maps_dir" "$studio_uid" "$studio_gid"
-    tools_chown_tree "$translations_dir" "$editor_uid" "$editor_gid"
+    tools_prepare_bridge_cfg || return 1
+    # Parse the exact Compose file before creating data paths.
+    validate_tools_compose || return 1
+    tools_ensure_mount_directories || return 1
 
     if [[ ! -f "$ZORAXY_WWW_INDEX" ]]; then
         warn "Zoraxy landing page is missing: $ZORAXY_WWW_INDEX"
     fi
-
-    validate_tools_compose || return 1
-    check_tools_ports || true
     log "Tools stack prepared: $TOOLS_COMPOSE_FILE"
 }
 
 build_tools_images() {
     print_header "BUILD TOOLS DOCKER IMAGES"
-    require_docker
-    validate_tools_compose || return 1
     if ! BUILDKIT_INLINE_CACHE=1 compose_tools build --parallel; then
         warn "Failed to build the images of the tools stack ($TOOLS_COMPOSE_FILE)."
         return 1
@@ -316,14 +564,30 @@ build_tools_images() {
 }
 
 pull_tools_images() {
-    compose_tools pull zoraxy
+    if ! compose_tools pull zoraxy; then
+        warn "Could not pull the Zoraxy image; no containers were changed."
+        return 1
+    fi
+}
+
+tools_pull_and_build_images() {
+    pull_tools_images || return 1
+    build_tools_images
 }
 
 # Start (or update) every container and wait until they are healthy.
 compose_up_core() {
     local build_flag="${1:-}"
+    if ! docker_available; then
+        warn "Docker daemon became unavailable before Compose reconciliation."
+        return 1
+    fi
     require_docker
-    validate_tools_compose || return 1
+    case "$build_flag" in
+        ""|--build) ;;
+        *) warn "Unknown compose_up_core option: $build_flag"; return 1 ;;
+    esac
+    preflight_tools_stack || return 1
     # Do not remove orphan containers: a shared Compose project may contain
     # user-added web services not declared in this checkout.
     if [[ "$build_flag" == "--build" ]]; then

@@ -57,7 +57,8 @@ Rules for this directory:
 - ask "is the container up?" through `service_running <service>` — the doctor,
   the reports and the lifecycle commands must answer it the same way;
 - `./tools.sh test` fails when a module is not sourced by `tools.sh` or a command
-  of the usage text is not handled by `cli.sh`.
+  of the usage text is not handled by `cli.sh`; isolated regression tests also
+  cover safe Git updates, Studio config sync guards and systemd config preservation.
 
 ## The stack
 

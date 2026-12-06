@@ -9,29 +9,57 @@ print_header() {
     echo "============================================================"
 }
 
-log() {
-    echo "[INFO] $(date '+%F %T') $*"
+tools_message() {
+    local level="$1"
+    shift
+    printf '[%s] %s %s\n' "$level" "$(date '+%F %T')" "$*"
 }
 
-warn() {
-    echo "[WARN] $*" >&2
-}
+log()  { tools_message INFO "$@"; }
+warn() { tools_message WARN "$@" >&2; }
+die()  { tools_message ERROR "$@" >&2; exit 1; }
 
-die() {
-    echo "[ERROR] $*" >&2
-    exit 1
-}
-
-require_command() {
-    command -v "$1" >/dev/null 2>&1 || die "Command not found: $1"
+require_commands() {
+    local command
+    local -a missing=()
+    for command in "$@"; do
+        command -v "$command" >/dev/null 2>&1 || missing+=("$command")
+    done
+    (( ${#missing[@]} == 0 )) || die "Required command(s) not found: ${missing[*]}"
 }
 
 run_sudo() {
     if [[ $EUID -eq 0 ]]; then
         "$@"
-    else
+    elif command -v sudo >/dev/null 2>&1; then
         sudo "$@"
+    else
+        warn "sudo is required to run: $*"
+        return 127
     fi
+}
+
+run_as_user() {
+    local user="$1"
+    shift
+    if [[ "$(id -un)" == "$user" ]]; then
+        "$@"
+    elif [[ $EUID -eq 0 ]] && command -v runuser >/dev/null 2>&1; then
+        runuser -u "$user" -- "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo -u "$user" "$@"
+    else
+        warn "Cannot run as '$user': neither runuser nor sudo is available."
+        return 127
+    fi
+}
+
+tools_failure_with_diagnostics() {
+    warn "$1"
+    if declare -F tools_diagnostics >/dev/null 2>&1; then
+        tools_diagnostics
+    fi
+    return 1
 }
 
 validate_boolean_flag() {
@@ -51,11 +79,7 @@ has_systemd() {
     return 0
 }
 
-# systemd opens StandardOutput=/StandardError=append: itself, before it runs
-# any command of the unit, and refuses to start the service when the target
-# directory is missing ("Failed to set up standard output ... 209/STDOUT").
-# No command in the unit can create it in time, so every path that starts the
-# service creates it first.
+# systemd opens the log before ExecStart, so create its directory first.
 ensure_tools_log_dir() {
     local dir="${TOOLS_LOG_FILE%/*}"
     [[ "$dir" != "$TOOLS_LOG_FILE" ]] || dir="."
@@ -70,4 +94,14 @@ ensure_tools_log_dir() {
         run_sudo chown "$TOOLS_UID:$TOOLS_GID" "$dir" 2>/dev/null || true
     fi
     log "Created the log directory: $dir"
+}
+
+# Update checks the existing log directory without changing host paths.
+check_tools_log_dir() {
+    local dir="${TOOLS_LOG_FILE%/*}" quoted_dir
+    [[ "$dir" != "$TOOLS_LOG_FILE" ]] || dir="."
+    [[ -d "$dir" ]] && return 0
+    printf -v quoted_dir '%q' "$dir"
+    warn "The systemd log directory is missing: $dir. Update leaves host paths untouched; restore it explicitly with: sudo mkdir -p -- $quoted_dir (then review ownership), or run '$0 install'."
+    return 1
 }

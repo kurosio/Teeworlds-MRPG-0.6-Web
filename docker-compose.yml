@@ -127,10 +127,27 @@ services:
     expose:
       - '80'
     volumes:
-      - ./editor-studio/data:/var/www/html/data
-      - ./editor-studio/scenarios:/var/www/html/scenarios
-      - '${MAPS_DIR:-./maps}:/var/www/html/maps'
-      - '${MAPRES_DIR:-./data/mapres}:/var/www/html/mapres:ro'
+      - type: bind
+        source: ./editor-studio/data
+        target: /var/www/html/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./editor-studio/scenarios
+        target: /var/www/html/scenarios
+        bind:
+          create_host_path: false
+      - type: bind
+        source: '${MAPS_DIR:-./maps}'
+        target: /var/www/html/maps
+        bind:
+          create_host_path: false
+      - type: bind
+        source: '${MAPRES_DIR:-./data/mapres}'
+        target: /var/www/html/mapres
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       # uid/gid of the Apache worker (tools.sh sets them to the owner of the
       # checkout on Linux; 33:33 = www-data otherwise).
@@ -184,7 +201,11 @@ services:
     expose:
       - '3001'
     volumes:
-      - '${TRANSLATION_ROOT:-./server_lang}:/data/server_lang'
+      - type: bind
+        source: '${TRANSLATION_ROOT:-./server_lang}'
+        target: /data/server_lang
+        bind:
+          create_host_path: false
     environment:
       HOST: 0.0.0.0
       PORT: '3001'
@@ -203,10 +224,9 @@ services:
   # Without a bot token the container stays idle (no restart loop). The bridge
   # has no web page: its state is only in its log (./tools.sh logs discord-bridge,
   # ./tools.sh doctor).
-  # The image runs as uid 10001 and mounts bridge.cfg read-only, so the file has
-  # to be readable by any user. tools.sh writes it as 0644 (it is git-ignored and
-  # holds the token); a 0600 file copied from an older checkout makes the
-  # container idle with "config file is not readable by uid 10001".
+  # The image runs as uid 10001 and mounts bridge.cfg read-only. tools.sh uses
+  # private group-readable mode 0640 and passes the file's group to the container,
+  # so its token and per-server Econ passwords are not world-readable.
   discord-bridge:
     build:
       context: ./tools/discord
@@ -215,13 +235,21 @@ services:
     init: true
     restart: 'on-failure:3'
     volumes:
-      - ./tools/discord/bridge.cfg:/app/bridge.cfg:ro
+      - type: bind
+        source: '${BRIDGE_CFG_PATH:-./tools/discord/bridge.cfg}'
+        target: /app/bridge.cfg
+        read_only: true
+        bind:
+          create_host_path: false
       - discord-state:/app/state
+    # tools.sh adds the host file's group when it is group-readable, so a
+    # private 0640 bridge.cfg stays private without running the bridge as root.
+    group_add:
+      - '${DISCORD_BRIDGE_GID:-10001}'
     environment:
       DISCORD_BRIDGE_CONFIG: /app/bridge.cfg
       DISCORD_BRIDGE_STATE_DIR: /app/state
       DISCORD_BOT_TOKEN: '${DISCORD_BOT_TOKEN:-}'
-      ECON_PASSWORD: '${ECON_PASSWORD:-}'
       DISCORD_SKIN_API_URL: '${SKINS_PUBLIC_URL:-}'
     extra_hosts:
       - 'host.docker.internal:host-gateway'

@@ -1,0 +1,569 @@
+#!/usr/bin/env bash
+# Offline regression tests for lifecycle safety; run via `bash scripts/tests/update-safety.sh`.
+set -Eeuo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+TEST_DIR="$(mktemp -d)"
+trap 'rm -rf -- "$TEST_DIR"' EXIT
+
+SCRIPT_DIR="$REPO_DIR"
+WEB_TOOLS_DIR="$REPO_DIR"
+SKIP_GIT_PULL=0
+TOOLS_NO_SYSTEMD=0
+SYSTEMD_RUNTIME_DIR=/run/systemd/system
+TOOLS_SERVICE_NAME=mmoteeworlds-tools.service
+TOOLS_SERVICE_UNIT_PATH="$TEST_DIR/mmoteeworlds-tools.service"
+TOOLS_LOG_FILE="$TEST_DIR/var/tools.log"
+TOOLS_STATE_DIR="$TEST_DIR/var"
+TOOLS_ENV_FILE="$TEST_DIR/test.env"
+mkdir -p "$TOOLS_STATE_DIR"
+
+source "$REPO_DIR/scripts/common.sh"
+source "$REPO_DIR/scripts/config.sh"
+source "$REPO_DIR/scripts/docker.sh"
+source "$REPO_DIR/scripts/recovery.sh"
+source "$REPO_DIR/scripts/systemd.sh"
+source "$REPO_DIR/scripts/lifecycle.sh"
+
+fail() { printf '[FAIL] %s\n' "$*" >&2; exit 1; }
+pass() { printf '[ OK ] %s\n' "$*"; }
+
+# Explicit preparation preserves bridge.cfg contents while removing world access.
+saved_bridge_cfg="$BRIDGE_CFG"
+BRIDGE_CFG="$TEST_DIR/bridge.cfg"
+printf 'operator bridge settings\n' > "$BRIDGE_CFG"
+chmod 644 "$BRIDGE_CFG"
+tools_prepare_bridge_cfg >/dev/null || fail 'bridge config permission preparation failed'
+[[ "$(cat "$BRIDGE_CFG")" == 'operator bridge settings' ]] || fail 'bridge config preparation rewrote user content'
+[[ "$(stat -c %a "$BRIDGE_CFG")" == 640 ]] || fail 'bridge config preparation did not apply private 0640 mode'
+if bridge_cfg_world_readable; then
+    fail 'bridge config is still world-readable after preparation'
+fi
+BRIDGE_CFG="$saved_bridge_cfg"
+pass 'bridge config preparation preserves content and removes world-read access'
+
+# Port-preflight must distinguish an available port from a port it could not inspect.
+service_running() { return 1; }
+port_bin="$TEST_DIR/port-bin"
+host_socket_bin="$TEST_DIR/host-socket-bin"
+mkdir -p "$port_bin" "$host_socket_bin"
+cat > "$host_socket_bin/ss" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$host_socket_bin/ss"
+cat > "$TEST_DIR/docker-unavailable" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+cat > "$TEST_DIR/docker-available" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+cat > "$TEST_DIR/docker-holder" <<'EOF'
+#!/bin/sh
+printf 'unrelated-container (0.0.0.0:80->80/tcp)\n'
+EOF
+chmod +x "$TEST_DIR/docker-unavailable" "$TEST_DIR/docker-available" "$TEST_DIR/docker-holder"
+if PATH="$port_bin" DOCKER_BIN="$TEST_DIR/docker-unavailable" check_tools_ports >"$TEST_DIR/ports-unknown.log" 2>&1; then
+    fail 'port preflight reported success when neither ss nor Docker inspection worked'
+else
+    port_status=$?
+fi
+[[ "$port_status" == 2 ]] || fail "uninspectable ports returned status $port_status instead of 2"
+grep -Fq 'Port preflight is incomplete' "$TEST_DIR/ports-unknown.log" || fail 'uninspectable ports were not diagnosed'
+if PATH="$port_bin" DOCKER_BIN="$TEST_DIR/docker-available" check_tools_ports >"$TEST_DIR/ports-docker-only.log" 2>&1; then
+    fail 'port preflight claimed all ports were inspected without checking host sockets'
+else
+    port_status=$?
+fi
+[[ "$port_status" == 2 ]] || fail "Docker-only port inspection returned status $port_status instead of 2"
+PATH="$host_socket_bin" DOCKER_BIN="$TEST_DIR/docker-available" check_tools_ports >/dev/null 2>&1 || fail 'available ports were rejected'
+if PATH="$host_socket_bin" DOCKER_BIN="$TEST_DIR/docker-holder" check_tools_ports >"$TEST_DIR/ports-conflict.log" 2>&1; then
+    fail 'port preflight accepted a port held by another container'
+else
+    port_status=$?
+fi
+[[ "$port_status" == 1 ]] || fail "port conflict returned status $port_status instead of 1"
+grep -Fq 'unrelated-container' "$TEST_DIR/ports-conflict.log" || fail 'port conflict output omitted its holder'
+
+saved_env_file="$TOOLS_ENV_FILE"
+saved_bridge_cfg="$BRIDGE_CFG"
+TOOLS_ENV_FILE="$TEST_DIR/preflight.env"
+BRIDGE_CFG="$TEST_DIR/preflight.cfg"
+: > "$TOOLS_ENV_FILE"
+: > "$BRIDGE_CFG"
+validate_tools_compose() { return 0; }
+tools_check_mount_directories() { return 0; }
+check_tools_ports() { return 2; }
+bridge_cfg_unreadable() { return 1; }
+preflight_tools_stack >"$TEST_DIR/partial-preflight.log" 2>&1 || fail 'incomplete port inspection blocked the final Compose bind check'
+grep -Fq 'Port inspection is incomplete' "$TEST_DIR/partial-preflight.log" || fail 'partial preflight did not explain that Compose is the final port check'
+TOOLS_ENV_FILE="$saved_env_file"
+BRIDGE_CFG="$saved_bridge_cfg"
+pass 'port preflight distinguishes conflicts, available ports, and unavailable inspection'
+
+# The intentionally destructive Studio sync flag must block automated updates.
+printf 'EDITOR_STUDIO_SYNC_CONFIG=1\n' > "$TOOLS_ENV_FILE"
+unset EDITOR_STUDIO_SYNC_CONFIG || true
+if guard_update_config >/dev/null 2>&1; then
+    fail 'update accepted EDITOR_STUDIO_SYNC_CONFIG=1 from .env'
+fi
+printf 'EDITOR_STUDIO_SYNC_CONFIG=0\n' > "$TOOLS_ENV_FILE"
+guard_update_config >/dev/null 2>&1 || fail 'update rejected the safe Studio sync setting'
+if EDITOR_STUDIO_SYNC_CONFIG=1 guard_update_config >/dev/null 2>&1; then
+    fail 'update accepted EDITOR_STUDIO_SYNC_CONFIG=1 from the process environment'
+fi
+if (
+    update_tools_git() { touch "$TEST_DIR/pull-attempted"; }
+    rebuild_and_restart_tools() { touch "$TEST_DIR/rebuild-attempted"; }
+    EDITOR_STUDIO_SYNC_CONFIG=1 update_tools >/dev/null 2>&1
+); then
+    fail 'update continued after the config-sync guard failed'
+fi
+[[ ! -e "$TEST_DIR/pull-attempted" && ! -e "$TEST_DIR/rebuild-attempted" ]] || fail 'config-sync guard ran after pull/rebuild'
+if (
+    ensure_docker() { touch "$TEST_DIR/docker-check-attempted"; }
+    EDITOR_STUDIO_SYNC_CONFIG=1 rebuild_and_restart_tools >/dev/null 2>&1
+); then
+    fail 'rebuild accepted EDITOR_STUDIO_SYNC_CONFIG=1'
+fi
+[[ ! -e "$TEST_DIR/docker-check-attempted" ]] || fail 'rebuild reached Docker before the config-sync guard'
+pass 'Editor Studio settings are protected from implicit sync during update/rebuild'
+
+if command -v git >/dev/null 2>&1; then
+    git -c init.defaultBranch=main init --bare --quiet "$TEST_DIR/remote.git"
+    git -c init.defaultBranch=main init --quiet "$TEST_DIR/seed"
+    git -C "$TEST_DIR/seed" config user.name 'Update Safety Test'
+    git -C "$TEST_DIR/seed" config user.email 'update-safety@example.invalid'
+    printf 'version one\n' > "$TEST_DIR/seed/tracked-config.json"
+    git -C "$TEST_DIR/seed" add tracked-config.json
+    git -C "$TEST_DIR/seed" commit -m 'initial config' >/dev/null
+    git -C "$TEST_DIR/seed" branch -M main
+    git -C "$TEST_DIR/seed" remote add origin "$TEST_DIR/remote.git"
+    git -C "$TEST_DIR/seed" push -u origin main >/dev/null 2>&1
+    git --git-dir="$TEST_DIR/remote.git" symbolic-ref HEAD refs/heads/main
+    git clone --quiet "$TEST_DIR/remote.git" "$TEST_DIR/checkout"
+    git -C "$TEST_DIR/checkout" config user.name 'Update Safety Test'
+    git -C "$TEST_DIR/checkout" config user.email 'update-safety@example.invalid'
+
+    WEB_TOOLS_DIR="$TEST_DIR/checkout"
+    printf 'operator custom settings\n' >> "$WEB_TOOLS_DIR/tracked-config.json"
+    before="$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)"
+    if update_tools_git >/dev/null 2>&1; then
+        fail 'git update accepted a dirty checkout'
+    fi
+    [[ "$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)" == "$before" ]] || fail 'dirty-checkout guard moved HEAD'
+    grep -Fq 'operator custom settings' "$WEB_TOOLS_DIR/tracked-config.json" || fail 'dirty-checkout guard lost local content'
+    SKIP_GIT_PULL=1
+    update_tools_git >/dev/null || fail 'SKIP_GIT_PULL did not allow a local rebuild path'
+    SKIP_GIT_PULL=0
+    git -C "$WEB_TOOLS_DIR" checkout -- tracked-config.json
+    printf 'operator-owned scenario data\n' > "$WEB_TOOLS_DIR/local-scenario.json"
+    if update_tools_git >/dev/null 2>&1; then
+        fail 'git update accepted an untracked local data file'
+    fi
+    grep -Fq 'operator-owned scenario data' "$WEB_TOOLS_DIR/local-scenario.json" || fail 'dirty-checkout guard lost untracked content'
+    rm -f "$WEB_TOOLS_DIR/local-scenario.json"
+
+    printf 'version two\n' >> "$TEST_DIR/seed/tracked-config.json"
+    git -C "$TEST_DIR/seed" add tracked-config.json
+    git -C "$TEST_DIR/seed" commit -m 'update config' >/dev/null
+    git -C "$TEST_DIR/seed" push origin main >/dev/null 2>&1
+    update_tools_git >/dev/null || fail 'clean fast-forward update failed'
+    grep -Fq 'version two' "$WEB_TOOLS_DIR/tracked-config.json" || fail 'clean update did not fetch the new commit'
+    pass 'Git update blocks local edits and still allows a clean fast-forward'
+else
+    pass 'Git is unavailable; Git worktree regression test skipped'
+fi
+
+# Existing systemd configuration is treated as user-owned during rebuild/update.
+touch "$TOOLS_SERVICE_UNIT_PATH"
+unit_before="operator-managed unit"
+printf '%s\n' "$unit_before" > "$TOOLS_SERVICE_UNIT_PATH"
+install_calls=0
+restart_calls=0
+start_calls=0
+compose_calls=0
+unit_active=1
+prepare_calls=0
+preflight_calls=0
+pull_calls=0
+build_calls=0
+ensure_docker() { return 0; }
+require_docker() { :; }
+ensure_tools_docker() { return 0; }
+tools_recovery_begin() { TOOLS_RECOVERY_ACTIVE=1; TOOLS_RECOVERY_HAD_CONTAINERS=1; return 0; }
+tools_recovery_discard() { TOOLS_RECOVERY_ACTIVE=0; TOOLS_RECOVERY_HAD_CONTAINERS=0; return 0; }
+tools_recovery_restore_stack() { return 0; }
+prepare_tools_stack() { prepare_calls=$((prepare_calls + 1)); return 0; }
+preflight_tools_stack() { preflight_calls=$((preflight_calls + 1)); return 0; }
+pull_tools_images() { pull_calls=$((pull_calls + 1)); }
+build_tools_images() { build_calls=$((build_calls + 1)); return 0; }
+has_systemd() { return 0; }
+tools_service_is_active() { [[ "$unit_active" == 1 ]]; }
+ensure_tools_log_dir() { fail 'Update attempted to create or chown the systemd log directory'; }
+compose_up_core() { compose_calls=$((compose_calls + 1)); return 0; }
+tools_service_report() { :; }
+tools_diagnostics() { :; }
+install_tools_unit() { install_calls=$((install_calls + 1)); return 0; }
+run_sudo() {
+    if [[ "${1:-}" == systemctl && "${2:-}" == reset-failed && "${3:-}" == "$TOOLS_SERVICE_NAME" ]]; then
+        return 0
+    fi
+    if [[ "${1:-}" == systemctl && "${2:-}" == restart && "${3:-}" == "$TOOLS_SERVICE_NAME" ]]; then
+        restart_calls=$((restart_calls + 1))
+        return 0
+    fi
+    if [[ "${1:-}" == systemctl && "${2:-}" == start && "${3:-}" == "$TOOLS_SERVICE_NAME" ]]; then
+        start_calls=$((start_calls + 1))
+        return 0
+    fi
+    fail "unexpected privileged command: $*"
+}
+rebuild_and_restart_tools >/dev/null || fail 'rebuild/restart path failed'
+[[ "$install_calls" == 0 ]] || fail 'rebuild rewrote the existing systemd unit'
+[[ "$restart_calls" == 0 ]] || fail "active update invoked the existing unit's unknown ExecStop"
+[[ "$compose_calls" == 1 ]] || fail 'active update did not reconcile containers directly through Compose'
+[[ "$preflight_calls" == 1 ]] || fail 'rebuild did not run the read-only preflight'
+[[ "$prepare_calls" == 0 ]] || fail 'rebuild ran setup that can create paths or change data ownership'
+[[ "$(cat "$TOOLS_SERVICE_UNIT_PATH")" == "$unit_before" ]] || fail 'systemd unit content changed'
+pass 'active update preserves the installed unit and reconciles containers without ExecStop or data preparation'
+
+unit_active=0
+rebuild_and_restart_tools >/dev/null || fail 'inactive systemd update/start path failed'
+[[ "$restart_calls" == 0 && "$start_calls" == 1 ]] || fail 'inactive update restarted rather than starting the unit'
+[[ "$compose_calls" == 1 ]] || fail 'inactive update bypassed the unit and started Compose directly'
+unit_active=1
+pass 'inactive update starts the existing systemd unit without invoking ExecStop'
+
+saved_log_file="$TOOLS_LOG_FILE"
+TOOLS_LOG_FILE="$TEST_DIR/missing-log-dir/subdir/tools.log"
+before_pull_calls="$pull_calls"
+before_build_calls="$build_calls"
+before_preflight_calls="$preflight_calls"
+if rebuild_and_restart_tools >/dev/null 2>&1; then
+    fail 'update proceeded with a missing systemd log directory'
+fi
+[[ ! -e "$TEST_DIR/missing-log-dir" ]] || fail 'update created the missing systemd log directory'
+[[ "$pull_calls" == "$before_pull_calls" && "$build_calls" == "$before_build_calls" ]] || fail 'update pulled or built before detecting the missing log directory'
+[[ "$preflight_calls" == "$before_preflight_calls" ]] || fail 'update reached Compose preflight before detecting the missing log directory'
+TOOLS_LOG_FILE="$saved_log_file"
+pass 'update refuses a missing systemd log directory without creating or chowning host paths'
+
+# An update with no unit uses Compose but never creates/replaces host config.
+rm -f "$TOOLS_SERVICE_UNIT_PATH"
+compose_calls=0
+install_tools_unit() { install_calls=$((install_calls + 1)); return 0; }
+compose_up_core() { compose_calls=$((compose_calls + 1)); return 0; }
+rebuild_and_restart_tools >/dev/null || fail 'Compose fallback without a unit failed'
+[[ "$install_calls" == 0 ]] || fail 'update installed or rewrote a systemd unit'
+[[ "$compose_calls" == 1 ]] || fail 'update without a unit did not reconcile through Compose'
+[[ "$preflight_calls" == 3 ]] || fail 'update without a unit did not run the read-only preflight'
+[[ "$prepare_calls" == 0 ]] || fail 'update without a unit ran setup that can create paths or change data ownership'
+pass 'update without a unit uses Compose and leaves host configuration/data ownership untouched'
+
+if command -v git >/dev/null 2>&1; then
+    # A deployment failure after a fast-forward restores the pre-update commit.
+    rollback_test_old="$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)"
+    printf 'version three\n' >> "$TEST_DIR/seed/tracked-config.json"
+    git -C "$TEST_DIR/seed" add tracked-config.json
+    git -C "$TEST_DIR/seed" commit -m 'version three' >/dev/null
+    git -C "$TEST_DIR/seed" push origin main >/dev/null 2>&1
+
+    restore_calls=0
+    restore_source_safe=""
+    tools_recovery_begin() { TOOLS_RECOVERY_ACTIVE=1; TOOLS_RECOVERY_HAD_CONTAINERS=1; return 0; }
+    tools_recovery_discard() { TOOLS_RECOVERY_ACTIVE=0; return 0; }
+    tools_recovery_restore_stack() {
+        restore_calls=$((restore_calls + 1))
+        restore_source_safe="$1"
+        TOOLS_RECOVERY_ACTIVE=0
+        return 0
+    }
+    tools_pull_and_build_images() { return 1; }
+    tools_activate_stack() { return 0; }
+    tools_diagnostics() { :; }
+    if update_tools >/dev/null 2>&1; then
+        fail 'update reported success after the simulated image build failure'
+    fi
+    [[ "$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)" == "$rollback_test_old" ]] || fail 'failed update did not restore the previous Git revision'
+    [[ "$restore_calls" == 1 && "$restore_source_safe" == 1 ]] || fail 'failed update did not reconcile the previous container snapshot'
+    pass 'failed update rolls source back and requests restoration of the previous container images'
+
+    # A concurrent local change must never be overwritten by rollback.
+    rollback_test_old="$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)"
+    printf 'version four\n' >> "$TEST_DIR/seed/tracked-config.json"
+    git -C "$TEST_DIR/seed" add tracked-config.json
+    git -C "$TEST_DIR/seed" commit -m 'version four' >/dev/null
+    git -C "$TEST_DIR/seed" push origin main >/dev/null 2>&1
+    tools_pull_and_build_images() {
+        printf 'operator data created during deployment\n' > "$WEB_TOOLS_DIR/during-deploy.txt"
+        return 1
+    }
+    restore_calls=0
+    if update_tools >/dev/null 2>&1; then
+        fail 'update reported success after a concurrent worktree change and build failure'
+    fi
+    [[ "$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)" != "$rollback_test_old" ]] || fail 'rollback unexpectedly reset the updated checkout despite a concurrent file'
+    grep -Fq 'operator data created during deployment' "$WEB_TOOLS_DIR/during-deploy.txt" || fail 'rollback deleted data created during deployment'
+    [[ "$restore_calls" == 1 && "$restore_source_safe" == 0 ]] || fail 'unsafe source rollback was not reported to image recovery'
+    rm -f -- "$WEB_TOOLS_DIR/during-deploy.txt"
+    git -C "$WEB_TOOLS_DIR" reset --hard "$rollback_test_old" >/dev/null
+    pass 'rollback refuses to reset source or delete files created during deployment'
+else
+    pass 'Git rollback regression tests skipped because Git is unavailable'
+fi
+
+# A failed first systemd install removes only host files created by this attempt.
+source "$REPO_DIR/scripts/systemd.sh"
+saved_unit_path="$TOOLS_SERVICE_UNIT_PATH"
+saved_logrotate_path="$LOGROTATE_FILE"
+saved_log_file="$TOOLS_LOG_FILE"
+saved_web_tools_dir="$WEB_TOOLS_DIR"
+saved_docker_bin="$DOCKER_BIN"
+WEB_TOOLS_DIR="$REPO_DIR"
+DOCKER_BIN=/usr/bin/docker
+TOOLS_SERVICE_UNIT_PATH="$TEST_DIR/install/mmoteeworlds-tools.service"
+LOGROTATE_FILE="$TEST_DIR/install/logrotate.d/tools"
+TOOLS_LOG_FILE="$TEST_DIR/install/var/tools.log"
+mkdir -p "${TOOLS_LOG_FILE%/*}" "${LOGROTATE_FILE%/*}"
+install_recovery_calls=0
+unit_active=0
+ensure_tools_docker() { return 0; }
+prepare_tools_stack() { return 0; }
+preflight_tools_stack() { return 0; }
+tools_recovery_begin() { TOOLS_RECOVERY_ACTIVE=1; TOOLS_RECOVERY_HAD_CONTAINERS=0; return 0; }
+tools_recovery_restore_stack() { install_recovery_calls=$((install_recovery_calls + 1)); TOOLS_RECOVERY_ACTIVE=0; return 0; }
+tools_recovery_discard() { TOOLS_RECOVERY_ACTIVE=0; return 0; }
+tools_pull_and_build_images() { return 0; }
+ensure_tools_log_dir() { return 0; }
+run_as_user() { return 0; }
+detect_docker_service() { DOCKER_SERVICE=docker.service; }
+run_sudo() {
+    if [[ "${1:-}" == install ]]; then command install "${@:2}"; return $?; fi
+    if [[ "${1:-}" == rm ]]; then command rm "${@:2}"; return $?; fi
+    if [[ "${1:-}" == systemctl ]]; then
+        case "${2:-}" in
+            is-enabled) return 1 ;;
+            is-active) return 1 ;;
+            reset-failed|daemon-reload|disable|enable) return 0 ;;
+            start) return 1 ;;
+        esac
+    fi
+    fail "unexpected install rollback command: $*"
+}
+if install_tools_unit >/dev/null 2>&1; then
+    fail 'systemd install unexpectedly succeeded after a simulated service-start failure'
+fi
+[[ ! -e "$TOOLS_SERVICE_UNIT_PATH" && ! -e "$LOGROTATE_FILE" ]] || fail 'failed first install left a new systemd/logrotate file behind'
+[[ "$install_recovery_calls" == 1 ]] || fail 'failed first install did not attempt image/container recovery'
+TOOLS_SERVICE_UNIT_PATH="$saved_unit_path"
+LOGROTATE_FILE="$saved_logrotate_path"
+TOOLS_LOG_FILE="$saved_log_file"
+WEB_TOOLS_DIR="$saved_web_tools_dir"
+DOCKER_BIN="$saved_docker_bin"
+unit_active=1
+pass 'failed first install rolls back only its new systemd/logrotate files and restores prior images'
+
+# A successful reinstall is idempotent and preserves an existing user-owned unit.
+WEB_TOOLS_DIR="$REPO_DIR"
+DOCKER_BIN=/usr/bin/true
+TOOLS_SERVICE_UNIT_PATH="$TEST_DIR/install/mmoteeworlds-tools.service"
+LOGROTATE_FILE="$TEST_DIR/install/logrotate.d/tools"
+TOOLS_LOG_FILE="$TEST_DIR/install/var/tools.log"
+run_sudo() {
+    if [[ "${1:-}" == install ]]; then command install "${@:2}"; return $?; fi
+    if [[ "${1:-}" == rm ]]; then command rm "${@:2}"; return $?; fi
+    if [[ "${1:-}" == systemctl ]]; then
+        case "${2:-}" in
+            is-enabled) return 0 ;;
+            is-active) return 1 ;;
+            reset-failed|daemon-reload|disable|enable|start) return 0 ;;
+        esac
+    fi
+    fail "unexpected successful install command: $*"
+}
+install_tools_unit >/dev/null || fail 'new systemd unit installation failed in the isolated test'
+[[ -f "$TOOLS_SERVICE_UNIT_PATH" ]] || fail 'successful install did not create a systemd unit'
+grep -Fq 'ExecStart=' "$TOOLS_SERVICE_UNIT_PATH" || fail 'generated systemd unit has no ExecStart'
+if command -v systemd-analyze >/dev/null 2>&1; then
+    docker_unit="$TEST_DIR/install/docker.service"
+    printf '[Unit]\nDescription=Test Docker service\n[Service]\nExecStart=/usr/bin/true\n' > "$docker_unit"
+    systemd-analyze verify "$docker_unit" "$TOOLS_SERVICE_UNIT_PATH" >/dev/null 2>&1 || fail 'systemd rejected the generated unit syntax'
+fi
+printf 'operator-managed unit\n' > "$TOOLS_SERVICE_UNIT_PATH"
+unit_before="$(cat "$TOOLS_SERVICE_UNIT_PATH")"
+install_tools_unit >/dev/null || fail 'idempotent reinstall of an existing unit failed'
+[[ "$(cat "$TOOLS_SERVICE_UNIT_PATH")" == "$unit_before" ]] || fail 'install overwrote an existing user-owned unit'
+rm -f -- "$TOOLS_SERVICE_UNIT_PATH" "$LOGROTATE_FILE"
+TOOLS_SERVICE_UNIT_PATH="$saved_unit_path"
+LOGROTATE_FILE="$saved_logrotate_path"
+TOOLS_LOG_FILE="$saved_log_file"
+WEB_TOOLS_DIR="$saved_web_tools_dir"
+DOCKER_BIN="$saved_docker_bin"
+pass 'successful install creates a valid unit, then preserves it on idempotent repair'
+
+# Uninstall removes autostart/stack containers, but leaves configuration and persistent data.
+uninstall_saved_unit_path="$TOOLS_SERVICE_UNIT_PATH"
+uninstall_saved_logrotate_path="$LOGROTATE_FILE"
+uninstall_saved_log_file="$TOOLS_LOG_FILE"
+uninstall_saved_web_tools_dir="$WEB_TOOLS_DIR"
+uninstall_saved_env_file="$TOOLS_ENV_FILE"
+uninstall_saved_bridge_cfg="$BRIDGE_CFG"
+uninstall_saved_no_systemd="$TOOLS_NO_SYSTEMD"
+WEB_TOOLS_DIR="$TEST_DIR/uninstall"
+TOOLS_SERVICE_UNIT_PATH="$WEB_TOOLS_DIR/systemd/$TOOLS_SERVICE_NAME"
+LOGROTATE_FILE="$WEB_TOOLS_DIR/logrotate/tools"
+TOOLS_LOG_FILE="$WEB_TOOLS_DIR/var/tools.log"
+TOOLS_ENV_FILE="$WEB_TOOLS_DIR/.env"
+BRIDGE_CFG="$WEB_TOOLS_DIR/tools/discord/bridge.cfg"
+mkdir -p "${TOOLS_SERVICE_UNIT_PATH%/*}" "${LOGROTATE_FILE%/*}" "${BRIDGE_CFG%/*}" "$WEB_TOOLS_DIR/editor-studio/data"
+printf 'operator-managed unit\n' > "$TOOLS_SERVICE_UNIT_PATH"
+printf 'operator logrotate policy\n' > "$LOGROTATE_FILE"
+printf 'operator environment\n' > "$TOOLS_ENV_FILE"
+printf 'operator bridge config\n' > "$BRIDGE_CFG"
+printf 'persistent studio database\n' > "$WEB_TOOLS_DIR/editor-studio/data/keep.sqlite"
+TOOLS_NO_SYSTEMD=1
+docker_available() { return 0; }
+uninstall_compose_calls=0
+UNINSTALL_FAIL_COMPOSE=0
+compose_tools() {
+    uninstall_compose_calls=$((uninstall_compose_calls + 1))
+    printf '%s\n' "$*" >> "$TEST_DIR/uninstall/compose.log"
+    [[ "$*" == down ]] || fail "uninstall used unexpected Compose arguments: $*"
+    [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]] || fail 'uninstall removed the unit before Compose cleanup succeeded'
+    if [[ "$UNINSTALL_FAIL_COMPOSE" == 1 ]]; then return 1; fi
+    return 0
+}
+UNINSTALL_FAIL_AT=""
+UNINSTALL_CALL_LOG="$TEST_DIR/uninstall/systemd.log"
+run_sudo() {
+    printf '%s\n' "$*" >> "$UNINSTALL_CALL_LOG"
+    if [[ "${1:-}" == systemctl ]]; then
+        case "${2:-}" in
+            list-unit-files)
+                [[ "$UNINSTALL_FAIL_AT" == list ]] && return 1
+                printf '%s disabled enabled\n' "$TOOLS_SERVICE_NAME"
+                return 0 ;;
+            stop)
+                [[ "$UNINSTALL_FAIL_AT" == stop ]] && return 1
+                return 0 ;;
+            disable)
+                [[ "$UNINSTALL_FAIL_AT" == disable ]] && return 1
+                return 0 ;;
+            reset-failed|daemon-reload) return 0 ;;
+        esac
+    elif [[ "${1:-}" == rm ]]; then
+        command "$@"
+        return $?
+    fi
+    fail "unexpected uninstall command: $*"
+}
+uninstall_tools > "$TEST_DIR/uninstall/success.log" 2>&1 || fail 'safe uninstall failed'
+[[ ! -e "$TOOLS_SERVICE_UNIT_PATH" ]] || fail 'uninstall left the systemd unit installed'
+[[ -f "$LOGROTATE_FILE" && "$(cat "$LOGROTATE_FILE")" == 'operator logrotate policy' ]] || fail 'uninstall removed or rewrote the logrotate policy'
+[[ -f "$TOOLS_ENV_FILE" && "$(cat "$TOOLS_ENV_FILE")" == 'operator environment' ]] || fail 'uninstall removed the operator .env'
+[[ -f "$BRIDGE_CFG" && "$(cat "$BRIDGE_CFG")" == 'operator bridge config' ]] || fail 'uninstall removed the operator bridge config'
+[[ -f "$WEB_TOOLS_DIR/editor-studio/data/keep.sqlite" ]] || fail 'uninstall removed persistent Editor Studio data'
+[[ "$uninstall_compose_calls" == 1 && "$(cat "$TEST_DIR/uninstall/compose.log")" == down ]] || fail 'uninstall did not use plain Compose down (which keeps volumes)'
+grep -Fq "systemctl stop $TOOLS_SERVICE_NAME" "$UNINSTALL_CALL_LOG" || fail 'uninstall did not stop the systemd unit'
+grep -Fq "systemctl disable $TOOLS_SERVICE_NAME" "$UNINSTALL_CALL_LOG" || fail 'uninstall did not disable autostart'
+
+for UNINSTALL_FAIL_AT in list stop disable; do
+    printf 'operator-managed unit\n' > "$TOOLS_SERVICE_UNIT_PATH"
+    : > "$UNINSTALL_CALL_LOG"
+    uninstall_compose_calls=0
+    if uninstall_tools >/dev/null 2>&1; then
+        fail "uninstall succeeded when systemd $UNINSTALL_FAIL_AT failed"
+    fi
+    [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]] || fail "uninstall removed the unit after systemd $UNINSTALL_FAIL_AT failed"
+    [[ "$uninstall_compose_calls" == 0 ]] || fail "uninstall started Compose cleanup after systemd $UNINSTALL_FAIL_AT failed"
+done
+UNINSTALL_FAIL_AT=""
+UNINSTALL_FAIL_COMPOSE=1
+: > "$UNINSTALL_CALL_LOG"
+: > "$TEST_DIR/uninstall/compose.log"
+uninstall_compose_calls=0
+if uninstall_tools >/dev/null 2>&1; then
+    fail 'uninstall reported success after Compose cleanup failed'
+fi
+[[ -f "$TOOLS_SERVICE_UNIT_PATH" ]] || fail 'uninstall removed the systemd unit after Compose cleanup failed'
+[[ "$uninstall_compose_calls" == 1 ]] || fail 'uninstall did not attempt Compose cleanup before removing the unit'
+if grep -Eq '^rm -f --|^systemctl daemon-reload$' "$UNINSTALL_CALL_LOG"; then
+    fail 'uninstall removed the unit before Compose cleanup succeeded'
+fi
+[[ -f "$TOOLS_ENV_FILE" && -f "$BRIDGE_CFG" && -f "$WEB_TOOLS_DIR/editor-studio/data/keep.sqlite" ]] || fail 'failed Compose uninstall changed user data'
+UNINSTALL_FAIL_COMPOSE=0
+docker_available() { return 1; }
+: > "$UNINSTALL_CALL_LOG"
+uninstall_compose_calls=0
+if uninstall_tools >/dev/null 2>&1; then
+    fail 'uninstall reported success while the Docker daemon was unavailable'
+fi
+[[ -f "$TOOLS_SERVICE_UNIT_PATH" ]] || fail 'uninstall removed the systemd unit while Docker was unavailable'
+[[ ! -s "$UNINSTALL_CALL_LOG" && "$uninstall_compose_calls" == 0 ]] || fail 'uninstall changed systemd or Compose state while Docker was unavailable'
+[[ -f "$TOOLS_ENV_FILE" && -f "$BRIDGE_CFG" && -f "$WEB_TOOLS_DIR/editor-studio/data/keep.sqlite" ]] || fail 'uninstall changed user data while Docker was unavailable'
+TOOLS_SERVICE_UNIT_PATH="$uninstall_saved_unit_path"
+LOGROTATE_FILE="$uninstall_saved_logrotate_path"
+TOOLS_LOG_FILE="$uninstall_saved_log_file"
+WEB_TOOLS_DIR="$uninstall_saved_web_tools_dir"
+TOOLS_ENV_FILE="$uninstall_saved_env_file"
+BRIDGE_CFG="$uninstall_saved_bridge_cfg"
+TOOLS_NO_SYSTEMD="$uninstall_saved_no_systemd"
+pass 'uninstall removes autostart even with --no-systemd, preserves data/unit on failures, and fails closed on Docker/systemd errors'
+
+# Exercise image snapshots with a fake Docker CLI; no daemon or real images are touched.
+source "$REPO_DIR/scripts/recovery.sh"
+saved_docker_bin="$DOCKER_BIN"
+DOCKER_BIN="$TEST_DIR/mock-docker"
+cat > "$DOCKER_BIN" <<'EOF'
+#!/bin/sh
+case "$1" in
+    inspect) printf 'sha256:previous|teeworlds-tools/old:latest\n' ;;
+    image)
+        case "$2" in
+            tag) printf 'tag %s %s\n' "$3" "$4" >> "$MOCK_DOCKER_LOG" ;;
+            rm)  printf 'rm %s\n' "$3" >> "$MOCK_DOCKER_LOG" ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
+EOF
+chmod +x "$DOCKER_BIN"
+export MOCK_DOCKER_LOG="$TEST_DIR/mock-docker.log"
+: > "$MOCK_DOCKER_LOG"
+TEST_STACK_HAS_CONTAINERS=1
+compose_tools() {
+    if [[ "${1:-}" == ps ]]; then
+        [[ "$TEST_STACK_HAS_CONTAINERS" == 1 && "${4:-}" == zoraxy ]] && printf 'old-zoraxy-container\n'
+        return 0
+    fi
+    if [[ "${1:-}" == down ]]; then
+        touch "$TEST_DIR/compose-down-called"
+        return 0
+    fi
+    fail "unexpected Compose command in recovery test: $*"
+}
+activated=0
+compose_attempts=0
+tools_activate_stack() { activated=$((activated + 1)); return 0; }
+compose_up_core() { compose_attempts=$((compose_attempts + 1)); return 1; }
+if tools_recovery_run_compose --build; then
+    fail 'Compose recovery test reported success after the simulated rollout failure'
+fi
+[[ "$TOOLS_RECOVERY_HAD_CONTAINERS" == 0 && "$TOOLS_RECOVERY_ACTIVE" == 0 ]] || fail 'recovery did not clear its image snapshot'
+[[ "$activated" == 1 && "$compose_attempts" == 1 ]] || fail 'failed Compose rollout did not reactivate the previous stack'
+grep -Fq 'tag sha256:previous teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || fail 'snapshot image was not tagged'
+grep -Fq 'tag teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || fail 'original image reference was not restored'
+grep -Fq 'rm teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || fail 'temporary rollback tag was not cleaned up'
+
+TEST_STACK_HAS_CONTAINERS=0
+rm -f "$TEST_DIR/compose-down-called"
+if tools_recovery_run_compose --build; then
+    fail 'first-start recovery reported success after the simulated Compose failure'
+fi
+[[ -e "$TEST_DIR/compose-down-called" ]] || fail 'failed first start left newly created containers behind'
+[[ "$TOOLS_RECOVERY_HAD_CONTAINERS" == 0 && "$TOOLS_RECOVERY_ACTIVE" == 0 ]] || fail 'empty previous stack was misidentified or left a recovery snapshot'
+DOCKER_BIN="$saved_docker_bin"
+pass 'failed Compose rollouts restore an existing stack and clean only failed first-start containers'

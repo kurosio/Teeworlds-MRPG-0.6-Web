@@ -21,7 +21,6 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG_PATH = os.path.join(BASE_DIR, "bridge.cfg")
 CONFIG_ENV_VAR = "DISCORD_BRIDGE_CONFIG"
 TOKEN_ENV_VAR = "DISCORD_BOT_TOKEN"
-ECON_PASSWORD_ENV_VAR = "ECON_PASSWORD"
 # Public address of skins_api for the Discord avatars (the stack sets it from
 # SKINS_PUBLIC_URL in web-tools/.env): Discord downloads the avatar itself, so
 # the address must be reachable from the internet, not from the container.
@@ -170,7 +169,7 @@ _KNOWN_OPTIONS: Dict[str, set] = {
     "status": {"channel_id", "message_id", "update_interval_minutes", "master_url", "show_join_button",
                "player_url"},
     "econ": {"host", "password", "connect_timeout", "auth_timeout", "read_timeout", "send_timeout",
-             "reconnect_delay", "reconnect_delay_max"},
+             "reconnect_delay", "reconnect_delay_max"},  # password is recognized only to report its removal clearly
     "logging": {"file", "level", "status_level"},
     "server": {"name", "region", "channel_id", "econ_host", "econ_port", "econ_password", "game_address", "enabled",
                "announce_channel_id", "announce_role_id", "announce_events", "announce_ping_events",
@@ -336,8 +335,8 @@ def config_file_problem(path: Optional[str] = None, env: Optional[Mapping[str, s
         return (f"the Discord bridge cannot read {target} as uid {os.geteuid()} "
                 f"({error.strerror or error}; mode {config_file_mode(target)}). "
                 f"The container user is 10001 and the file is mounted read-only: "
-                f"run 'sudo chmod 644 {target}' (or set user: in docker-compose.yml) "
-                f"and restart the container")
+                f"run 'sudo chgrp 10001 -- {target} && sudo chmod 640 -- {target}' "
+                f"(or grant read access to its group) and restart the container")
     return None
 
 
@@ -450,10 +449,11 @@ def parse_config(parser: configparser.ConfigParser, env: Optional[Mapping[str, s
                                                  else "https://ddnet.org/players/{name}"),
     )
 
-    # --- [econ] (defaults shared by all servers) ---
+    # --- [econ] (connection timings and a shared host only) ---
     section = _Section(parser, "econ", problems, _KNOWN_OPTIONS["econ"])
     default_econ_host = section.text("host", "127.0.0.1")
-    default_econ_password = (env.get(ECON_PASSWORD_ENV_VAR) or "").strip() or section.text("password", "")
+    if section.has("password"):
+        section.problem("password is no longer supported in [econ]; set econ_password separately in each active [server:TAG] section")
     reconnect_delay = section.number("reconnect_delay", 15.0, minimum=1.0)
     reconnect_delay_max = section.number("reconnect_delay_max", 300.0, minimum=1.0)
     econ_settings = EconSettings(
@@ -499,7 +499,7 @@ def parse_config(parser: configparser.ConfigParser, env: Optional[Mapping[str, s
         enabled = section.boolean("enabled", True)
         econ_host = section.text("econ_host", default_econ_host)
         econ_port = section.integer("econ_port", None, minimum=1, maximum=65535)
-        econ_password = section.text("econ_password", default_econ_password)
+        econ_password = section.text("econ_password", "")
         game_address = section.raw("game_address")
         name = section.text("name", tag)
         region = section.text("region", "")
@@ -516,8 +516,8 @@ def parse_config(parser: configparser.ConfigParser, env: Optional[Mapping[str, s
             section.problem("econ_port is required (ec_port of the game server)")
         if chat_channel_id is None:
             section.problem("channel_id is required (or set channel_id in [discord])")
-        if not econ_password or econ_password == PASSWORD_PLACEHOLDER:
-            section.problem("econ_password is not set (and there is no default password in [econ])")
+        if enabled and (not econ_password or econ_password == PASSWORD_PLACEHOLDER):
+            section.problem("econ_password is not set; set a password for this server in its [server:TAG] section")
             econ_password = ""
         if game_address is not None:
             match = _ADDRESS_RE.match(game_address)

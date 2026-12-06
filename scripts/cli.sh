@@ -157,7 +157,7 @@ main() {
             ;;
     esac
 
-    check_dependencies
+    check_dependencies "$command"
     check_optional_dependencies
 
     # doctor and config must work even on a broken checkout: they report.
