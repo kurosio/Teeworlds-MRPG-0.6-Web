@@ -566,7 +566,7 @@ prepare_tools_stack() {
 
 build_tools_images() {
     print_header "BUILD TOOLS DOCKER IMAGES"
-    if ! BUILDKIT_INLINE_CACHE=1 compose_tools build --parallel; then
+    if ! BUILDKIT_INLINE_CACHE=1 compose_tools build --pull --parallel; then
         warn "Failed to build the images of the tools stack ($TOOLS_COMPOSE_FILE)."
         return 1
     fi

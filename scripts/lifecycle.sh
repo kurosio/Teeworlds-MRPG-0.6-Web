@@ -330,8 +330,11 @@ update_tools_git() {
         warn "Commit or stash the changes first, or set SKIP_GIT_PULL=1 to rebuild the current checkout."
         return 1
     fi
+    # The deployment checkout is code-only and must remain a straight-line
+    # history. --ff-only never creates a merge commit or leaves conflict markers;
+    # divergent histories stop here without touching the worktree.
     if ! git -C "$WEB_TOOLS_DIR" pull --ff-only; then
-        warn "git pull failed in $WEB_TOOLS_DIR; resolve it manually, then run '$0 update' again."
+        warn "Fast-forward update failed in $WEB_TOOLS_DIR. No merge was attempted and no conflict was created. Check the upstream/branch and Git connectivity, then retry '$0 update'."
         return 1
     fi
 }

@@ -87,6 +87,26 @@ TOOLS_UID="$saved_tools_uid"
 TOOLS_GID="$saved_tools_gid"
 pass 'Compose builds from clean code and reads user config/data outside the checkout'
 
+# A routine update refreshes the external Zoraxy image and every locally built service,
+# including their base images, before Compose reconciles the full stack.
+COMPOSE_UPDATE_LOG="$TEST_DIR/update-images.compose"
+export COMPOSE_UPDATE_LOG
+compose_tools() { printf '%s\n' "$*" >> "$COMPOSE_UPDATE_LOG"; }
+: > "$COMPOSE_UPDATE_LOG"
+tools_pull_and_build_images || fail 'pull/build of all stack components failed'
+grep -Fxq 'pull zoraxy' "$COMPOSE_UPDATE_LOG" || fail 'update did not pull the pinned Zoraxy image'
+grep -Fxq 'build --pull --parallel' "$COMPOSE_UPDATE_LOG" || fail 'update did not rebuild every local service against current base images'
+: > "$COMPOSE_UPDATE_LOG"
+compose_tools() {
+    printf '%s\n' "$*" >> "$COMPOSE_UPDATE_LOG"
+    [[ "$*" != 'pull zoraxy' ]]
+}
+if tools_pull_and_build_images >/dev/null 2>&1; then
+    fail 'update proceeded to build after the Zoraxy image pull failed'
+fi
+[[ "$(cat "$COMPOSE_UPDATE_LOG")" == 'pull zoraxy' ]] || fail 'update built images after a failed external image pull'
+pass 'updates pull Zoraxy and refresh all local images/base images before deployment'
+
 # Port-preflight must distinguish an available port from a port it could not inspect.
 service_running() { return 1; }
 port_bin="$TEST_DIR/port-bin"
@@ -222,8 +242,27 @@ if command -v git >/dev/null 2>&1; then
     update_tools_git >/dev/null || fail 'clean fast-forward update failed'
     grep -Fq 'version two' "$WEB_TOOLS_DIR/tracked-config.json" || fail 'clean update did not fetch the new commit'
     [[ "$(cat "$TOOLS_DATA_DIR/.env")" == 'private env' && "$(cat "$TOOLS_DATA_DIR/editor-studio/data/.editor-studio-init-state")" == ready ]] || fail 'Git update changed external configuration or Studio state'
+
+    # A diverged code checkout must stop without creating a merge commit or conflict state.
+    divergence_base="$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)"
+    printf 'local-only code change\n' > "$WEB_TOOLS_DIR/local-only.txt"
+    git -C "$WEB_TOOLS_DIR" add local-only.txt
+    git -C "$WEB_TOOLS_DIR" commit -m 'local deployment-only commit' >/dev/null
+    divergence_head="$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)"
+    printf 'upstream-only change\n' > "$TEST_DIR/seed/upstream-only.txt"
+    git -C "$TEST_DIR/seed" add upstream-only.txt
+    git -C "$TEST_DIR/seed" commit -m 'upstream deployment update' >/dev/null
+    git -C "$TEST_DIR/seed" push origin main >/dev/null 2>&1
+    if update_tools_git >/dev/null 2>&1; then
+        fail 'Git update merged divergent code histories instead of refusing the update'
+    fi
+    [[ "$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)" == "$divergence_head" ]] || fail 'divergent update changed the deployment checkout'
+    [[ ! -e "$WEB_TOOLS_DIR/.git/MERGE_HEAD" ]] || fail 'divergent update left Git in a merge/conflict state'
+    [[ -f "$WEB_TOOLS_DIR/local-only.txt" && ! -e "$WEB_TOOLS_DIR/upstream-only.txt" ]] || fail 'divergent update changed local/upstream files'
+    git -C "$WEB_TOOLS_DIR" reset --hard "$divergence_base" >/dev/null || fail 'could not reset isolated divergent-branch test fixture'
+
     TOOLS_DATA_DIR="$REPO_DIR"
-    pass 'Git update isolates the clean code checkout from external config and state'
+    pass 'Git update isolates data and rejects divergence without creating merge conflicts'
 else
     pass 'Git is unavailable; Git worktree regression test skipped'
 fi
@@ -607,23 +646,33 @@ DOCKER_BIN="$TEST_DIR/mock-docker"
 cat > "$DOCKER_BIN" <<'EOF'
 #!/bin/sh
 case "$1" in
-    inspect) printf 'sha256:previous|teeworlds-tools/old:latest\n' ;;
+    inspect) printf 'sha256:previous|teeworlds-tools/%s:latest\n' "${MOCK_RECOVERY_SERVICE:-zoraxy}" ;;
     image)
         case "$2" in
+            inspect) [ "${MOCK_IMAGE_PRESENT:-1}" = 1 ] ;;
             tag) printf 'tag %s %s\n' "$3" "$4" >> "$MOCK_DOCKER_LOG" ;;
             rm)  printf 'rm %s\n' "$3" >> "$MOCK_DOCKER_LOG" ;;
             *) exit 2 ;;
         esac ;;
+    commit)
+        printf 'commit %s\n' "$*" >> "$MOCK_DOCKER_LOG"
+        [ "${MOCK_COMMIT_FAIL:-0}" != 1 ] || exit 1
+        printf 'sha256:committed\n' ;;
     *) exit 2 ;;
 esac
 EOF
 chmod +x "$DOCKER_BIN"
 export MOCK_DOCKER_LOG="$TEST_DIR/mock-docker.log"
+MOCK_IMAGE_PRESENT=1
+MOCK_COMMIT_FAIL=0
+MOCK_RECOVERY_SERVICE=zoraxy
+export MOCK_IMAGE_PRESENT MOCK_COMMIT_FAIL MOCK_RECOVERY_SERVICE
 : > "$MOCK_DOCKER_LOG"
 TEST_STACK_HAS_CONTAINERS=1
 compose_tools() {
     if [[ "${1:-}" == ps ]]; then
-        [[ "$TEST_STACK_HAS_CONTAINERS" == 1 && "${4:-}" == zoraxy ]] && printf 'old-zoraxy-container\n'
+        [[ "$TEST_STACK_HAS_CONTAINERS" == 1 && "${4:-}" == "${MOCK_RECOVERY_SERVICE:-zoraxy}" ]] &&
+            printf 'old-%s-container\n' "${MOCK_RECOVERY_SERVICE:-zoraxy}"
         return 0
     fi
     if [[ "${1:-}" == down ]]; then
@@ -645,6 +694,29 @@ grep -Fq 'tag sha256:previous teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || f
 grep -Fq 'tag teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || fail 'original image reference was not restored'
 grep -Fq 'rm teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || fail 'temporary rollback tag was not cleaned up'
 
+# A stopped/running container can outlive a force-removed image. Snapshot its
+# current filesystem as the recovery image rather than blocking every update.
+MOCK_IMAGE_PRESENT=0
+MOCK_RECOVERY_SERVICE=skins-api
+: > "$MOCK_DOCKER_LOG"
+tools_recovery_begin || fail 'missing-image container snapshot fallback failed'
+grep -Fq 'commit commit --pause=true --change ENV EDITOR_DB_PASSWORD= --change ENV DISCORD_BOT_TOKEN= --message Teeworlds tools rollback snapshot for skins-api old-skins-api-container teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || fail 'missing-image fallback did not commit the skins-api container without retaining runtime secrets'
+[[ "${#TOOLS_RECOVERY_TAGS[@]}" == 1 ]] || fail 'missing-image fallback did not register its rollback tag'
+tools_recovery_restore_images || fail 'container snapshot could not restore the previous image reference'
+grep -Fq 'tag teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || fail 'container snapshot was not retagged to the original service image'
+tools_recovery_discard
+grep -Fq 'rm teeworlds-tools/rollback-' "$MOCK_DOCKER_LOG" || fail 'container fallback recovery tag was not cleaned up'
+
+MOCK_COMMIT_FAIL=1
+: > "$MOCK_DOCKER_LOG"
+if tools_recovery_begin; then
+    fail 'recovery continued after Docker could not commit the missing-image container'
+fi
+[[ "$TOOLS_RECOVERY_HAD_CONTAINERS" == 0 && "$TOOLS_RECOVERY_ACTIVE" == 0 ]] || fail 'failed container snapshot did not reset recovery state'
+
+MOCK_IMAGE_PRESENT=1
+MOCK_COMMIT_FAIL=0
+MOCK_RECOVERY_SERVICE=zoraxy
 TEST_STACK_HAS_CONTAINERS=0
 rm -f "$TEST_DIR/compose-down-called"
 if tools_recovery_run_compose --build; then
@@ -653,4 +725,4 @@ fi
 [[ -e "$TEST_DIR/compose-down-called" ]] || fail 'failed first start left newly created containers behind'
 [[ "$TOOLS_RECOVERY_HAD_CONTAINERS" == 0 && "$TOOLS_RECOVERY_ACTIVE" == 0 ]] || fail 'empty previous stack was misidentified or left a recovery snapshot'
 DOCKER_BIN="$saved_docker_bin"
-pass 'failed Compose rollouts restore an existing stack and clean only failed first-start containers'
+pass 'failed rollouts restore snapshots, including containers whose original images are missing'

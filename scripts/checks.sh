@@ -379,9 +379,13 @@ run_tools_tests() {
         ! grep -Fq ':bootstrap_code' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
         ! grep -Fq 'git clone --' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
         ! grep -Fq 'tools.dataDir' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq 'git pull --ff-only' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq 'no merge was attempted and no conflict was created' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
         ! grep -Fq -- '--env-file "%TOOLS_ENV_FILE%"' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
-        ! grep -Fq -- '--project-directory "%TOOLS_DATA_DIR%"' "$WEB_TOOLS_DIR/run_docker_stack.bat"; then
-        warn "Windows wrapper is missing its clean-clone, separate-data-path, saved-config, Git, Compose-version or recovery safeguards."
+        ! grep -Fq -- '--project-directory "%TOOLS_DATA_DIR%"' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq 'docker commit --pause=true' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq 'call :compose build --pull --parallel' "$WEB_TOOLS_DIR/run_docker_stack.bat"; then
+        warn "Windows wrapper is missing its clean-clone, separate-data-path, saved-config, Git, full-image-update or recovery safeguards."
         rc=1
     fi
 

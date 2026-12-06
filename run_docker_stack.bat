@@ -255,14 +255,14 @@ call :snapshot_images
 if errorlevel 1 goto :fail
 if defined UPDATE_GIT_CHECKOUT (
     git pull --ff-only
-    if errorlevel 1 goto :update_failed
+    if errorlevel 1 goto :update_git_failed
     call :compose config -q
     if errorlevel 1 goto :update_failed
 )
 echo [docker] pulling registry images...
 call :compose pull zoraxy
 if errorlevel 1 goto :update_failed
-call :compose build --parallel
+call :compose build --pull --parallel
 if errorlevel 1 goto :update_failed
 rem Compose recreates only changed services and retains named/bind-mounted data.
 call :compose up -d --wait
@@ -270,6 +270,16 @@ if errorlevel 1 goto :update_failed
 call :clear_recovery
 echo [docker] update completed.
 goto :done
+
+:update_git_failed
+echo [docker] ERROR: fast-forward update failed; no merge was attempted and no conflict was created.
+set "UPDATE_CURRENT_REV="
+for /f "delims=" %%H in ('git rev-parse --verify HEAD 2^>nul') do set "UPDATE_CURRENT_REV=%%H"
+if "%UPDATE_CURRENT_REV%"=="%UPDATE_OLD_REV%" (
+    call :clear_recovery
+    goto :fail
+)
+goto :update_failed
 
 :update_failed
 echo [docker] ERROR: update failed; restoring the previous source and container images.
@@ -323,22 +333,33 @@ set "RECOVERY_ID=%RANDOM%-%RANDOM%"
 set "SNAPSHOT_ERROR="
 call :compose ps -a >nul 2>nul
 if errorlevel 1 exit /b 1
-for %%S in (zoraxy skins-api editor-studio web-translate-editor discord-bridge) do call :snapshot_service %%S
-if defined SNAPSHOT_ERROR (
-    echo [docker] ERROR: could not snapshot every existing service image; update was not attempted.
-    call :clear_recovery
-    exit /b 1
+for %%S in (zoraxy skins-api editor-studio web-translate-editor discord-bridge) do (
+    call :snapshot_service %%S
+    if errorlevel 1 goto :snapshot_images_failed
 )
+if defined SNAPSHOT_ERROR goto :snapshot_images_failed
 set "RECOVERY_READY=1"
 echo [docker] rollback snapshot ready (existing containers: %STACK_HAD_CONTAINERS%).
 exit /b 0
+
+:snapshot_images_failed
+echo [docker] ERROR: could not snapshot every existing service image; update was not attempted.
+call :clear_recovery
+exit /b 1
 
 :snapshot_service
 for /f "tokens=1" %%C in ('docker compose --project-directory "%TOOLS_DATA_DIR%" --env-file "%TOOLS_ENV_FILE%" -f "%TOOLS_COMPOSE_FILE%" ps -a -q %~1 2^>nul') do if not defined OLD_REF_%~1 (
     set "SNAPSHOT_ERROR=1"
     for /f "tokens=1,* delims=;" %%I in ('docker inspect --format "{{.Image}};{{.Config.Image}}" %%C 2^>nul') do (
-        docker image tag "%%I" "teeworlds-tools/rollback-%RECOVERY_ID%-%~1:previous" >nul
-        if errorlevel 1 exit /b 1
+        docker image inspect "%%I" >nul 2>nul
+        if errorlevel 1 (
+            echo [docker] WARNING: the previous %~1 image is missing; snapshotting the existing container.
+            docker commit --pause=true --change "ENV EDITOR_DB_PASSWORD=" --change "ENV DISCORD_BOT_TOKEN=" --message "Teeworlds tools rollback snapshot for %~1" "%%C" "teeworlds-tools/rollback-%RECOVERY_ID%-%~1:previous" >nul
+            if errorlevel 1 exit /b 1
+        ) else (
+            docker image tag "%%I" "teeworlds-tools/rollback-%RECOVERY_ID%-%~1:previous" >nul 2>nul
+            if errorlevel 1 exit /b 1
+        )
         set "OLD_REF_%~1=%%J"
         set "BACKUP_%~1=teeworlds-tools/rollback-%RECOVERY_ID%-%~1:previous"
         set "STACK_HAD_CONTAINERS=1"
