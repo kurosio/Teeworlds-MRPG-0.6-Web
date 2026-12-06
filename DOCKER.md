@@ -223,8 +223,12 @@ The defaults (`../maps`, `../data/mapres`, `../server_lang`) are relative to `we
 assume the main repository next to it. On a standalone clone they do not exist, so on the first
 run `tools.sh` detects the standalone checkout, rewrites the three defaults to local directories
 inside it — `maps/`, `data/mapres/`, `server_lang/` — and creates them. Copy your maps, textures
-and translations there. Explicitly configured paths are never rewritten; to use directories
-elsewhere on this server, set absolute paths in `.env` instead:
+and translations there. The rewritten values keep the `./` path form (`MAPS_DIR=./maps`), because
+Compose treats a bare `MAPS_DIR=maps` as the name of a Docker volume and then refuses to load the
+project (`service "editor-studio" refers to undefined volume maps`); `.env` files that already
+contain such bare values are normalized on the next `tools.sh` run. Explicitly configured paths
+are never rewritten; to use directories elsewhere on this server, set absolute paths in `.env`
+instead:
 
 ```ini
 MAPS_DIR=/srv/mrpg/maps

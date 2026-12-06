@@ -95,7 +95,10 @@ services:
     healthcheck:
       # Check both the authenticated management listener and the actual HTTP
       # landing page. BusyBox wget is included in the pinned Alpine image.
-      test: ['CMD-SHELL', 'nc -z 127.0.0.1 "$PORT" && wget -q -O /dev/null http://127.0.0.1/']
+      # $$ escapes Compose interpolation: the shell inside the container must
+      # expand $PORT itself. A plain $ is replaced at "compose config" time
+      # with an empty string and a "PORT is not set" warning.
+      test: ['CMD-SHELL', 'nc -z 127.0.0.1 "$$PORT" && wget -q -O /dev/null http://127.0.0.1/']
       interval: 30s
       timeout: 10s
       retries: 3

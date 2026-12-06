@@ -150,10 +150,30 @@ set_env_value() {
     log "Set $key=$value in $TOOLS_ENV_FILE"
 }
 
+# Compose short volume syntax ("source:target") treats a source that does not
+# look like a path as the name of a Docker volume. A bare MAPS_DIR=maps then
+# needs a top-level volumes entry and "docker compose config" refuses the
+# whole project: service "editor-studio" refers to undefined volume maps.
+# Repair bare relative values in the .env (older releases wrote them, and a
+# hand edit can too) by giving them the ./ path shape. Absolute paths, the
+# ../ defaults and already path-shaped values are never touched; empty values
+# keep meaning "use the default of docker-compose.yml".
+normalize_path_env_values() {
+    local key value
+    for key in MAPS_DIR MAPRES_DIR TRANSLATION_ROOT; do
+        value="$(env_file_value "$key" '')"
+        case "$value" in
+            ''|.|..|/*|./*|../*|~/*|*:*) continue ;;
+        esac
+        set_env_value "$key" "./$value"
+        log "Normalized $key=$value to ./$value in $TOOLS_ENV_FILE (Compose needs a path, not a volume name)."
+    done
+}
+
 tools_host_path() {
     case "$1" in
         /*) printf '%s' "$1" ;;
-        *)  printf '%s/%s' "$WEB_TOOLS_DIR" "$1" ;;
+        *)  printf '%s/%s' "$WEB_TOOLS_DIR" "${1#./}" ;;
     esac
 }
 

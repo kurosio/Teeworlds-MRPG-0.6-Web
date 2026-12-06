@@ -279,6 +279,11 @@ prepare_tools_stack() {
         chown "$TOOLS_UID:$TOOLS_GID" "$TOOLS_ENV_FILE" "$BRIDGE_CFG" 2>/dev/null || true
     fi
 
+    # Repair bare relative path values (MAPS_DIR=maps): Compose would parse
+    # them as named volumes and "docker compose config" would fail with
+    # 'refers to undefined volume maps'. Must run before anything reads them.
+    normalize_path_env_values
+
     ensure_env_value HOST_UID "$TOOLS_UID"
     ensure_env_value HOST_GID "$TOOLS_GID"
     ensure_env_value BIND_ADDRESS "127.0.0.1"
@@ -310,22 +315,32 @@ prepare_tools_stack() {
     # create the directories. Explicitly configured paths are never touched.
     if is_standalone_checkout; then
         local standalone_changed=0
+        # "./" prefix, not a bare name: Compose reads "maps:/target" as the
+        # named volume "maps" and refuses the project without a top-level
+        # volumes entry for it.
         if [[ "$(env_file_value MAPS_DIR '')" == "../maps" && ! -d "$(tools_host_path "$(env_file_value MAPS_DIR ../maps)")" ]]; then
-            set_env_value MAPS_DIR "maps"
+            set_env_value MAPS_DIR "./maps"
             standalone_changed=1
         fi
         if [[ "$(env_file_value MAPRES_DIR '')" == "../data/mapres" && ! -d "$(tools_host_path "$(env_file_value MAPRES_DIR ../data/mapres)")" ]]; then
-            set_env_value MAPRES_DIR "data/mapres"
+            set_env_value MAPRES_DIR "./data/mapres"
             standalone_changed=1
         fi
         if [[ "$(env_file_value TRANSLATION_ROOT '')" == "../server_lang" && ! -d "$(tools_host_path "$(env_file_value TRANSLATION_ROOT ../server_lang)")" ]]; then
-            set_env_value TRANSLATION_ROOT "server_lang"
+            set_env_value TRANSLATION_ROOT "./server_lang"
             standalone_changed=1
         fi
         if [[ "$standalone_changed" == "1" ]]; then
             ensure_dir_exists "$WEB_TOOLS_DIR/maps"
             ensure_dir_exists "$WEB_TOOLS_DIR/data/mapres"
             ensure_dir_exists "$WEB_TOOLS_DIR/server_lang"
+            # The directories were created after the 33:33 loop above, so give
+            # maps/ the studio owner here (the studio keeps uid 33 when the
+            # project itself belongs to root and must be able to save maps).
+            if [[ $EUID -eq 0 && "$TOOLS_UID" == "0" && "$TOOLS_FIX_PERMISSIONS" == "1" ]]; then
+                run_sudo chown 33:33 "$WEB_TOOLS_DIR/maps"
+                log "Owner of $WEB_TOOLS_DIR/maps set to 33:33 (the user of the studio container)."
+            fi
             log "Standalone web-tools checkout: MAPS_DIR/MAPRES_DIR/TRANSLATION_ROOT now point inside $WEB_TOOLS_DIR (maps/, data/mapres/, server_lang/)."
             log "Copy your maps, textures and translations there, or set absolute paths in $TOOLS_ENV_FILE."
         fi
