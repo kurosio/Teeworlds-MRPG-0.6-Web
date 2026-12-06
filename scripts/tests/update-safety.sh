@@ -8,6 +8,8 @@ trap 'rm -rf -- "$TEST_DIR"' EXIT
 
 SCRIPT_DIR="$REPO_DIR"
 WEB_TOOLS_DIR="$REPO_DIR"
+TOOLS_CODE_DIR="$REPO_DIR"
+TOOLS_DATA_DIR="$REPO_DIR"
 SKIP_GIT_PULL=0
 TOOLS_NO_SYSTEMD=0
 SYSTEMD_RUNTIME_DIR=/run/systemd/system
@@ -41,6 +43,49 @@ if bridge_cfg_world_readable; then
 fi
 BRIDGE_CFG="$saved_bridge_cfg"
 pass 'bridge config preparation preserves content and removes world-read access'
+
+# Compose must build from the code checkout while binding state from a separate directory.
+saved_code_dir="$TOOLS_CODE_DIR"
+saved_data_dir="$TOOLS_DATA_DIR"
+saved_env_file="$TOOLS_ENV_FILE"
+saved_bridge_cfg="$BRIDGE_CFG"
+saved_docker_bin="$DOCKER_BIN"
+saved_tools_uid="$TOOLS_UID"
+saved_tools_gid="$TOOLS_GID"
+TOOLS_CODE_DIR="$REPO_DIR"
+WEB_TOOLS_DIR="$REPO_DIR"
+TOOLS_DATA_DIR="$TEST_DIR/compose-state"
+TOOLS_UID=""
+TOOLS_GID=""
+TOOLS_ENV_FILE="$TOOLS_DATA_DIR/.env"
+BRIDGE_CFG="$TOOLS_DATA_DIR/tools/discord/bridge.cfg"
+mkdir -p "${BRIDGE_CFG%/*}"
+printf 'HOST_UID=1000\nHOST_GID=1000\nEDITOR_STUDIO_UID=33\nEDITOR_STUDIO_GID=33\n' > "$TOOLS_ENV_FILE"
+printf '[discord]\ntoken = placeholder\n' > "$BRIDGE_CFG"
+chmod 640 "$BRIDGE_CFG"
+cat > "$TEST_DIR/fake-docker" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$@" > "$COMPOSE_ARGS_FILE"
+printf '%s\n' "$WEB_TOOLS_DIR" "$TOOLS_DATA_DIR" "$BRIDGE_CFG_PATH" > "$COMPOSE_ENV_FILE"
+EOF
+chmod +x "$TEST_DIR/fake-docker"
+DOCKER_BIN="$TEST_DIR/fake-docker"
+COMPOSE_ARGS_FILE="$TEST_DIR/compose.args"
+COMPOSE_ENV_FILE="$TEST_DIR/compose.env"
+export COMPOSE_ARGS_FILE COMPOSE_ENV_FILE
+compose_tools config -q || fail 'Compose wrapper failed with separate code and data paths'
+grep -Fxq -- "$TOOLS_DATA_DIR" "$COMPOSE_ARGS_FILE" || fail 'Compose did not use the state directory as its project directory'
+grep -Fxq -- "$TOOLS_ENV_FILE" "$COMPOSE_ARGS_FILE" || fail 'Compose did not load .env from the state directory'
+[[ "$(sed -n '1p' "$TEST_DIR/compose.env")" == "$TOOLS_CODE_DIR" && "$(sed -n '2p' "$TEST_DIR/compose.env")" == "$TOOLS_DATA_DIR" ]] || fail 'Compose did not receive separate code and data paths'
+TOOLS_CODE_DIR="$saved_code_dir"
+WEB_TOOLS_DIR="$REPO_DIR"
+TOOLS_DATA_DIR="$saved_data_dir"
+TOOLS_ENV_FILE="$saved_env_file"
+BRIDGE_CFG="$saved_bridge_cfg"
+DOCKER_BIN="$saved_docker_bin"
+TOOLS_UID="$saved_tools_uid"
+TOOLS_GID="$saved_tools_gid"
+pass 'Compose builds from clean code and reads user config/data outside the checkout'
 
 # Port-preflight must distinguish an available port from a port it could not inspect.
 service_running() { return 1; }
@@ -148,6 +193,10 @@ if command -v git >/dev/null 2>&1; then
     git -C "$TEST_DIR/checkout" config user.email 'update-safety@example.invalid'
 
     WEB_TOOLS_DIR="$TEST_DIR/checkout"
+    TOOLS_DATA_DIR="$TEST_DIR/checkout-state"
+    mkdir -p "$TOOLS_DATA_DIR/editor-studio/data"
+    printf 'private env\n' > "$TOOLS_DATA_DIR/.env"
+    printf 'ready\n' > "$TOOLS_DATA_DIR/editor-studio/data/.editor-studio-init-state"
     printf 'operator custom settings\n' >> "$WEB_TOOLS_DIR/tracked-config.json"
     before="$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)"
     if update_tools_git >/dev/null 2>&1; then
@@ -172,7 +221,9 @@ if command -v git >/dev/null 2>&1; then
     git -C "$TEST_DIR/seed" push origin main >/dev/null 2>&1
     update_tools_git >/dev/null || fail 'clean fast-forward update failed'
     grep -Fq 'version two' "$WEB_TOOLS_DIR/tracked-config.json" || fail 'clean update did not fetch the new commit'
-    pass 'Git update blocks local edits and still allows a clean fast-forward'
+    [[ "$(cat "$TOOLS_DATA_DIR/.env")" == 'private env' && "$(cat "$TOOLS_DATA_DIR/editor-studio/data/.editor-studio-init-state")" == ready ]] || fail 'Git update changed external configuration or Studio state'
+    TOOLS_DATA_DIR="$REPO_DIR"
+    pass 'Git update isolates the clean code checkout from external config and state'
 else
     pass 'Git is unavailable; Git worktree regression test skipped'
 fi
@@ -403,6 +454,42 @@ TOOLS_LOG_FILE="$saved_log_file"
 WEB_TOOLS_DIR="$saved_web_tools_dir"
 DOCKER_BIN="$saved_docker_bin"
 pass 'successful install creates a valid unit, then preserves it on idempotent repair'
+
+# Migrate only the generated legacy unit, preserving its other directives and keeping a backup.
+saved_unit_path="$TOOLS_SERVICE_UNIT_PATH"
+saved_data_dir="$TOOLS_DATA_DIR"
+saved_code_dir="$TOOLS_CODE_DIR"
+TOOLS_DATA_DIR="$TEST_DIR/legacy-state"
+TOOLS_CODE_DIR="$REPO_DIR"
+TOOLS_SERVICE_UNIT_PATH="$TEST_DIR/legacy/mmoteeworlds-tools.service"
+mkdir -p "${TOOLS_SERVICE_UNIT_PATH%/*}"
+cat > "$TOOLS_SERVICE_UNIT_PATH" <<EOF
+[Unit]
+Description=MMO Tee Worlds tools stack (Zoraxy: Editor Studio, skins_api, Discord bridge, translation editor)
+
+[Service]
+WorkingDirectory=$TOOLS_DATA_DIR
+ExecStart="$TOOLS_DATA_DIR/tools.sh" compose-up
+ExecStop="/usr/bin/docker" compose down
+TimeoutStopSec=120
+EOF
+run_sudo() {
+    case "${1:-}" in
+        cp) command cp "${@:2}" ;;
+        install) command install "${@:2}" ;;
+        systemctl) [[ "${2:-}" == daemon-reload ]] ;;
+        *) fail "unexpected unit-migration command: $*" ;;
+    esac
+}
+tools_migrate_unit_checkout || fail 'generated systemd unit migration failed'
+grep -Fq "ExecStart=\"$TOOLS_CODE_DIR/tools.sh\" compose-up" "$TOOLS_SERVICE_UNIT_PATH" || fail 'systemd ExecStart still uses the legacy data checkout'
+grep -Fq "ExecStop=\"$TOOLS_CODE_DIR/tools.sh\" compose-down" "$TOOLS_SERVICE_UNIT_PATH" || fail 'systemd ExecStop still uses the legacy Compose file'
+grep -Fq 'TimeoutStopSec=120' "$TOOLS_SERVICE_UNIT_PATH" || fail 'unit migration dropped an unrelated directive'
+[[ -f "$TOOLS_SERVICE_UNIT_PATH.pre-clean-checkout" ]] || fail 'unit migration did not keep a backup'
+TOOLS_SERVICE_UNIT_PATH="$saved_unit_path"
+TOOLS_DATA_DIR="$saved_data_dir"
+TOOLS_CODE_DIR="$saved_code_dir"
+pass 'legacy systemd unit points to the clean code checkout and keeps a backup'
 
 # Uninstall removes autostart/stack containers, but leaves configuration and persistent data.
 uninstall_saved_unit_path="$TOOLS_SERVICE_UNIT_PATH"

@@ -47,14 +47,18 @@ server status), `discord_bot/` (bot, cogs, webhook), `tests/`.
    (*Embed Links* in every announcement channel, *Embed Links*, *Read Message
    History* and *Manage Messages* in the status channel).
 
-3. Configure and start the Docker stack from the repository root:
+3. Configure and start the Docker stack from its data-root directory (for the existing Linux
+   install, `/root/web-tools`):
 
    ```sh
    sudo ./tools.sh prepare
-   nano tools/discord/bridge.cfg
+   sudo nano /root/web-tools/tools/discord/bridge.cfg
    sudo ./tools.sh restart
    sudo ./tools.sh doctor
    ```
+
+   The launcher updates code from a clean clone; the config remains in the data root. Replace
+   `/root/web-tools` in the editor path if your data root is elsewhere.
 
    The image installs Python dependencies. `bridge.cfg` is git-ignored and
    mounted read-only. The bot token can be set in `.env` as
@@ -67,8 +71,8 @@ server status), `discord_bot/` (bot, cogs, webhook), `tests/`.
    contents; Compose grants the bridge the file's group, keeping secrets
    non-world-readable. A legacy `0600` or `0644` regular file is repaired by
    `prepare`. For a symlink or a manual Docker setup, grant the container group
-   read access (for example,
-   `sudo chgrp 10001 -- tools/discord/bridge.cfg && sudo chmod 640 -- tools/discord/bridge.cfg`),
+   read access to the absolute file under `TOOLS_DATA_DIR` (for example,
+   `sudo chgrp 10001 -- /root/web-tools/tools/discord/bridge.cfg && sudo chmod 640 -- /root/web-tools/tools/discord/bridge.cfg`),
    then restart the stack.
 
    The bridge has no web page and no status endpoint: it connects outwards only.
@@ -79,8 +83,8 @@ server status), `discord_bot/` (bot, cogs, webhook), `tests/`.
    Validate a running container with:
 
    ```sh
-   docker compose exec discord-bridge python main.py --check-config
-   docker compose exec discord-bridge python main.py --check-connections
+   sudo ./tools.sh compose exec discord-bridge python main.py --check-config
+   sudo ./tools.sh compose exec discord-bridge python main.py --check-connections
    ```
 
    `--check-connections` only opens a TCP connection (no password is sent).
@@ -274,7 +278,8 @@ when `discord.py` is not installed.
 ## Docker
 
 The bridge also runs in the Docker stack of the utilities (`../../DOCKER.md`):
-`tools.sh install` in `web-tools/` installs the systemd service `mmoteeworlds-tools` (Ubuntu),
+`tools.sh install` from the Linux data-root directory installs the systemd service `mmoteeworlds-tools`;
+its code and unit live in `/opt/teeworlds-mrpg-0.6-web`, while config/data stay in the data root.
 `run_docker_stack.bat` starts it on Windows. The container is part of the stack like the
 other utilities; without a bot token it stays idle until the token is set and the stack is
 restarted. Inside a container `127.0.0.1` is the container itself, so in `bridge.cfg`:
@@ -283,7 +288,7 @@ restarted. Inside a container `127.0.0.1` is the container itself, so in `bridge
   runs on the same machine — and the game server must not bind its console to `localhost`
   only (`ec_bindaddr`);
 - the address of skins_api for the avatars must be public (the avatars are fetched by Discord,
-  not by the bridge): `SKINS_PUBLIC_URL` in `web-tools/.env`, or `skin_api_url` in `[bridge]`,
+  not by the bridge): `SKINS_PUBLIC_URL` in `TOOLS_DATA_DIR/.env`, or `skin_api_url` in `[bridge]`,
   or `DISCORD_SKIN_API_URL` in the environment of the container.
 
 The config is mounted read-only at `/app/bridge.cfg`; `muted_players.json` and
@@ -295,6 +300,6 @@ is in its log); the other utilities keep running. `tools.sh doctor` checks
 the config and the Econ endpoints from inside the container:
 
 ```sh
-docker compose exec discord-bridge python main.py --check-config
-docker compose exec discord-bridge python main.py --check-connections
+sudo ./tools.sh compose exec discord-bridge python main.py --check-config
+sudo ./tools.sh compose exec discord-bridge python main.py --check-connections
 ```

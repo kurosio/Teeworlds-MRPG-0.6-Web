@@ -5,13 +5,15 @@ rem
 rem   run_docker_stack.bat              start everything (images are built on the first run)
 rem   run_docker_stack.bat stop         stop stack containers (data and user services are kept)
 rem   run_docker_stack.bat restart      reconcile containers (preserve Zoraxy UI edits)
-rem   run_docker_stack.bat update       git pull, pull images, rebuild and restart
+rem   run_docker_stack.bat update       update the clean code clone, rebuild and restart
 rem   run_docker_stack.bat status       show the containers
 rem   run_docker_stack.bat logs         follow the logs
 rem   run_docker_stack.bat doctor       check the stack and show the URLs
+rem   run_docker_stack.bat compose ... run Compose with the configured data root
 rem
-rem Settings: .env next to docker-compose.yml (created from .env.example on the
-rem first run). Every setting is described in .env.example and DOCKER.md.
+rem Code lives in a clean clone under %LOCALAPPDATA%; persistent config/data stay
+rem in TOOLS_DATA_DIR (defaults to this folder). Set TOOLS_DATA_DIR to override.
+rem Every setting is described in .env.example and DOCKER.md.
 setlocal EnableExtensions
 
 rem Keep the window open when the file was opened with a double click.
@@ -29,9 +31,24 @@ if errorlevel 1 (
     goto :done
 )
 set "PUSHED=1"
+set "TOOLS_LAUNCH_DIR=%CD%"
+set "TOOLS_DATA_DIR_OVERRIDE=%TOOLS_DATA_DIR%"
+if not defined TOOLS_CODE_DIR set "TOOLS_CODE_DIR=%LOCALAPPDATA%\Teeworlds-MRPG-0.6-Web\code"
+for %%I in ("%TOOLS_CODE_DIR%") do set "TOOLS_CODE_DIR=%%~fI"
 
 set "ACTION=%~1"
 if not defined ACTION set "ACTION=start"
+
+if /i "%ACTION%"=="help" goto :help
+if /i "%ACTION%"=="-h" goto :help
+if /i "%ACTION%"=="--help" goto :help
+set "KNOWN_ACTION="
+for %%A in (start up stop down restart update status ps logs doctor compose) do if /i "%ACTION%"=="%%A" set "KNOWN_ACTION=1"
+if not defined KNOWN_ACTION goto :unknown_action
+
+call :bootstrap_code
+if errorlevel 1 goto :fail
+if "%BOOTSTRAP_REDIRECT%"=="1" goto :run_clean_wrapper
 
 if /i "%ACTION%"=="start" goto :start
 if /i "%ACTION%"=="up" goto :start
@@ -43,10 +60,9 @@ if /i "%ACTION%"=="status" goto :status
 if /i "%ACTION%"=="ps" goto :status
 if /i "%ACTION%"=="logs" goto :logs
 if /i "%ACTION%"=="doctor" goto :doctor
-if /i "%ACTION%"=="help" goto :help
-if /i "%ACTION%"=="-h" goto :help
-if /i "%ACTION%"=="--help" goto :help
+if /i "%ACTION%"=="compose" goto :compose_passthrough
 
+:unknown_action
 echo [docker] ERROR: unknown action "%ACTION%".
 echo.
 call :usage
@@ -61,45 +77,50 @@ goto :done
 call :require_docker
 if errorlevel 1 goto :fail
 
-if not exist ".env" (
-    if not exist ".env.example" (
-        echo [docker] ERROR: .env.example is missing.
+if not exist "%TOOLS_ENV_FILE%" (
+    if not exist "%TOOLS_CODE_DIR%\.env.example" (
+        echo [docker] ERROR: .env.example is missing from the clean code checkout.
         goto :fail
     )
-    copy /y ".env.example" ".env" >nul
+    copy /y "%TOOLS_CODE_DIR%\.env.example" "%TOOLS_ENV_FILE%" >nul
     if errorlevel 1 (
-        echo [docker] ERROR: could not create .env from .env.example.
+        echo [docker] ERROR: could not create the data-root .env from .env.example.
         goto :fail
     )
-    echo [docker] created .env from .env.example
+    echo [docker] created %TOOLS_ENV_FILE% from .env.example
 )
-if not exist "tools\discord\bridge.cfg" (
-    if not exist "tools\discord\bridge.cfg.example" (
-        echo [docker] ERROR: bridge.cfg.example is missing.
+if not exist "%BRIDGE_CFG_PATH%" (
+    if not exist "%TOOLS_CODE_DIR%\tools\discord\bridge.cfg.example" (
+        echo [docker] ERROR: bridge.cfg.example is missing from the clean code checkout.
         goto :fail
     )
-    copy /y "tools\discord\bridge.cfg.example" "tools\discord\bridge.cfg" >nul
+    for %%I in ("%BRIDGE_CFG_PATH%") do if not exist "%%~dpI" mkdir "%%~dpI" >nul 2>nul
     if errorlevel 1 (
-        echo [docker] ERROR: could not create tools\discord\bridge.cfg from its example.
+        echo [docker] ERROR: could not create the bridge config directory.
         goto :fail
     )
-    echo [docker] created tools\discord\bridge.cfg from bridge.cfg.example
+    copy /y "%TOOLS_CODE_DIR%\tools\discord\bridge.cfg.example" "%BRIDGE_CFG_PATH%" >nul
+    if errorlevel 1 (
+        echo [docker] ERROR: could not create the data-root bridge.cfg from its example.
+        goto :fail
+    )
+    echo [docker] created %BRIDGE_CFG_PATH% from bridge.cfg.example
 )
 
-rem Directories mounted from the host (paths relative to this file).
+rem Relative bind paths in .env are resolved under TOOLS_DATA_DIR, like Linux Compose.
 call :read_env MAPS_DIR ./maps
 call :read_env MAPRES_DIR ./data/mapres
 call :read_env TRANSLATION_ROOT ./server_lang
-call :mkdir_if_missing "%MAPS_DIR%" "the studio will not see the maps"
+call :mkdir_data_if_missing "%MAPS_DIR%" "the studio will not see the maps"
 if errorlevel 1 goto :fail
-call :mkdir_if_missing "%MAPRES_DIR%" "the studio will not see the textures"
+call :mkdir_data_if_missing "%MAPRES_DIR%" "the studio will not see the textures"
 if errorlevel 1 goto :fail
-call :mkdir_if_missing "%TRANSLATION_ROOT%" "the translation editor will not see the files"
+call :mkdir_data_if_missing "%TRANSLATION_ROOT%" "the translation editor will not see the files"
 if errorlevel 1 goto :fail
 
-docker compose config -q
+call :compose config -q
 if errorlevel 1 (
-    echo [docker] ERROR: docker-compose.yml or .env is invalid; no containers were started.
+    echo [docker] ERROR: docker-compose.yml or the data-root .env is invalid; no containers were started.
     goto :fail
 )
 
@@ -109,7 +130,7 @@ if errorlevel 1 goto :fail
 
 rem Zoraxy creates its default route if absent and preserves user UI edits.
 echo [docker] starting the containers (the first run builds the images and can take a few minutes)...
-docker compose up -d --build --wait
+call :compose up -d --build --wait
 if errorlevel 1 goto :start_failed
 call :clear_recovery
 
@@ -117,9 +138,9 @@ call :read_env BIND_ADDRESS 0.0.0.0
 call :read_env ZORAXY_HTTP_PORT 80
 call :read_env ZORAXY_HTTPS_PORT 443
 call :read_env ZORAXY_ADMIN_PORT 8000
-set "BRIDGE_STATE=idle - no bot token in tools\discord\bridge.cfg or .env"
-findstr /r /c:"^[ ]*token[ ]*=[ ]*[^ ]" "tools\discord\bridge.cfg" >nul 2>nul && set "BRIDGE_STATE=running - bot token found (see: docker compose logs -f discord-bridge)"
-findstr /r /c:"^DISCORD_BOT_TOKEN=." ".env" >nul 2>nul && set "BRIDGE_STATE=running - bot token found (see: docker compose logs -f discord-bridge)"
+set "BRIDGE_STATE=idle - no bot token in the data-root bridge.cfg or .env"
+findstr /r /c:"^[ ]*token[ ]*=[ ]*[^ ]" "%BRIDGE_CFG_PATH%" >nul 2>nul && set "BRIDGE_STATE=running - bot token found (see: run_docker_stack.bat compose logs -f discord-bridge)"
+findstr /r /c:"^DISCORD_BOT_TOKEN=." "%TOOLS_ENV_FILE%" >nul 2>nul && set "BRIDGE_STATE=running - bot token found (see: run_docker_stack.bat compose logs -f discord-bridge)"
 
 set "URL_HOST=%BIND_ADDRESS%"
 if /i "%URL_HOST%"=="127.0.0.1" set "URL_HOST=localhost"
@@ -142,7 +163,7 @@ echo [docker] Zoraxy administration: http://127.0.0.1:%ZORAXY_ADMIN_PORT%/
 echo [docker] Discord bridge:       %BRIDGE_STATE%
 echo.
 echo [docker] Editor Studio log (the administrator password is printed on the first start):
-docker compose logs --tail=15 editor-studio
+call :compose logs --tail=15 editor-studio
 
 if not defined NO_BROWSER start "" "%GATEWAY_URL%"
 goto :done
@@ -150,7 +171,7 @@ goto :done
 :stop
 call :require_docker
 if errorlevel 1 goto :fail
-docker compose down
+call :compose down
 if errorlevel 1 (
     echo [docker] ERROR: the stack could not be stopped.
     goto :fail
@@ -160,15 +181,15 @@ goto :done
 :restart
 call :require_docker
 if errorlevel 1 goto :fail
-docker compose config -q
+call :compose config -q
 if errorlevel 1 (
-    echo [docker] ERROR: docker-compose.yml or .env is invalid; no restart was attempted.
+    echo [docker] ERROR: docker-compose.yml or the data-root .env is invalid; no restart was attempted.
     goto :fail
 )
 call :snapshot_images
 if errorlevel 1 goto :fail
 rem Do not remove orphan containers for user-added services.
-docker compose up -d --wait
+call :compose up -d --wait
 if errorlevel 1 goto :start_failed
 call :clear_recovery
 echo [docker] containers reconciled.
@@ -183,13 +204,13 @@ if not defined EDITOR_STUDIO_SYNC_CONFIG call :read_env EDITOR_STUDIO_SYNC_CONFI
 if /i "%EDITOR_STUDIO_SYNC_CONFIG%"=="1" (
     echo [docker] ERROR: update stopped: EDITOR_STUDIO_SYNC_CONFIG=1 would overwrite saved Editor Studio settings.
     echo [docker] Set it to 0 for updates; for an intentional sync use:
-    echo [docker] docker compose exec -e EDITOR_STUDIO_SYNC_CONFIG=1 editor-studio editor-studio-init
+    echo [docker] run_docker_stack.bat compose exec -e EDITOR_STUDIO_SYNC_CONFIG=1 editor-studio editor-studio-init
     goto :fail
 )
 
-docker compose config -q
+call :compose config -q
 if errorlevel 1 (
-    echo [docker] ERROR: invalid Compose/.env configuration; no update was attempted.
+    echo [docker] ERROR: invalid Compose/data-root .env configuration; no update was attempted.
     goto :fail
 )
 set "UPDATE_OLD_REV="
@@ -235,16 +256,16 @@ if errorlevel 1 goto :fail
 if defined UPDATE_GIT_CHECKOUT (
     git pull --ff-only
     if errorlevel 1 goto :update_failed
-    docker compose config -q
+    call :compose config -q
     if errorlevel 1 goto :update_failed
 )
 echo [docker] pulling registry images...
-docker compose pull zoraxy
+call :compose pull zoraxy
 if errorlevel 1 goto :update_failed
-docker compose build --parallel
+call :compose build --parallel
 if errorlevel 1 goto :update_failed
 rem Compose recreates only changed services and retains named/bind-mounted data.
-docker compose up -d --wait
+call :compose up -d --wait
 if errorlevel 1 goto :update_failed
 call :clear_recovery
 echo [docker] update completed.
@@ -259,26 +280,26 @@ goto :done
 :status
 call :require_docker
 if errorlevel 1 goto :fail
-docker compose ps
+call :compose ps
 if errorlevel 1 goto :fail
 goto :done
 
 :logs
 call :require_docker
 if errorlevel 1 goto :fail
-docker compose logs -f --tail=200
+call :compose logs -f --tail=200
 if errorlevel 1 goto :fail
 goto :done
 
 :doctor
 call :require_docker
 if errorlevel 1 goto :fail
-docker compose config -q
+call :compose config -q
 if errorlevel 1 (
-    echo [docker] ERROR: docker-compose.yml or .env is invalid.
+    echo [docker] ERROR: docker-compose.yml or the data-root .env is invalid.
     goto :fail
 )
-docker compose ps
+call :compose ps
 if errorlevel 1 goto :fail
 echo.
 echo [docker] Public paths: /  /studio/  /translations/  /skins-api/health
@@ -291,8 +312,8 @@ if defined RECOVERY_READY (
     call :rollback_stack
 )
 echo [docker] The state of the containers and the last lines of their logs:
-docker compose ps -a
-docker compose logs --tail=40
+call :compose ps -a
+call :compose logs --tail=40
 goto :fail
 
 :snapshot_images
@@ -300,7 +321,7 @@ set "RECOVERY_READY="
 set "STACK_HAD_CONTAINERS=0"
 set "RECOVERY_ID=%RANDOM%-%RANDOM%"
 set "SNAPSHOT_ERROR="
-docker compose ps -a >nul 2>nul
+call :compose ps -a >nul 2>nul
 if errorlevel 1 exit /b 1
 for %%S in (zoraxy skins-api editor-studio web-translate-editor discord-bridge) do call :snapshot_service %%S
 if defined SNAPSHOT_ERROR (
@@ -313,7 +334,7 @@ echo [docker] rollback snapshot ready (existing containers: %STACK_HAD_CONTAINER
 exit /b 0
 
 :snapshot_service
-for /f "tokens=1" %%C in ('docker compose ps -a -q %~1 2^>nul') do if not defined OLD_REF_%~1 (
+for /f "tokens=1" %%C in ('docker compose --project-directory "%TOOLS_DATA_DIR%" --env-file "%TOOLS_ENV_FILE%" -f "%TOOLS_COMPOSE_FILE%" ps -a -q %~1 2^>nul') do if not defined OLD_REF_%~1 (
     set "SNAPSHOT_ERROR=1"
     for /f "tokens=1,* delims=;" %%I in ('docker inspect --format "{{.Image}};{{.Config.Image}}" %%C 2^>nul') do (
         docker image tag "%%I" "teeworlds-tools/rollback-%RECOVERY_ID%-%~1:previous" >nul
@@ -352,10 +373,10 @@ if not defined RECOVERY_READY exit /b 0
 call :restore_images
 if errorlevel 1 goto :rollback_stack_failed
 if "%STACK_HAD_CONTAINERS%"=="1" (
-    docker compose up -d --wait
+    call :compose up -d --wait
     if errorlevel 1 goto :rollback_stack_failed
 ) else (
-    docker compose down
+    call :compose down
     if errorlevel 1 goto :rollback_stack_failed
 )
 call :clear_recovery
@@ -471,6 +492,94 @@ exit /b 0
 echo [docker] ERROR: Docker Compose 2.20 or newer is required for --wait and safe bind mounts (found "%COMPOSE_VERSION%").
 exit /b 1
 
+:bootstrap_code
+set "BOOTSTRAP_REDIRECT=0"
+set "TOOLS_REPO_URL="
+for /f "delims=" %%U in ('git -C "%TOOLS_LAUNCH_DIR%" remote get-url origin 2^>nul') do if not defined TOOLS_REPO_URL set "TOOLS_REPO_URL=%%U"
+if not defined TOOLS_REPO_URL set "TOOLS_REPO_URL=https://github.com/kurosio/Teeworlds-MRPG-0.6-Web.git"
+
+if defined TOOLS_DATA_DIR_OVERRIDE (
+    set "TOOLS_DATA_DIR=%TOOLS_DATA_DIR_OVERRIDE%"
+) else (
+    if /i "%TOOLS_LAUNCH_DIR%"=="%TOOLS_CODE_DIR%" (
+        for /f "delims=" %%D in ('git -C "%TOOLS_CODE_DIR%" config --local --get tools.dataDir 2^>nul') do if not defined TOOLS_DATA_DIR set "TOOLS_DATA_DIR=%%D"
+        if not defined TOOLS_DATA_DIR set "TOOLS_DATA_DIR=%LOCALAPPDATA%\Teeworlds-MRPG-0.6-Web\data"
+    ) else (
+        set "TOOLS_DATA_DIR=%TOOLS_LAUNCH_DIR%"
+    )
+)
+if not exist "%TOOLS_DATA_DIR%\" (
+    mkdir "%TOOLS_DATA_DIR%" >nul 2>nul
+    if errorlevel 1 (
+        echo [docker] ERROR: cannot create data directory "%TOOLS_DATA_DIR%".
+        exit /b 1
+    )
+)
+pushd "%TOOLS_DATA_DIR%" >nul 2>nul
+if errorlevel 1 (
+    echo [docker] ERROR: cannot open data directory "%TOOLS_DATA_DIR%".
+    exit /b 1
+)
+set "TOOLS_DATA_DIR=%CD%"
+popd >nul
+set "WEB_TOOLS_DIR=%TOOLS_CODE_DIR%"
+set "TOOLS_ENV_FILE=%TOOLS_DATA_DIR%\.env"
+set "TOOLS_COMPOSE_FILE=%TOOLS_CODE_DIR%\docker-compose.yml"
+set "BRIDGE_CFG_PATH=%TOOLS_DATA_DIR%\tools\discord\bridge.cfg"
+
+if /i "%TOOLS_LAUNCH_DIR%"=="%TOOLS_CODE_DIR%" (
+    if not exist "%TOOLS_CODE_DIR%\.git" exit /b 0
+    goto :bootstrap_verify
+)
+if exist "%TOOLS_CODE_DIR%\.git" goto :bootstrap_verify
+if exist "%TOOLS_CODE_DIR%\" (
+    echo [docker] ERROR: code path is occupied by a non-Git directory: "%TOOLS_CODE_DIR%".
+    exit /b 1
+)
+where git >nul 2>nul
+if errorlevel 1 (
+    echo [docker] ERROR: Git is required to create the clean code clone.
+    exit /b 1
+)
+for %%I in ("%TOOLS_CODE_DIR%") do set "TOOLS_CODE_PARENT=%%~dpI"
+if not exist "%TOOLS_CODE_PARENT%" mkdir "%TOOLS_CODE_PARENT%" >nul 2>nul
+if errorlevel 1 (
+    echo [docker] ERROR: cannot create code parent directory "%TOOLS_CODE_PARENT%".
+    exit /b 1
+)
+echo [docker] creating clean code clone at "%TOOLS_CODE_DIR%"...
+git clone -- "%TOOLS_REPO_URL%" "%TOOLS_CODE_DIR%"
+if errorlevel 1 (
+    echo [docker] ERROR: could not clone the clean code checkout.
+    exit /b 1
+)
+
+:bootstrap_verify
+set "CLEAN_ORIGIN="
+for /f "delims=" %%U in ('git -C "%TOOLS_CODE_DIR%" remote get-url origin 2^>nul') do if not defined CLEAN_ORIGIN set "CLEAN_ORIGIN=%%U"
+if not defined CLEAN_ORIGIN (
+    echo [docker] ERROR: cannot verify Git origin for "%TOOLS_CODE_DIR%".
+    exit /b 1
+)
+if /i not "%CLEAN_ORIGIN%"=="%TOOLS_REPO_URL%" (
+    echo [docker] ERROR: clean code path has a different Git origin; refusing to use it.
+    echo [docker] Expected: %TOOLS_REPO_URL%
+    echo [docker] Found:    %CLEAN_ORIGIN%
+    exit /b 1
+)
+set "STORED_DATA_DIR="
+for /f "delims=" %%D in ('git -C "%TOOLS_CODE_DIR%" config --local --get tools.dataDir 2^>nul') do if not defined STORED_DATA_DIR set "STORED_DATA_DIR=%%D"
+if not defined STORED_DATA_DIR (
+    git -C "%TOOLS_CODE_DIR%" config --local tools.dataDir "%TOOLS_DATA_DIR%"
+    if errorlevel 1 (
+        echo [docker] ERROR: cannot store the persistent data path in the clean clone.
+        exit /b 1
+    )
+)
+if /i "%TOOLS_LAUNCH_DIR%"=="%TOOLS_CODE_DIR%" exit /b 0
+set "BOOTSTRAP_REDIRECT=1"
+exit /b 0
+
 rem Create a mounted host directory before Compose (create_host_path is disabled).
 :mkdir_if_missing
 if not exist "%~1" (
@@ -483,29 +592,55 @@ if not exist "%~1" (
 )
 exit /b 0
 
+rem Run Compose from the clean code file with all bind/config paths rooted in TOOLS_DATA_DIR.
+:compose
+docker compose --project-directory "%TOOLS_DATA_DIR%" --env-file "%TOOLS_ENV_FILE%" -f "%TOOLS_COMPOSE_FILE%" %*
+exit /b %ERRORLEVEL%
+
+:compose_passthrough
+call :require_docker
+if errorlevel 1 goto :fail
+call :compose %2 %3 %4 %5 %6 %7 %8 %9
+set "EXIT_CODE=%ERRORLEVEL%"
+goto :done
+
+rem Resolve relative bind paths against TOOLS_DATA_DIR before creating host directories.
+:mkdir_data_if_missing
+setlocal EnableExtensions
+set "DATA_PATH=%~1"
+if "%DATA_PATH:~1,1%"==":" goto :mkdir_data_path_ready
+if "%DATA_PATH:~0,2%"=="\\" goto :mkdir_data_path_ready
+if "%DATA_PATH:~0,1%"=="/" goto :mkdir_data_path_ready
+set "DATA_PATH=%TOOLS_DATA_DIR%\%DATA_PATH%"
+:mkdir_data_path_ready
+call :mkdir_if_missing "%DATA_PATH%" "%~2"
+set "RESULT=%ERRORLEVEL%"
+endlocal & exit /b %RESULT%
+
 :usage
 echo Usage: run_docker_stack.bat [action]
 echo.
 echo   start (default)   build the images if needed and start every container
 echo   stop              stop stack containers (data and user services are kept)
 echo   restart           reconcile containers (preserve Zoraxy UI edits)
-echo   update            git pull, pull registry images, rebuild and restart
+echo   update            fast-forward the clean code clone, rebuild and restart
 echo   status            show the containers
 echo   logs              follow the logs of every container
 echo   doctor            check the configuration and show the container state
+echo   compose ARGS     run Docker Compose with the configured data root and .env
 echo.
-echo Settings: .env next to docker-compose.yml (see .env.example and DOCKER.md).
+echo Settings: .env under TOOLS_DATA_DIR (see .env.example and DOCKER.md).
 exit /b 0
 
 rem Usage: call :read_env NAME [DEFAULT]
-rem Sets NAME to the value of the NAME=value line of .env (the last one wins), or
+rem Sets NAME to the value of the NAME=value line of TOOLS_ENV_FILE (the last one wins), or
 rem to DEFAULT when there is none. A comment (" # ..."), quotes and spaces around
 rem the value are removed. The value must not contain "!" (ports and paths).
 :read_env
 setlocal EnableDelayedExpansion
 set "V="
 set "PREFIX=%~1="
-for /f "usebackq delims=" %%L in (".env") do (
+for /f "usebackq delims=" %%L in ("%TOOLS_ENV_FILE%") do (
     set "LINE=%%L"
     if not "!LINE!"=="!LINE:%PREFIX%!" (
         set "REST=!LINE:*%PREFIX%=!"
@@ -545,3 +680,9 @@ set "EXIT_CODE=1"
 if defined PUSHED popd
 if defined PAUSE_ON_EXIT pause
 exit /b %EXIT_CODE%
+
+:run_clean_wrapper
+set "PAUSE_ON_EXIT="
+call "%TOOLS_CODE_DIR%\run_docker_stack.bat" %*
+set "EXIT_CODE=%ERRORLEVEL%"
+goto :done

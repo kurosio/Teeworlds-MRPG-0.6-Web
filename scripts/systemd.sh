@@ -32,6 +32,37 @@ install_root_file() {
 
 tools_service_is_active() { run_sudo systemctl is-active --quiet "$TOOLS_SERVICE_NAME"; }
 tools_unit_present() { has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; }
+
+tools_migrate_unit_checkout() {
+    tools_unit_present || return 0
+    local old_exec="$TOOLS_DATA_DIR/tools.sh" new_exec="$TOOLS_CODE_DIR/tools.sh" unit_text temp backup
+    old_exec="${old_exec//%/%%}"
+    new_exec="${new_exec//%/%%}"
+    unit_text="$(cat "$TOOLS_SERVICE_UNIT_PATH" 2>/dev/null || true)"
+    [[ "$unit_text" == *"Description=MMO Tee Worlds tools stack"* ]] || return 0
+    grep -Fxq "ExecStart=\"$old_exec\" compose-up" <<<"$unit_text" || return 0
+    [[ "$(grep -c '^ExecStart=' <<<"$unit_text")" == 1 && "$(grep -c '^ExecStop=' <<<"$unit_text")" == 1 ]] || return 0
+    grep -Eq '^ExecStop=.* compose down$' <<<"$unit_text" || return 0
+    [[ ! -L "$TOOLS_SERVICE_UNIT_PATH" ]] || { warn "Refusing to migrate a symlinked systemd unit: $TOOLS_SERVICE_UNIT_PATH"; return 1; }
+
+    backup="$TOOLS_SERVICE_UNIT_PATH.pre-clean-checkout"
+    if [[ ! -e "$backup" ]] && ! run_sudo cp -a -- "$TOOLS_SERVICE_UNIT_PATH" "$backup"; then
+        warn "Could not back up the generated systemd unit before migration: $TOOLS_SERVICE_UNIT_PATH"
+        return 1
+    fi
+    temp="$(mktemp)" || { warn "Could not create a temporary systemd unit."; return 1; }
+    if ! awk -v start="ExecStart=\"$new_exec\" compose-up" -v stop="ExecStop=\"$new_exec\" compose-down" \
+        '/^ExecStart=/ { print start; next } /^ExecStop=/ { print stop; next } { print }' \
+        "$TOOLS_SERVICE_UNIT_PATH" > "$temp" || ! run_sudo install -m 0644 "$temp" "$TOOLS_SERVICE_UNIT_PATH"; then
+        rm -f -- "$temp"
+        warn "Could not migrate the generated systemd unit to $TOOLS_CODE_DIR."
+        return 1
+    fi
+    rm -f -- "$temp"
+    run_sudo systemctl daemon-reload || return 1
+    log "Migrated the generated systemd unit to the clean code checkout; preserved its data and other settings."
+}
+
 tools_start_unit() { ensure_tools_log_dir && run_sudo systemctl start "$TOOLS_SERVICE_NAME"; }
 tools_restart_unit() { ensure_tools_log_dir && run_sudo systemctl restart "$TOOLS_SERVICE_NAME"; }
 
@@ -157,25 +188,20 @@ install_tools_unit() {
     fi
 
     if (( unit_existed )); then
-        log "Existing systemd unit will be preserved: $TOOLS_SERVICE_UNIT_PATH"
-    else
-        local docker_bin="${DOCKER_BIN//%/%%}"
-        local workdir="${WEB_TOOLS_DIR//%/%%}"
-        local docker_service="${DOCKER_SERVICE//%/%%}"
-        local log_file="${TOOLS_LOG_FILE//%/%%}"
-        local exec="$WEB_TOOLS_DIR/tools.sh"
-
-        if [[ ! -f "$exec" ]]; then
-            tools_install_failure "tools.sh is missing: $exec" "$unit_created" "$logrotate_created" "$enabled_before" "$unit_existed"
+        if ! tools_migrate_unit_checkout; then
+            tools_install_failure "Could not migrate the generated systemd unit to the clean code checkout." "$unit_created" "$logrotate_created" "$enabled_before" "$unit_existed"
             return 1
         fi
+        log "Existing systemd unit preserved: $TOOLS_SERVICE_UNIT_PATH"
+    else
+        local workdir="${TOOLS_CODE_DIR//%/%%}"
+        local docker_service="${DOCKER_SERVICE//%/%%}"
+        local log_file="${TOOLS_LOG_FILE//%/%%}"
+        local exec="$TOOLS_CODE_DIR/tools.sh"
+
         if [[ ! -x "$exec" ]]; then
-            if chmod +x "$exec" 2>/dev/null || run_sudo chmod +x "$exec" 2>/dev/null; then
-                log "Made $exec executable."
-            else
-                tools_install_failure "Cannot make $exec executable: run 'chmod +x $exec', then '$0 install'." "$unit_created" "$logrotate_created" "$enabled_before" "$unit_existed"
-                return 1
-            fi
+            tools_install_failure "The clean code checkout is not executable: $exec (the executable bit must be tracked by Git)." "$unit_created" "$logrotate_created" "$enabled_before" "$unit_existed"
+            return 1
         fi
 
         # Mark it before writing so a partially created file is removed on failure.
@@ -194,7 +220,7 @@ User=$SERVICE_USER
 Group=$SERVICE_GROUP
 WorkingDirectory=$workdir
 ExecStart="$workdir/tools.sh" compose-up
-ExecStop="$docker_bin" compose down
+ExecStop="$workdir/tools.sh" compose-down
 TimeoutStartSec=1800
 TimeoutStopSec=120
 StandardOutput=append:$log_file

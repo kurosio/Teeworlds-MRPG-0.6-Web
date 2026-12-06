@@ -31,12 +31,14 @@ require_docker() {
 # Resolve Compose IDs without editing the user's .env.
 tools_container_ids() {
     local owner_uid owner_gid default_host_uid default_host_gid default_studio_uid default_studio_gid
-    owner_uid="$(stat -c %u "$WEB_TOOLS_DIR" 2>/dev/null)" || {
-        warn "Cannot determine the owner of $WEB_TOOLS_DIR."
+    local owner_dir="$TOOLS_DATA_DIR"
+    [[ -d "$owner_dir" ]] || owner_dir="$TOOLS_CODE_DIR"
+    owner_uid="$(stat -c %u "$owner_dir" 2>/dev/null)" || {
+        warn "Cannot determine the owner of $owner_dir."
         return 1
     }
-    owner_gid="$(stat -c %g "$WEB_TOOLS_DIR" 2>/dev/null)" || {
-        warn "Cannot determine the group of $WEB_TOOLS_DIR."
+    owner_gid="$(stat -c %g "$owner_dir" 2>/dev/null)" || {
+        warn "Cannot determine the group of $owner_dir."
         return 1
     }
 
@@ -84,12 +86,13 @@ compose_tools() {
         fi
     fi
     (
-        cd "$WEB_TOOLS_DIR" || exit 1
-        HOST_UID="$TOOLS_HOST_UID" HOST_GID="$TOOLS_HOST_GID" \
+        cd "$TOOLS_DATA_DIR" || exit 1
+        WEB_TOOLS_DIR="$TOOLS_CODE_DIR" TOOLS_DATA_DIR="$TOOLS_DATA_DIR" \
+            HOST_UID="$TOOLS_HOST_UID" HOST_GID="$TOOLS_HOST_GID" \
             EDITOR_STUDIO_UID="$TOOLS_STUDIO_UID" EDITOR_STUDIO_GID="$TOOLS_STUDIO_GID" \
             DISCORD_BRIDGE_GID="$bridge_gid" BRIDGE_CFG_PATH="$BRIDGE_CFG" \
             "${DOCKER_BIN:-docker}" compose \
-                --project-directory "$WEB_TOOLS_DIR" --env-file "$TOOLS_ENV_FILE" \
+                --project-directory "$TOOLS_DATA_DIR" --env-file "$TOOLS_ENV_FILE" \
                 -f "$TOOLS_COMPOSE_FILE" "$@"
     )
 }
@@ -116,13 +119,13 @@ validate_tools_compose() {
         rc=$?
     fi
 
-    warn "docker compose config -q failed in $WEB_TOOLS_DIR (exit $rc). Exact diagnostic:"
+    warn "docker compose config -q failed in $TOOLS_DATA_DIR (exit $rc). Exact diagnostic:"
     if [[ -n "$output" ]]; then
         printf '%s\n' "$output" >&2
     else
         warn "Compose returned no diagnostic output."
     fi
-    printf -v qdir '%q' "$WEB_TOOLS_DIR"
+    printf -v qdir '%q' "$TOOLS_DATA_DIR"
     printf -v qenv '%q' "$TOOLS_ENV_FILE"
     printf -v qcompose '%q' "$TOOLS_COMPOSE_FILE"
     printf -v qdocker '%q' "${DOCKER_BIN:-docker}"
@@ -374,11 +377,11 @@ tools_mount_inventory() {
 
     TOOLS_MOUNT_LABELS=("Studio data" "Studio scenarios" "Maps" "Textures (read only)" \
         "Translations" "Zoraxy config" "Zoraxy plugins" "Zoraxy proxy config")
-    TOOLS_MOUNT_PATHS=("$WEB_TOOLS_DIR/editor-studio/data" "$WEB_TOOLS_DIR/editor-studio/scenarios" \
+    TOOLS_MOUNT_PATHS=("$TOOLS_DATA_DIR/editor-studio/data" "$TOOLS_DATA_DIR/editor-studio/scenarios" \
         "$(tools_host_path "$(tools_setting MAPS_DIR ./maps)")" \
         "$(tools_host_path "$(tools_setting MAPRES_DIR ./data/mapres)")" \
         "$(tools_host_path "$(tools_setting TRANSLATION_ROOT ./server_lang)")" \
-        "$ZORAXY_CONFIG_DIR" "$WEB_TOOLS_DIR/zoraxy/plugin" \
+        "$ZORAXY_CONFIG_DIR" "$TOOLS_DATA_DIR/zoraxy/plugin" \
         "$ZORAXY_CONFIG_DIR/conf/proxy")
     TOOLS_MOUNT_UIDS=("$TOOLS_STUDIO_UID" "$TOOLS_STUDIO_UID" "$TOOLS_STUDIO_UID" "" \
         "$TOOLS_HOST_UID" "" "" "")
@@ -473,6 +476,7 @@ preflight_tools_stack() {
 
 tools_prepare_bridge_cfg() {
     local created=0
+    run_sudo mkdir -p "${BRIDGE_CFG%/*}" || return 1
     if [[ ! -e "$BRIDGE_CFG" && ! -L "$BRIDGE_CFG" ]]; then
         [[ -f "$BRIDGE_CFG_EXAMPLE" ]] || {
             warn "Neither $BRIDGE_CFG nor $BRIDGE_CFG_EXAMPLE exists."
@@ -521,9 +525,10 @@ prepare_tools_stack() {
     print_header "PREPARE TOOLS STACK (DOCKER)"
 
     if [[ ! -f "$TOOLS_COMPOSE_FILE" ]]; then
-        warn "Compose file not found: $TOOLS_COMPOSE_FILE (set WEB_TOOLS_DIR)."
+        warn "Compose file not found: $TOOLS_COMPOSE_FILE (set TOOLS_CODE_DIR)."
         return 1
     fi
+    run_sudo mkdir -p "$TOOLS_DATA_DIR" || return 1
 
     if [[ ! -e "$TOOLS_ENV_FILE" && ! -L "$TOOLS_ENV_FILE" ]]; then
         [[ -f "$TOOLS_ENV_EXAMPLE" ]] || {
@@ -545,8 +550,12 @@ prepare_tools_stack() {
     fi
 
     tools_prepare_bridge_cfg || return 1
-    # Parse the exact Compose file before creating data paths.
+    # Parse the exact Compose file before creating bind paths.
     validate_tools_compose || return 1
+    if [[ ! -e "$ZORAXY_WWW_DIR" && ! -L "$ZORAXY_WWW_DIR" ]]; then
+        run_sudo mkdir -p "${ZORAXY_WWW_DIR%/*}" || return 1
+        run_sudo cp -a "$TOOLS_CODE_DIR/zoraxy/www" "$ZORAXY_WWW_DIR" || return 1
+    fi
     tools_ensure_mount_directories || return 1
 
     if [[ ! -f "$ZORAXY_WWW_INDEX" ]]; then

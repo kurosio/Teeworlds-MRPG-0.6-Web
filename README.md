@@ -79,7 +79,26 @@ sudo ./tools.sh install
 ```
 
 `install` builds and health-checks the stack, enables autostart, and preserves existing data.
+On Linux it uses a clean code clone in `/opt/teeworlds-mrpg-0.6-web`; configs and bind data stay
+in the directory where you first ran it, and updates pull only the clean clone.
 Without systemd, use `sudo ./tools.sh install --no-systemd`.
+
+### Existing Linux install with data in `/root/web-tools`
+
+Do not reclone over that directory and do not copy or remove its settings/data. Run its existing
+launcher so the wrapper can create the clean code checkout in `/opt` while retaining `/root/web-tools`
+as the data root:
+
+```bash
+sudo bash /root/web-tools/tools.sh install
+# Later, update the clean code clone without touching /root/web-tools data:
+sudo bash /root/web-tools/tools.sh update
+```
+
+The first `bash` form also works if the old checkout is missing its executable bit. The generated
+systemd unit points to `/opt/teeworlds-mrpg-0.6-web/tools.sh`; subsequent Git updates pull only that
+clone. Existing `.env`, bridge config,
+Zoraxy state, Studio files, maps and translations stay in `/root/web-tools`.
 
 ## 3. First start and access
 

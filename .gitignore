@@ -13,11 +13,12 @@ zoraxy/config/conf/proxy/*
 zoraxy/plugin/*
 !zoraxy/plugin/.gitkeep
 
-# Runtime data of Editor Studio (paths relative to web-tools/; moved here from
-# the main repository .gitignore so this checkout is self-contained.
+# Runtime data of Editor Studio (under TOOLS_DATA_DIR for the Docker stack;
+# moved here from the main repository .gitignore so this checkout is self-contained).
 # data/change-requests/ is already covered by editor-studio/.gitignore):
 editor-studio/data/db-dumps/
 editor-studio/data/db-sync-config.json
+editor-studio/data/.editor-studio-init-state
 editor-studio/data/*.sqlite
 editor-studio/data/*.sqlite-*
 editor-studio/data/*.json

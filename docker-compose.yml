@@ -3,12 +3,9 @@
 #   Linux:    sudo ./tools.sh install      (systemd autostart + build + start)
 #   Windows:  run_docker_stack.bat        (build + start)
 #
-# Without the wrappers:
-#   cp .env.example .env
-#   docker compose up -d --build --wait
-#   docker compose restart zoraxy          # after changing an *_UPSTREAM value
-#
-# Settings: .env next to this file. Documentation: DOCKER.md.
+# The wrappers keep the clean code checkout separate from persistent data.
+# Settings and bind data live in TOOLS_DATA_DIR; tools.sh supplies it.
+# Documentation: DOCKER.md.
 #
 # Only Zoraxy publishes host ports. Everything else talks over the private
 # Compose network, and Zoraxy forwards the public paths to the services.
@@ -22,7 +19,7 @@ x-logging: &logging
 
 services:
   # ── Zoraxy: the only published service ─────────────────────────────────────
-  # Routes live in ./zoraxy/config/conf/proxy/web-tools.local.config. The
+  # Routes live in TOOLS_DATA_DIR/zoraxy/config/conf/proxy/web-tools.local.config. The
   # entrypoint creates it once, and only updates an untouched stack-generated
   # file; Zoraxy UI edits and user-owned route files are preserved.
   # Zoraxy then serves http://<bind>:<port>/ and https://<bind>:<https-port>/
@@ -42,13 +39,13 @@ services:
       - '127.0.0.1:${ZORAXY_ADMIN_PORT:-8000}:8000'
     volumes:
       # Accounts, certificates, logs and the route file (persist across updates).
-      - ./zoraxy/config:/opt/zoraxy/config
-      - ./zoraxy/plugin:/opt/zoraxy/plugin
+      - '${TOOLS_DATA_DIR:-.}/zoraxy/config:/opt/zoraxy/config'
+      - '${TOOLS_DATA_DIR:-.}/zoraxy/plugin:/opt/zoraxy/plugin'
       # The landing page (the image's native static server reads www/html).
-      - ./zoraxy/www:/opt/zoraxy/www:ro
+      - '${TOOLS_DATA_DIR:-.}/zoraxy/www:/opt/zoraxy/www:ro'
       # The entrypoint writes the route file before Zoraxy starts.
-      - ./zoraxy/entrypoint.sh:/opt/zoraxy/entrypoint.sh:ro
-      - ./zoraxy/provision.py:/opt/zoraxy/provision.py:ro
+      - '${WEB_TOOLS_DIR:-.}/zoraxy/entrypoint.sh:/opt/zoraxy/entrypoint.sh:ro'
+      - '${WEB_TOOLS_DIR:-.}/zoraxy/provision.py:/opt/zoraxy/provision.py:ro'
     entrypoint: ['sh', '/opt/zoraxy/entrypoint.sh']
     environment:
       TZ: '${TZ:-Etc/UTC}'
@@ -94,7 +91,7 @@ services:
   # ── skins_api: renders the skins used as avatars ───────────────────────────
   skins-api:
     build:
-      context: ./tools/skins_api
+      context: '${WEB_TOOLS_DIR:-.}/tools/skins_api'
       dockerfile: Dockerfile
     image: teeworlds-tools/skins-api:latest
     init: true
@@ -117,7 +114,7 @@ services:
   # EDITOR_STUDIO_SYNC_CONFIG=1 is explicitly requested.
   editor-studio:
     build:
-      context: ./editor-studio
+      context: '${WEB_TOOLS_DIR:-.}/editor-studio'
       dockerfile: Dockerfile
     image: teeworlds-tools/editor-studio:latest
     restart: 'on-failure:3'
@@ -128,12 +125,12 @@ services:
       - '80'
     volumes:
       - type: bind
-        source: ./editor-studio/data
+        source: '${TOOLS_DATA_DIR:-.}/editor-studio/data'
         target: /var/www/html/data
         bind:
           create_host_path: false
       - type: bind
-        source: ./editor-studio/scenarios
+        source: '${TOOLS_DATA_DIR:-.}/editor-studio/scenarios'
         target: /var/www/html/scenarios
         bind:
           create_host_path: false
@@ -149,8 +146,8 @@ services:
         bind:
           create_host_path: false
     environment:
-      # uid/gid of the Apache worker (tools.sh sets them to the owner of the
-      # checkout on Linux; 33:33 = www-data otherwise).
+      # uid/gid of the Apache worker (tools.sh derives defaults from the data
+      # directory on Linux; 33:33 = www-data otherwise).
       EDITOR_STUDIO_UID: '${EDITOR_STUDIO_UID:-}'
       EDITOR_STUDIO_GID: '${EDITOR_STUDIO_GID:-}'
       # The browser path of the studio behind Zoraxy (cookies, links).
@@ -189,7 +186,7 @@ services:
   # ── Web translation editor: Vite frontend + Node API ───────────────────────
   web-translate-editor:
     build:
-      context: ./tools/web-translate-editor
+      context: '${WEB_TOOLS_DIR:-.}/tools/web-translate-editor'
       dockerfile: Dockerfile
       args:
         VITE_ADMIN_USERNAME: '${VITE_ADMIN_USERNAME:-admin}'
@@ -229,7 +226,7 @@ services:
   # so its token and per-server Econ passwords are not world-readable.
   discord-bridge:
     build:
-      context: ./tools/discord
+      context: '${WEB_TOOLS_DIR:-.}/tools/discord'
       dockerfile: Dockerfile
     image: teeworlds-tools/discord-bridge:latest
     init: true

@@ -269,6 +269,7 @@ update_tools() {
         warn "Docker is not available: the source and running stack were not updated."
         return 1
     fi
+    if tools_unit_present; then tools_migrate_unit_checkout || return 1; fi
     preflight_tools_stack || { tools_diagnostics; return 1; }
 
     local previous_revision="" current_revision=""
@@ -378,5 +379,5 @@ uninstall_tools() {
     fi
 
     log "The tools stack is uninstalled. Data is kept: $TOOLS_ENV_FILE, $BRIDGE_CFG,"
-    log "editor-studio/data and the Docker volumes. Full removal: 'docker compose down -v' in $WEB_TOOLS_DIR."
+    log "$TOOLS_DATA_DIR/editor-studio and the Docker volumes. Full volume removal: 'sudo $TOOLS_CODE_DIR/tools.sh compose down -v'."
 }

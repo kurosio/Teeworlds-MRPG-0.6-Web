@@ -13,7 +13,8 @@ editor-studio/            PHP + Apache studio (maps, DB editors, quotas, scenari
 tools/discord/            bot that connects outwards to Discord and the game servers
 tools/skins_api/          FastAPI renderer of Teeworlds skins
 tools/web-translate-editor/  Node.js + React editor of server_lang/*.txt
-maps/  data/mapres/  server_lang/  editor-studio/data/  host data, created by tools.sh
+TOOLS_DATA_DIR/         persistent config and bind data (outside the Linux code clone)
+  maps/ data/mapres/ server_lang/ editor-studio/data/ zoraxy/ tools/discord/bridge.cfg
 ```
 
 ## Where to start
@@ -68,11 +69,11 @@ routes are preserved. Upstreams come from `*_UPSTREAM` in `.env`.
 
 | Public path | Service | Data on the host |
 | --- | --- | --- |
-| `/` | Zoraxy (landing page, management UI on 127.0.0.1:8000) | `zoraxy/config`, `zoraxy/plugin` |
-| `/studio/` | `editor-studio` | `editor-studio/data`, `editor-studio/scenarios`, `maps`, `data/mapres` |
+| `/` | Zoraxy (landing page, management UI on 127.0.0.1:8000) | `TOOLS_DATA_DIR/zoraxy/config`, `TOOLS_DATA_DIR/zoraxy/plugin` |
+| `/studio/` | `editor-studio` | `TOOLS_DATA_DIR/editor-studio/data`, `TOOLS_DATA_DIR/editor-studio/scenarios`, `MAPS_DIR`, `MAPRES_DIR` |
 | `/skins-api/` | `skins-api` | cache inside the container |
-| `/translations/` | `web-translate-editor` | `server_lang` |
-| — | `discord-bridge` | `tools/discord/bridge.cfg`, volume `discord-state` |
+| `/translations/` | `web-translate-editor` | `TRANSLATION_ROOT` under `TOOLS_DATA_DIR` by default |
+| — | `discord-bridge` | `TOOLS_DATA_DIR/tools/discord/bridge.cfg`, volume `discord-state` |
 
 ## Editor Studio (`editor-studio/`)
 

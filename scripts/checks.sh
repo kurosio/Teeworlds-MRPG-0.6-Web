@@ -375,8 +375,13 @@ run_tools_tests() {
         ! grep -Fq 'git status --porcelain --untracked-files=normal' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
         ! grep -Fq 'Docker Compose 2.20 or newer' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
         ! grep -Fq ':snapshot_images' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
-        ! grep -Fq ':rollback_update' "$WEB_TOOLS_DIR/run_docker_stack.bat"; then
-        warn "Windows update is missing its saved-config, dirty-worktree, Compose-version, or rollback guard."
+        ! grep -Fq ':rollback_update' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq ':bootstrap_code' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq 'git clone --' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq 'tools.dataDir' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq -- '--env-file "%TOOLS_ENV_FILE%"' "$WEB_TOOLS_DIR/run_docker_stack.bat" ||
+        ! grep -Fq -- '--project-directory "%TOOLS_DATA_DIR%"' "$WEB_TOOLS_DIR/run_docker_stack.bat"; then
+        warn "Windows wrapper is missing its clean-clone, separate-data-path, saved-config, Git, Compose-version or recovery safeguards."
         rc=1
     fi
 

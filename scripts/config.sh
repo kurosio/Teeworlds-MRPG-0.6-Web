@@ -3,16 +3,19 @@
 # Sourced by tools.sh after SCRIPT_DIR has been set.
 
 WEB_TOOLS_DIR="${WEB_TOOLS_DIR:-$SCRIPT_DIR}"
+TOOLS_CODE_DIR="${TOOLS_CODE_DIR:-$WEB_TOOLS_DIR}"
+TOOLS_DATA_DIR="${TOOLS_DATA_DIR:-$WEB_TOOLS_DIR}"
 
-TOOLS_COMPOSE_FILE="${TOOLS_COMPOSE_FILE:-$WEB_TOOLS_DIR/docker-compose.yml}"
-TOOLS_ENV_FILE="${TOOLS_ENV_FILE:-$WEB_TOOLS_DIR/.env}"
-TOOLS_ENV_EXAMPLE="${TOOLS_ENV_EXAMPLE:-$WEB_TOOLS_DIR/.env.example}"
-BRIDGE_CFG="${BRIDGE_CFG:-$WEB_TOOLS_DIR/tools/discord/bridge.cfg}"
-BRIDGE_CFG_EXAMPLE="${BRIDGE_CFG_EXAMPLE:-$WEB_TOOLS_DIR/tools/discord/bridge.cfg.example}"
-ZORAXY_CONFIG_DIR="${ZORAXY_CONFIG_DIR:-$WEB_TOOLS_DIR/zoraxy/config}"
+TOOLS_COMPOSE_FILE="${TOOLS_COMPOSE_FILE:-$TOOLS_CODE_DIR/docker-compose.yml}"
+TOOLS_ENV_FILE="${TOOLS_ENV_FILE:-$TOOLS_DATA_DIR/.env}"
+TOOLS_ENV_EXAMPLE="${TOOLS_ENV_EXAMPLE:-$TOOLS_CODE_DIR/.env.example}"
+BRIDGE_CFG="${BRIDGE_CFG:-$TOOLS_DATA_DIR/tools/discord/bridge.cfg}"
+BRIDGE_CFG_EXAMPLE="${BRIDGE_CFG_EXAMPLE:-$TOOLS_CODE_DIR/tools/discord/bridge.cfg.example}"
+ZORAXY_CONFIG_DIR="${ZORAXY_CONFIG_DIR:-$TOOLS_DATA_DIR/zoraxy/config}"
 ZORAXY_ROUTE_FILE="${ZORAXY_ROUTE_FILE:-$ZORAXY_CONFIG_DIR/conf/proxy/web-tools.local.config}"
-ZORAXY_PROVISIONER="${ZORAXY_PROVISIONER:-$WEB_TOOLS_DIR/zoraxy/provision.py}"
-ZORAXY_WWW_INDEX="${ZORAXY_WWW_INDEX:-$WEB_TOOLS_DIR/zoraxy/www/html/index.html}"
+ZORAXY_PROVISIONER="${ZORAXY_PROVISIONER:-$TOOLS_CODE_DIR/zoraxy/provision.py}"
+ZORAXY_WWW_DIR="${ZORAXY_WWW_DIR:-$TOOLS_DATA_DIR/zoraxy/www}"
+ZORAXY_WWW_INDEX="${ZORAXY_WWW_INDEX:-$ZORAXY_WWW_DIR/html/index.html}"
 # shellcheck disable=SC2034 # read from the functions of scripts/checks.sh
 ZORAXY_MARKER="managed-by-teeworlds-tools"
 
@@ -22,10 +25,8 @@ SERVICE_USER="${SERVICE_USER:-root}"
 SERVICE_GROUP="${SERVICE_GROUP:-root}"
 TOOLS_SERVICES=(zoraxy skins-api editor-studio web-translate-editor discord-bridge)
 
-# Log of the systemd unit. The path must exist at every start: systemd opens
-# StandardOutput=append: itself, before it runs anything. It lives inside the
-# checkout (always present) and every start recreates the directory.
-TOOLS_STATE_DIR="${TOOLS_STATE_DIR:-${LOG_DIR:-$WEB_TOOLS_DIR/var}}"
+# Systemd opens its log before ExecStart, so it lives with persistent data.
+TOOLS_STATE_DIR="${TOOLS_STATE_DIR:-${LOG_DIR:-$TOOLS_DATA_DIR/var}}"
 TOOLS_LOG_FILE="${TOOLS_LOG_FILE:-$TOOLS_STATE_DIR/tools.log}"
 LOGROTATE_FILE="${LOGROTATE_FILE:-/etc/logrotate.d/mmoteeworlds-tools}"
 
@@ -47,6 +48,8 @@ show_config_summary() {
     cat <<EOF2
 SCRIPT_DIR=$SCRIPT_DIR
 WEB_TOOLS_DIR=$WEB_TOOLS_DIR
+TOOLS_CODE_DIR=$TOOLS_CODE_DIR
+TOOLS_DATA_DIR=$TOOLS_DATA_DIR
 TOOLS_COMPOSE_FILE=$TOOLS_COMPOSE_FILE
 TOOLS_ENV_FILE=$TOOLS_ENV_FILE
 BRIDGE_CFG=$BRIDGE_CFG
@@ -58,8 +61,8 @@ SERVICE_USER=$SERVICE_USER
 TOOLS_LOG_FILE=$TOOLS_LOG_FILE
 DOCKER_BIN=${DOCKER_BIN:-docker}
 DOCKER_SERVICE=${DOCKER_SERVICE:-auto}
-TOOLS_UID=${TOOLS_UID:-owner of the checkout}
-TOOLS_GID=${TOOLS_GID:-owner of the checkout}
+TOOLS_UID=${TOOLS_UID:-owner of TOOLS_DATA_DIR}
+TOOLS_GID=${TOOLS_GID:-owner of TOOLS_DATA_DIR}
 INSTALL_DOCKER=$INSTALL_DOCKER
 TOOLS_NO_SYSTEMD=$TOOLS_NO_SYSTEMD
 SKIP_GIT_PULL=$SKIP_GIT_PULL
@@ -68,8 +71,9 @@ EOF2
 
 validate_config() {
     [[ -n "$WEB_TOOLS_DIR" ]] || die "WEB_TOOLS_DIR is empty"
-    [[ -d "$WEB_TOOLS_DIR" ]] || die "web-tools directory not found: $WEB_TOOLS_DIR (set WEB_TOOLS_DIR)"
+    [[ -d "$TOOLS_CODE_DIR" ]] || die "Code checkout not found: $TOOLS_CODE_DIR"
     [[ -f "$TOOLS_COMPOSE_FILE" ]] || die "Compose file not found: $TOOLS_COMPOSE_FILE — clone the full repository."
+    [[ "$TOOLS_DATA_DIR" == /* ]] || die "TOOLS_DATA_DIR must be an absolute path, got: $TOOLS_DATA_DIR"
     [[ "$TOOLS_LOG_FILE" == /* ]] || die "TOOLS_LOG_FILE must be an absolute path, got: $TOOLS_LOG_FILE"
     log "Configuration validation passed."
 }
@@ -83,12 +87,12 @@ check_dependencies() {
             require_commands chmod chgrp chown cp mkdir ;;
     esac
     case "$action" in
-        install|test)
+        install|update|test)
             require_commands mktemp ;;
     esac
     case "$action" in
-        install)
-            require_commands install ;;
+        install|update)
+            require_commands cp install ;;
         test)
             require_commands ln mv readlink touch ;;
     esac
@@ -172,7 +176,7 @@ guard_update_config() {
     case "$sync_config" in
         1)
             warn "Update/rebuild aborted: EDITOR_STUDIO_SYNC_CONFIG=1 would reapply .env values to the existing Editor Studio database."
-            warn "Set it to 0 for routine updates. Apply a deliberate sync separately with: docker compose exec -e EDITOR_STUDIO_SYNC_CONFIG=1 editor-studio editor-studio-init"
+            warn "Set it to 0 for routine updates. Apply a deliberate sync separately with: tools.sh compose exec -e EDITOR_STUDIO_SYNC_CONFIG=1 editor-studio editor-studio-init"
             return 1
             ;;
         0|'') return 0 ;;
@@ -272,7 +276,7 @@ bridge_token_is_set() {
 tools_host_path() {
     case "$1" in
         /*) printf '%s' "$1" ;;
-        *)  printf '%s/%s' "$WEB_TOOLS_DIR" "${1#./}" ;;
+        *)  printf '%s/%s' "$TOOLS_DATA_DIR" "${1#./}" ;;
     esac
 }
 

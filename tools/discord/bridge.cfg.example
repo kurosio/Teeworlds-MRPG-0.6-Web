@@ -11,7 +11,7 @@
 # Comments are whole lines starting with # or ; (a # inside a value is kept).
 # Environment overrides: DISCORD_BOT_TOKEN, DISCORD_SKIN_API_URL
 # ([bridge] skin_api_url), DISCORD_BRIDGE_CONFIG (config path). The Docker
-# stack sets these from web-tools/.env; Econ passwords are per-server here.
+# stack sets these from TOOLS_DATA_DIR/.env; Econ passwords are per-server here.
 
 [discord]
 # Bot token (Developer Portal -> Bot). Enable "Message Content Intent" there.
