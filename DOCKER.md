@@ -124,18 +124,28 @@ Routine Compose commands do not use `--remove-orphans` or `down -v`.
 `update` is deliberately non-destructive. On Linux it pulls only the clean code checkout at
 `/opt/teeworlds-mrpg-0.6-web`; it does not inspect, pull from or reset the original data root.
 `.env`, bridge settings, Zoraxy state, Studio data, maps and translations stay outside that Git
-checkout. Hand-edits inside the clean code checkout still block `git pull`; use
+checkout. Updates use `git pull --ff-only`: they never create a merge commit or leave Git conflict
+markers. Local edits or a divergent checkout stop the update safely; fix the clean code checkout
+before retrying. Hand-edits inside that checkout still block Git updates; use
 `sudo env SKIP_GIT_PULL=1 ./tools.sh update` to rebuild that version without pulling. Compose keeps
 bind mounts and named volumes and does not remove orphans.
 
+Every `update` pulls the configured (pinned by default) Zoraxy image, rebuilds every application
+image in the Compose file with `--pull` so current Python, PHP/Apache and Node base images are
+used, then reconciles the full declared stack and waits for its health checks. The pinned Zoraxy
+version changes only when its `ZORAXY_IMAGE` setting is deliberately updated.
+
 Before a build/update/reconcile can replace running images, the wrappers tag the images used by
-existing containers under temporary local recovery references. If deployment fails, `update`
-restores the old image references and, for a clean Git checkout, resets the source to the previous
-commit before reconciling the stack. A failed first start removes only containers created by that
-attempt. If files change during deployment, automatic Git reset is refused to protect those edits;
-recovery references are retained when the old stack cannot be made healthy. The scripts never
-restore by deleting or recreating bind-mounted data or named volumes. The Windows wrapper applies
-the same Git/image recovery rules.
+existing containers under temporary local recovery references. If an image was force-removed while
+its container still exists, the wrapper snapshots that container into a temporary recovery image;
+Docker volumes and bind-mounted data remain external and untouched, and runtime database/bot
+credentials are cleared from the snapshot image. Compose supplies those values again on recovery.
+If neither snapshot method works, the update stops before changing containers. If deployment fails, `update` restores the old
+image references and, for a clean Git checkout, resets the source to the previous commit before
+reconciling the stack. A failed first start removes only containers created by that attempt. If
+files change during deployment, automatic Git reset is refused to protect those edits; recovery
+references are retained when the old stack cannot be made healthy. The Windows wrapper applies the
+same Git/image recovery rules.
 
 With systemd, an active stack is reconciled through Compose, avoiding a user-defined `ExecStop`;
 an inactive existing unit is started without a restart. During the clean-checkout migration, only

@@ -26,6 +26,36 @@ tools_recovery_discard() {
     tools_recovery_reset
 }
 
+# Tag the exact old image when it still exists. Docker can retain a container
+# after its image was force-removed; in that case, commit the container's
+# writable filesystem as a temporary recovery image before Compose replaces it.
+# Bind mounts and named volumes are not part of a commit and remain untouched.
+# Runtime database/bot credentials are cleared in the snapshot; Compose supplies
+# them again when it recreates the service, so recovery tags do not store secrets.
+tools_recovery_snapshot_image() {
+    local image_id="$1" container="$2" backup="$3" service="$4"
+    local docker_bin="${DOCKER_BIN:-docker}"
+
+    if "$docker_bin" image inspect "$image_id" >/dev/null 2>&1; then
+        if ! "$docker_bin" image tag "$image_id" "$backup"; then
+            warn "Could not tag the previous $service image ($image_id); refusing a change without a rollback snapshot."
+            return 1
+        fi
+        return 0
+    fi
+
+    warn "The previous $service image ($image_id) is missing locally; snapshotting its existing container instead."
+    if ! "$docker_bin" commit --pause=true \
+        --change 'ENV EDITOR_DB_PASSWORD=' \
+        --change 'ENV DISCORD_BOT_TOKEN=' \
+        --message "Teeworlds tools rollback snapshot for $service" \
+        "$container" "$backup" >/dev/null; then
+        warn "Could not snapshot the existing $service container; refusing a change without a rollback snapshot."
+        return 1
+    fi
+    log "Captured a rollback image from the existing $service container."
+}
+
 tools_recovery_begin() {
     tools_recovery_reset
     TOOLS_RECOVERY_ID="${BASHPID:-$$}-${RANDOM}-${RANDOM}"
@@ -55,8 +85,7 @@ tools_recovery_begin() {
             fi
 
             backup="teeworlds-tools/rollback-${TOOLS_RECOVERY_ID}-${service}-${index}:previous"
-            if ! "${DOCKER_BIN:-docker}" image tag "$image_id" "$backup"; then
-                warn "Could not snapshot the previous $service image; refusing a change without a rollback snapshot."
+            if ! tools_recovery_snapshot_image "$image_id" "$container" "$backup" "$service"; then
                 tools_recovery_discard
                 return 1
             fi
