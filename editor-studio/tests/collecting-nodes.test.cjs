@@ -104,9 +104,12 @@ test('highlightTiles with switchShowID selects every matching location but not o
   assert.equal(overlays.drawSwitchTiles(ctx,null,(x,y)=>({x,y}),[200],1),0);
 });
 
-test('real main.map switch data can be decoded and contains collecting entities', () => {
+const mainMapPath = path.join(root, '../../maps/main.map');
+test('real main.map switch data can be decoded and contains collecting entities', {
+  skip: !fs.existsSync(mainMapPath),
+}, () => {
   const tw = renderer();
-  const b = fs.readFileSync(path.join(root,'../../maps/main.map'));
+  const b = fs.readFileSync(mainMapPath);
   const types=b.readInt32LE(16), items=b.readInt32LE(20), raw=b.readInt32LE(24), itemSize=b.readInt32LE(28);
   const itemOffsets=36+types*12, rawOffsets=itemOffsets+items*4, rawSizes=rawOffsets+raw*4;
   const itemStart=rawSizes+raw*4, dataStart=itemStart+itemSize;

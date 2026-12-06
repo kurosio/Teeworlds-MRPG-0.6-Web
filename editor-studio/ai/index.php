@@ -15,16 +15,7 @@ require_once __DIR__ . '/../api/db-core.php';
 
 apply_security_headers();
 
-$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-    || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
-    ? 'https' : 'http';
-$host = trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
-$origin = $scheme . '://' . $host;
-$scriptName = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '/ai/index.php'));
-// Strip /ai/index.php or /ai to resolve Studio root subpath cleanly.
-$studioPath = preg_replace('#/ai(?:/index\.php)?$#', '', $scriptName);
-$studioPath = rtrim((string)$studioPath, '/');
-$baseUrl = $origin . $studioPath;
+$baseUrl = editor_public_base_url();
 
 $doc = [
     'schema_version' => 'v1',

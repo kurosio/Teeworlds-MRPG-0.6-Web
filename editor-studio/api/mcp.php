@@ -708,12 +708,7 @@ try {
             ]);
         }
         if ($uri === 'mrpg://llms.txt') {
-            $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
-            $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-                || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
-                ? 'https' : 'http';
-            $scriptDir = rtrim(str_replace('\\', '/', dirname(dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/mcp.php')))), '/');
-            $base = $proto . '://' . $host . ($scriptDir === '' ? '' : $scriptDir);
+            $base = editor_public_base_url();
             mcp_respond_rpc($rpcId, [
                 'contents' => [['uri' => $uri, 'mimeType' => 'text/markdown', 'text' => ai_build_llms_txt($base)]],
             ]);

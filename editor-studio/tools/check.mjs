@@ -544,8 +544,12 @@ if (!/Require all denied/.test(scenariosHt)) {
   problems.push('scenarios/.htaccess: файлы сценариев должны отдаваться только через api.php');
 }
 
-const rootIgnore = fs.existsSync(path.join(ROOT, '..', '..', '.gitignore'))
-  ? read(path.join(ROOT, '..', '..', '.gitignore'))
+// web-tools is a self-contained repository, but it can also be a submodule or
+// a subdirectory of the main repository. Resolve both layouts instead of
+// assuming that editor-studio is always two levels below the Git root.
+const webToolsRoot = path.resolve(ROOT, '..');
+const rootIgnore = fs.existsSync(path.join(webToolsRoot, '.gitignore'))
+  ? read(path.join(webToolsRoot, '.gitignore'))
   : '';
 for (const pattern of ['editor-studio/data/*.sqlite', 'editor-studio/data/*.json']) {
   if (!rootIgnore.includes(pattern)) problems.push(`.gitignore: не исключён ${pattern}`);
@@ -556,13 +560,18 @@ if (dockerfile && !/pdo_sqlite/.test(dockerfile)) {
   problems.push('Dockerfile: не установлено расширение pdo_sqlite — SQLite-хранилище не запустится');
 }
 // Конфиг с паролем не должен вернуться в git (он остаётся на сервере).
-if (fs.existsSync(path.join(ROOT, 'data', 'db-config.json')) && fs.existsSync(path.join(ROOT, '..', '..', '.git'))) {
+if (fs.existsSync(path.join(ROOT, 'data', 'db-config.json'))) {
   try {
-    const tracked = execFileSync('git', ['ls-files', '--error-unmatch', 'web-tools/editor-studio/data/db-config.json'], {
-      cwd: path.join(ROOT, '..', '..'), stdio: 'ignore',
+    const repoRoot = execFileSync('git', ['-C', webToolsRoot, 'rev-parse', '--show-toplevel'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    const configPath = path.relative(repoRoot, path.join(ROOT, 'data', 'db-config.json'))
+      .split(path.sep).join('/');
+    const tracked = execFileSync('git', ['ls-files', '--error-unmatch', '--', configPath], {
+      cwd: repoRoot, stdio: 'ignore',
     });
     if (tracked !== null) problems.push('data/db-config.json снова в git — конфиг с паролем должен оставаться на сервере');
-  } catch { /* не отслеживается — так и нужно */ }
+  } catch { /* не отслеживается или Git недоступен — так и нужно */ }
 }
 
 // ── 4. Макет и адаптивность ─────────────────────────────────────────────────

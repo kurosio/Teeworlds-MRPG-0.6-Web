@@ -62,13 +62,7 @@ if ($action === 'openapi') {
 // Публичный машиночитаемый /llms.txt (без секретов, путей и данных БД).
 if ($action === 'llms_txt') {
     apply_security_headers();
-    $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
-    $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
-        ? 'https' : 'http';
-    $origin = $proto . '://' . $host;
-    $scriptDir = rtrim(str_replace('\\', '/', dirname(dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/ai.php')))), '/');
-    $base = $origin . ($scriptDir === '' ? '' : $scriptDir);
+    $base = editor_public_base_url();
     header('Content-Type: text/markdown; charset=utf-8');
     echo ai_build_llms_txt($base);
     exit;
@@ -77,13 +71,7 @@ if ($action === 'llms_txt') {
 // Публичное машиночитаемое обнаружение возможностей AI (аналог /.well-known/ai-plugin.json, без секретов и локальных путей).
 if ($action === 'discovery') {
     apply_security_headers();
-    $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
-    $proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https'
-        ? 'https' : 'http';
-    $origin = $proto . '://' . $host;
-    $scriptDir = rtrim(str_replace('\\', '/', dirname(dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api/ai.php')))), '/');
-    $base = $origin . ($scriptDir === '' ? '' : $scriptDir);
+    $base = editor_public_base_url();
     respond([
         'schema_version' => 'v1',
         'name_for_human' => 'Teeworlds-MRPG-0.6 Editor Studio',

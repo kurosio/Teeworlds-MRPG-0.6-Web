@@ -6,14 +6,9 @@
   "scripts": {
     "dev": "vite",
     "server": "node server/index.mjs",
-    "dev:full": "node web-editor-control.mjs dev",
     "build": "vite build",
     "preview": "vite preview",
-    "start": "node server/index.mjs",
-    "web": "node web-editor-control.mjs start",
-    "web:stop": "node web-editor-control.mjs stop",
-    "web:restart": "node web-editor-control.mjs restart",
-    "web:logs": "node web-editor-control.mjs logs"
+    "start": "node server/index.mjs"
   },
   "dependencies": {
     "@types/uuid": "^10.0.0",

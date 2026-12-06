@@ -380,10 +380,58 @@ const EDITOR_SESSION_ABSOLUTE_DEFAULT = 604800; // 7 дней
 
 $GLOBALS['EDITOR_SESSION_EXPIRED'] = false;
 
+/**
+ * External browser path of Studio (for example /studio behind Zoraxy).
+ * Zoraxy strips the virtual-directory prefix before forwarding, so SCRIPT_NAME
+ * alone cannot reconstruct it. An empty value keeps standalone/root deploys
+ * working exactly as before.
+ */
+function editor_base_path(): string
+{
+    $configured = getenv('EDITOR_BASE_PATH');
+    $path = is_string($configured) ? trim(str_replace('\\', '/', $configured)) : '';
+    if ($path === '' || $path === '/') {
+        return '';
+    }
+    if (!str_starts_with($path, '/')) {
+        $path = '/' . $path;
+    }
+    $path = (string)preg_replace('#/+#', '/', $path);
+    $path = rtrim($path, '/');
+    if ($path === '' || preg_match('/[\x00-\x20\x7f?#]/', $path) === 1) {
+        return '';
+    }
+    return $path;
+}
+
+/** HTTPS can terminate at Zoraxy while Apache still sees plain HTTP. */
+function editor_request_is_https(): bool
+{
+    if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
+        return true;
+    }
+    $forwarded = strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+    return str_starts_with($forwarded, 'https');
+}
+
+/** Public Studio origin including the optional external path prefix. */
+function editor_public_base_url(): string
+{
+    $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
+    if ($host === '') {
+        $host = 'localhost';
+    }
+    return (editor_request_is_https() ? 'https' : 'http') . '://' . $host . editor_base_path();
+}
+
 /** Путь cookie: каталог студии, а не весь домен. */
 function editor_cookie_path(): string
 {
     $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '/'));
+    $basePath = editor_base_path();
+    if ($basePath !== '') {
+        return $basePath . '/';
+    }
     $apiPos = strpos($script, '/api/');
     if ($apiPos !== false) {
         $root = substr($script, 0, $apiPos + 1);
@@ -490,7 +538,7 @@ function start_editor_session(?array $cfg = null): void
         return;
     }
 
-    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+    $isHttps = editor_request_is_https();
 
     // Do not accept session ids that were never issued by this server and never
     // fall back to ids in the URL.
@@ -1057,11 +1105,14 @@ function guard_write_actions(string $action, array $writeActions): void
 // ── Network / IP helpers ─────────────────────────────────────────────────────
 
 /**
- * Список доверенных обратных прокси (CIDR/IP), которым разрешено сообщать
- * реальный адрес клиента заголовками X-Forwarded-For / X-Real-IP.
- * Источник: переменная окружения EDITOR_STUDIO_TRUSTED_PROXIES (через запятую)
- * или настройка trusted_proxies в хранилище. По умолчанию список пуст:
+ * Список доверенных обратных прокси (CIDR/IP или имя сервиса Docker), которым
+ * разрешено сообщать реальный адрес клиента заголовками X-Forwarded-For /
+ * X-Real-IP. Источник: EDITOR_STUDIO_TRUSTED_PROXIES (через запятую) или
+ * настройка trusted_proxies в хранилище. По умолчанию список пуст:
  * заголовки игнорируются, клиент — это REMOTE_ADDR.
+ *
+ * Имя сервиса разрешается через Docker DNS на каждый запрос: так не нужно
+ * закреплять IP-адрес Zoraxy и доверять всей Docker-подсети.
  *
  * Почему это важно: без списка любой клиент мог прислать
  * `X-Forwarded-For: 127.0.0.1` и обойти сетевую политику «только localhost»,
@@ -1073,17 +1124,31 @@ function editor_trusted_proxies(?array $cfg = null): array
 {
     $env = getenv('EDITOR_STUDIO_TRUSTED_PROXIES');
     if (is_string($env) && trim($env) !== '') {
-        return array_values(array_filter(array_map('trim', explode(',', $env)), fn($v) => $v !== ''));
+        $values = array_map('trim', explode(',', $env));
+    } else {
+        $cfg ??= load_cfg(false);
+        $raw = $cfg['trusted_proxies'] ?? [];
+        if (is_string($raw)) {
+            $raw = array_map('trim', explode(',', $raw));
+        }
+        $values = is_array($raw) ? array_map('strval', $raw) : [];
     }
-    $cfg ??= load_cfg(false);
-    $raw = $cfg['trusted_proxies'] ?? [];
-    if (is_string($raw)) {
-        $raw = array_map('trim', explode(',', $raw));
+
+    $trusted = [];
+    foreach ($values as $value) {
+        $value = trim($value);
+        if ($value === '') {
+            continue;
+        }
+        if (filter_var($value, FILTER_VALIDATE_IP) === false && !str_contains($value, '/')) {
+            $resolved = @gethostbyname($value);
+            if (filter_var($resolved, FILTER_VALIDATE_IP) !== false) {
+                $value = $resolved;
+            }
+        }
+        $trusted[] = $value;
     }
-    if (!is_array($raw)) {
-        return [];
-    }
-    return array_values(array_filter(array_map('strval', $raw), fn($v) => trim($v) !== ''));
+    return $trusted;
 }
 
 /**

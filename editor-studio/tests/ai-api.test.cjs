@@ -122,6 +122,20 @@ test('безопасность и ACL: api.php остаётся admin-only, vouc
   assert.ok(read('AI_API.md').includes('?action=openapi'));
 });
 
+test('внешний /studio путь: cookie и discovery URL не теряют префикс Zoraxy', () => {
+  const dbCore = read('api/db-core.php');
+  assert.match(dbCore, /function editor_base_path\(\): string/);
+  assert.match(dbCore, /getenv\('EDITOR_BASE_PATH'\)/);
+  assert.match(dbCore, /function editor_public_base_url\(\): string/);
+  assert.match(dbCore, /function editor_cookie_path\(\): string[\s\S]*?\$basePath = editor_base_path\(\);/);
+  assert.match(dbCore, /function editor_request_is_https\(\): bool[\s\S]*?HTTP_X_FORWARDED_PROTO/);
+  for (const file of ['api/ai.php', 'api/mcp.php', 'ai/index.php']) {
+    assert.ok(read(file).includes('editor_public_base_url()'), `${file} должен использовать внешний base URL`);
+  }
+  const compose = fs.readFileSync(path.join(ROOT, '..', 'docker-compose.yml'), 'utf8');
+  assert.match(compose, /EDITOR_BASE_PATH: '\$\{EDITOR_BASE_PATH:-\/studio\}'/);
+});
+
 test('клиентская интеграция scenarios: db-history, request-workbench, change-requests, lang_ru', () => {
   // 1) DbHistory: подпись Scenarios (files), без #0, не открывается в БД-редакторах
   const dbHistWin = { addEventListener() {}, dispatchEvent() {} };

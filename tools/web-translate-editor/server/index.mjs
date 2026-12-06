@@ -959,8 +959,8 @@ server.on('error', (error) => {
     console.error(`\nPort ${PORT} is already in use.`);
     console.error('Use another port, for example:');
     console.error(`  PORT=${PORT + 1} TRANSLATION_ROOT=${TRANSLATION_ROOT} npm run start`);
-    console.error('Or stop the old process:');
-    console.error('  npm run web:stop');
+    console.error('Or stop the old container:');
+    console.error('  docker compose stop web-translate-editor');
   } else if (error?.code === 'EACCES') {
     console.error(`\nNo permission to listen on ${HOST}:${PORT}. Use a port above 1024 or run with proper permissions.`);
   } else {

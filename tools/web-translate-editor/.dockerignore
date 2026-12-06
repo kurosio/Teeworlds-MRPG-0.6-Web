@@ -7,10 +7,5 @@ dist
 .env
 .env.*
 
-# Runtime files of the host launcher
-*.log
-*.pid
-.web-editor.pid
-
 # Documentation
 *.md

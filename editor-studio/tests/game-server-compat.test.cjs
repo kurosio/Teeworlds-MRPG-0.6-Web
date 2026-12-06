@@ -7,9 +7,14 @@ const vm = require('node:vm');
 const studio = path.join(__dirname, '..');
 const repo = path.resolve(studio, '../..');
 const read = file => fs.readFileSync(path.join(studio, file), 'utf8');
-const sql = fs.readFileSync(path.join(repo, 'mrpg_shared.sql'), 'utf8');
+const sqlPath = path.join(repo, 'mrpg_shared.sql');
+const hasMainRepo = fs.existsSync(sqlPath);
+const sql = hasMainRepo ? fs.readFileSync(sqlPath, 'utf8') : '';
 const plain = value => JSON.parse(JSON.stringify(value));
 const sorted = values => Array.from(new Set(values)).sort();
+// These are integration checks against the main game repository. A standalone
+// web-tools clone intentionally has no C++ sources or SQL schema next to it.
+const mainRepoTest = (name, fn) => test(name, { skip: !hasMainRepo }, fn);
 
 function sqlValues(table, column) {
   const tableBody = sql.match(new RegExp('CREATE TABLE(?: IF NOT EXISTS)? `'+ table +'` \\(([\\s\\S]*?)\\) ENGINE='));
@@ -25,7 +30,7 @@ function literal(source, name) {
   return plain(vm.runInNewContext(match[1]));
 }
 
-test('editor world, mob, and item options match the current game schema', () => {
+mainRepoTest('editor world, mob, and item options match the current game schema', () => {
   const worlds = read('worlds-editor.html');
   const mobs = read('mobs-editor.html');
   const items = read('items-editor.html');
@@ -40,7 +45,7 @@ test('editor world, mob, and item options match the current game schema', () => 
   assert.deepEqual(sorted(types), sorted(sqlValues('tw_items_list', 'Type')));
 });
 
-test('quest flags round-trip the exact values consumed by SQL and the game server', () => {
+mainRepoTest('quest flags round-trip the exact values consumed by SQL and the game server', () => {
   const html = read('quests-editor.html');
   const definition = html.match(/const QuestFlags = Object\.freeze\(\{[\s\S]*?\}\);/)[0];
   const parse = html.match(/const parseFlags = \(raw\) => \{[\s\S]*?\n    \};/)[0];
@@ -52,7 +57,7 @@ test('quest flags round-trip the exact values consumed by SQL and the game serve
   assert.match(server, /hasSet\("No activity point"\)/);
 });
 
-test('game schema includes server-supported enum values', () => {
+mainRepoTest('game schema includes server-supported enum values', () => {
   for (const [table, column, value] of [
     ['tw_worlds', 'Type', 'social'], ['tw_bots_mobs', 'Behavior', 'ambient_chat'], ['tw_items_list', 'Type', 'Equip potion Miner'],
   ]) assert.equal(sqlValues(table, column).at(-1), value, 'new enum/set values are appended');
@@ -61,7 +66,7 @@ test('game schema includes server-supported enum values', () => {
   assert.match(fs.readFileSync(path.join(repo, 'src/game/server/core/mmo_context.h'), 'utf8'), /hasSet\("Equip potion Miner"\)/);
 });
 
-test('editor can represent every registered server scenario component', () => {
+mainRepoTest('editor can represent every registered server scenario component', () => {
   const context = { window: {} };
   vm.runInNewContext(read('editor-core/registry.js'), context);
   const { componentSchemas, scenarioModeSchemas } = context.window.EditorCore.schemas;
@@ -80,7 +85,7 @@ test('editor can represent every registered server scenario component', () => {
   assert.ok(scenarioModeSchemas.world.componentTypes.includes('world_group_lives'));
 });
 
-test('scenario timing uses server ticks and saves execution_time for every component', () => {
+mainRepoTest('scenario timing uses server ticks and saves execution_time for every component', () => {
   const html = read('scenario-editor.html');
   const registry = read('editor-core/registry.js');
   const component = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/component.h'), 'utf8');
@@ -104,7 +109,7 @@ test('scenario timing uses server ticks and saves execution_time for every compo
   assert.equal(result.steps[0].components[0].execution_time, 75);
 });
 
-test('scenario branch components, component defaults, completion_logic, vouchers, and NPC roles match server C++', () => {
+mainRepoTest('scenario branch components, component defaults, completion_logic, vouchers, and NPC roles match server C++', () => {
   const context = { window: {} };
   vm.runInNewContext(read('editor-core/registry.js'), context);
   const { componentSchemas } = context.window.EditorCore.schemas;

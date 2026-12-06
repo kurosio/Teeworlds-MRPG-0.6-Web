@@ -19,7 +19,12 @@ export interface GlobalRequestsResult {
 
 
 function apiBaseUrl(): string {
-  return (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+  const configured = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
+  if (configured) return configured;
+
+  // Zoraxy strips /translations/ before forwarding. Relative requests keep
+  // the API on the same origin and work with a future virtual host or prefix.
+  return '';
 }
 
 async function fetchJsonWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 45000): Promise<Response> {

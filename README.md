@@ -1,207 +1,202 @@
-# web-tools — Teeworlds MRPG utilities in Docker
+# Teeworlds MRPG Web
 
-Every utility of Teeworlds-MRPG-0.6 in one Docker stack: **Editor Studio**
-(PHP editor for maps, database, quests, scenarios), **skins_api** (skin
-rendering), **Discord bridge** (chat/announcements between the game servers
-and Discord) and the **web translation editor**.
+All web services run in a single Docker Compose stack behind Zoraxy.
 
-| service | what it is | port on the machine |
+| Service | Path | Purpose |
 | --- | --- | --- |
-| `editor-studio` | the studio (PHP + Apache) | `8080` |
-| `skins-api` | skin rendering (FastAPI) | `8000` |
-| `web-translate-editor` | translation editor (Node.js) | `3001` |
-| `discord-bridge` | Discord ↔ game servers bridge | — |
+| Zoraxy | `/` | Gateway, landing page and management UI |
+| Editor Studio | `/studio/` | Maps, database, quests and scenarios |
+| Translation editor | `/translations/` | Server language files |
+| Skins API | `/skins-api/` | Skin rendering |
+| Discord bridge | — | Outbound Discord and game-server connections |
 
-This directory is a **self-contained repository**: clone it anywhere (a
-dedicated utilities server, a dev machine, or as the `web-tools` submodule of
-the main Teeworlds-MRPG-0.6 repository) and manage the whole stack with
-`tools.sh`. The host needs only Docker — no Python, Node.js, PHP, `git`
-toolchain or `cmake`. On Linux, systemd adds the autostart unit
-`mmoteeworlds-tools`.
+Only the Zoraxy port is published on the host. All other services communicate
+over the internal Compose network.
 
-## Quick start (Ubuntu/Debian)
+## 1. Requirements
+
+- Linux with systemd (recommended).
+- Git.
+- Docker Compose 2.20 or newer. `tools.sh` offers to install Docker if it is missing.
+
+Python, Node.js, PHP and build tools are not required on the host.
+
+## 2. Step-by-step installation on Ubuntu/Debian: from apt-get to the first Docker start
+
+If Docker Engine and Docker Compose 2.20 or newer are already installed, skip
+steps 1–3 and continue with step 4.
+
+### Step 1 — Update apt and install prerequisites
 
 ```bash
-git clone <this-repository-url> web-tools
-cd web-tools
-sudo env INSTALL_DOCKER=1 ./tools.sh
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git
 ```
 
-That is the whole setup, in one action: installs Docker CE + Compose v2 when
-missing, creates `.env` and `bridge.cfg` from the examples, fixes permissions,
-creates and enables the systemd unit, builds the images and starts everything.
-If Docker is already installed, plain `sudo ./tools.sh` does the same (bare
-`tools.sh` without a terminal means "install"; on a terminal it opens a menu).
-On the first start the Editor Studio administrator password is printed in its
-log — `sudo ./tools.sh logs` shows it.
-
-## Step-by-step installation on Ubuntu/Debian: from `apt-get` to the first Docker start
-
-The following steps are for a clean machine. The host only needs Docker CE,
-Compose v2 2.17 or newer, and `git`; PHP, Python, Node.js, `cmake`, and image
-dependencies are installed inside Docker during the build. If Docker is already
-installed, start at step 2.
-
-### 1. Install Docker CE and Compose v2
+### Step 2 — Add Docker's official repository
 
 ```bash
-. /etc/os-release
-
-sudo apt-get update
-sudo apt-get install -y ca-certificates curl git nano
-
 sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL "https://download.docker.com/linux/${ID}/gpg" \
+. /etc/os-release
+sudo curl -fsSL "https://download.docker.com/linux/$ID/gpg" \
   -o /etc/apt/keyrings/docker.asc
 sudo chmod a+r /etc/apt/keyrings/docker.asc
 
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" \
-  | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID $VERSION_CODENAME stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+```
 
+These commands support Ubuntu and Debian. `$ID` and `$VERSION_CODENAME` are read
+from `/etc/os-release`.
+
+### Step 3 — Install Docker Engine and Compose
+
+```bash
 sudo apt-get update
 sudo apt-get install -y \
-  docker-ce docker-ce-cli containerd.io \
-  docker-buildx-plugin docker-compose-plugin
-
+  docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 sudo systemctl enable --now docker
+
+sudo docker info
+sudo docker compose version
 ```
 
-Verify that Docker and Compose are available:
+Confirm that `docker compose version` reports version 2.20 or newer. The
+`docker` group is optional because `tools.sh` is run through `sudo`.
+
+### Step 4 — Download web-tools
 
 ```bash
-docker --version
-docker compose version
-sudo docker run --rm hello-world
-```
-
-You can run `tools.sh` through `sudo` without adding the user to the `docker`
-group. To run `docker` commands without `sudo`, execute
-`sudo usermod -aG docker "$USER"` and log in again.
-
-### 2. Clone the repository
-
-```bash
-cd ~
 git clone https://github.com/kurosio/Teeworlds-MRPG-0.6-Web.git web-tools
 cd web-tools
 ```
 
-### 3. Create and configure the settings
+### Step 5 — Prepare and edit the configuration
+
+Create `.env`, `tools/discord/bridge.cfg`, data directories and Zoraxy routes
+without starting the containers:
 
 ```bash
 sudo ./tools.sh prepare
+sudo nano .env
+sudo nano tools/discord/bridge.cfg
 ```
 
-The command creates `.env` from `.env.example`, `tools/discord/bridge.cfg` from
-the example, the local `maps/`, `data/mapres/`, and `server_lang/` directories for
-a standalone clone, and fills in the UID/GID of the file owner. Then open the
-settings:
+Set the values required for your server:
 
-```bash
-nano .env
-```
+- `EDITOR_DB_HOST`, `EDITOR_DB_PORT`, `EDITOR_DB_NAME`, `EDITOR_DB_USER` and
+  `EDITOR_DB_PASSWORD` — access to the game MySQL/MariaDB database.
+  `host.docker.internal` reaches a database on the Docker host.
+- `BIND_ADDRESS` — keep `127.0.0.1` for local-only access, or set `0.0.0.0`
+  before the first start to allow network access.
+- `ZORAXY_HTTP_PORT` — defaults to `80`; change it if that port is occupied.
+- `DISCORD_BOT_TOKEN` in `.env` or `token` in the `[discord]` section of
+  `tools/discord/bridge.cfg`. Without a token, the bridge remains idle.
+- For a game server on the same host, set `host = host.docker.internal` in the
+  `[econ]` section of `tools/discord/bridge.cfg`.
 
-Before the first start, fill in at least the game database settings:
+Use `KEY=value` in `.env`, without quotes. Maps, textures and translations can
+stay in the local `maps/`, `data/mapres/` and `server_lang/` directories or use
+absolute paths through `MAPS_DIR`, `MAPRES_DIR` and `TRANSLATION_ROOT`.
 
-```ini
-EDITOR_DB_HOST=host.docker.internal
-EDITOR_DB_PORT=3306
-EDITOR_DB_NAME=mrpg_shared
-EDITOR_DB_USER=mrpg_user
-EDITOR_DB_PASSWORD=your_password
-```
-
-`host.docker.internal` means the database is on this same machine. If the
-database is on another server, use its address instead. The Discord settings in
-`tools/discord/bridge.cfg` can be filled in later: without a token, the bridge
-stays idle and does not block the other services. See [DOCKER.md](DOCKER.md) for
-the full list of settings.
-
-### 4. Perform the first start
+### Step 6 — Perform the first start
 
 ```bash
 sudo ./tools.sh install
 ```
 
-`tools.sh` creates and enables the `mmoteeworlds-tools` systemd service, builds
-the four Docker images, and starts the stack. The first build may take several
-minutes. The main containers are effectively started with:
+`install` builds the application images, pulls the pinned Zoraxy image, starts
+the containers, waits for health checks and enables autostart through systemd.
+The first build can take several minutes.
 
-```bash
-sudo docker compose up -d --build --wait skins-api editor-studio web-translate-editor
-sudo docker compose up -d --no-deps discord-bridge
-```
-
-On a machine without systemd, use the same manager without autostart:
+On a server without systemd, start the same stack without an autostart unit:
 
 ```bash
 sudo ./tools.sh install --no-systemd
 ```
 
-### 5. Verify the first start
+## 3. First start and access
+
+Check the service and print the application URLs:
 
 ```bash
 sudo ./tools.sh status
-sudo ./tools.sh doctor
+sudo ./tools.sh urls
+```
+
+For local access, open <http://127.0.0.1/>. For remote access without exposing
+port 80, create an SSH tunnel from your computer:
+
+```bash
+ssh -L 8080:127.0.0.1:80 user@server
+```
+
+Then open <http://127.0.0.1:8080/>. To expose HTTP directly instead, set
+`BIND_ADDRESS=0.0.0.0`, restart with `sudo ./tools.sh restart`, allow TCP port 80
+in the server firewall and open `http://SERVER_IP/`.
+
+The Zoraxy management UI remains on loopback port 8000. Access it through an
+SSH tunnel and create the administrator account on the first visit:
+
+```bash
+ssh -L 8000:127.0.0.1:8000 user@server
+```
+
+Then open <http://127.0.0.1:8000/>.
+
+The Editor Studio administrator password is printed in the log on first start:
+
+```bash
 sudo ./tools.sh logs editor-studio
 ```
 
-After a successful start, the following services are available:
-
-- Editor Studio: <http://127.0.0.1:8080/>;
-- skins_api: <http://127.0.0.1:8000/health>;
-- web translation editor: <http://127.0.0.1:3001/>.
-
-The Editor Studio administrator password is generated on the first start and
-printed in the `editor-studio` log. The default login is `admin`. If you changed
-the ports in `.env`, use the values of `STUDIO_PORT`, `SKINS_API_PORT`, and
-`WEB_EDITOR_PORT`.
-
-Everyday commands:
+## 4. Essential commands
 
 ```bash
-sudo ./tools.sh update     # git pull + rebuild the images + restart (+ doctor)
-sudo ./tools.sh test       # Discord bridge unit tests + health endpoints
-sudo ./tools.sh doctor     # check the whole stack and learn what to fix
-sudo ./tools.sh logs       # service journal + container logs
-sudo ./tools.sh build      # rebuild the images and restart
-./tools.sh start|stop|restart|status
-./tools.sh --no-systemd …  # plain docker compose, no systemd unit
+sudo ./tools.sh restart      # restart the stack
+sudo ./tools.sh update       # update sources and images, then restart
+sudo ./tools.sh stop         # stop containers while keeping data
+sudo ./tools.sh logs         # service and container logs
+sudo ./tools.sh doctor       # check the installation and diagnose problems
+sudo ./tools.sh test         # run tests and health checks
 ```
 
-## Data directories
+Run `sudo ./tools.sh` without arguments to open the interactive menu.
 
-Settings live in `.env` (created from `.env.example` on the first run; see
-[DOCKER.md](DOCKER.md) for every key).
+## 5. Configuration and data
 
-- **Inside the main repository** (subdirectory/submodule): the defaults point
-  at the game server's directories — `../maps`, `../data/mapres`,
-  `../server_lang` — and the main repository's `deploy.sh build` delegates to
-  `tools.sh update`.
-- **Standalone clone**: there is no main repository next to it, so on the
-  first run `tools.sh` rewrites those three defaults to local directories
-  inside this checkout — `maps/`, `data/mapres/`, `server_lang/` — and creates
-  them. Copy your maps, textures and translations there, or set absolute
-  paths (`MAPS_DIR=/srv/mrpg/maps`, …) in `.env` to use directories elsewhere.
-  The same applies to `EDITOR_DB_HOST` (the game database) — point it at a
-  database reachable from this server.
+- Main settings: `.env`; bot token and Econ password: `tools/discord/bridge.cfg`.
+- Zoraxy accounts, certificates and routes: `zoraxy/config/`.
+- Editor Studio database and scenarios: `editor-studio/data/` and `editor-studio/scenarios/`.
+- Maps, textures and translations: `MAPS_DIR`, `MAPRES_DIR`, `TRANSLATION_ROOT`.
+  A standalone clone defaults to `maps/`, `data/mapres/` and `server_lang/`.
+
+By default, the gateway and management UI are available only on loopback. Before
+public access, set `BIND_ADDRESS`, restrict `EDITOR_ALLOWED_IPS`, change all
+default passwords and configure HTTPS in Zoraxy. The Docker socket is never
+mounted into containers.
+
+## 6. Adding and removing services
+
+```bash
+sudo ./tools.sh add my-app \
+  --image ghcr.io/example/my-app:latest --port 8080 --path /my-app/
+
+sudo ./tools.sh services
+sudo ./tools.sh remove my-app
+```
+
+Additional services run only from images, receive a dedicated path in Zoraxy and
+do not publish host ports. Named volumes are kept after removal.
 
 ## Windows
 
-Double-click `run_docker_stack.bat` (needs Docker Desktop). Afterwards:
-`stop`, `restart`, `status`, `logs`.
+Install Docker Desktop and run `run_docker_stack.bat`. Supported commands are
+`start`, `stop`, `restart`, `update`, `status`, `logs` and `services`.
 
-## Layout
+## Documentation
 
-```text
-tools.sh                 # the one-command manager (install/update/test/doctor/…)
-docker-compose.yml       # the whole stack
-.env.example             # settings template -> .env
-DOCKER.md                # full manual: settings, database, Discord, security
-editor-studio/           # Editor Studio (PHP/Apache image)
-tools/discord/           # Discord bridge (Python image, unit tests in tests/)
-tools/skins_api/         # skins_api (FastAPI image)
-tools/web-translate-editor/  # translation editor (Node.js image)
-```
+- [DOCKER.md](DOCKER.md) — installation, database, Zoraxy and maintenance.
+- [zoraxy/README.md](zoraxy/README.md) — route configuration.
 
-License: see [LICENSE](LICENSE).
+License: [LICENSE](LICENSE).

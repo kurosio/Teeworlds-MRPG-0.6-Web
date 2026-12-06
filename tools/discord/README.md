@@ -47,24 +47,28 @@ server status), `discord_bot/` (bot, cogs, webhook), `tests/`.
    (*Embed Links* in every announcement channel, *Embed Links*, *Read Message
    History* and *Manage Messages* in the status channel).
 
-3. Install and configure:
+3. Configure and start the Docker stack from the repository root:
 
    ```sh
-   pip install -r requires.txt
-   cp bridge.cfg.example bridge.cfg && chmod 600 bridge.cfg
-   python3 main.py --check-config         # validates the file and lists the servers
-   python3 main.py --check-connections    # is the Econ endpoint of every server reachable?
-   python3 main.py
+   sudo ./tools.sh prepare
+   nano tools/discord/bridge.cfg
+   sudo ./tools.sh restart
+   sudo ./tools.sh doctor
    ```
 
-   `--check-connections` only opens a TCP connection (no password is sent) and
-   exits with 1 when a server does not answer.
+   The image installs Python dependencies. `bridge.cfg` is git-ignored and
+   mounted read-only. The bot token and default Econ password can also come from
+   `DISCORD_BOT_TOKEN` and `ECON_PASSWORD` in `.env`. Without a token the bridge
+   stays idle and does not block the web services.
 
-   `bridge.cfg` is git-ignored. The path can be given as an argument
-   (`python3 main.py /etc/mrpg/bridge.cfg`) or in `DISCORD_BRIDGE_CONFIG`; the
-   token and the default Econ password can come from `DISCORD_BOT_TOKEN` and
-   `ECON_PASSWORD`. `../run_bridge_stack.bat` (Windows) starts the bridge together with
-   skins_api and checks the config first.
+   Validate a running container with:
+
+   ```sh
+   docker compose exec discord-bridge python main.py --check-config
+   docker compose exec discord-bridge python main.py --check-connections
+   ```
+
+   `--check-connections` only opens a TCP connection (no password is sent).
 
 ## Adding a server
 
@@ -72,7 +76,8 @@ Add a section to `bridge.cfg` and restart the bridge:
 
 ```ini
 [econ]
-host = 127.0.0.1
+# Use host.docker.internal when the game server runs on the Docker host.
+host = host.docker.internal
 password = a-long-random-password
 
 [server:EU]

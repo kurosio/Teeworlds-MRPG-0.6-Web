@@ -16,7 +16,9 @@ const path = require('node:path');
 const catalog = require('../vendor/ddnet-map/picker-tile-catalog.js');
 
 const repoRoot = path.resolve(__dirname, '../../..');
-const mapitems = fs.readFileSync(path.join(repoRoot, 'src/game/mapitems.h'), 'utf8');
+const mapitemsPath = path.join(repoRoot, 'src/game/mapitems.h');
+const hasMainRepo = fs.existsSync(mapitemsPath);
+const mapitems = hasMainRepo ? fs.readFileSync(mapitemsPath, 'utf8') : '';
 
 /** Арифметика из заголовка (`255 - 16 * 4`): только цифры и знаки операций. */
 function numeric(expression) {
@@ -63,14 +65,19 @@ function parseEnum(source, blockPattern) {
 }
 
 // Весь большой enum mapitems.h: слои, сущности, тайлы, флаги, ENTITY_OFFSET.
-const entities = parseEnum(mapitems, /\/\/ layer types[\s\S]*?ENTITY_OFFSET\s*=\s*255 - 16 \* 4,/);
+const entities = hasMainRepo
+  ? parseEnum(mapitems, /\/\/ layer types[\s\S]*?ENTITY_OFFSET\s*=\s*255 - 16 \* 4,/)
+  : new Map();
 const offset = entities.get('ENTITY_OFFSET');
-assert.ok(Number.isInteger(offset) && offset > 0, 'ENTITY_OFFSET не найден в mapitems.h');
-assert.equal(offset, 191, 'ENTITY_OFFSET изменился — пересчитайте индексы тайлов');
+if (hasMainRepo) {
+  assert.ok(Number.isInteger(offset) && offset > 0, 'ENTITY_OFFSET не найден в mapitems.h');
+  assert.equal(offset, 191, 'ENTITY_OFFSET изменился — пересчитайте индексы тайлов');
+}
 
 const tileId = (name) => offset + entities.get(name);
+const mainRepoTest = (name, fn) => test(name, { skip: !hasMainRepo }, fn);
 
-test('every gameplay entity from mapitems.h has its real ID in the catalog', () => {
+mainRepoTest('every gameplay entity from mapitems.h has its real ID in the catalog', () => {
   const expected = {
     ENTITY_ARMOR_1: 'armor',
     ENTITY_HEALTH_1: 'health',
@@ -96,7 +103,7 @@ test('every gameplay entity from mapitems.h has its real ID in the catalog', () 
   }
 });
 
-test('mob spawns are 209 and casino tiles are 242/243, not 209/210', () => {
+mainRepoTest('mob spawns are 209 and casino tiles are 242/243, not 209/210', () => {
   // Регрессия: эти строки и были ошибкой в редакторе мобов.
   assert.equal(tileId('ENTITY_SPAWN_MOBS'), 209);
   assert.equal(catalog.label('game', 209), 'spawnMobs');
@@ -108,7 +115,7 @@ test('mob spawns are 209 and casino tiles are 242/243, not 209/210', () => {
   assert.equal(catalog.label('game', 210), 'unknown');
 });
 
-test('game catalog lists exactly the entity IDs of mapitems.h (no phantoms)', () => {
+mainRepoTest('game catalog lists exactly the entity IDs of mapitems.h (no phantoms)', () => {
   const entityIds = [...entities.entries()]
     .filter(([name, value]) => name.startsWith('ENTITY_') && name !== 'ENTITY_NULL'
       && value > 0 && offset + value <= 255)
@@ -118,7 +125,7 @@ test('game catalog lists exactly the entity IDs of mapitems.h (no phantoms)', ()
   assert.deepEqual(catalog.ids('game').slice().sort((a, b) => a - b), entityIds);
 });
 
-test('switch catalog matches the switch types read by collision.cpp', () => {
+mainRepoTest('switch catalog matches the switch types read by collision.cpp', () => {
   // Растения/руда/рыба обрабатываются как switch-тайлы (OnEntitySwitch):
   // в CSwitchTileExtra лежит Type = ENTITY_OFFSET + ENTITY_PLANT/ORE/FISH
   // (collision.cpp: `if(Type >= ENTITY_OFFSET) funcInit(Type - ENTITY_OFFSET)`).
@@ -139,7 +146,7 @@ test('switch catalog matches the switch types read by collision.cpp', () => {
   }
 });
 
-test('entity and collision helpers keep the boundary at ENTITY_OFFSET', () => {
+mainRepoTest('entity and collision helpers keep the boundary at ENTITY_OFFSET', () => {
   assert.equal(catalog.isEntity(offset), false);
   assert.equal(catalog.isEntity(offset + 1), true);
   assert.equal(catalog.isEntity(255), true);

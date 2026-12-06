@@ -27,12 +27,16 @@ test('picker groups are searchable and preserve input focus when clearing search
   assert.match(html, /return knownFields;/);
 });
 
-test('one-shot branch survives serialization and server resets transient jumps on re-entry', () => {
+const serverComponentPath = '../../src/game/server/core/scenarios/base/component.h';
+const serverDefaultPath = '../../src/game/server/core/scenarios/impl/components/default.h';
+test('one-shot branch survives serialization and server resets transient jumps on re-entry', {
+  skip: !fs.existsSync(path.join(root, serverComponentPath)) || !fs.existsSync(path.join(root, serverDefaultPath)),
+}, () => {
   const html = read('scenario-editor.html');
   assert.doesNotMatch(html, /delete c\.fail_step_id/);
-  const base = read('../../src/game/server/core/scenarios/base/component.h');
+  const base = read(serverComponentPath);
   assert.match(base, /m_NextStepId = m_ConfiguredNextStepId/);
-  const server = read('../../src/game/server/core/scenarios/impl/components/default.h');
+  const server = read(serverDefaultPath);
   assert.match(server, /m_CheckOnce = j.value\("check_once", false\)/);
   assert.match(server, /if\(m_CheckOnce\)[\s\S]*?FinishPassed\(\);[\s\S]*?FinishTimedOut\(\);/);
   assert.match(server, /int64_t\(m_TimeoutSeconds\) \* this->Server\(\)->TickSpeed\(\)/);

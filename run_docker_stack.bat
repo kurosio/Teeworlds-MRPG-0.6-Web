@@ -1,10 +1,11 @@
 @echo off
-rem Quick start of every utility in Docker: Editor Studio, skins_api, the Discord
-rem bridge and the web translation editor.
+rem Quick start of every utility in Docker through Zoraxy: Editor Studio, skins_api,
+rem the Discord bridge and the web translation editor.
 rem
 rem   run_docker_stack.bat              start everything (the images are built on the first run)
 rem   run_docker_stack.bat stop         stop the containers (the data is kept)
-rem   run_docker_stack.bat restart      restart the containers (the images are not rebuilt)
+rem   run_docker_stack.bat restart      reprovision routes and restart (no image rebuild)
+rem   run_docker_stack.bat update       git pull, pull images, cached rebuild and restart
 rem   run_docker_stack.bat status       show the containers
 rem   run_docker_stack.bat logs         follow the logs
 rem
@@ -36,10 +37,12 @@ if /i "%ACTION%"=="start" goto :start
 if /i "%ACTION%"=="up" goto :start
 if /i "%ACTION%"=="stop" goto :simple
 if /i "%ACTION%"=="down" goto :simple
-if /i "%ACTION%"=="restart" goto :simple
+if /i "%ACTION%"=="restart" goto :restart
+if /i "%ACTION%"=="update" goto :update
 if /i "%ACTION%"=="status" goto :simple
 if /i "%ACTION%"=="ps" goto :simple
 if /i "%ACTION%"=="logs" goto :simple
+if /i "%ACTION%"=="services" goto :service_command
 if /i "%ACTION%"=="help" goto :help
 if /i "%ACTION%"=="-h" goto :help
 if /i "%ACTION%"=="--help" goto :help
@@ -59,11 +62,17 @@ call :require_docker
 if errorlevel 1 goto :fail
 if /i "%ACTION%"=="stop" docker compose down
 if /i "%ACTION%"=="down" docker compose down
-if /i "%ACTION%"=="restart" docker compose restart
 if /i "%ACTION%"=="status" docker compose ps
 if /i "%ACTION%"=="ps" docker compose ps
 if /i "%ACTION%"=="logs" docker compose logs -f --tail=200
 if errorlevel 1 goto :fail
+goto :done
+
+:service_command
+call :require_docker
+docker compose run --rm --no-deps --entrypoint python3 zoraxy-provisioner /work/zoraxy/services.py %*
+if errorlevel 1 goto :fail
+echo [docker] Run "run_docker_stack.bat restart" to apply catalog changes.
 goto :done
 
 :start
@@ -77,9 +86,8 @@ if not exist ".env" (
 
 rem Settings used by this script (KEY=value lines of .env, without quotes).
 call :read_env BIND_ADDRESS 127.0.0.1
-call :read_env STUDIO_PORT 8080
-call :read_env SKINS_API_PORT 8000
-call :read_env WEB_EDITOR_PORT 3001
+call :read_env ZORAXY_HTTP_PORT 80
+call :read_env ZORAXY_ADMIN_PORT 8000
 call :read_env TRANSLATION_ROOT ../server_lang
 call :read_env MAPS_DIR ../maps
 call :read_env MAPRES_DIR ../data/mapres
@@ -119,34 +127,132 @@ set "BRIDGE_STATE=started - logs: run_docker_stack.bat logs"
 rem Editor Studio prepares its database on every start: the password of the
 rem administrator is printed in its log on the first start.
 echo [docker] starting the containers (the first run builds the images and can take a few minutes)...
-docker compose up -d --build --wait skins-api editor-studio web-translate-editor
+docker compose run --rm --no-deps zoraxy-provisioner
+if errorlevel 1 goto :start_failed
+
+docker compose up -d --build --wait --remove-orphans zoraxy skins-api editor-studio web-translate-editor
+if errorlevel 1 goto :start_failed
+call :start_custom_services
 if errorlevel 1 goto :start_failed
 
 rem The bridge is optional: a problem there does not stop the other utilities.
 docker compose up -d --no-deps discord-bridge
 if errorlevel 1 echo [docker] WARNING: the Discord bridge did not start. Read its log: run_docker_stack.bat logs
 
-set "URL_HOST=localhost"
-if defined BIND_ADDRESS if not "%BIND_ADDRESS%"=="" if /i not "%BIND_ADDRESS%"=="127.0.0.1" if /i not "%BIND_ADDRESS%"=="0.0.0.0" if not "%BIND_ADDRESS%"=="::" set "URL_HOST=%BIND_ADDRESS%"
+set "URL_HOST=%BIND_ADDRESS%"
+if /i "%URL_HOST%"=="127.0.0.1" set "URL_HOST=localhost"
+if /i "%URL_HOST%"=="0.0.0.0" set "URL_HOST=localhost"
+if /i "%URL_HOST%"=="::" set "URL_HOST=localhost"
+if "%URL_HOST%"=="::1" set "URL_HOST=[::1]"
+set "URL_SUFFIX="
+if not "%ZORAXY_HTTP_PORT%"=="80" set "URL_SUFFIX=:%ZORAXY_HTTP_PORT%"
+set "GATEWAY_URL=http://%URL_HOST%%URL_SUFFIX%/"
 
 echo.
-echo [docker] Editor Studio:        http://%URL_HOST%:%STUDIO_PORT%/
-echo [docker] skins_api:            http://%URL_HOST%:%SKINS_API_PORT%/health
-echo [docker] Web translate editor: http://%URL_HOST%:%WEB_EDITOR_PORT%/
+echo [docker] Web gateway:          %GATEWAY_URL%
+echo [docker] Editor Studio:        %GATEWAY_URL%studio/
+echo [docker] skins_api:            %GATEWAY_URL%skins-api/health
+echo [docker] Web translate editor: %GATEWAY_URL%translations/
+echo [docker] Zoraxy administration: http://127.0.0.1:%ZORAXY_ADMIN_PORT%/
 echo [docker] Discord bridge:       %BRIDGE_STATE%
 echo.
 echo [docker] Editor Studio log ^(the password of the administrator is printed on the first start^):
 docker compose logs --tail=15 editor-studio
 
-if not defined NO_BROWSER start "" "http://%URL_HOST%:%STUDIO_PORT%/"
+if not defined NO_BROWSER start "" "%GATEWAY_URL%"
+goto :done
+
+:restart
+call :require_docker
+if errorlevel 1 goto :fail
+if not exist ".env" (
+    echo [docker] ERROR: .env is missing. Run "run_docker_stack.bat start" first.
+    goto :fail
+)
+echo [docker] reprovisioning Zoraxy routes...
+docker compose run --rm --no-deps zoraxy-provisioner
+if errorlevel 1 goto :fail
+docker compose up -d --wait --remove-orphans zoraxy skins-api editor-studio web-translate-editor
+if errorlevel 1 goto :fail
+call :start_custom_services
+if errorlevel 1 goto :fail
+goto :done
+
+:update
+call :require_docker
+if errorlevel 1 goto :fail
+if not exist ".env" (
+    echo [docker] ERROR: .env is missing. Run "run_docker_stack.bat start" first.
+    goto :fail
+)
+where git >nul 2>nul
+if errorlevel 1 (
+    echo [docker] WARNING: git not found: skipping the repository update.
+) else (
+    git rev-parse --is-inside-work-tree >nul 2>nul
+    if errorlevel 1 (
+        echo [docker] WARNING: not a Git checkout: skipping the repository update.
+    ) else (
+        git pull --ff-only
+        if errorlevel 1 goto :fail
+    )
+)
+echo [docker] pulling registry images...
+docker compose pull zoraxy
+if errorlevel 1 goto :fail
+call :pull_custom_services
+if errorlevel 1 goto :fail
+docker compose build --parallel
+if errorlevel 1 goto :fail
+docker compose run --rm --no-deps zoraxy-provisioner
+if errorlevel 1 goto :fail
+docker compose up -d --wait --remove-orphans zoraxy skins-api editor-studio web-translate-editor
+if errorlevel 1 goto :fail
+call :start_custom_services
+if errorlevel 1 goto :fail
+echo [docker] update completed.
 goto :done
 
 :start_failed
-echo [docker] ERROR: the containers did not start. Check that the ports of .env are free ^(STUDIO_PORT, SKINS_API_PORT, WEB_EDITOR_PORT^).
+echo [docker] ERROR: the containers did not start. Check that ZORAXY_HTTP_PORT is free and run "docker compose logs" for details.
 echo [docker] The state of the containers and the last lines of their logs:
 docker compose ps -a
 docker compose logs --tail=30
 goto :fail
+
+rem Start optional image services after the core stack. Their names come from
+rem the same generated catalog used by Zoraxy; no service publishes a host port.
+:start_custom_services
+set "SERVICE_LIST=%TEMP%\mrpg-services-%RANDOM%.txt"
+docker compose run --rm --no-deps --entrypoint python3 zoraxy-provisioner /work/zoraxy/services.py list >"%SERVICE_LIST%" 2>nul
+if errorlevel 1 (
+    del /q "%SERVICE_LIST%" >nul 2>nul
+    exit /b 1
+)
+set "CUSTOM_START_FAILED="
+for /f "usebackq tokens=1" %%N in ("%SERVICE_LIST%") do (
+    docker compose up -d --no-deps %%N
+    if errorlevel 1 set "CUSTOM_START_FAILED=1"
+)
+del /q "%SERVICE_LIST%" >nul 2>nul
+if defined CUSTOM_START_FAILED exit /b 1
+exit /b 0
+
+:pull_custom_services
+set "SERVICE_LIST=%TEMP%\mrpg-services-%RANDOM%.txt"
+docker compose run --rm --no-deps --entrypoint python3 zoraxy-provisioner /work/zoraxy/services.py list >"%SERVICE_LIST%" 2>nul
+if errorlevel 1 (
+    del /q "%SERVICE_LIST%" >nul 2>nul
+    exit /b 1
+)
+set "CUSTOM_PULL_FAILED="
+for /f "usebackq tokens=1" %%N in ("%SERVICE_LIST%") do (
+    docker compose pull %%N
+    if errorlevel 1 set "CUSTOM_PULL_FAILED=1"
+)
+del /q "%SERVICE_LIST%" >nul 2>nul
+if defined CUSTOM_PULL_FAILED exit /b 1
+exit /b 0
 
 :require_docker
 where docker >nul 2>nul
@@ -169,12 +275,16 @@ exit /b 0
 :usage
 echo Usage: run_docker_stack.bat [action]
 echo.
-echo   start (default)   build the images if needed, start every container, wait
-echo                     until they are healthy and open Editor Studio in the browser
+echo   start (default)   provision routes, build images if needed, start every
+echo                     until they are healthy and open the Zoraxy web gateway
 echo   stop              stop and remove the containers (the data is kept)
-echo   restart           restart the containers (the images are not rebuilt)
+echo   restart           reprovision routes and restart (no image rebuild)
+echo   update            git pull, pull registry images, cached rebuild and restart
 echo   status            show the containers
 echo   logs              follow the logs of every container
+echo   services list    list optional web services
+echo   services add NAME --image IMAGE --port PORT --path /prefix/
+echo                    then run "restart" to apply
 echo.
 echo Settings: .env next to docker-compose.yml ^(see DOCKER.md^).
 exit /b 0
