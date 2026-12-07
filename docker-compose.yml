@@ -42,7 +42,7 @@ services:
       - '${TOOLS_DATA_DIR:-.}/zoraxy/config:/opt/zoraxy/config'
       - '${TOOLS_DATA_DIR:-.}/zoraxy/plugin:/opt/zoraxy/plugin'
       # The landing page (the image's native static server reads www/html).
-      - '${TOOLS_DATA_DIR:-.}/zoraxy/www:/opt/zoraxy/www:ro'
+      - '${ZORAXY_WWW_DIR:-./zoraxy/www}:/opt/zoraxy/www:ro'
       # The entrypoint writes the route file before Zoraxy starts.
       - '${WEB_TOOLS_DIR:-.}/zoraxy/entrypoint.sh:/opt/zoraxy/entrypoint.sh:ro'
       - '${WEB_TOOLS_DIR:-.}/zoraxy/provision.py:/opt/zoraxy/provision.py:ro'

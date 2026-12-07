@@ -552,10 +552,6 @@ prepare_tools_stack() {
     tools_prepare_bridge_cfg || return 1
     # Parse the exact Compose file before creating bind paths.
     validate_tools_compose || return 1
-    if [[ ! -e "$ZORAXY_WWW_DIR" && ! -L "$ZORAXY_WWW_DIR" ]]; then
-        run_sudo mkdir -p "${ZORAXY_WWW_DIR%/*}" || return 1
-        run_sudo cp -a "$TOOLS_CODE_DIR/zoraxy/www" "$ZORAXY_WWW_DIR" || return 1
-    fi
     tools_ensure_mount_directories || return 1
 
     if [[ ! -f "$ZORAXY_WWW_INDEX" ]]; then

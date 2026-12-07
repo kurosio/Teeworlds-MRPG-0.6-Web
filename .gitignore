@@ -1,6 +1,9 @@
 # Local settings of the Docker stack (docker-compose.yml): ports, paths,
-# the password of the game database and the Discord token.
+# passwords/tokens and bridge settings. Keep examples tracked.
 .env
+/tools/discord/bridge.cfg
+/tools/discord/*.cfg
+!/tools/discord/*.cfg.example
 
 # Zoraxy runtime state (accounts, certificates, logs and routes). Keep the
 # provisioner, entrypoint and static landing page.
