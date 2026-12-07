@@ -69,37 +69,45 @@
     }
   };
 
+  const applyStatus = (s) => {
+    status = s && typeof s === 'object' ? s : { authorized: false, role: null };
+    try {
+      safeSession?.setItem(ROLE_CACHE_KEY, status.role || '');
+      if (status.role === 'guest' && status.guest?.id) {
+        safeSession?.setItem(ACCOUNT_CACHE_KEY, JSON.stringify({
+          id: status.guest.id,
+          login: status.guest.login || '',
+          name: status.guest.name || status.guest.login || '',
+          pages: Array.isArray(status.guest.pages) ? status.guest.pages : [],
+        }));
+      } else {
+        safeSession?.removeItem(ACCOUNT_CACHE_KEY);
+      }
+    } catch {}
+    // Do not reuse another account's in-memory draft after login/logout.
+    if (draftCacheKey && draftCacheKey !== draftKey()) {
+      draftCache = null;
+      draftCacheKey = '';
+      draftCacheRaw = '';
+    }
+    if (status.role === 'guest' && status.guest?.id) {
+      startAutoReconcile();
+      scheduleSubmittedSync(0);
+    }
+    return status.role || null;
+  };
+
   const ready = () => {
     if (!statusPromise) {
-      statusPromise = fetchStatus().then((s) => {
-        status = s;
-        try {
-          safeSession?.setItem(ROLE_CACHE_KEY, s?.role || '');
-          if (s?.role === 'guest' && s.guest?.id) {
-            safeSession?.setItem(ACCOUNT_CACHE_KEY, JSON.stringify({
-              id: s.guest.id,
-              login: s.guest.login || '',
-              name: s.guest.name || s.guest.login || '',
-              pages: Array.isArray(s.guest.pages) ? s.guest.pages : [],
-            }));
-          } else {
-            safeSession?.removeItem(ACCOUNT_CACHE_KEY);
-          }
-        } catch {}
-        // Do not reuse another account's in-memory draft after login/logout.
-        if (draftCacheKey && draftCacheKey !== draftKey()) {
-          draftCache = null;
-          draftCacheKey = '';
-          draftCacheRaw = '';
-        }
-        if (s?.role === 'guest' && s.guest?.id) {
-          startAutoReconcile();
-          scheduleSubmittedSync(0);
-        }
-        return s?.role || null;
-      });
+      statusPromise = fetchStatus().then(applyStatus);
     }
     return statusPromise;
+  };
+
+  const setStatus = (nextStatus) => {
+    const role = applyStatus(nextStatus);
+    statusPromise = Promise.resolve(role);
+    return role;
   };
 
   const refreshStatus = () => { statusPromise = null; return ready(); };
@@ -1160,6 +1168,7 @@
     TEMP_ID_MAX,
     REQUESTS_PAGE,
     ready,
+    setStatus,
     refreshStatus,
     status: () => status,
     isGuest,

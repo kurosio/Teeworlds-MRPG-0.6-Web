@@ -239,16 +239,26 @@ try {
       });
     }
 
+    $hadAuth = !empty($_SESSION['editor_studio_auth']) || !empty($_SESSION['editor_studio_guest']);
     clear_guest_session();
+    unset($_SESSION['editor_studio_auth'], $_SESSION['editor_studio_user']);
+    auth_clear_throttle($user);
+    // Delete the previous session file only when it held privileges. Keeping an
+    // unauthenticated pre-login file avoids a strict-mode race where an in-flight
+    // anonymous GET status emits a new anonymous Set-Cookie overwriting login.
+    editor_regenerate_session_id($hadAuth);
     $_SESSION['editor_studio_auth'] = true;
     $_SESSION['editor_studio_user'] = $expectedUser;
-    auth_clear_throttle($user);
-    session_regenerate_id(true);
     editor_session_mark_login();
     editor_csrf_rotate();
     editor_audit('auth.login');
 
-    respond(auth_status_payload(EDITOR_ROLE_ADMIN));
+    $payload = auth_status_payload(EDITOR_ROLE_ADMIN);
+    if (!editor_commit_session()) {
+      error_log('[editor-studio] Failed to persist PHP session on admin login (save_path=' . (string)session_save_path() . ')');
+      respond(['ok' => false, 'error' => 'Не удалось сохранить сессию на сервере. Проверьте права на каталог PHP-сессий и свободное место на диске.'], 500);
+    }
+    respond($payload);
   }
 
   if ($action === 'guest_login') {
@@ -295,8 +305,10 @@ try {
     $guestKey = bin2hex(random_bytes(24));
 
     // Never keep admin privileges in a guest session.
+    $hadAuth = !empty($_SESSION['editor_studio_auth']) || !empty($_SESSION['editor_studio_guest']);
     unset($_SESSION['editor_studio_auth'], $_SESSION['editor_studio_user']);
-    session_regenerate_id(true);
+    clear_guest_session();
+    editor_regenerate_session_id($hadAuth);
     editor_session_mark_login();
     editor_csrf_rotate();
 
@@ -311,6 +323,10 @@ try {
 
     $payload = auth_status_payload(EDITOR_ROLE_GUEST);
     $payload['guest_key'] = $guestKey;
+    if (!editor_commit_session()) {
+      error_log('[editor-studio] Failed to persist PHP session on guest login (save_path=' . (string)session_save_path() . ')');
+      respond(['ok' => false, 'error' => 'Не удалось сохранить сессию на сервере. Проверьте права на каталог PHP-сессий и свободное место на диске.'], 500);
+    }
     respond($payload);
   }
 
@@ -318,8 +334,9 @@ try {
     editor_audit('auth.logout');
     unset($_SESSION['editor_studio_auth'], $_SESSION['editor_studio_user']);
     clear_guest_session();
-    session_regenerate_id(true);
+    editor_regenerate_session_id(true);
     $csrf = editor_csrf_rotate();
+    editor_commit_session();
     respond(['ok' => true, 'authorized' => false, 'role' => null, 'csrf' => $csrf]);
   }
 

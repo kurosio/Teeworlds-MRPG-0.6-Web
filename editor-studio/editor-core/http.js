@@ -100,6 +100,18 @@
     const path = value.split(/[?#]/, 1)[0];
     return /(?:^|\/)api\/[^/]+\.php$/.test(path) || /(?:^|\/)api\.php$/.test(path);
   };
+  const isAuthLoginRequest = (url) => {
+    const value = String(url || '');
+    try {
+      if (typeof URL === 'function') {
+        const resolved = new URL(value, window.location?.href || 'http://localhost/');
+        if (!/(?:^|\/)api\/auth\.php$/.test(resolved.pathname)) return false;
+        const action = resolved.searchParams.get('action');
+        return action === 'login' || action === 'guest_login';
+      }
+    } catch { /* fallback below */ }
+    return /(?:^|\/)api\/auth\.php\?(?:[^#]*&)?action=(?:login|guest_login)(?:&|$|#)/.test(value);
+  };
   const csrfUrlFor = (url) => {
     if (!isStudioApi(url)) return '';
     const path = String(url).split(/[?#]/, 1)[0];
@@ -242,7 +254,7 @@
         body: payload ?? undefined, signal,
       });
       if (signal.aborted || expired()) return cancelled();
-      if (response.status === 401 && isStudioApi(url)) notifyAuthRequired();
+      if (response.status === 401 && isStudioApi(url) && !isAuthLoginRequest(url)) notifyAuthRequired();
       let retryAfter = null;
       try {
         const value = response.headers?.get?.('retry-after');

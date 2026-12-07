@@ -413,10 +413,9 @@ $GLOBALS['EDITOR_SESSION_EXPIRED'] = false;
  * alone cannot reconstruct it. An empty value keeps standalone/root deploys
  * working exactly as before.
  */
-function editor_base_path(): string
+function editor_normalize_base_path(string $raw): string
 {
-    $configured = getenv('EDITOR_BASE_PATH');
-    $path = is_string($configured) ? trim(str_replace('\\', '/', $configured)) : '';
+    $path = trim(str_replace('\\', '/', $raw));
     if ($path === '' || $path === '/') {
         return '';
     }
@@ -425,10 +424,98 @@ function editor_base_path(): string
     }
     $path = (string)preg_replace('#/+#', '/', $path);
     $path = rtrim($path, '/');
-    if ($path === '' || preg_match('/[\x00-\x20\x7f?#]/', $path) === 1) {
+    if (
+        $path === ''
+        || strlen($path) > 256
+        || preg_match('/[\x00-\x20\x7f;,?#]/', $path) === 1
+        || preg_match('#(^|/)\.\.(/|$)#', $path) === 1
+    ) {
         return '';
     }
     return $path;
+}
+
+function editor_base_path(): string
+{
+    $configured = getenv('EDITOR_BASE_PATH');
+    return is_string($configured) ? editor_normalize_base_path($configured) : '';
+}
+
+/**
+ * Parses an HTTP(S) URL (Origin or Referer) only when its host and explicit
+ * port match HTTP_HOST under the same authority rules as editor_origin_matches_host().
+ *
+ * @return array{scheme:string, path:string}|null
+ */
+function editor_parse_same_host_url(string $url): ?array
+{
+    $value = trim($url);
+    if ($value === '' || strtolower($value) === 'null') {
+        return null;
+    }
+    $parts = parse_url($value);
+    if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])) {
+        return null;
+    }
+    $scheme = strtolower((string)($parts['scheme'] ?? ''));
+    $host = strtolower((string)($parts['host'] ?? ''));
+    if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+        return null;
+    }
+    $port = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
+    $requestHost = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    if ($requestHost === '') {
+        return null;
+    }
+    $requestParts = parse_url('//' . $requestHost);
+    if (!is_array($requestParts)) {
+        return null;
+    }
+    $requestName = strtolower((string)($requestParts['host'] ?? ''));
+    $requestPort = isset($requestParts['port']) ? (int)$requestParts['port'] : $port;
+    if ($host !== $requestName || $port !== $requestPort) {
+        return null;
+    }
+    $path = (string)($parts['path'] ?? '/');
+    return ['scheme' => $scheme, 'path' => $path !== '' ? $path : '/'];
+}
+
+function editor_client_request_scheme(): ?string
+{
+    $origin = editor_parse_same_host_url((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    if ($origin !== null) {
+        return $origin['scheme'];
+    }
+    $referer = editor_parse_same_host_url((string)($_SERVER['HTTP_REFERER'] ?? ''));
+    if ($referer !== null) {
+        return $referer['scheme'];
+    }
+    return null;
+}
+
+/**
+ * Normalizes a browser page path (from same-host Referer or X-Editor-Base-Path)
+ * to the Studio root directory suitable for a RFC 6265 cookie Path attribute.
+ */
+function editor_studio_dir_from_path(string $rawPath): ?string
+{
+    $path = trim(str_replace('\\', '/', $rawPath));
+    if ($path === '' || strlen($path) > 256 || !str_starts_with($path, '/')) {
+        return null;
+    }
+    if (preg_match('/[\x00-\x20\x7f;,?#]/', $path) === 1 || preg_match('#(^|/)\.\.(/|$)#', $path) === 1) {
+        return null;
+    }
+    $path = (string)preg_replace('#/+#', '/', $path);
+    if (preg_match('#^(.*?)/(?:api/[^/]*\.php|vendor/ddnet-map(?:/.*)?|ai(?:/(?:index\.php)?)?|tools/[^/]*\.html)$#i', $path, $m) === 1) {
+        $prefix = rtrim($m[1], '/');
+        return $prefix === '' ? '/' : $prefix . '/';
+    }
+    if (str_ends_with($path, '/')) {
+        return $path;
+    }
+    $dir = rtrim(str_replace('\\', '/', dirname($path)), '/');
+    return ($dir === '' || $dir === '.') ? '/' : $dir . '/';
 }
 
 /** HTTPS can terminate at Zoraxy while Apache still sees plain HTTP. */
@@ -437,8 +524,16 @@ function editor_request_is_https(): bool
     if (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off') {
         return true;
     }
+    // Prefer the browser-reported same-host Origin/Referer scheme so a static
+    // X-Forwarded-Proto: https on plain HTTP never causes the browser to drop
+    // PHPSESSID, and outer TLS behind plain-HTTP Zoraxy still marks cookies Secure.
+    $clientScheme = editor_client_request_scheme();
+    if ($clientScheme !== null) {
+        return $clientScheme === 'https';
+    }
     $forwarded = strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
-    return str_starts_with($forwarded, 'https');
+    $first = trim(explode(',', $forwarded, 2)[0]);
+    return $first === 'https';
 }
 
 /** Public Studio origin including the optional external path prefix. */
@@ -451,20 +546,66 @@ function editor_public_base_url(): string
     return (editor_request_is_https() ? 'https' : 'http') . '://' . $host . editor_base_path();
 }
 
-/** Путь cookie: каталог студии, а не весь домен. */
+/**
+ * Путь cookie: каталог студии, а не весь домен.
+ *
+ * When a reverse proxy exposes Studio at a different public prefix than the
+ * configured EDITOR_BASE_PATH (e.g. a dedicated subdomain at `/` or a custom
+ * virtual directory `/editor/`), prefer the browser's actual same-host path so
+ * the browser does not drop PHPSESSID immediately after sign-in.
+ */
 function editor_cookie_path(): string
 {
     $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? '/'));
     $basePath = editor_base_path();
-    if ($basePath !== '') {
-        return $basePath . '/';
+    $configured = $basePath !== '' ? $basePath . '/' : '';
+
+    $clientHeaderDir = editor_studio_dir_from_path((string)($_SERVER['HTTP_X_EDITOR_BASE_PATH'] ?? ''));
+    $referer = editor_parse_same_host_url((string)($_SERVER['HTTP_REFERER'] ?? ''));
+    $refererDir = $referer !== null ? editor_studio_dir_from_path($referer['path']) : null;
+
+    if ($refererDir !== null) {
+        // Referrer-Policy: origin truncates Referer to `/`; use the explicit
+        // same-origin shell header when present to keep the cookie scoped.
+        if ($refererDir === '/' && $clientHeaderDir !== null) {
+            return ($configured !== '' && str_starts_with($clientHeaderDir, $configured))
+                ? $configured
+                : $clientHeaderDir;
+        }
+        if ($configured !== '' && str_starts_with($refererDir, $configured)) {
+            return $configured;
+        }
+        return $refererDir;
+    }
+
+    if ($clientHeaderDir !== null) {
+        if ($configured !== '' && str_starts_with($clientHeaderDir, $configured)) {
+            return $configured;
+        }
+        return $clientHeaderDir;
+    }
+
+    $forwardedPrefix = trim(str_replace('\\', '/', (string)($_SERVER['HTTP_X_FORWARDED_PREFIX'] ?? '')));
+    if ($forwardedPrefix !== '') {
+        $forwardedPrefix = trim(explode(',', $forwardedPrefix, 2)[0]);
+        if ($forwardedPrefix === '/') {
+            return '/';
+        }
+        $normalized = editor_normalize_base_path($forwardedPrefix);
+        if ($normalized !== '') {
+            return $normalized . '/';
+        }
+    }
+
+    if ($configured !== '') {
+        return $configured;
     }
     $apiPos = strpos($script, '/api/');
     if ($apiPos !== false) {
         $root = substr($script, 0, $apiPos + 1);
         return $root !== '' ? $root : '/';
     }
-    $dir = rtrim(dirname($script), '/');
+    $dir = rtrim(str_replace('\\', '/', dirname($script)), '/');
     return ($dir === '' || $dir === '.') ? '/' : $dir . '/';
 }
 
@@ -501,13 +642,85 @@ function editor_session_is_loaded(): bool
  */
 function editor_release_session_lock(): void
 {
+    editor_commit_session();
+}
+
+/**
+ * Persists and closes the active PHP session before sending the HTTP response.
+ * Returns false if PHP failed to write the session file (e.g. unwritable path or full disk).
+ */
+function editor_commit_session(): bool
+{
     if (PHP_SAPI === 'cli' || getenv('EDITOR_STUDIO_TEST') === '1') {
+        return true;
+    }
+    if (session_status() !== PHP_SESSION_ACTIVE || !empty($GLOBALS['EDITOR_SESSION_RELEASED'])) {
+        return true;
+    }
+    $GLOBALS['EDITOR_SESSION_RELEASED'] = true;
+    return @session_write_close();
+}
+
+/**
+ * Ensures PHP's file-based session directory exists and is writable by the worker.
+ * Falls back to private data/.sessions when the default system save_path is missing
+ * or unwritable (for example after remapping Apache's UID/GID or under custom php.ini).
+ */
+function editor_ensure_session_save_path(): void
+{
+    $handler = strtolower(trim((string)ini_get('session.save_handler')));
+    if ($handler !== '' && $handler !== 'files') {
         return;
     }
-    if (session_status() === PHP_SESSION_ACTIVE && empty($GLOBALS['EDITOR_SESSION_RELEASED'])) {
-        $GLOBALS['EDITOR_SESSION_RELEASED'] = true;
-        @session_write_close();
+    $raw = trim((string)session_save_path());
+    $dir = $raw;
+    if (str_contains($raw, ';')) {
+        $parts = explode(';', $raw);
+        $dir = trim((string)end($parts));
     }
+    if ($dir === '') {
+        $dir = sys_get_temp_dir();
+    }
+    if ($dir !== '' && is_dir($dir) && is_writable($dir)) {
+        return;
+    }
+    $fallback = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . '.sessions';
+    if (!is_dir($fallback)) {
+        @mkdir($fallback, 0700, true);
+    }
+    if (is_dir($fallback) && is_writable($fallback)) {
+        @session_save_path($fallback);
+    }
+}
+
+/**
+ * Rotates the PHP session ID while removing any earlier Set-Cookie header for
+ * the same session cookie emitted earlier in this response (e.g. by session_start()
+ * when the browser had no valid cookie yet), keeping a single clean Set-Cookie.
+ */
+function editor_regenerate_session_id(bool $deleteOldSession = true): bool
+{
+    if (session_status() !== PHP_SESSION_ACTIVE) {
+        return false;
+    }
+    if (!headers_sent() && function_exists('headers_list') && function_exists('header_remove')) {
+        $prefix = strtolower(session_name()) . '=';
+        $keep = [];
+        foreach (headers_list() as $line) {
+            if (stripos($line, 'Set-Cookie:') !== 0) {
+                continue;
+            }
+            $value = ltrim(substr($line, strlen('Set-Cookie:')));
+            if (!str_starts_with(strtolower($value), $prefix)) {
+                $keep[] = $line;
+            }
+        }
+        header_remove('Set-Cookie');
+        foreach ($keep as $line) {
+            header($line, false);
+        }
+    }
+    return @session_regenerate_id($deleteOldSession);
 }
 
 /** Момент (ISO), когда текущая авторизованная сессия истечёт. */
@@ -553,7 +766,7 @@ function editor_session_enforce_lifetime(?array $cfg = null): void
             clear_guest_session();
             $_SESSION['_es_created'] = $now;
             $GLOBALS['EDITOR_SESSION_EXPIRED'] = true;
-            @session_regenerate_id(true);
+            editor_regenerate_session_id(true);
         }
     }
     $_SESSION['_es_last'] = $now;
@@ -572,6 +785,15 @@ function start_editor_session(?array $cfg = null): void
     @ini_set('session.use_strict_mode', '1');
     @ini_set('session.use_only_cookies', '1');
     @ini_set('session.use_trans_sid', '0');
+
+    // Keep PHP's garbage-collector lifetime at least as long as our configured
+    // idle timeout (PHP defaults to 1440s while Studio defaults to 43200s).
+    $limits = editor_session_limits($cfg);
+    if ((int)ini_get('session.gc_maxlifetime') < $limits['idle']) {
+        @ini_set('session.gc_maxlifetime', (string)$limits['idle']);
+    }
+
+    editor_ensure_session_save_path();
 
     session_set_cookie_params([
         'lifetime' => 0,
@@ -1090,22 +1312,7 @@ function guest_action_guard(string $role, string $action, array $allowedActions)
  */
 function editor_origin_matches_host(): bool
 {
-    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
-    if ($origin === '' || strtolower($origin) === 'null') {
-        return false;
-    }
-    $parts = parse_url($origin);
-    $scheme = strtolower((string)($parts['scheme'] ?? ''));
-    $originHost = strtolower((string)($parts['host'] ?? ''));
-    $originPort = isset($parts['port']) ? (int)$parts['port'] : ($scheme === 'https' ? 443 : 80);
-    $requestHost = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
-    $requestParts = parse_url('//' . $requestHost);
-    $requestName = strtolower((string)($requestParts['host'] ?? ''));
-    $requestPort = isset($requestParts['port']) ? (int)$requestParts['port'] : $originPort;
-    return in_array($scheme, ['http', 'https'], true)
-        && $originHost !== ''
-        && $originHost === $requestName
-        && $originPort === $requestPort;
+    return editor_parse_same_host_url((string)($_SERVER['HTTP_ORIGIN'] ?? '')) !== null;
 }
 
 function require_same_origin_json_post(): void

@@ -133,7 +133,7 @@ test('внешний /studio путь: cookie и discovery URL не теряют
     assert.ok(read(file).includes('editor_public_base_url()'), `${file} должен использовать внешний base URL`);
   }
   const compose = fs.readFileSync(path.join(ROOT, '..', 'docker-compose.yml'), 'utf8');
-  assert.match(compose, /EDITOR_BASE_PATH: '\$\{EDITOR_BASE_PATH:-\/studio\}'/);
+  assert.match(compose, /EDITOR_BASE_PATH: '\$\{EDITOR_BASE_PATH-\/studio\}'/);
 });
 
 test('клиентская интеграция scenarios: db-history, request-workbench, change-requests, lang_ru', () => {

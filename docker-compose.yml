@@ -144,7 +144,8 @@ services:
       EDITOR_STUDIO_UID: '${EDITOR_STUDIO_UID:-}'
       EDITOR_STUDIO_GID: '${EDITOR_STUDIO_GID:-}'
       # The browser path of the studio behind Zoraxy (cookies, links).
-      EDITOR_BASE_PATH: '${EDITOR_BASE_PATH:-/studio}'
+      # Use `-` (not `:-`) so explicit empty EDITOR_BASE_PATH= serves at `/`.
+      EDITOR_BASE_PATH: '${EDITOR_BASE_PATH-/studio}'
       EDITOR_SKINS_API: '${EDITOR_SKINS_API:-/skins-api/render?}'
       # Game database used by the studio (host.docker.internal = this host).
       EDITOR_DB_HOST: '${EDITOR_DB_HOST:-host.docker.internal}'

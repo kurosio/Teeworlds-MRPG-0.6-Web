@@ -432,9 +432,17 @@
     };
 
     // Сеть, таймаут и разбор ответа — в editor-core/http.js.
+    const studioBasePath = () => {
+      const p = String(location.pathname || '/');
+      return p.endsWith('/') ? p : (p.slice(0, p.lastIndexOf('/') + 1) || '/');
+    };
     const authRequest = (action, payload = null) => EditorCore.Http.json(
       `api/auth.php?action=${encodeURIComponent(action)}`,
-      { method: payload ? 'POST' : 'GET', body: payload }
+      {
+        method: payload ? 'POST' : 'GET',
+        body: payload,
+        headers: { 'X-Editor-Base-Path': studioBasePath() },
+      }
     );
 
     // ── Auth UI (admin / guest) ───────────────────────────────────────────
@@ -496,7 +504,7 @@
     });
 
 
-    const setRole = (role, label = '') => {
+    const setRole = (role, label = '', authStatus = undefined) => {
       const nextRole = role || null;
       const nextLabel = label || '';
       if (nextRole !== currentRole || nextLabel !== currentUserLabel) clearSharedCaches();
@@ -512,7 +520,8 @@
           ? `<i class="fa-solid fa-user-secret"></i>Guest${escapeChip(name)}`
           : currentRole === 'admin' ? `<i class="fa-solid fa-user-shield"></i>Admin${escapeChip(name)}` : '';
       }
-      Guest?.refreshStatus?.();
+      if (authStatus !== undefined && Guest?.setStatus) Guest.setStatus(authStatus);
+      else Guest?.refreshStatus?.();
       bindGuestBadgeUpdates();
       refreshBadges();
     };
@@ -582,14 +591,18 @@
       applyAuthInfo(status);
       if (status.ok && status.authorized) {
         isAuthorized = true;
-        setRole(status.role || 'admin', status.role === 'guest' ? (status.guest?.name || status.guest?.login || '') : (status.user || ''));
+        setRole(
+          status.role || 'admin',
+          status.role === 'guest' ? (status.guest?.name || status.guest?.login || '') : (status.user || ''),
+          status.data || { authorized: true, role: status.role || 'admin' }
+        );
         setAuthOverlay(false);
         return true;
       }
       isAuthorized = false;
-      setRole(null);
+      setRole(null, '', status.data || { authorized: false, role: null });
       clearFrames();
-      setAuthStatus(status.code === 'session_expired'
+      setAuthStatus((status.session_expired || status.code === 'session_expired')
         ? 'The session has expired. Sign in again to continue.'
         : activeAuthTab === 'guest'
         ? (authInfo.guest?.enabled ? 'Enter the guest account login and password.' : 'No guest accounts exist — contact the administrator.')
@@ -1573,8 +1586,11 @@
         return;
       }
       if (data?.type !== 'editor-shell:auth-required') return;
+      if (!isAuthorized) return;
+      const expiredRole = currentRole;
       isAuthorized = false;
-      setAuthStatus(currentRole === 'guest'
+      setRole(null, '', { authorized: false, role: null });
+      setAuthStatus(expiredRole === 'guest'
         ? 'The session has expired. Sign in to the guest account again.'
         : 'The session has expired. Sign in as administrator again.', 'err');
       setAuthOverlay(true);
@@ -1600,7 +1616,7 @@
         return;
       }
       isAuthorized = true;
-      setRole('admin', login.user || user);
+      setRole('admin', login.user || user, login.data || { authorized: true, role: 'admin', user: login.user || user });
       setAuthStatus('Signed in.', 'ok');
       setAuthOverlay(false);
       const fallbackKey = normalizeEditorKey(location.hash) || storageGet(activeEditorStorageKey()) || getEditors()[0]?.key || '';
@@ -1637,7 +1653,7 @@
       if (authGuestPass) authGuestPass.value = '';
       isAuthorized = true;
       applyAuthInfo(result);
-      setRole('guest', result.guest?.name || result.guest?.login || loginName);
+      setRole('guest', result.guest?.name || result.guest?.login || loginName, result.data || { authorized: true, role: 'guest', guest: result.guest || null });
       const granted = Array.isArray(result.guest?.pages) ? result.guest.pages.length : 0;
       setAuthStatus(granted
         ? `Guest account activated. Tabs available: ${granted}.`
@@ -1665,7 +1681,7 @@
       await authRequest('logout', {});
       isAuthorized = false;
       activeKey = '';
-      setRole(null);
+      setRole(null, '', { authorized: false, role: null });
       clearFrames();
       mobileOverlay?.classList.add('hidden');
       await ensureAuthorized();
