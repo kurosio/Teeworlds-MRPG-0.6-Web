@@ -96,7 +96,8 @@ ssh -L 8000:127.0.0.1:8000 user@server
 
 The management port is never bound to `0.0.0.0`. The Docker socket is not
 mounted: route management does not need it, and mounting it would give Zoraxy
-root-equivalent control of the host.
+root-equivalent control of the host. Compose keeps the image's healthcheck on
+this listener; `tools.sh doctor` separately verifies the public gateway routes.
 
 ### The login of the management UI
 

@@ -75,17 +75,10 @@ services:
         condition: service_healthy
     networks:
       - tools-net
-    healthcheck:
-      # The public listeners of the managed rule: the landing page on /,
-      # plain HTTP on 80 and the primary TLS listener on 443. HTTPS is
-      # probed with an unverified context (the gateway ships a self-signed
-      # certificate until one is added in the management UI); plain HTTP
-      # on 443 is accepted as well in case TLS mode was turned off there.
-      test: ['CMD', 'python3', '-c', "import ssl, sys, urllib.request\nctx = ssl._create_unverified_context()\ndef ok(url, **kw):\n    try:\n        return urllib.request.urlopen(url, timeout=5, **kw).status == 200\n    except Exception:\n        return False\nsys.exit(0 if ok('http://127.0.0.1/') and (ok('https://127.0.0.1:443/', context=ctx) or ok('http://127.0.0.1:443/')) else 1)"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 40s
+    # Keep the image's own healthcheck: it verifies that Zoraxy's management
+    # listener is ready. Public HTTP/HTTPS routes are checked separately by
+    # `tools.sh doctor`; requiring / to return 200 on both 80 and 443 here
+    # would make Compose wait on redirects, TLS setup or user-edited routes.
     logging: *logging
 
   # ── skins_api: renders the skins used as avatars ───────────────────────────

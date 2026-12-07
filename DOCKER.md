@@ -315,6 +315,11 @@ ssh -L 8000:127.0.0.1:8000 user@server
 # Open http://127.0.0.1:8000 and create the administrator on the first visit.
 ```
 
+Compose uses the Zoraxy image's own healthcheck for this management listener.
+Public HTTP/HTTPS routes are checked separately by `sudo ./tools.sh doctor`, so a
+TLS redirect, certificate setup or user-edited proxy rule does not keep
+`docker compose up --wait` waiting on the container.
+
 **The first visit creates the administrator.** Zoraxy ships no default account: the page
 shows *Account Setup* (username, password, confirmation, **Confirm**) until one exists, and
 *Login* afterwards. Nothing in the stack generates a Zoraxy password, and there is none to find
