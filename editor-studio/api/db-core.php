@@ -1070,9 +1070,10 @@ function guest_action_guard(string $role, string $action, array $allowedActions)
 }
 
 /**
- * CSRF protection for state-changing requests: body must be JSON (cannot be
- * sent cross-site without a CORS preflight) and Origin, when present, must
- * match the host.
+ * Cross-site request protection for state-changing requests: body must be JSON
+ * and the browser-supplied Origin must match this host. This is the sole browser
+ * write guard; do not couple it to a session CSRF token, which can become stale
+ * across tabs, frames, session stores, or reverse-proxy deployments.
  */
 /**
  * Origin of the request points at this host?
@@ -1125,8 +1126,9 @@ function require_same_origin_json_post(): void
     if (!editor_origin_matches_host()) {
         respond(['ok' => false, 'code' => 'cross_origin_forbidden', 'error' => 'Запрос с постороннего сайта отклонён'], 403);
     }
-    // Второй рубеж: синхронизаторный CSRF-токен сессии (см. editor_csrf_token).
-    editor_csrf_verify();
+    // Origin is mandatory (not merely checked when present). JSON also forces
+    // a cross-origin browser request through CORS preflight, which this API does
+    // not grant. Session CSRF tokens are intentionally not consulted here.
 }
 
 /**

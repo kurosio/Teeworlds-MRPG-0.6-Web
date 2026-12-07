@@ -30,7 +30,8 @@ function map_edit_guard(): void
     if (!editor_origin_matches_host()) {
         map_edit_fail('origin', 'Запрос с постороннего сайта или без заголовка Origin отклонён.', 403);
     }
-    editor_csrf_verify();
+    // Origin is mandatory and checked above; map writes use the same strict
+    // same-origin boundary as the JSON API without session-token coupling.
 }
 
 function map_edit_maps_dir(): ?string

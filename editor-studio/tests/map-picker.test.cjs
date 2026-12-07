@@ -661,7 +661,8 @@ test('switch layer template edits ore tiles with a switch number', () => {
 test('map save endpoint keeps admin, optimistic and allowlist checks for both layers', () => {
   const endpoint = fs.readFileSync(path.join(__dirname, '../api/map-edit.php'), 'utf8');
   assert.match(endpoint, /bootstrap_editor_api_roles\(\[EDITOR_ROLE_ADMIN\]\)/);
-  assert.match(endpoint, /editor_csrf_verify\(\)/);
+  assert.match(endpoint, /editor_origin_matches_host\(\)/);
+  assert.doesNotMatch(endpoint, /editor_csrf_verify\(\)/);
   assert.match(endpoint, /HTTP_X_MAP_ORIGINAL_SHA256/);
   assert.match(endpoint, /HTTP_X_MAP_ALLOWED_TILES/);
   // Оба слоя проверяются по списку разрешённых ID; удаление и перенос
