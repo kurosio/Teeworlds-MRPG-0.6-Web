@@ -559,6 +559,50 @@ parse=$(bash -c '
 ')
 check "setup-server.sh parses user, host and port" test "$parse" = "ops"$'\t'"example.test"$'\t'"2222"
 
+# setup-server.sh quotes the remote folder; the helper lives in the module the
+# script actually sources (it used to be missing, so mkdir got no operand).
+shq_out=$(bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"
+    printf "%s|%s" "$(shq "/srv/my game")" "$(shq "/it'"'"'s")"
+')
+check "setup-server.sh can quote a remote path" test "$shq_out" = "'/srv/my game'|'/it'\''s'"
+
+# The SSH key of the installation: the config decides, the environment wins, and
+# ~/.ssh/file-sync is the default the installer creates.
+key_conf=$(bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"
+    FILE_SYNC_KEY=/root/.ssh/file-sync; ssh_key_file
+')
+check "the configured SSH key is used" test "$key_conf" = "/root/.ssh/file-sync"
+key_env=$(bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"
+    FILE_SYNC_KEY=/etc/keys/other; ssh_key_file
+    printf " %s" "$(ssh_identity_args | tr "\n" " ")"
+')
+check "FILE_SYNC_KEY wins and becomes -i" test "$key_env" = "/etc/keys/other -i /etc/keys/other "
+key_none=$(HOME="$WORK/nohome" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"
+    ssh_key_file || printf "none"
+    printf "%s" "$(ssh_identity_args | wc -l)"
+')
+check "no key means no -i option" test "$key_none" = "none0"
+mkdir -p "$WORK/keyhome/.ssh"; : >"$WORK/keyhome/.ssh/file-sync"
+key_default=$(HOME="$WORK/keyhome" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"; ssh_key_file
+')
+check "the installer key is picked up automatically" test "$key_default" = "$WORK/keyhome/.ssh/file-sync"
+
+# A KEY_FILE line in sync.conf is honoured, so service and scripts agree.
+key_config_file="$WORK/key.conf"
+new_config "$key_config_file" "$ROOT" "KEY_FILE = /root/.ssh/file-sync" \
+    "TARGET = x ssh://root@example.test"
+key_from_conf=$(SYNC_CONFIG="$key_config_file" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    FILE_SYNC_KEY=$(conf_value "$SYNC_CONFIG" KEY_FILE)
+    printf "%s %s" "$FILE_SYNC_KEY" "$(ssh_key_file)"
+')
+check "KEY_FILE in sync.conf is used" test "$key_from_conf" = "/root/.ssh/file-sync /root/.ssh/file-sync"
+
 # check-server.sh reports a target without touching it (no SSH here: it fails
 # cleanly instead of hanging).
 CONFIG="$WORK/check.conf"

@@ -13,11 +13,18 @@ export LC_ALL=C
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SSH_DIR=${SSH_DIR:-$HOME/.ssh}
-KEY_FILE=${KEY_FILE:-$SSH_DIR/file-sync}
 
 # shellcheck source=lib/common.sh
 source "$SELF_DIR/lib/common.sh"
 SYNC_CONFIG=$(resolve_sync_config)
+
+# The key of this installation: KEY_FILE from the environment, else the one the
+# configuration names, else ~/.ssh/file-sync — the same order as 'file-sync'.
+if [[ -z ${KEY_FILE:-} ]]; then
+    KEY_FILE=$(conf_value "$SYNC_CONFIG" KEY_FILE 2>/dev/null || true)
+fi
+KEY_FILE=${KEY_FILE:-$SSH_DIR/file-sync}
+FILE_SYNC_KEY=$KEY_FILE
 # An explicit SYNC_CONFIG may point at another data dir; keep the tool honest.
 [[ -f $SYNC_CONFIG ]] || {
     if existing=$(find_existing_config); then
@@ -93,6 +100,16 @@ ensure_key() {
     log "Creating an SSH key without a passphrase (the service has no terminal): $KEY_FILE"
     ssh-keygen -t ed25519 -N "" -C "file-sync@$(hostname)" -f "$KEY_FILE" >/dev/null
     chmod 600 -- "$KEY_FILE"
+}
+
+# Record the key in the configuration once, so the service uses the same one.
+remember_key() {
+    local existing
+    existing=$(conf_value "$SYNC_CONFIG" KEY_FILE 2>/dev/null || true)
+    [[ -n $existing ]] && return 0
+    [[ -w $SYNC_CONFIG ]] || return 0
+    printf '\n# SSH key for every server (written by setup-server.sh).\nKEY_FILE = %s\n' "$KEY_FILE" >>"$SYNC_CONFIG" &&
+        log "SSH key recorded in the configuration: $KEY_FILE"
 }
 
 # Runs on the server: prints the tools that are missing.
@@ -191,6 +208,7 @@ main() {
     esac
 
     ensure_key
+    remember_key
     local rc=0 name
     local -a seen=()
     for name in "${names[@]}"; do

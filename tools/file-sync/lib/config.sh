@@ -141,6 +141,7 @@ load_config() {
             PRUNE_DIRS)   PRUNE_DIRS=$value ;;
             CHECKSUM)     CHECKSUM=$value ;;
             INTERVAL)     INTERVAL=$value ;;
+            KEY_FILE)     FILE_SYNC_KEY=$value ;;
             LOG_FILE)     LOG_FILE=$value ;;
             MAX_LOG_SIZE) MAX_LOG_SIZE=$value ;;
             VERBOSE)      VERBOSE=$value ;;

@@ -37,19 +37,23 @@ if (( ! local_command )) && [[ "$SCRIPT_DIR" != "$TOOLS_CODE_DIR" ]]; then
         "$TOOLS_CODE_DIR/tools.sh" "$@"
 fi
 
-if [[ "$SCRIPT_DIR" == "$TOOLS_CODE_DIR" ]]; then
-    TOOLS_DATA_DIR="${TOOLS_DATA_DIR:-$(git -C "$SCRIPT_DIR" config --local --get tools.dataDir 2>/dev/null || true)}"
-    if [[ -z "$TOOLS_DATA_DIR" ]]; then
-        TOOLS_DATA_DIR="/var/lib/teeworlds-mrpg-0.6-web"
-        run_sudo git -C "$SCRIPT_DIR" config --local tools.dataDir "$TOOLS_DATA_DIR" || die "Could not save the persistent data path."
+# Data follows the installation, not the place the script was started from: the
+# launcher in the data folder, the checkout in /opt and the systemd unit all end
+# up with the same code dir and the same data dir. So editing <data dir>/... and
+# running the launcher there behaves exactly like running the checkout.
+stored_data_dir="$(git -C "$TOOLS_CODE_DIR" config --local --get tools.dataDir 2>/dev/null || true)"
+if [[ -z ${TOOLS_DATA_DIR:-} ]]; then
+    if [[ "$SCRIPT_DIR" != "$TOOLS_CODE_DIR" && -f "$SCRIPT_DIR/.env" ]]; then
+        TOOLS_DATA_DIR="$SCRIPT_DIR"          # an install that keeps its data here
+    else
+        TOOLS_DATA_DIR="${stored_data_dir:-/var/lib/teeworlds-mrpg-0.6-web}"
     fi
-    [[ "$TOOLS_DATA_DIR" == /* ]] || die "TOOLS_DATA_DIR must be absolute: $TOOLS_DATA_DIR"
-    export TOOLS_CODE_DIR WEB_TOOLS_DIR="$TOOLS_CODE_DIR" TOOLS_DATA_DIR
-else
-    TOOLS_CODE_DIR="$SCRIPT_DIR"
-    WEB_TOOLS_DIR="$SCRIPT_DIR"
-    TOOLS_DATA_DIR="${TOOLS_DATA_DIR:-$SCRIPT_DIR}"
-    export TOOLS_CODE_DIR WEB_TOOLS_DIR TOOLS_DATA_DIR
+fi
+[[ "$TOOLS_DATA_DIR" == /* ]] || die "TOOLS_DATA_DIR must be absolute: $TOOLS_DATA_DIR"
+export TOOLS_CODE_DIR WEB_TOOLS_DIR="$TOOLS_CODE_DIR" TOOLS_DATA_DIR
+if [[ -d "$TOOLS_CODE_DIR/.git" && -z "$stored_data_dir" ]]; then
+    run_sudo git -C "$TOOLS_CODE_DIR" config --local tools.dataDir "$TOOLS_DATA_DIR" ||
+        die "Could not save the persistent data path."
 fi
 
 # shellcheck source=scripts/config.sh

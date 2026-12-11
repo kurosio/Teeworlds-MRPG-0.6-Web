@@ -32,6 +32,9 @@ CREATE_FOLDERS=0
 source "$SELF_DIR/lib/common.sh"
 SYNC_CONFIG=$(resolve_sync_config)
 
+# The key this installation uses; setup-server.sh installs its public half.
+KEY_FILE=${KEY_FILE:-$HOME/.ssh/file-sync}
+
 usage() {
     cat <<EOF
 file-sync installer
@@ -129,6 +132,25 @@ create_config() {
     rm -f -- "$tmp"
 }
 
+# Pin the SSH key in the configuration, once, so the service and
+# setup-server.sh never disagree; a KEY_FILE line the user wrote is kept.
+pin_key_in_config() {
+    local existing
+    existing=$(conf_value "$SYNC_CONFIG" KEY_FILE 2>/dev/null || true)
+    if [[ -n $existing ]]; then
+        log "SSH key in the configuration: $existing"
+        KEY_FILE=$existing
+        return 0
+    fi
+    if (( DRY_RUN )); then
+        printf '  + KEY_FILE = %s → %s\n' "$KEY_FILE" "$SYNC_CONFIG"
+        return 0
+    fi
+    printf '\n# SSH key for every server (written by install.sh).\nKEY_FILE = %s\n' "$KEY_FILE" >>"$SYNC_CONFIG" ||
+        warn "Could not record KEY_FILE in $SYNC_CONFIG"
+    log "SSH key recorded in the configuration: $KEY_FILE"
+}
+
 # Older installs kept sync.conf inside the checkout, which is exactly what this
 # change removes. Move it once, keep its settings, substitute a remaining @DATA@
 # placeholder and leave a clear message.
@@ -166,6 +188,7 @@ User=$SERVICE_USER
 WorkingDirectory=$SELF_DIR
 Environment=SYNC_CONFIG=$SYNC_CONFIG
 Environment=TOOLS_DATA_DIR=$(data_dir)
+Environment=FILE_SYNC_KEY=$KEY_FILE
 ExecStart=$SELF_DIR/file-sync sync
 Restart=always
 RestartSec=10
@@ -199,6 +222,7 @@ main() {
     ensure_data_dir
     migrate_old_config
     create_config
+    pin_key_in_config
 
     local root
     root=$(conf_value "$SYNC_CONFIG" ROOT)

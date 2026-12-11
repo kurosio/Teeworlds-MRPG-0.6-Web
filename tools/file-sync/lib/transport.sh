@@ -13,9 +13,6 @@ MANIFEST_SH='cd "$1" 2>/dev/null || exit 0; find . -type f -printf "%P\t%s\t%T@\
 # shellcheck disable=SC2016 # "$1" is expanded by that shell, not here
 CHECK_SH='c=$1; command -v "$c" >/dev/null 2>&1'
 
-# Quote a value for the remote POSIX shell.
-shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
-
 # Run a snippet locally under sh (never bash: the remote side is sh too).
 script_shell() { sh -c "$@"; }
 
@@ -30,6 +27,7 @@ ssh_run() {
     local idx=$1
     shift
     local -a args=("${SSH_OPTIONS[@]}")
+    mapfile -t -O "${#args[@]}" args < <(ssh_identity_args)
     [[ -n ${T_PORT[idx]} ]] && args+=(-p "${T_PORT[idx]}")
     ssh "${args[@]}" -- "$(target_dest "$idx")" "$@"
 }
@@ -41,6 +39,7 @@ ssh_probe() {
     local idx=$1
     shift
     local -a args=("${SSH_OPTIONS[@]}" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no)
+    mapfile -t -O "${#args[@]}" args < <(ssh_identity_args)
     [[ -n ${T_PORT[idx]} ]] && args+=(-p "${T_PORT[idx]}")
     ssh "${args[@]}" -- "$(target_dest "$idx")" "$@" </dev/null
 }
