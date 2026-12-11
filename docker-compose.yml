@@ -211,6 +211,23 @@ services:
       start_period: 20s
     logging: *logging
 
+  # ── phpMyAdmin (opt-in via COMPOSE_PROFILES=phpmyadmin) ─────────────────────
+  phpmyadmin:
+    image: phpmyadmin:5-apache
+    profiles: ['phpmyadmin']
+    restart: unless-stopped
+    expose:
+      - '80'
+    environment:
+      PMA_HOST: '${PMA_HOST:-host.docker.internal}'
+      PMA_PORT: '${PMA_PORT:-3306}'
+      UPLOAD_LIMIT: '${PMA_UPLOAD_LIMIT:-64M}'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    networks:
+      - tools-net
+    logging: *logging
+
   # ── Discord bridge: outbound Discord and game-server connections only ──────
   # Without a bot token the container stays idle (no restart loop). The bridge
   # has no web page: its state is only in its log (./tools.sh logs discord-bridge,
