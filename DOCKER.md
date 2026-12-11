@@ -422,12 +422,15 @@ container itself**, so the database host is set explicitly: `EDITOR_DB_HOST=host
   MariaDB on the same machine:
 
   ```ini
-  # /etc/mysql/mariadb.conf.d/50-server.cnf
+  # /etc/mysql/mariadb.conf.d/60-mrpg.cnf
   bind-address = 0.0.0.0
   ```
 
   ```sql
-  GRANT ALL PRIVILEGES ON mrpg_shared.* TO 'mrpg_user'@'172.%' IDENTIFIED BY 'password';
+  CREATE USER IF NOT EXISTS 'mrpg_user'@'172.%' IDENTIFIED BY 'password';
+  GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES,
+        CREATE TEMPORARY TABLES, LOCK TABLES, TRIGGER, SHOW VIEW
+    ON mrpg_shared.* TO 'mrpg_user'@'172.%';
   FLUSH PRIVILEGES;
   ```
 
@@ -436,7 +439,13 @@ container itself**, so the database host is set explicitly: `EDITOR_DB_HOST=host
   ```
 
   Then restart MariaDB and the utilities service. To check the connection use
-  **Settings → Test connection** in the studio.
+  **Settings → Test connection** in the studio or `sudo ./tools.sh doctor`, which runs a
+  `mysqli_connect` with the `EDITOR_DB_*` values from inside the studio container.
+
+The complete database procedure — installing MariaDB 11.4 LTS from the official repository,
+creating `mrpg_shared`/`mrpg_local`, the accounts for the game server and for the studio,
+`60-mrpg.cnf` server settings that must not be changed, the firewall and the connection
+checks — is section 3 of [README.md](README.md#3-mariadb-for-the-game-database).
 
 ## Discord bridge
 

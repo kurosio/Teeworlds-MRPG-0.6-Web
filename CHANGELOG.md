@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented the complete MariaDB setup for the game database in README: installation of 11.4 LTS from the official repository, `mrpg_shared`/`mrpg_local` schemas, separate game-server and studio accounts (`@'172.%'` for the container), the `60-mrpg.cnf` settings that must not be changed, firewall rules, pre-flight connection checks and a symptom table. DOCKER.md now points to that section.
 - Consolidated stack readiness, systemd activation, diagnostics, and dependency checks into shared helpers; service names now have a single source of truth.
 - Added rollback snapshots for image/container changes. Failed updates restore the previous Git revision only when the worktree is still clean; concurrent edits are preserved. Failed first installs remove only the new unit/logrotate files from that attempt.
 - Aligned Windows Compose validation with Linux (Compose 2.20+) and added the same Git/image rollback path, with early config checks and clearer failures.
