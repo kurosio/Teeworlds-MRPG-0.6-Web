@@ -2,12 +2,19 @@
 
 ## Unreleased
 
-- `install` and `update` copy the host scripts into the data dir: `TOOLS_DATA_DIR/tools.sh`,
-  `scripts/` (development tests excluded) and `tools/file-sync/` (configuration and retry
-  state preserved). The data folder therefore carries a runnable set of scripts next to
-  `.env`; the copies mirror the checkout, are replaced on every install/update and are
-  never read back. A copy failure only warns, and a data dir that is the checkout itself
-  is refused.
+- Fixed a broken `update` on an installation whose data folder was the checkout
+  itself: `TOOLS_DATA_ROOT` now keeps data out of the code (it moves to
+  `<data dir>/data` only in that case), the copy of the host scripts into the data
+  dir was removed — it duplicated code and could overwrite the worktree — and
+  `tools.sh` resolves the same code/data pair whether it is started from the data
+  folder, from `/opt` or by systemd.
+- Fixed `setup-server.sh`: `shq` was missing from the module the script sources, so
+  the remote folder was never created (`mkdir: missing operand`); the quoting helper
+  now lives in `lib/common.sh`, shared with `check-server.sh`.
+- `file-sync` uses one SSH key for everything: `KEY_FILE` in `sync.conf` (written by
+  `install.sh`/`setup-server.sh`), `FILE_SYNC_KEY` in the environment as an override,
+  and the installed unit exports it — so a server prepared by `setup-server.sh`
+  passes `doctor` instead of reporting "no SSH login".
 - Fixed `file-sync` not finding a configuration that lives in a legacy data root:
   a copy running from `<data dir>/tools/file-sync` now reads that data dir (its own
   `sync.conf` is the marker), so `/root/web-tools/tools/file-sync/sync.conf` is used

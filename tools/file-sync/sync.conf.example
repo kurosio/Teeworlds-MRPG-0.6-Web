@@ -70,6 +70,11 @@ INTERVAL = 60
 # 1 = log every file comparison, not only the changes
 #VERBOSE = 0
 
+# SSH key for every server. install.sh and setup-server.sh create it once and
+# every call uses it, so a server prepared by setup-server.sh always passes
+# './file-sync doctor'. The service runs as root, so the default is root's key.
+#KEY_FILE = /root/.ssh/file-sync
+
 # ── reliability ─────────────────────────────────────────────────────────────
 # Attempts per folder inside one pass, and the pause between them. A folder
 # that still fails is retried later (30s, 1m, 2m … at most 10m) without

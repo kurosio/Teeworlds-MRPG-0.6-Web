@@ -5,25 +5,33 @@
 WEB_TOOLS_DIR="${WEB_TOOLS_DIR:-$SCRIPT_DIR}"
 TOOLS_CODE_DIR="${TOOLS_CODE_DIR:-$WEB_TOOLS_DIR}"
 TOOLS_DATA_DIR="${TOOLS_DATA_DIR:-$WEB_TOOLS_DIR}"
+# The checkout only ever holds code. When both were the same folder (running
+# tools.sh from the data folder, which older installs did), data moves to
+# <data dir>/data — one rule, and 'update' always finds a clean worktree.
+if [[ ${TOOLS_DATA_DIR%/} == "${TOOLS_CODE_DIR%/}" ]]; then
+    TOOLS_DATA_ROOT="${TOOLS_DATA_ROOT:-$TOOLS_DATA_DIR/data}"
+else
+    TOOLS_DATA_ROOT="${TOOLS_DATA_ROOT:-$TOOLS_DATA_DIR}"
+fi
+
+# Every path below that holds data uses TOOLS_DATA_ROOT, never the checkout.
 
 TOOLS_COMPOSE_FILE="${TOOLS_COMPOSE_FILE:-$TOOLS_CODE_DIR/docker-compose.yml}"
-TOOLS_ENV_FILE="${TOOLS_ENV_FILE:-$TOOLS_DATA_DIR/.env}"
+TOOLS_ENV_FILE="${TOOLS_ENV_FILE:-$TOOLS_DATA_ROOT/.env}"
 TOOLS_ENV_EXAMPLE="${TOOLS_ENV_EXAMPLE:-$TOOLS_CODE_DIR/.env.example}"
-BRIDGE_CFG="${BRIDGE_CFG:-$TOOLS_DATA_DIR/tools/discord/bridge.cfg}"
+BRIDGE_CFG="${BRIDGE_CFG:-$TOOLS_DATA_ROOT/tools/discord/bridge.cfg}"
 BRIDGE_CFG_EXAMPLE="${BRIDGE_CFG_EXAMPLE:-$TOOLS_CODE_DIR/tools/discord/bridge.cfg.example}"
 # Utilities with data. Every utility keeps its data at $TOOLS_DATA_DIR/tools/<name>,
 # exactly like the Discord bridge: configuration, state and nothing executable.
 # 'prepare' and 'update' guarantee the data folder of each one exists, which is
 # all a utility that ships as plain files in the checkout needs on the host.
-FILE_SYNC_DATA_DIR="${FILE_SYNC_DATA_DIR:-$TOOLS_DATA_DIR/tools/file-sync}"
+FILE_SYNC_DATA_DIR="${FILE_SYNC_DATA_DIR:-$TOOLS_DATA_ROOT/tools/file-sync}"
 FILE_SYNC_CONFIG="${FILE_SYNC_CONFIG:-$FILE_SYNC_DATA_DIR/sync.conf}"
 FILE_SYNC_CONFIG_EXAMPLE="${FILE_SYNC_CONFIG_EXAMPLE:-$TOOLS_CODE_DIR/tools/file-sync/sync.conf.example}"
 # shellcheck disable=SC2034 # read by scripts/docker.sh and scripts/checks.sh
-TOOLS_UTILITIES=(discord file-sync)
-# The data dir also carries a copy of the host scripts, so the folder that holds
-# .env holds a runnable set of scripts. 'install' and 'update' refresh the copies
-# from the code checkout, which stays the only code (the copies are never edited).
-ZORAXY_CONFIG_DIR="${ZORAXY_CONFIG_DIR:-$TOOLS_DATA_DIR/zoraxy/config}"
+TOOLS_UTILITIES=("discord" "file-sync")
+# Every path below that holds data uses TOOLS_DATA_ROOT, never the checkout.
+ZORAXY_CONFIG_DIR="${ZORAXY_CONFIG_DIR:-$TOOLS_DATA_ROOT/zoraxy/config}"
 ZORAXY_ROUTE_FILE="${ZORAXY_ROUTE_FILE:-$ZORAXY_CONFIG_DIR/conf/proxy/web-tools.local.config}"
 ZORAXY_PROVISIONER="${ZORAXY_PROVISIONER:-$TOOLS_CODE_DIR/zoraxy/provision.py}"
 ZORAXY_WWW_DIR="${ZORAXY_WWW_DIR:-$TOOLS_CODE_DIR/zoraxy/www}"
@@ -38,7 +46,7 @@ SERVICE_GROUP="${SERVICE_GROUP:-root}"
 TOOLS_SERVICES=(zoraxy skins-api editor-studio web-translate-editor discord-bridge)
 
 # Systemd opens its log before ExecStart, so it lives with persistent data.
-TOOLS_STATE_DIR="${TOOLS_STATE_DIR:-${LOG_DIR:-$TOOLS_DATA_DIR/var}}"
+TOOLS_STATE_DIR="${TOOLS_STATE_DIR:-${LOG_DIR:-$TOOLS_DATA_ROOT/var}}"
 TOOLS_LOG_FILE="${TOOLS_LOG_FILE:-$TOOLS_STATE_DIR/tools.log}"
 LOGROTATE_FILE="${LOGROTATE_FILE:-/etc/logrotate.d/mmoteeworlds-tools}"
 
@@ -62,6 +70,7 @@ SCRIPT_DIR=$SCRIPT_DIR
 WEB_TOOLS_DIR=$WEB_TOOLS_DIR
 TOOLS_CODE_DIR=$TOOLS_CODE_DIR
 TOOLS_DATA_DIR=$TOOLS_DATA_DIR
+TOOLS_DATA_ROOT=$TOOLS_DATA_ROOT
 TOOLS_COMPOSE_FILE=$TOOLS_COMPOSE_FILE
 TOOLS_ENV_FILE=$TOOLS_ENV_FILE
 BRIDGE_CFG=$BRIDGE_CFG

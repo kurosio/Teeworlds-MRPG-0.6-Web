@@ -295,9 +295,6 @@ update_tools() {
         rollback_tools_update "$previous_revision" "The utility data folders could not be prepared; reverting the source and container images."
         return 1
     fi
-    # The refreshed code is also copied next to the data, so the data folder carries
-    # the scripts of the release that is running. Never fatal: see tools_copy_scripts.
-    tools_copy_scripts
     if ! preflight_tools_stack; then
         rollback_tools_update "$previous_revision" "Updated configuration failed preflight; reverting the source and container images."
         return 1

@@ -17,7 +17,6 @@ tools/file-sync/          plain-Bash service that mirrors folders to the game se
                           (code only; its sync.conf lives in TOOLS_DATA_DIR/tools/file-sync)
 TOOLS_DATA_DIR/         persistent data, never inside the Linux code clone
   .env                    stack settings
-  tools.sh scripts/ tools/file-sync/   copies of the host scripts (see below)
   maps/ data/mapres/ server_lang/     bind data of the stack
   editor-studio/data/ zoraxy/         bind data of a service
   tools/<utility>/        the data of every utility, one folder each
@@ -49,13 +48,12 @@ the utility in it if it has one, and never overwrite an existing file:
 Because the folders are data, `file-sync` works right after `./tools.sh update`:
 only its service, which is host state, is added by `tools/file-sync/install.sh`.
 
-`install` and `update` also copy the host scripts into the data dir —
-`tools.sh`, `scripts/` and `tools/file-sync/` — so that folder carries a runnable
-set of scripts next to `.env` and can be read or run on its own
-(`sudo /var/lib/teeworlds-mrpg-0.6-web/tools.sh status`). The copies mirror the
-checkout and are replaced on every install/update; never edit them, and never
-point `TOOLS_DATA_DIR` at the checkout (the copy refuses that, because data there
-would stop the next `update`).
+One launcher, one data folder. `tools.sh` resolves the same pair from every place
+it can be started: the checkout in `/opt`, the data folder, or the systemd unit.
+`TOOLS_DATA_ROOT` is the data dir, except when data and code would be the same
+folder — then data moves to `<data dir>/data`, so the checkout stays clean and
+`update` always works. Data is never written into the code, and code is never
+copied into the data folder.
 
 ## Where to start
 

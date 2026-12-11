@@ -233,6 +233,33 @@ unquote() {
     printf '%s' "$value"
 }
 
+# ── SSH ──────────────────────────────────────────────────────────────────────
+# One key, one place: the tool creates it (install.sh, setup-server.sh) and every
+# SSH call uses it, so a server prepared by setup-server.sh always passes doctor.
+# A machine that wants its own key sets FILE_SYNC_KEY or KEY_FILE, or ignores
+# this one with an explicit "-o IdentitiesOnly=no" in SSH_OPTIONS.
+ssh_key_file() {
+    if [[ -n ${FILE_SYNC_KEY:-} ]]; then
+        printf '%s' "${FILE_SYNC_KEY/#\~/$HOME}"
+        return 0
+    fi
+    local default="$HOME/.ssh/file-sync"
+    [[ -f $default || -f $default.pub ]] || return 1
+    printf '%s' "$default"
+}
+
+# The -i option for the calls of lib/transport.sh, or nothing.
+ssh_identity_args() {
+    local key
+    key=$(ssh_key_file) || return 0
+    printf '%s\n' -i "$key"
+}
+
+# Quote a value for the remote POSIX shell. It lives here because every script
+# that talks to a server needs it: setup-server.sh and check-server.sh source
+# only this module (transport.sh adds the file-transfer parts on top).
+shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+
 # Split arguments into NUL-separated words; quotes keep spaces together.
 split_words() {
     local rest=$1 word
