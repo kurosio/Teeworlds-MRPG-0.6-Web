@@ -10,6 +10,12 @@
   A failing folder is retried inside the pass and then queued with a backoff
   (30 s to 10 min), so an offline server never blocks the other folders; the
   queue is reported by `status` and cleared when the server returns.
+  The configuration now lives in `TOOLS_DATA_DIR/tools/file-sync/sync.conf`
+  instead of the checkout, and `ROOT` defaults to that data folder, so
+  synchronizing never dirties the worktree and `./tools.sh update` keeps working.
+  `install.sh` moves an old `tools/file-sync/sync.conf` out of the checkout,
+  creates local `PATH` folders only with `--create-folders`, and `doctor`
+  reports a `ROOT` that still points inside the checkout.
 
 - Documented the complete MariaDB setup for the game database in README: installation of 11.4 LTS from the official repository, `mrpg_shared` on the central server (only that schema is deployed there), the optional per-game-server `mrpg_local`, separate game-server and studio accounts (`@'172.%'` for the container), the `60-mrpg.cnf` settings that must not be changed, firewall rules, pre-flight connection checks and a symptom table. DOCKER.md now points to that section.
 - Consolidated stack readiness, systemd activation, diagnostics, and dependency checks into shared helpers; service names now have a single source of truth.

@@ -2,6 +2,56 @@
 # Logging, the config reader, the process lock and the retry state.
 # Sourced by file-sync, install.sh and setup-server.sh; never executed.
 
+# ── where the configuration and the data live ───────────────────────────────
+# The utility folder is CODE: it is a Git checkout, and 'tools.sh update' refuses
+# to run when the checkout has untracked files. Nothing is ever written there.
+# The configuration lives with the rest of the stack's persistent data, exactly
+# like .env and tools/discord/bridge.cfg:
+#
+#   <data dir>/tools/file-sync/sync.conf
+#
+# The data dir is the one tools.sh uses (TOOLS_DATA_DIR, /var/lib/... by default).
+# SYNC_CONFIG and TOOLS_DATA_DIR may still be set explicitly, and --config wins
+# over both.
+data_dir() {
+    local dir=${TOOLS_DATA_DIR:-}
+    if [[ -z $dir || $dir == "." ]]; then
+        dir=/var/lib/teeworlds-mrpg-0.6-web
+    fi
+    printf '%s' "${dir%/}"
+}
+
+sync_conf_path() { printf '%s/tools/file-sync/sync.conf' "$(data_dir)"; }
+
+# Where the configuration actually is: the explicit path, or the data dir.
+resolve_sync_config() {
+    printf '%s' "${SYNC_CONFIG:-$(sync_conf_path)}"
+}
+
+# Is this path inside a Git checkout? Synchronized data must never live in one:
+# 'tools.sh update' refuses to pull into a worktree with untracked files, and the
+# checkout itself would be mirrored to the servers.
+path_in_git_checkout() {
+    local path=$1 top
+    [[ -d $path ]] || path=${path%/*}
+    command -v git >/dev/null 2>&1 || return 1
+    top=$(git -C "$path" rev-parse --show-toplevel 2>/dev/null) || return 1
+    [[ -n $top ]]
+}
+
+# install.sh and doctor: a configuration or data folder inside a checkout is a
+# mistake that silently breaks 'tools.sh update', so say it clearly.
+warn_if_in_checkout() {
+    local label=$1 path=$2 top
+    [[ -e $path || -n $path ]] || return 0
+    command -v git >/dev/null 2>&1 || return 0
+    top=$(git -C "${path%/*}" rev-parse --show-toplevel 2>/dev/null) || return 0
+    warn "$label is inside the Git checkout ($top): $path"
+    warn "That makes the checkout dirty, so 'tools.sh update' will refuse to run."
+    warn "Move it to the data dir: $(data_dir)/..."
+    return 1
+}
+
 # ── logging ──────────────────────────────────────────────────────────────────
 now_ts() { date '+%F %T'; }
 
@@ -17,14 +67,18 @@ write_log() {
     local level=$1
     shift
     printf '[%s] %-5s %s\n' "$(now_ts)" "$level" "$*" >&2
-    [[ -n ${LOG_FILE:-} ]] || return 0
+    [[ -n ${LOG_FILE:-} && -w $LOG_FILE ]] || return 0
     rotate_log
     printf '[%s] %-5s %s\n' "$(now_ts)" "$level" "$*" >>"$LOG_FILE" 2>/dev/null || true
 }
 
-# Create the log and lock directories once, before the first line is written.
+# Create the log and lock files once, before the first line is written. A log
+# path the user cannot write to never breaks a pass: the journal still has it.
 log_init() {
-    [[ -z ${LOG_FILE:-} ]] || mkdir -p -- "${LOG_FILE%/*}" 2>/dev/null || true
+    if [[ -n ${LOG_FILE:-} ]]; then
+        mkdir -p -- "${LOG_FILE%/*}" 2>/dev/null || true
+        : >>"$LOG_FILE" 2>/dev/null || true
+    fi
     [[ -z ${LOCK_FILE:-} ]] || mkdir -p -- "${LOCK_FILE%/*}" 2>/dev/null || true
 }
 

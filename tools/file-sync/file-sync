@@ -5,7 +5,11 @@
 # with PATH is mirrored to the same relative location on every TARGET. A target
 # is another folder on this machine or a server reached over SSH.
 #
-# Configuration: sync.conf next to this script (see sync.conf.example).
+# Configuration: <data dir>/tools/file-sync/sync.conf
+#   (TOOLS_DATA_DIR, /var/lib/teeworlds-mrpg-0.6-web by default). It is created
+#   by install.sh from sync.conf.example; --config or SYNC_CONFIG override it.
+#   Nothing is ever written into this folder: it is a Git checkout, and
+#   'tools.sh update' refuses to run on a dirty one.
 # Documentation: README.md next to this script.
 #
 #   ./file-sync sync     keep syncing forever (the systemd service runs this)
@@ -20,12 +24,13 @@ export LC_ALL=C
 umask 022
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SYNC_CONFIG=${SYNC_CONFIG:-$SELF_DIR/sync.conf}
 SYNC_EXAMPLE="$SELF_DIR/sync.conf.example"
 SYNC_VERSION="1.1.0"
 
 # shellcheck source=lib/common.sh
 source "$SELF_DIR/lib/common.sh"
+SYNC_CONFIG=$(resolve_sync_config)
+
 # shellcheck source=lib/config.sh
 source "$SELF_DIR/lib/config.sh"
 # shellcheck source=lib/transport.sh

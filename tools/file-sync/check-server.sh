@@ -9,11 +9,11 @@ set -Eeuo pipefail
 export LC_ALL=C
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SYNC_CONFIG=${SYNC_CONFIG:-$SELF_DIR/sync.conf}
 KEY_FILE=${KEY_FILE:-$HOME/.ssh/file-sync}
 
 # shellcheck source=lib/common.sh
 source "$SELF_DIR/lib/common.sh"
+SYNC_CONFIG=$(resolve_sync_config)
 
 log()  { printf '[ INFO] %s\n' "$*"; }
 ok()   { printf '[ OK ] %s\n' "$*"; }
