@@ -5,6 +5,11 @@
 /tools/discord/*.cfg
 !/tools/discord/*.cfg.example
 
+# file-sync: the live configuration and its log stay on the host; the example
+# and the utility itself are tracked.
+tools/file-sync/sync.conf
+tools/file-sync/*.log
+
 # Zoraxy runtime state (accounts, certificates, logs and routes). Keep the
 # provisioner, entrypoint and static landing page.
 zoraxy/config/*

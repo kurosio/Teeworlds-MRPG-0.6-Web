@@ -1,0 +1,89 @@
+# file-sync configuration — one plain-text file.
+#
+# The machine that runs the service holds the MASTER copy of every folder.
+# Each PATH below is mirrored to the same relative location on every TARGET.
+#
+#   1. edit this file (it becomes sync.conf on the first install)
+#   2. sudo ./install.sh          (creates the folders, enables the autostart)
+#   3. ./file-sync doctor         (checks everything)
+#
+# "KEY = value" and "KEY=value" are both fine. A line starting with # is a
+# comment. Quotes keep a value with spaces together.
+
+# ── where the folders live ───────────────────────────────────────────────────
+# The parent folder of every PATH below, on this machine.
+ROOT = /opt/teeworlds-sync
+
+# ── what to synchronize ──────────────────────────────────────────────────────
+# One line per folder, relative to ROOT. The same relative path is used on every
+# target: "maps" means ROOT/maps here and <parent>/maps on a server.
+PATH = maps
+PATH = server_lang
+PATH = data/mapres
+
+# ── servers and folders to sync to ──────────────────────────────────────────
+# TARGET <name> <destination> [<parent folder on that node>]
+#
+#   ssh://user@host             a server reached over SSH
+#   ssh://user@host:2222        a server with a different SSH port
+#   /absolute/path              another folder on this machine
+#
+# The optional third value is the folder on that node that holds the mirrored
+# folders. It defaults to ROOT, on this machine and on every server, so leave it
+# out until you really need a different layout.
+TARGET = game-eu  ssh://root@game-eu.example.com
+TARGET = game-ru  ssh://root@game-ru.example.com:2222
+#TARGET = backup   /mnt/backup/teeworlds-sync
+
+# ── behaviour (the defaults are fine for a first start) ─────────────────────
+# push    = this machine is authoritative: its files and deletions win
+# two-way = the newest file wins, so a file edited on a server comes back here
+MODE = push
+
+# 1 = a file removed from the master is removed from the servers (MODE=push).
+DELETE = 1
+
+# 1 = remove target folders that became empty after a deletion.
+PRUNE_DIRS = 1
+
+# Seconds between passes. 60 is a good default.
+INTERVAL = 60
+
+# Optional, off by default:
+# 1 = exact comparison by sha256 when the size matches but the time differs
+#CHECKSUM = 0
+# 1 = log every file comparison, not only the changes
+#VERBOSE = 0
+
+# ── reliability ─────────────────────────────────────────────────────────────
+# Attempts per folder inside one pass, and the pause between them. A folder
+# that still fails is retried later (30s, 1m, 2m … at most 10m) without
+# blocking the other folders and servers.
+RETRIES = 3
+RETRY_DELAY = 15
+
+# ── logging ─────────────────────────────────────────────────────────────────
+# Empty = the systemd journal only (journalctl -u file-sync). An absolute path
+# also keeps a file; it is rotated at MAX_LOG_SIZE. Never put it inside a
+# synchronized folder.
+LOG_FILE = /var/log/file-sync/file-sync.log
+MAX_LOG_SIZE = 5M
+# One pass at a time; the lock lives in the system temporary directory unless
+# you give an absolute path here.
+#LOCK_FILE = /run/file-sync.lock
+
+# ── exclusions ──────────────────────────────────────────────────────────────
+# File names or shell globs. "*.log" matches a name at any depth, "cache/*"
+# matches a path relative to the synchronized folder.
+EXCLUDE = .DS_Store
+EXCLUDE = *.swp
+EXCLUDE = *.tmp
+EXCLUDE = *~
+EXCLUDE = Thumbs.db
+#EXCLUDE = *.log
+
+# ── SSH ─────────────────────────────────────────────────────────────────────
+# The defaults (BatchMode, ConnectTimeout, ServerAliveInterval) are added for
+# you. Add a line only to change them, for example a different key:
+#SSH_OPTION = -o BatchMode=yes
+#SSH_OPTION = -i /root/.ssh/file-sync

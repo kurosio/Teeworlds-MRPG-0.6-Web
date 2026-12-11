@@ -389,6 +389,17 @@ run_tools_tests() {
         rc=1
     fi
 
+    # file-sync is plain Bash: its regression tests run offline on the host.
+    if [[ -x $WEB_TOOLS_DIR/tools/file-sync/tests/run.sh ]]; then
+        log "file-sync tests (offline, no network)..."
+        if bash "$WEB_TOOLS_DIR/tools/file-sync/tests/run.sh" >/dev/null; then
+            log "file-sync tests passed."
+        else
+            warn "file-sync tests FAILED (details: bash tools/file-sync/tests/run.sh)."
+            rc=1
+        fi
+    fi
+
     # provision.py is plain Python: the tests run on the host, without Docker.
     if command -v python3 >/dev/null 2>&1 &&
         python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 8))' 2>/dev/null; then

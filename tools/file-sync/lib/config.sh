@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# sync.conf parsing and validation.
+# Sourced by file-sync after lib/common.sh; never executed.
+#
+# The file is data, never sourced: a malformed line can not run a command.
+# Directives:
+#   SETTING = value                (see sync.conf.example)
+#   PATH <folder>                  a folder to synchronize, relative to ROOT
+#   TARGET <name> <destination> [<parent>]
+#   EXCLUDE <pattern>              file name or glob, e.g. *.log or cache/*
+#   SSH_OPTION <option>            added to every ssh call
+
+# ── defaults (sync.conf replaces them) ───────────────────────────────────────
+# shellcheck disable=SC2034 # these values are read by the other sourced modules
+ROOT=${SELF_DIR:-.}
+MODE=push                  # push: the master wins | two-way: newest file wins
+DELETE=1                   # 1 = propagate deletions from the master
+PRUNE_DIRS=1               # 1 = remove target folders that became empty
+CHECKSUM=0                 # 1 = sha256 when size matches but mtime differs
+INTERVAL=60                # seconds between passes
+LOG_FILE=                  # empty = stderr only (the journal keeps it)
+MAX_LOG_SIZE=5M
+MAX_LOG_BYTES=5242880
+VERBOSE=0
+DRY_RUN=0
+LOCK_FILE=""                # empty = the system temporary directory
+RETRIES=3                  # attempts per folder in one pass (network hiccups)
+RETRY_DELAY=15             # seconds between those attempts
+RUN_ERRORS=0
+CHANGED=0
+declare -a EXCLUDES=(.DS_Store '*.swp' '*.tmp' '*~' Thumbs.db)
+declare -a SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30)
+declare -a PATH_ITEMS=()
+declare -a T_NAME=() T_KIND=() T_HOST=() T_PORT=() T_USER=() T_PARENT=()
+
+# A folder to synchronize: relative to ROOT, no "..", no trailing slash.
+valid_folder() {
+    local value=$1
+    [[ -n $value && $value != "." && $value != "/" ]] || return 1
+    [[ $value != /* && $value != *".."* && $value != */ ]] || return 1
+    [[ $value != -* && $value != - ]] || return 1
+    [[ $value != *$'\n'* && $value != *$'\t'* ]] || return 1
+    return 0
+}
+
+# An absolute folder without a ".." component and without quotes.
+valid_abs_dir() {
+    local value=$1 part
+    [[ $value == /* ]] || return 1
+    [[ $value != *'"'* && $value != *$'\n'* && $value != *$'\t'* ]] || return 1
+    local -a parts=()
+    IFS=/ read -r -a parts <<<"$value"
+    for part in ${parts[@]+"${parts[@]}"}; do
+        [[ $part != ".." ]] || return 1
+    done
+    return 0
+}
+
+load_config() {
+    [[ -f $SYNC_CONFIG ]] ||
+        cfg_die "Configuration not found: $SYNC_CONFIG — copy $SYNC_EXAMPLE to sync.conf and edit it."
+
+    local line line_no=0 value directive rest
+    local -a words=()
+    while IFS= read -r line || [[ -n $line ]]; do
+        line_no=$((line_no + 1))
+        line=$(strip_ws "$line")
+        [[ -z $line || $line == \#* ]] && continue
+        directive=$(line_directive "$line")
+        rest=$(directive_rest "${line#"$directive"}")
+
+        case $directive in
+            PATH)
+                read_words_into words "$rest"
+                (( ${#words[@]} == 1 )) || cfg_die "sync.conf:$line_no: PATH <folder> (one folder per line)"
+                valid_folder "${words[0]}" ||
+                    cfg_die "sync.conf:$line_no: PATH must be relative to ROOT, without '..' and without a trailing slash: ${words[0]}"
+                PATH_ITEMS+=("${words[0]}")
+                continue
+                ;;
+            TARGET)
+                read_words_into words "$rest"
+                (( ${#words[@]} >= 2 )) || cfg_die "sync.conf:$line_no: TARGET <name> <destination> [<parent>]"
+                (( ${#words[@]} <= 3 )) || cfg_die "sync.conf:$line_no: TARGET takes at most three values"
+                add_target "${words[0]}" "${words[1]}" "${words[2]:-}" "$line_no"
+                continue
+                ;;
+            EXCLUDE)
+                read_words_into words "$rest"
+                (( ${#words[@]} == 1 )) || cfg_die "sync.conf:$line_no: EXCLUDE <pattern> (one pattern per line)"
+                EXCLUDES+=("${words[0]}")
+                continue
+                ;;
+            SSH_OPTION)
+                read_words_into words "$rest"
+                (( ${#words[@]} >= 1 )) || cfg_die "sync.conf:$line_no: SSH_OPTION <option>"
+                SSH_OPTIONS+=("${words[@]}")
+                continue
+                ;;
+        esac
+
+        [[ $line == *=* ]] || cfg_die "sync.conf:$line_no: unknown line: $line"
+        value=$(unquote "$rest")
+        case $directive in
+            ROOT)         ROOT=$value ;;
+            MODE)         MODE=$value ;;
+            DELETE)       DELETE=$value ;;
+            PRUNE_DIRS)   PRUNE_DIRS=$value ;;
+            CHECKSUM)     CHECKSUM=$value ;;
+            INTERVAL)     INTERVAL=$value ;;
+            LOG_FILE)     LOG_FILE=$value ;;
+            MAX_LOG_SIZE) MAX_LOG_SIZE=$value ;;
+            VERBOSE)      VERBOSE=$value ;;
+            LOCK_FILE)    LOCK_FILE=$value ;;
+            RETRIES)      RETRIES=$value ;;
+            RETRY_DELAY)  RETRY_DELAY=$value ;;
+            *) cfg_die "sync.conf:$line_no: unknown setting: $directive (see sync.conf.example)" ;;
+        esac
+    done <"$SYNC_CONFIG"
+}
+
+# TARGET <name> <destination> [<parent>]
+#   destination ssh://[user@]host[:port]  → a remote server over SSH
+#   destination /absolute/path            → another folder on this machine
+# <parent> is the folder on that node that holds the mirrored folders. It
+# defaults to ROOT on this machine and to ROOT on every server.
+add_target() {
+    local name=$1 dest=$2 parent=$3 line_no=$4 idx existing
+    [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
+        cfg_die "sync.conf:$line_no: target name must match [A-Za-z0-9._-]: $name"
+    for existing in ${T_NAME[@]+"${T_NAME[@]}"}; do
+        [[ $existing == "$name" ]] && cfg_die "sync.conf:$line_no: duplicate target name: $name"
+    done
+
+    idx=${#T_NAME[@]}
+    T_NAME[idx]=$name
+
+    if [[ $dest == ssh://* ]]; then
+        T_KIND[idx]=ssh
+        local rest=${dest#ssh://}
+        rest=${rest%/}
+        [[ $rest =~ ^([^@/:]+@)?([A-Za-z0-9._-]+)(:([0-9]+))?$ ]] ||
+            cfg_die "sync.conf:$line_no: SSH destination must look like ssh://user@host or ssh://user@host:port: $dest"
+        T_USER[idx]=${BASH_REMATCH[1]%?}
+        T_HOST[idx]=${BASH_REMATCH[2]}
+        T_PORT[idx]=${BASH_REMATCH[4]:-}
+        T_PARENT[idx]=${parent:-$ROOT}
+    elif [[ $dest == /* ]]; then
+        T_KIND[idx]=local
+        T_USER[idx]=""
+        T_HOST[idx]=""
+        T_PORT[idx]=""
+        T_PARENT[idx]=$dest
+        [[ -z $parent ]] ||
+            cfg_die "sync.conf:$line_no: a local destination already is the parent folder; drop the third value: $parent"
+    else
+        cfg_die "sync.conf:$line_no: destination must be an absolute path or ssh://user@host[:port]: $dest"
+    fi
+
+    valid_abs_dir "${T_PARENT[idx]}" ||
+        cfg_die "sync.conf:$line_no: parent folder must be absolute, without quotes or '..': ${T_PARENT[idx]}"
+}
+
+validate_config() {
+    valid_abs_dir "$ROOT" || cfg_die "ROOT must be an absolute path without '..' or quotes: $ROOT"
+
+    case $MODE in
+        push|two-way) ;;
+        *) cfg_die "MODE must be push or two-way: $MODE" ;;
+    esac
+    local name value
+    for name in DELETE PRUNE_DIRS CHECKSUM VERBOSE; do
+        value=${!name}
+        [[ $value == 0 || $value == 1 ]] || cfg_die "$name must be 0 or 1: $value"
+    done
+    is_int "$INTERVAL" || cfg_die "INTERVAL must be a number of seconds: $INTERVAL"
+    is_int "$RETRIES" || cfg_die "RETRIES must be a number: $RETRIES"
+    is_int "$RETRY_DELAY" || cfg_die "RETRY_DELAY must be a number of seconds: $RETRY_DELAY"
+    MAX_LOG_BYTES=$(parse_size "$MAX_LOG_SIZE") || cfg_die "MAX_LOG_SIZE must be a size such as 5M: $MAX_LOG_SIZE"
+    [[ -z $LOG_FILE || $LOG_FILE == /* ]] || cfg_die "LOG_FILE must be an absolute path or empty: $LOG_FILE"
+    [[ -z $LOCK_FILE || $LOCK_FILE == /* ]] || cfg_die "LOCK_FILE must be an absolute path or empty: $LOCK_FILE"
+    [[ -z $LOG_FILE ]] || valid_abs_dir "$LOG_FILE" || cfg_die "LOG_FILE must be absolute and without '..': $LOG_FILE"
+
+    (( ${#PATH_ITEMS[@]} )) || cfg_die "No PATH lines: list at least one folder to synchronize"
+    (( ${#T_NAME[@]} )) || cfg_die "No TARGET lines: add at least one server or mirror folder"
+
+    local folder abs seen_folder
+    local -A seen=()
+    for folder in "${PATH_ITEMS[@]}"; do
+        [[ -z ${seen[$folder]:-} ]] || cfg_die "PATH is listed twice: $folder"
+        seen[$folder]=1
+        abs=$(resolve_folder "$folder")
+        if [[ -n $LOG_FILE && ( $LOG_FILE == "$abs"/* || $LOG_FILE == "$abs" ) ]]; then
+            cfg_die "LOG_FILE is inside the synchronized folder $folder; it would sync against itself"
+        fi
+    done
+
+    local idx
+    for idx in "${!T_NAME[@]}"; do
+        if [[ ${T_KIND[idx]} == local ]]; then
+            for folder in "${PATH_ITEMS[@]}"; do
+                [[ $(resolve_folder "$folder") != "${T_PARENT[idx]}/$folder" ]] ||
+                    cfg_die "Target '${T_NAME[idx]}' mirrors $folder onto itself"
+            done
+        fi
+    done
+}
+
+resolve_folder() { printf '%s/%s' "${ROOT%/}" "${1%/}"; }
+
+target_label() {
+    local idx=$1
+    case ${T_KIND[idx]} in
+        ssh) printf 'ssh://%s%s%s' "${T_USER[idx]:+${T_USER[idx]}@}" "${T_HOST[idx]}" \
+                "${T_PORT[idx]:+:${T_PORT[idx]}}" ;;
+        *) printf '%s' "${T_PARENT[idx]}" ;;
+    esac
+}
+
+# The full folder path on a target node.
+target_folder() { printf '%s/%s' "${1%/}" "$2"; }

@@ -13,6 +13,8 @@ editor-studio/            PHP + Apache studio (maps, DB editors, quotas, scenari
 tools/discord/            bot that connects outwards to Discord and the game servers
 tools/skins_api/          FastAPI renderer of Teeworlds skins
 tools/web-translate-editor/  Node.js + React editor of server_lang/*.txt
+tools/file-sync/          plain-Bash service that mirrors folders to the game servers
+                          (own README: installation, settings, troubleshooting)
 TOOLS_DATA_DIR/         persistent config and bind data (outside the Linux code clone)
   maps/ data/mapres/ server_lang/ editor-studio/data/ zoraxy/ tools/discord/bridge.cfg
 ```
@@ -30,6 +32,7 @@ TOOLS_DATA_DIR/         persistent config and bind data (outside the Linux code 
 | write a scenario | [editor-studio/SCENARIO_LOGIC.md](editor-studio/SCENARIO_LOGIC.md) |
 | change the Discord bridge | [tools/discord/README.md](tools/discord/README.md) |
 | change the skin renderer | [tools/skins_api/main.py](tools/skins_api/main.py) (the module is its own guide) |
+| sync folders to the game servers | [tools/file-sync/README.md](tools/file-sync/README.md) — install, `sync.conf`, servers |
 
 Each fact lives in exactly one of these files. `editor-studio/STRUCTURE.md`
 describes the structure of the studio and points to the focused guides above
