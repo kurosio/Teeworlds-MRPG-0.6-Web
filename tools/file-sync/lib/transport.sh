@@ -44,8 +44,35 @@ ssh_probe() {
     ssh "${args[@]}" -- "$(target_dest "$idx")" "$@" </dev/null
 }
 
-# ── exclusions ───────────────────────────────────────────────────────────────
-# A pattern with a slash matches the relative path, otherwise the file name.
+# ── exclusions and allow-list ────────────────────────────────────────────────
+# The same matching rule for both: a pattern with a slash matches the relative
+# path, otherwise the file name at any depth.
+matches_pattern() {
+    local pattern=$1 rel=$2
+    # shellcheck disable=SC2254 # patterns are globs on purpose
+    case $rel in
+        $pattern|*/$pattern) return 0 ;;
+    esac
+    # shellcheck disable=SC2254
+    case ${rel##*/} in
+        $pattern) return 0 ;;
+    esac
+    return 1
+}
+
+# With INCLUDE lines, only the matching paths travel; the relative path is matched
+# both inside the folder and relative to ROOT, so "server_data/wiki_content.txt"
+# works for PATH=server_data too.
+path_included() {
+    local rel=$1 folder=$2 pattern
+    (( ${#INCLUDES[@]} )) || return 0
+    for pattern in "${INCLUDES[@]}"; do
+        matches_pattern "$pattern" "$rel" && return 0
+        [[ -n $folder ]] && matches_pattern "$pattern" "${folder%/}/$rel" && return 0
+    done
+    return 1
+}
+
 path_excluded() {
     local rel=$1 pattern
     for pattern in "${EXCLUDES[@]}"; do
@@ -87,6 +114,7 @@ build_manifest() {
 # Load a manifest into an associative array: path → "size<TAB>mtime".
 load_manifest() {
     local file=$1
+    local folder=${3:-}
     # shellcheck disable=SC2034 # the caller reads the resulting array
     local -n store=$2
     store=()
@@ -99,6 +127,7 @@ load_manifest() {
         mtime=${mtime%%.*}
         [[ -n $rel && $rel != "." ]] || continue
         path_excluded "$rel" && continue
+        path_included "$rel" "${3:-}" || continue
         # shellcheck disable=SC2034 # the caller reads the resulting array
         store["$rel"]=$size$'\t'$mtime
     done <"$file"

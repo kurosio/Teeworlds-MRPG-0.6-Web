@@ -40,8 +40,8 @@ sync_folder() {
         err "$label: cannot list $remote_dir"
         rc=1
     else
-        load_manifest "$workdir/source.list" MANIFEST_SRC
-        load_manifest "$workdir/target.list" MANIFEST_DST
+        load_manifest "$workdir/source.list" MANIFEST_SRC "$dir"
+        load_manifest "$workdir/target.list" MANIFEST_DST "$dir"
         compare_and_transfer "$idx" "$dir" "$label" MANIFEST_SRC MANIFEST_DST
         rc=0
     fi

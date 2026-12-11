@@ -36,6 +36,7 @@ show_config() {
     printf 'MAX_LOG_SIZE:  %s\n' "$MAX_LOG_SIZE"
     printf 'LOCK_FILE:     %s\n' "${LOCK_FILE:-the system temporary directory}"
     printf 'EXCLUDES:      %s\n' "${EXCLUDES[*]}"
+    printf 'INCLUDES:      %s\n' "${INCLUDES[*]:-everything}"
     printf 'SSH_OPTIONS:   %s\n' "${SSH_OPTIONS[*]}"
 
     printf '\nFolders (relative to ROOT):\n'

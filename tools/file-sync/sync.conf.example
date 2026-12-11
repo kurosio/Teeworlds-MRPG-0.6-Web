@@ -102,6 +102,14 @@ EXCLUDE = *~
 EXCLUDE = Thumbs.db
 #EXCLUDE = *.log
 
+# Only these files travel: a folder listed with PATH can carry a handful of files
+# instead of everything in it. A pattern with a slash matches the path inside the
+# folder or relative to ROOT, otherwise it matches the file name. With INCLUDE
+# lines, EXCLUDE and DELETE apply to the allowed files only, so nothing outside
+# this list is ever sent or removed on a server.
+#INCLUDE = wiki_content.txt
+#INCLUDE = tutorial_data.json
+
 # ── SSH ─────────────────────────────────────────────────────────────────────
 # The defaults (BatchMode, ConnectTimeout, ServerAliveInterval) are added for
 # you. Add a line only to change them, for example a different key:
