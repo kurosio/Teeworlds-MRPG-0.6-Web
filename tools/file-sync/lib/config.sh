@@ -12,7 +12,9 @@
 
 # ── defaults (sync.conf replaces them) ───────────────────────────────────────
 # shellcheck disable=SC2034 # these values are read by the other sourced modules
-ROOT=${SELF_DIR:-.}
+# ROOT is the parent of every synchronized folder. It defaults to the data dir,
+# never to this checkout: the checkout is code, synchronized data is not.
+ROOT=$(data_dir)
 MODE=push                  # push: the master wins | two-way: newest file wins
 DELETE=1                   # 1 = propagate deletions from the master
 PRUNE_DIRS=1               # 1 = remove target folders that became empty
@@ -102,7 +104,13 @@ load_config() {
         [[ $line == *=* ]] || cfg_die "sync.conf:$line_no: unknown line: $line"
         value=$(unquote "$rest")
         case $directive in
-            ROOT)         ROOT=$value ;;
+            ROOT)
+                if [[ $value == "@DATA@" ]]; then
+                    ROOT=$(data_dir)
+                else
+                    ROOT=$value
+                fi
+                ;;
             MODE)         MODE=$value ;;
             DELETE)       DELETE=$value ;;
             PRUNE_DIRS)   PRUNE_DIRS=$value ;;

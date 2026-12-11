@@ -1,50 +1,65 @@
 #!/usr/bin/env bash
-# Install file-sync as a systemd service: configuration file, folders, autostart.
-# Safe to re-run; an existing sync.conf is never overwritten.
+# Install file-sync as a systemd service.
 #
-#   sudo ./install.sh              create sync.conf (if missing), folders, service
+# The configuration is written to the persistent data folder of the stack, next
+# to .env and tools/discord/bridge.cfg, never into this Git checkout:
+#
+#   <data dir>/tools/file-sync/sync.conf     (install.sh creates it once)
+#
+# That keeps the checkout clean, so 'tools.sh update' keeps working.
+#
+#   sudo ./install.sh              create the config (if missing), enable the service
+#   sudo ./install.sh --create-folders   also create the local PATH folders
 #   sudo ./install.sh --no-start   set it up without starting it now
 #   sudo ./install.sh --dry-run    print what would be done
-#   sudo ./install.sh --uninstall  stop the service, keep sync.conf and data
+#   sudo ./install.sh --uninstall  stop the service, keep the config and the data
 set -Eeuo pipefail
 export LC_ALL=C
 umask 022
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SYNC_CONFIG=${SYNC_CONFIG:-$SELF_DIR/sync.conf}
 SYNC_EXAMPLE="$SELF_DIR/sync.conf.example"
 UNIT_NAME=${UNIT_NAME:-file-sync.service}
 UNIT_PATH=${UNIT_PATH:-/etc/systemd/system/$UNIT_NAME}
 SERVICE_USER=${SERVICE_USER:-root}
+SERVICE_GROUP=${SERVICE_GROUP:-}
 DO_START=1
 DRY_RUN=0
 UNINSTALL=0
+CREATE_FOLDERS=0
 
 # shellcheck source=lib/common.sh
 source "$SELF_DIR/lib/common.sh"
+SYNC_CONFIG=$(resolve_sync_config)
 
 usage() {
     cat <<EOF
 file-sync installer
 
-Usage: sudo $(basename "$0") [--no-start] [--dry-run] [--uninstall]
+Usage: sudo $(basename "$0") [--create-folders] [--no-start] [--dry-run] [--uninstall]
 
-  --no-start    install and enable, do not start the service now
-  --dry-run     print every change without doing it
-  --uninstall   stop and remove the service (sync.conf and synchronized data stay)
+  --create-folders  also create the local folders listed with PATH
+  --no-start        install and enable, do not start the service now
+  --dry-run         print every change without doing it
+  --uninstall       stop and remove the service (the config and data stay)
 
-The installer copies sync.conf.example to sync.conf on the first run, creates
-the master folders from it, installs $UNIT_NAME with autostart and starts it.
-Edit sync.conf, then run 'sudo ./install.sh' again to apply the changes.
+The configuration is kept outside this checkout, in the stack's data folder:
+
+  $SYNC_CONFIG
+
+The installer copies sync.conf.example there on the first run (never overwriting
+an existing file), installs $UNIT_NAME with autostart and starts it. Write
+nothing into this checkout: 'tools.sh update' refuses to run on a dirty one.
 EOF
 }
 
 for arg in "$@"; do
     case $arg in
-        --no-start)     DO_START=0 ;;
-        --dry-run)      DRY_RUN=1 ;;
-        --uninstall)    UNINSTALL=1 ;;
-        help|-h|--help) usage; exit 0 ;;
+        --create-folders) CREATE_FOLDERS=1 ;;
+        --no-start)       DO_START=0 ;;
+        --dry-run)        DRY_RUN=1 ;;
+        --uninstall)      UNINSTALL=1 ;;
+        help|-h|--help)   usage; exit 0 ;;
         *) usage >&2; die "Unknown option: $arg" ;;
     esac
 done
@@ -66,7 +81,8 @@ ensure_root() {
     command -v sudo >/dev/null 2>&1 || die "Run this installer with sudo."
     log "Re-running with sudo..."
     exec sudo SYNC_CONFIG="$SYNC_CONFIG" SERVICE_USER="$SERVICE_USER" \
-        UNIT_NAME="$UNIT_NAME" UNIT_PATH="$UNIT_PATH" bash "${BASH_SOURCE[0]}" "$@"
+        SERVICE_GROUP="$SERVICE_GROUP" UNIT_NAME="$UNIT_NAME" UNIT_PATH="$UNIT_PATH" \
+        bash "${BASH_SOURCE[0]}" "$@"
 }
 
 uninstall_service() {
@@ -79,7 +95,61 @@ uninstall_service() {
     if command -v systemctl >/dev/null 2>&1; then
         run systemctl daemon-reload || true
     fi
-    log "Done. Reinstall any time with: sudo ./install.sh (sync.conf is kept)"
+    log "Done. The configuration is still at $SYNC_CONFIG"
+}
+
+# The data folder belongs to the service user, so it can read the 0600 config and
+# write the retry state; neighbouring stack folders are not touched.
+ensure_data_dir() {
+    local dir=${SYNC_CONFIG%/*}
+    local group=${SERVICE_GROUP:-$SERVICE_USER}
+    log "Data folder: $dir (owner $SERVICE_USER:$group)"
+    run mkdir -p -- "$dir"
+    (( DRY_RUN )) && return 0
+    chown "$SERVICE_USER:$group" "$dir" 2>/dev/null ||
+        warn "Could not set the owner of $dir to $SERVICE_USER:$group"
+    chmod 0750 "$dir" 2>/dev/null || true
+}
+
+# Copy the example to the data folder, with ROOT pointing at the data folder.
+# An existing sync.conf is never overwritten.
+create_config() {
+    if [[ -f $SYNC_CONFIG ]]; then
+        log "Keeping the existing configuration: $SYNC_CONFIG"
+        return 0
+    fi
+    if [[ ! -f $SYNC_EXAMPLE ]]; then
+        die "Missing $SYNC_EXAMPLE: run this installer from the tools/file-sync folder."
+    fi
+    log "Creating the configuration: $SYNC_CONFIG"
+    local tmp
+    tmp=$(mktemp) || die "Cannot create a temporary file"
+    sed "s|@DATA@|$(data_dir)|g" "$SYNC_EXAMPLE" >"$tmp"
+    run install -m 0600 -o "$SERVICE_USER" -g "${SERVICE_GROUP:-$SERVICE_USER}" "$tmp" "$SYNC_CONFIG"
+    rm -f -- "$tmp"
+}
+
+# Older installs kept sync.conf inside the checkout, which is exactly what this
+# change removes. Move it once, keep its settings, substitute a remaining @DATA@
+# placeholder and leave a clear message.
+migrate_old_config() {
+    local old="$SELF_DIR/sync.conf"
+    [[ -f $old ]] || return 0
+    [[ -f $SYNC_CONFIG ]] && return 0
+    log "Moving the old configuration out of the checkout: $old → $SYNC_CONFIG"
+    local tmp
+    tmp=$(mktemp) || die "Cannot create a temporary file"
+    sed "s|@DATA@|$(data_dir)|g" "$old" >"$tmp"
+    if (( DRY_RUN )); then
+        printf '  + %s → %s\n' "$old" "$SYNC_CONFIG"
+        printf '  + mv %s %s.migrated\n' "$old" "$old"
+    else
+        install -m 0600 -o "$SERVICE_USER" -g "${SERVICE_GROUP:-$SERVICE_USER}" "$tmp" "$SYNC_CONFIG" ||
+            die "Cannot write $SYNC_CONFIG"
+        mv -- "$old" "$old.migrated"
+    fi
+    rm -f -- "$tmp"
+    warn "The old file was renamed to ${old##*/}.migrated — delete it once you are happy."
 }
 
 write_unit() {
@@ -125,35 +195,44 @@ main() {
     command -v systemctl >/dev/null 2>&1 ||
         die "systemd is required for the autostart. Without systemd run './file-sync sync' in your process manager."
 
-    if [[ ! -f $SYNC_CONFIG ]]; then
-        log "Creating the configuration: $SYNC_CONFIG"
-        run cp -- "$SYNC_EXAMPLE" "$SYNC_CONFIG"
-        run chmod 600 "$SYNC_CONFIG"
-    else
-        log "Keeping the existing configuration: $SYNC_CONFIG"
-    fi
+    ensure_data_dir
+    migrate_old_config
+    create_config
 
     local root
     root=$(conf_value "$SYNC_CONFIG" ROOT)
     [[ -n $root ]] || die "ROOT is missing from $SYNC_CONFIG"
     [[ $root == /* ]] || die "ROOT must be an absolute path: $root"
 
-    log "Master folder: $root"
-    run mkdir -p -- "$root"
-    local -a folders=()
-    mapfile -t folders < <(conf_entries "$SYNC_CONFIG" PATH | cut -f1)
-    local folder
-    for folder in ${folders[@]+"${folders[@]}"}; do
-        run mkdir -p -- "$root/$folder"
-    done
-    if (( ! ${#folders[@]} )); then
-        warn "No PATH lines yet: add the folders to synchronize, then run this installer again."
+    # Data inside the code checkout makes it dirty and blocks 'tools.sh update'.
+    if [[ -d ${root%/*} ]] && warn_if_in_checkout "ROOT" "$root"; then
+        :
     fi
 
+    log "Synchronized folders live under: $root"
+    run mkdir -p -- "$root"
+
+    local -a folders=()
+    mapfile -t folders < <(conf_entries "$SYNC_CONFIG" PATH | cut -f1)
+    if (( ! ${#folders[@]} )); then
+        warn "No PATH lines yet: add the folders to synchronize, then run this installer again."
+    elif (( CREATE_FOLDERS )); then
+        local folder
+        for folder in "${folders[@]}"; do
+            run mkdir -p -- "$root/$folder"
+        done
+    else
+        log "Local folders are not created here (use --create-folders); a missing one is reported by 'file-sync doctor'."
+    fi
+
+    # The log path is the service user's to write; a failure here is reported by
+    # 'file-sync doctor' and never stops the service (the journal keeps everything).
     local log_file
     log_file=$(conf_value "$SYNC_CONFIG" LOG_FILE)
     if [[ -n $log_file ]]; then
         run mkdir -p -- "${log_file%/*}"
+        (( DRY_RUN )) || chown "$SERVICE_USER:${SERVICE_GROUP:-$SERVICE_USER}" "${log_file%/*}" 2>/dev/null ||
+            warn "Could not hand ${log_file%/*} to $SERVICE_USER; 'file-sync doctor' reports it."
     fi
 
     write_unit

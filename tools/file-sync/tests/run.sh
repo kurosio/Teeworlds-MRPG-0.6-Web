@@ -43,10 +43,18 @@ for file in "$TOOL_DIR"/lib/*.sh; do
 done
 
 # The example must parse and stay in step with the documented settings.
-if SYNC_CONFIG="$TOOL_DIR/sync.conf.example" "$TOOL" config >"$WORK/example.out" 2>&1; then
-    pass "sync.conf.example is valid"
+# install.sh turns the example into a real config by replacing @DATA@ with the
+# data dir; the result must be valid, and no data path may stay behind.
+sed "s|@DATA@|/var/lib/example-data|g" "$TOOL_DIR/sync.conf.example" >"$WORK/example.conf"
+if SYNC_CONFIG="$WORK/example.conf" "$TOOL" config >"$WORK/example.out" 2>&1; then
+    pass "sync.conf.example (after @DATA@) is valid"
 else
-    fail "sync.conf.example is valid ($(tail -n 2 "$WORK/example.out" | head -n 1))"
+    fail "sync.conf.example (after @DATA@) is valid ($(tail -n 2 "$WORK/example.out" | head -n 1))"
+fi
+if grep -qF '@DATA@' "$WORK/example.conf"; then
+    fail "the example has exactly one @DATA@ placeholder to substitute"
+else
+    pass "the example has exactly one @DATA@ placeholder to substitute"
 fi
 # Every documented setting must be accepted, and every accepted one documented.
 missing_settings=""
@@ -60,7 +68,12 @@ if [[ -z $missing_settings ]]; then
 else
     fail "sync.conf.example does not mention: $missing_settings"
 fi
-check "the example documents ROOT" grep -qx 'ROOT = /opt/teeworlds-sync' "$TOOL_DIR/sync.conf.example"
+check "the example points ROOT at the data dir" grep -qx 'ROOT = @DATA@' "$TOOL_DIR/sync.conf.example"
+if grep -q '/opt/teeworlds-mrpg' "$TOOL_DIR/sync.conf.example"; then
+    fail "the example does not point at the code checkout"
+else
+    pass "the example does not point at the code checkout"
+fi
 check "the example documents INTERVAL" grep -q '^INTERVAL = ' "$TOOL_DIR/sync.conf.example"
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -326,6 +339,81 @@ else
     fail "INTERVAL=0 exits after one pass"
 fi
 
+# ── the configuration lives in the data dir, never in the checkout ──────────
+# env -u: the default must be tested even when tools.sh exported TOOLS_DATA_DIR.
+data_conf=$(env -u TOOLS_DATA_DIR -u SYNC_CONFIG bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"
+    printf "%s\n" "$(resolve_sync_config)"
+')
+check "the default config is under the default data dir" \
+    test "$data_conf" = "/var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf"
+
+data_conf=$(TOOLS_DATA_DIR="$WORK/data-root" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"
+    printf "%s\n" "$(resolve_sync_config)"
+')
+check "TOOLS_DATA_DIR moves the configuration" \
+    test "$data_conf" = "$WORK/data-root/tools/file-sync/sync.conf"
+
+data_conf=$(TOOLS_DATA_DIR="$WORK/data-root" SYNC_CONFIG="$WORK/explicit.conf" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"
+    printf "%s\n" "$(resolve_sync_config)"
+')
+check "SYNC_CONFIG wins over the data dir" test "$data_conf" = "$WORK/explicit.conf"
+
+data_root=$(TOOLS_DATA_DIR="$WORK/data-root" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    printf "%s\n" "$ROOT"
+')
+check "ROOT defaults to the data dir" test "$data_root" = "$WORK/data-root"
+
+# ROOT = @DATA@ in a config means the data dir (install.sh writes it that way).
+printf 'ROOT = @DATA@\nPATH = maps\nTARGET = local %s/m\n' "$WORK" >"$WORK/atdata.conf"
+atdata=$(TOOLS_DATA_DIR="$WORK/data-root" SYNC_CONFIG="$WORK/atdata.conf" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    SYNC_CONFIG="'"$WORK"'/atdata.conf"
+    load_config; printf "%s\n" "$ROOT"
+')
+check "ROOT = @DATA@ means the data dir" test "$atdata" = "$WORK/data-root"
+
+# A data folder inside a Git checkout is reported (it would block tools.sh update).
+git_dir="$WORK/fake-checkout"
+mkdir -p "$git_dir/tools/file-sync"
+git -C "$git_dir" init -q 2>/dev/null || true
+guard=$(bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    if warn_if_in_checkout "ROOT" "'"$git_dir"'/data" 2>/dev/null; then
+        printf "outside\n"
+    else
+        printf "inside\n"
+    fi
+')
+check "a data folder inside a checkout is refused" test "$guard" = "inside"
+guard=$(bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    if warn_if_in_checkout "ROOT" "'"$WORK"'/not-a-checkout" 2>/dev/null; then
+        printf "outside\n"
+    else
+        printf "inside\n"
+    fi
+')
+check "a data folder outside a checkout is accepted" test "$guard" = "outside"
+
+# The whole utility must leave the real checkout clean: no new untracked files.
+before=$(cd "$TOOL_DIR/../.." && git status --porcelain --untracked-files=all 2>/dev/null | sort)
+CONFIG="$WORK/clean.conf"
+new_config "$CONFIG" "$WORK/clean-root" "TARGET = local $WORK/clean-mirror"
+run_tool once >/dev/null 2>&1 || true
+after=$(cd "$TOOL_DIR/../.." && git status --porcelain --untracked-files=all 2>/dev/null | sort)
+check "a pass leaves the Git checkout unchanged" test "$before" = "$after"
+
 # ── install.sh ──────────────────────────────────────────────────────────────
 CONFIG="$WORK/install.conf"
 new_config "$CONFIG" "$WORK/install-root" "TARGET = local $WORK/install-mirror" \
@@ -337,7 +425,12 @@ else
     fail "install.sh --dry-run succeeds without root"
 fi
 check "install.sh prints the unit" grep -q "ExecStart=.*file-sync sync" "$WORK/install.out"
-check "install.sh creates the master folders in the plan" grep -q "mkdir -p -- $WORK/install-root/maps" "$WORK/install.out"
+check "install.sh creates ROOT in the plan" grep -q "mkdir -p -- $WORK/install-root" "$WORK/install.out"
+if grep -q "mkdir -p -- $WORK/install-root/maps" "$WORK/install.out"; then
+    fail "install.sh leaves the PATH folders alone without --create-folders"
+else
+    pass "install.sh leaves the PATH folders alone without --create-folders"
+fi
 check "install.sh plans the log directory" grep -q "install-log" "$WORK/install.out"
 check "the unit passes SYNC_CONFIG" grep -q "Environment=SYNC_CONFIG=$CONFIG" "$WORK/install.out"
 check "the unit restarts on failure" grep -q "Restart=always" "$WORK/install.out"
@@ -358,7 +451,10 @@ if sudo -n true 2>/dev/null; then
         pass "a real install writes the unit file"
         check "a real install enables the service" grep -q "enable file-sync.service" "$WORK/systemctl.log"
         check "a real install starts the service" grep -q "restart file-sync.service" "$WORK/systemctl.log"
-        check "a real install creates the master folders" test -d "$WORK/install-root/maps"
+        check "a real install creates ROOT" test -d "$WORK/install-root"
+        check "a real install keeps the config out of the checkout" test -f "$CONFIG"
+        check "a real install leaves no sync.conf in the checkout" test ! -e "$TOOL_DIR/sync.conf"
+        check "a real install substitutes ROOT in the new config" grep -q "^ROOT = $WORK/install-root" "$CONFIG"
         # shellcheck disable=SC2097,SC2098,SC2024
         PATH="$WORK/fakebin:$PATH" sudo env PATH="$WORK/fakebin:$PATH" SYNC_CONFIG="$CONFIG" \
             UNIT_PATH="$WORK/file-sync.service" bash "$TOOL_DIR/install.sh" --uninstall \

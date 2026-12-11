@@ -1,18 +1,33 @@
 # file-sync configuration — one plain-text file.
 #
+# This is an EXAMPLE. 'sudo ./install.sh' copies it once to the stack's data
+# folder, outside the Git checkout, and never overwrites it afterwards:
+#
+#   <data dir>/tools/file-sync/sync.conf
+#   (TOOLS_DATA_DIR, /var/lib/teeworlds-mrpg-0.6-web by default)
+#
+# Edit that copy, not this file: this folder is clean code that 'tools.sh update'
+# replaces, while the configuration is data and stays. Then:
+#
+#   1. sudo nano /var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf
+#   2. sudo ./install.sh          (enables the autostart, keeps the config)
+#   3. ./file-sync doctor         (checks everything)
+#
 # The machine that runs the service holds the MASTER copy of every folder.
 # Each PATH below is mirrored to the same relative location on every TARGET.
-#
-#   1. edit this file (it becomes sync.conf on the first install)
-#   2. sudo ./install.sh          (creates the folders, enables the autostart)
-#   3. ./file-sync doctor         (checks everything)
 #
 # "KEY = value" and "KEY=value" are both fine. A line starting with # is a
 # comment. Quotes keep a value with spaces together.
 
 # ── where the folders live ───────────────────────────────────────────────────
-# The parent folder of every PATH below, on this machine.
-ROOT = /opt/teeworlds-sync
+# The parent folder of every PATH below, on this machine. install.sh replaces
+# @DATA@ with the stack's data dir when it creates the file, so the folders sit
+# next to the rest of the stack's data and the checkout stays clean.
+#
+# Use an absolute path of your own instead if you prefer, for example:
+#   ROOT = /srv/teeworlds-sync
+# Never point it inside the Git checkout: a dirty checkout blocks 'tools.sh update'.
+ROOT = @DATA@
 
 # ── what to synchronize ──────────────────────────────────────────────────────
 # One line per folder, relative to ROOT. The same relative path is used on every

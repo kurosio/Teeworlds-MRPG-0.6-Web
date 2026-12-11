@@ -14,7 +14,7 @@ tools/discord/            bot that connects outwards to Discord and the game ser
 tools/skins_api/          FastAPI renderer of Teeworlds skins
 tools/web-translate-editor/  Node.js + React editor of server_lang/*.txt
 tools/file-sync/          plain-Bash service that mirrors folders to the game servers
-                          (own README: installation, settings, troubleshooting)
+                          (code only; its sync.conf lives in TOOLS_DATA_DIR/tools/file-sync)
 TOOLS_DATA_DIR/         persistent config and bind data (outside the Linux code clone)
   maps/ data/mapres/ server_lang/ editor-studio/data/ zoraxy/ tools/discord/bridge.cfg
 ```

@@ -24,6 +24,8 @@ EOF
 
 show_config() {
     printf 'Configuration: %s\n' "$SYNC_CONFIG"
+    printf 'Data dir:      %s\n' "$(data_dir)"
+    printf 'Utility (code): %s\n' "$SELF_DIR"
     printf 'ROOT:          %s\n' "$ROOT"
     printf 'MODE:          %s\n' "$MODE"
     printf 'DELETE:        %s\n' "$DELETE"$'\n'"PRUNE_DIRS:    $PRUNE_DIRS"$'\n'"CHECKSUM:      $CHECKSUM"
@@ -163,6 +165,21 @@ run_doctor() {
         fi
     else
         doctor_note "LOG_FILE is empty: output goes to the journal (journalctl -u file-sync)"
+    fi
+
+    printf '\nConfiguration:\n'
+    if [[ -f $SYNC_CONFIG ]]; then
+        doctor_ok "configuration: $SYNC_CONFIG"
+    else
+        doctor_bad "configuration missing: $SYNC_CONFIG — run sudo ./install.sh"
+    fi
+    if [[ ! -f $SYNC_CONFIG ]] && [[ -f $SELF_DIR/sync.conf ]]; then
+        doctor_bad "an old sync.conf is still inside the checkout: $SELF_DIR/sync.conf — run sudo ./install.sh to move it out"
+    fi
+    if warn_if_in_checkout "ROOT" "$ROOT" 2>/dev/null; then
+        doctor_ok "ROOT is outside the Git checkout: $ROOT"
+    else
+        doctor_bad "ROOT is inside the Git checkout, so 'tools.sh update' will refuse to run: $ROOT — set ROOT = $(data_dir) in $SYNC_CONFIG"
     fi
 
     printf '\nMaster folders:\n'

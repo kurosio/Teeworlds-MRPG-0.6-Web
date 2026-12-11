@@ -4,9 +4,9 @@ Keeps folders identical on this machine and on your servers. One file to edit,
 one service, no cron, no rsync.
 
 ```
- this machine (master)                      servers (mirrors)
- /opt/teeworlds-sync/maps          ──ssh──▶  game-eu:/opt/teeworlds-sync/maps
- /opt/teeworlds-sync/server_lang   ──ssh──▶  game-ru:/opt/teeworlds-sync/server_lang
+ this machine (master)                             servers (mirrors)
+ /var/lib/teeworlds-mrpg-0.6-web/maps      ──ssh──▶  game-eu:<parent>/maps
+ /var/lib/teeworlds-mrpg-0.6-web/server_lang ──ssh──▶  game-ru:<parent>/server_lang
 ```
 
 Every minute the service compares the folders file by file and sends only what
@@ -26,20 +26,30 @@ sudo ./install.sh
 
 That is all it needs to run. The installer:
 
-- creates `sync.conf` from the example (never overwrites an existing one);
-- creates the master folders under `ROOT`;
+- writes the configuration to the stack's data folder, outside this checkout:
+  `/var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf`
+  (or `$TOOLS_DATA_DIR/tools/file-sync/sync.conf`, next to `.env` and
+  `tools/discord/bridge.cfg`; an existing file is never overwritten);
 - installs the systemd service `file-sync`, enables the autostart and starts it.
+
+**The utility folder is code, the configuration is data.** Nothing is written
+into `tools/file-sync/`, so the checkout stays clean and `./tools.sh update`
+keeps working. This folder is replaced by updates; `sync.conf` and the
+synchronized folders are not.
 
 ### 2. Edit `sync.conf`
 
 ```bash
-sudo nano sync.conf
+sudo nano /var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf
 ```
+
+(or `sudo nano "$TOOLS_DATA_DIR/tools/file-sync/sync.conf"` when the data dir is
+somewhere else — `./file-sync config` prints the exact path.)
 
 Three things matter:
 
 ```ini
-ROOT = /opt/teeworlds-sync        # where the folders live on this machine
+ROOT = /var/lib/teeworlds-mrpg-0.6-web   # written by install.sh (the data dir)
 
 PATH = maps                       # one line per folder (relative to ROOT)
 PATH = server_lang
@@ -48,8 +58,12 @@ TARGET = game-eu ssh://root@game-eu.example.com
 TARGET = game-ru ssh://root@game-ru.example.com:2222
 ```
 
-`PATH = maps` means `/opt/teeworlds-sync/maps` here and
-`/opt/teeworlds-sync/maps` on every server — the same relative path everywhere.
+`PATH = maps` means `<ROOT>/maps` here and `<parent>/maps` on every server — the
+same relative path everywhere. `ROOT` defaults to the data dir because the
+existing stack already keeps `maps`, `server_lang` and `data/mapres` there, so
+the utility syncs the same folders the web stack uses instead of a second copy.
+Another location is fine (`ROOT = /srv/teeworlds-sync`), as long as it is not
+inside the Git checkout.
 A server with another layout can name its folder as a third value:
 
 ```ini
@@ -59,9 +73,15 @@ TARGET = game-eu ssh://root@game-eu.example.com /srv/teeworlds
 ### 3. Apply the changes
 
 ```bash
-sudo ./install.sh                 # creates new folders, keeps everything else
+sudo ./install.sh                 # keeps the config, re-enables the service
 sudo systemctl restart file-sync
 ```
+
+Local folders are not created automatically (only `ROOT` is). Use
+`sudo ./install.sh --create-folders` once to create every `PATH` folder, or let
+`./file-sync doctor` tell you which one is missing. Leaving them uncreated is
+safe: a missing local folder is reported and skipped, nothing is deleted on the
+servers.
 
 ### 4. Prepare the servers (once per server)
 
@@ -85,8 +105,16 @@ without a password. On a brand-new server it asks for the password **once**.
 sudo systemctl status file-sync --no-pager
 ```
 
-That is the whole setup. To change folders or servers later, edit `sync.conf`
-and repeat step 3.
+That is the whole setup. To change folders or servers later, edit the
+`sync.conf` in the data dir and repeat step 3. `./tools.sh update` is unaffected:
+it updates this checkout, not the configuration.
+
+### Upgrading from an older install
+
+An older version kept `tools/file-sync/sync.conf` inside the checkout. Running
+`sudo ./install.sh` once moves it to the data dir (keeping the settings,
+replacing a `@DATA@` placeholder), renames the old file to `sync.conf.migrated`
+and the checkout is clean again. Delete the `.migrated` file when you are happy.
 
 ---
 
@@ -175,7 +203,7 @@ anything, when `doctor` is not specific enough.
 | File | Purpose |
 | --- | --- |
 | `file-sync` | the utility (`sync`, `once`, `status`, `doctor`, `config`, `test`) |
-| `sync.conf.example` | the annotated configuration; the installer copies it to `sync.conf` |
+| `sync.conf.example` | the annotated template; `install.sh` copies it to the data dir as `sync.conf` |
 | `install.sh` | installs the folders and the `file-sync` service, `--uninstall` removes it |
 | `setup-server.sh` | prepares a server: folders, tools, SSH key |
 | `check-server.sh` | read-only check of the servers |
@@ -185,3 +213,17 @@ anything, when `doctor` is not specific enough.
 Only the machine that runs the service needs this folder. A server needs SSH and
 `tar`, `find`, `stat`, `xargs`, `mkdir`, `sha256sum` — `setup-server.sh` makes
 sure of that.
+
+### Where everything lives
+
+| What | Where | Survives `tools.sh update` |
+| --- | --- | --- |
+| the utility (code) | `tools/file-sync/` in the checkout | replaced, that is the point |
+| the configuration | `<data dir>/tools/file-sync/sync.conf` | yes |
+| the synchronized folders | `ROOT` (default: the data dir) | yes |
+| the retry queue | `ROOT/.file-sync/pending` | yes |
+| the log | `LOG_FILE` (`/var/log/file-sync/file-sync.log`) | yes |
+
+`<data dir>` is `TOOLS_DATA_DIR` — `/var/lib/teeworlds-mrpg-0.6-web` by default,
+the same folder `.env` and the Docker bind mounts use. Because no data is ever
+written into the checkout, `./tools.sh update` always finds a clean worktree.

@@ -5,9 +5,11 @@
 /tools/discord/*.cfg
 !/tools/discord/*.cfg.example
 
-# file-sync: the live configuration and its log stay on the host; the example
-# and the utility itself are tracked.
+# file-sync: the live configuration lives in TOOLS_DATA_DIR, outside this
+# checkout, and tools.sh update requires a clean worktree. These patterns only
+# keep a leftover of an old install from blocking an update; remove them once.
 tools/file-sync/sync.conf
+tools/file-sync/sync.conf.migrated
 tools/file-sync/*.log
 
 # Zoraxy runtime state (accounts, certificates, logs and routes). Keep the

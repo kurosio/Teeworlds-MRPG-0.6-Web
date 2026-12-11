@@ -427,16 +427,20 @@ and does not touch the web stack.
 
 ```bash
 cd tools/file-sync
-sudo ./install.sh                 # creates sync.conf, the folders and the service
-sudo nano sync.conf               # PATH = folders, TARGET = servers
-sudo ./install.sh                 # apply: creates new folders, keeps the rest
+sudo ./install.sh                 # writes the config to the data dir, enables the service
+sudo nano /var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf
+                                  # PATH = folders, TARGET = servers
+sudo ./install.sh --create-folders --no-start && sudo systemctl restart file-sync
 ./setup-server.sh --from-config   # once per server: folder, tools and SSH key
 ./file-sync doctor                # [ OK ] everywhere means it works
 ```
 
 A folder is one line (`PATH = maps`), a server is one line
 (`TARGET = game-eu ssh://root@game-eu.example.com`). Every folder is mirrored to
-the same relative path on every server. A server that is down is retried and
+the same relative path on every server. The configuration lives in
+`TOOLS_DATA_DIR`, next to `.env`, and never in the checkout, so `./tools.sh update`
+keeps working; the synchronized folders default to that same data folder, which
+already holds `maps`, `server_lang` and `data/mapres`. A server that is down is retried and
 queued; it catches up automatically when it is back. The full guide — settings,
 everyday commands, troubleshooting — is
 [tools/file-sync/README.md](tools/file-sync/README.md).
