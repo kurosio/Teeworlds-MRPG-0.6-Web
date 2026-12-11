@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- `install` and `update` copy the host scripts into the data dir: `TOOLS_DATA_DIR/tools.sh`,
+  `scripts/` (development tests excluded) and `tools/file-sync/` (configuration and retry
+  state preserved). The data folder therefore carries a runnable set of scripts next to
+  `.env`; the copies mirror the checkout, are replaced on every install/update and are
+  never read back. A copy failure only warns, and a data dir that is the checkout itself
+  is refused.
+- Fixed `file-sync` not finding a configuration that lives in a legacy data root:
+  a copy running from `<data dir>/tools/file-sync` now reads that data dir (its own
+  `sync.conf` is the marker), so `/root/web-tools/tools/file-sync/sync.conf` is used
+  instead of the default path. A missing configuration now lists every candidate it
+  looked at, names the file it found and the exact `--config` command, instead of only
+  the default path; `setup-server.sh` checks the configuration before touching SSH and
+  its "no terminal" message shows the `ssh-copy-id`/`-p` form that actually works.
+  The installed unit also exports `TOOLS_DATA_DIR`.
+
 - One layout for every utility: code in the Git checkout, data in `TOOLS_DATA_DIR`
   under `tools/<name>`. `prepare` **and** `update` now create the data folder of
   every utility (`discord`, `file-sync`, …) and the utility's configuration file

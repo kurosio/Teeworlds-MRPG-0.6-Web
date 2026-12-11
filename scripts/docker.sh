@@ -528,6 +528,64 @@ tools_prepare_utility_data() {
     return 0
 }
 
+# Copy the host scripts into the data dir, next to .env, so that folder carries a
+# runnable set of scripts and not only data. The checkout is the code and always
+# wins: the copies are replaced on every install/update and never read back. No
+# configuration and no synchronized folder is touched. A failure only warns — the
+# stack runs from the checkout — but a data dir that IS the checkout is refused,
+# because writing there would stop the next 'tools.sh update'.
+tools_copy_scripts() {
+    # Derive every path here: the data dir may differ from the one seen at startup.
+    local data=${TOOLS_DATA_DIR:-} code=${TOOLS_CODE_DIR:-}
+    local src_dir="$code/scripts" fs_src="$code/tools/file-sync"
+    local dst_tools="$data/tools.sh" dst_scripts="$data/scripts" dst_fs="$data/tools/file-sync"
+
+    if [[ -z $data || $data == "/" ]]; then
+        warn "Refusing to copy the scripts: no usable data dir (TOOLS_DATA_DIR=$data)."
+        return 0
+    fi
+    if [[ ${data%/} == "${code%/}" ]]; then
+        warn "Refusing to copy the scripts: the data dir is the code checkout ($data)."
+        return 0
+    fi
+    if [[ ! -f $code/tools.sh || ! -d $src_dir || ! -d $fs_src ]]; then
+        warn "Cannot copy the scripts: the code checkout is incomplete ($code)."
+        return 0
+    fi
+
+    # tools.sh: one file, always replaced.
+    if ! run_sudo install -m 0755 -- "$code/tools.sh" "$dst_tools"; then
+        warn "Cannot copy $code/tools.sh to $dst_tools; the stack still runs from the checkout."
+        return 0
+    fi
+
+    # scripts/: only copies ever live here, so the folder is rebuilt as a whole and
+    # a module deleted upstream does not linger. tests/ are development material.
+    if ! run_sudo rm -rf -- "$dst_scripts" ||
+        ! run_sudo mkdir -p -- "$dst_scripts" ||
+        ! ( cd "$src_dir" && tar -cf - --exclude=./tests . ) |
+        run_sudo tar -xf - -C "$dst_scripts"; then
+        warn "Cannot copy $src_dir into $dst_scripts; the stack still runs from the checkout."
+        return 0
+    fi
+
+    # tools/file-sync/: the utility's code next to its own sync.conf. Files are
+    # written over but nothing is deleted, so the configuration and the retry state
+    # in that folder survive the copy.
+    if ! run_sudo mkdir -p -- "$dst_fs" ||
+        ! ( cd "$fs_src" && tar -cf - --exclude=./tests . ) |
+        run_sudo tar -xf - -C "$dst_fs"; then
+        warn "Cannot refresh the file-sync copy in $dst_fs; the checkout stays authoritative."
+        return 0
+    fi
+
+    run_sudo chmod 0755 -- "$dst_tools" "$dst_scripts"/*.sh "$dst_fs/file-sync" \
+        "$dst_fs"/*.sh 2>/dev/null || true
+    log "Scripts copied into the data dir: $dst_tools, $dst_scripts/, $dst_fs/"
+    log "They mirror $code and are replaced on every install/update."
+    return 0
+}
+
 # The file-sync service systemd only starts if it exists; say so once.
 tools_report_file_sync() {
     local unit=file-sync.service
@@ -618,6 +676,7 @@ prepare_tools_stack() {
 
     tools_prepare_bridge_cfg || return 1
     tools_prepare_utility_data || return 1
+    tools_copy_scripts
     # Parse the exact Compose file before creating bind paths.
     validate_tools_compose || return 1
     tools_ensure_mount_directories || return 1

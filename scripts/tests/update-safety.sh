@@ -30,6 +30,44 @@ source "$REPO_DIR/scripts/lifecycle.sh"
 fail() { printf '[FAIL] %s\n' "$*" >&2; exit 1; }
 pass() { printf '[ OK ] %s\n' "$*"; }
 
+# The data dir also receives a runnable copy of the host scripts; the copy never
+# overwrites the configuration, never deletes a synchronized file, and refuses a
+# data dir that is the checkout itself (that would stop the next 'tools.sh update').
+copy_data="$TEST_DIR/copy-data"
+mkdir -p "$copy_data/tools/file-sync" "$copy_data/maps"
+printf 'ROOT = %s\nPATH = maps\n' "$copy_data" >"$copy_data/tools/file-sync/sync.conf"
+printf 'operator map\n' >"$copy_data/maps/m1.map"
+saved_data_dir="$TOOLS_DATA_DIR"
+TOOLS_DATA_DIR="$copy_data"
+[[ ${TOOLS_DATA_DIR%/} != "${TOOLS_CODE_DIR%/}" ]] || fail 'test setup would copy onto the checkout'
+tools_copy_scripts >/dev/null 2>&1 || fail 'copying the scripts into the data dir failed'
+[[ -f "$copy_data/tools.sh" && -x "$copy_data/tools.sh" ]] || fail 'tools.sh was not copied as an executable'
+[[ -f "$copy_data/scripts/lifecycle.sh" ]] || fail 'scripts/ was not copied'
+[[ -f "$copy_data/tools/file-sync/lib/common.sh" ]] || fail 'the file-sync code was not copied next to its data'
+[[ ! -e "$copy_data/scripts/tests" ]] || fail 'development tests were copied into the data dir'
+[[ "$(cat "$copy_data/tools/file-sync/sync.conf")" == *'PATH = maps'* ]] || fail 'the script copy overwrote sync.conf'
+[[ "$(cat "$copy_data/maps/m1.map")" == 'operator map' ]] || fail 'the script copy touched a synchronized folder'
+printf '#!/bin/sh\n' >"$copy_data/scripts/removed-module.sh"
+tools_copy_scripts >/dev/null 2>&1 || fail 're-copying the scripts failed'
+[[ ! -e "$copy_data/scripts/removed-module.sh" ]] || fail 'a module deleted upstream survived the script copy'
+# The checkout is never a copy target, in any spelling.
+real_script="$REPO_DIR/scripts/lifecycle.sh"
+TOOLS_DATA_DIR="$REPO_DIR"
+[[ ${TOOLS_DATA_DIR%/} == "${TOOLS_CODE_DIR%/}" ]] || fail 'test setup would copy onto the checkout'
+tools_copy_scripts >/dev/null 2>&1 || fail 'the checkout guard made the copy fatal'
+[[ -f "$real_script" ]] || fail 'the copy deleted the real scripts of the checkout'
+TOOLS_DATA_DIR="$REPO_DIR/"
+tools_copy_scripts >/dev/null 2>&1 || fail 'the checkout guard made the copy fatal (trailing slash)'
+[[ -f "$real_script" ]] || fail 'the copy deleted the real scripts of the checkout'
+# An incomplete checkout only warns.
+TOOLS_DATA_DIR="$TEST_DIR/incomplete-data"
+TOOLS_CODE_DIR="$TEST_DIR/empty-checkout"
+tools_copy_scripts >/dev/null 2>&1 || fail 'an incomplete checkout made the script copy fatal'
+[[ ! -e "$TEST_DIR/incomplete-data/tools.sh" ]] || fail 'an incomplete checkout produced a partial copy'
+TOOLS_CODE_DIR="$REPO_DIR"
+TOOLS_DATA_DIR="$saved_data_dir"
+pass 'install/update copy the host scripts into the data dir without touching data'
+
 # Explicit preparation preserves bridge.cfg contents while removing world access.
 saved_bridge_cfg="$BRIDGE_CFG"
 BRIDGE_CFG="$TEST_DIR/bridge.cfg"
@@ -278,6 +316,7 @@ compose_calls=0
 unit_active=1
 prepare_calls=0
 utility_data_calls=0
+copy_scripts_calls=0
 preflight_calls=0
 pull_calls=0
 build_calls=0
@@ -289,6 +328,7 @@ tools_recovery_discard() { TOOLS_RECOVERY_ACTIVE=0; TOOLS_RECOVERY_HAD_CONTAINER
 tools_recovery_restore_stack() { return 0; }
 prepare_tools_stack() { prepare_calls=$((prepare_calls + 1)); return 0; }
 tools_prepare_utility_data() { utility_data_calls=$((utility_data_calls + 1)); return 0; }
+tools_copy_scripts() { copy_scripts_calls=$((copy_scripts_calls + 1)); return 0; }
 tools_report_file_sync() { :; }
 preflight_tools_stack() { preflight_calls=$((preflight_calls + 1)); return 0; }
 pull_tools_images() { pull_calls=$((pull_calls + 1)); }
@@ -321,6 +361,7 @@ rebuild_and_restart_tools >/dev/null || fail 'rebuild/restart path failed'
 [[ "$preflight_calls" == 1 ]] || fail 'rebuild did not run the read-only preflight'
 [[ "$prepare_calls" == 0 ]] || fail 'rebuild ran setup that can create paths or change data ownership'
 [[ "$utility_data_calls" == 0 ]] || fail 'rebuild re-ran utility data preparation instead of leaving it to prepare/update'
+[[ "$copy_scripts_calls" == 0 ]] || fail 'rebuild re-copied the scripts instead of leaving it to prepare/update'
 [[ "$(cat "$TOOLS_SERVICE_UNIT_PATH")" == "$unit_before" ]] || fail 'systemd unit content changed'
 pass 'active update preserves the installed unit and reconciles containers without ExecStop or data preparation'
 
@@ -384,6 +425,7 @@ if command -v git >/dev/null 2>&1; then
     [[ "$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)" == "$rollback_test_old" ]] || fail 'failed update did not restore the previous Git revision'
     [[ "$restore_calls" == 1 && "$restore_source_safe" == 1 ]] || fail 'failed update did not reconcile the previous container snapshot'
     [[ "$utility_data_calls" == 1 ]] || fail 'update did not ensure the data folder of every utility'
+    [[ "$copy_scripts_calls" == 1 ]] || fail 'update did not copy the scripts into the data dir'
     pass 'update prepares the data folder of every utility, file-sync included'
     pass 'failed update rolls source back and requests restoration of the previous container images'
 

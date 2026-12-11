@@ -414,6 +414,42 @@ atdata=$(TOOLS_DATA_DIR="$WORK/data-root" SYNC_CONFIG="$WORK/atdata.conf" bash -
 ')
 check "ROOT = @DATA@ means the data dir" test "$atdata" = "$WORK/data-root"
 
+# A legacy install keeps its data root in /root/web-tools; the checkout is an old
+# clone of this repository, and the tool must find the configuration there instead
+# of reporting the default path as missing.
+legacy_root="$WORK/root-web-tools"
+mkdir -p "$legacy_root/tools/file-sync"
+git -C "$legacy_root" init -q 2>/dev/null || true
+printf 'ROOT = %s\nPATH = maps\nTARGET = game-eu ssh://root@game-eu.example.com\n' \
+    "$legacy_root" >"$legacy_root/tools/file-sync/sync.conf"
+legacy_conf=$(env -u TOOLS_DATA_DIR -u SYNC_CONFIG -u TOOLS_CODE_DIR bash -c '
+    SELF_DIR="'"$legacy_root"'/tools/file-sync"
+    mkdir -p "$SELF_DIR/lib"; cp "'"$TOOL_DIR"'/lib/"*.sh "$SELF_DIR/lib/"
+    source "$SELF_DIR/lib/common.sh"
+    printf "%s\n" "$(resolve_sync_config)"
+')
+check "a copy inside the data dir reads that data dir, even when it is a Git checkout" \
+    test "$legacy_conf" = "$legacy_root/tools/file-sync/sync.conf"
+
+# A missing configuration must name the candidates and the one-flag fix.
+missing_hint=$(env -u TOOLS_DATA_DIR -u SYNC_CONFIG -u TOOLS_CODE_DIR bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    missing_config_message
+' 2>&1)
+check "a missing configuration lists the candidates" \
+    grep -q "Looked in:" <<<"$missing_hint"
+check "a missing configuration suggests --config" \
+    grep -q -- "--config" <<<"$missing_hint"
+
+found_conf=$(env -u SYNC_CONFIG -u TOOLS_CODE_DIR TOOLS_DATA_DIR="$legacy_root" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"
+    find_existing_config || true
+')
+check "find_existing_config locates an existing configuration" \
+    test -n "$found_conf" && test -f "$found_conf"
+
 # A data folder inside a Git checkout is reported (it would block tools.sh update).
 git_dir="$WORK/fake-checkout"
 mkdir -p "$git_dir/tools/file-sync"

@@ -58,9 +58,34 @@ valid_abs_dir() {
     return 0
 }
 
+# A missing configuration must say where it looked and how to fix it: an
+# installation that keeps its data in /root/web-tools (or anywhere else) only
+# needs one flag, not a guess about which path the tool chose.
+missing_config_message() {
+    local candidate existing wanted="${SYNC_CONFIG:-$(sync_conf_path)}"
+    printf 'Configuration not found: %s\n' "$wanted"
+    printf 'Looked in:\n'
+    while IFS= read -r candidate; do
+        printf '  %s%s\n' "$candidate" "$([[ $candidate == "$wanted" ]] && printf '  <- used')"
+    done < <(config_candidates)
+    if existing=$(find_existing_config); then
+        printf 'A configuration exists there: %s\n' "$existing"
+        printf 'Use it:  ./file-sync --config %s doctor\n' "$existing"
+        printf 'Or make it permanent for the service:  sudo ./install.sh   (it keeps an existing file)\n'
+        return 0
+    fi
+    printf 'Create it, then edit the folders and the servers:\n'
+    printf '  sudo ./tools.sh prepare                                  (writes it next to .env)\n'
+    printf '  sudo ./install.sh                                        (or let the installer do it)\n'
+    printf 'Template: %s\n' "${SYNC_EXAMPLE:-${SELF_DIR:-.}/sync.conf.example}"
+    printf 'If the file is somewhere else, point at it directly:  ./file-sync --config /path/to/sync.conf doctor\n'
+}
+
 load_config() {
-    [[ -f $SYNC_CONFIG ]] ||
-        cfg_die "Configuration not found: $SYNC_CONFIG — copy $SYNC_EXAMPLE to sync.conf and edit it."
+    if [[ ! -f $SYNC_CONFIG ]]; then
+        missing_config_message >&2
+        exit 2
+    fi
 
     local line line_no=0 value directive rest
     local -a words=()

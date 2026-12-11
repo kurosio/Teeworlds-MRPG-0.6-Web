@@ -165,6 +165,7 @@ Type=simple
 User=$SERVICE_USER
 WorkingDirectory=$SELF_DIR
 Environment=SYNC_CONFIG=$SYNC_CONFIG
+Environment=TOOLS_DATA_DIR=$(data_dir)
 ExecStart=$SELF_DIR/file-sync sync
 Restart=always
 RestartSec=10
@@ -255,9 +256,12 @@ The configuration is data, not code:
 
 Next steps:
   1. Edit the folders and the servers:  ${EDITOR:-nano} $SYNC_CONFIG
-  2. Prepare each remote server:        ./setup-server.sh --from-config
+  2. Prepare each remote server:        sudo ./setup-server.sh --from-config
   3. Verify everything:                 ./file-sync doctor
   4. Apply configuration changes:       sudo ./install.sh && sudo systemctl restart $UNIT_NAME
+
+If a copy of this tool lives in another data dir (an older install), it reads
+that folder's sync.conf on its own; ./file-sync config shows which one is used.
 EOF
 }
 

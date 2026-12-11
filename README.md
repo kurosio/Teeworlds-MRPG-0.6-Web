@@ -113,7 +113,9 @@ sudo ./tools.sh install
 
 `install` builds and health-checks the stack, enables autostart, and preserves existing data.
 On Linux it uses a clean code clone in `/opt/teeworlds-mrpg-0.6-web`; configs and bind data stay
-in the directory where you first ran it, and updates pull only the clean clone.
+in the directory where you first ran it, and updates pull only the clean clone. `install` and
+`update` also copy `tools.sh`, `scripts/` and `tools/file-sync/` into that data directory, so it
+always holds a runnable copy of the scripts of the release that is running.
 Without systemd, use `sudo ./tools.sh install --no-systemd`.
 
 ### Existing Linux install with data in `/root/web-tools`
