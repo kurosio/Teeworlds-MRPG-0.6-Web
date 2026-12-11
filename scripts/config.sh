@@ -318,6 +318,9 @@ show_tools_urls() {
     printf '  Gateway (HTTPS):      %s\n' "$https_gateway"
     printf '  Editor Studio:        %sstudio/\n' "$gateway"
     printf '  Translation editor:   %stranslations/\n' "$gateway"
+    if [[ "$(tools_setting PHPMYADMIN 0)" == "1" ]]; then
+        printf '  phpMyAdmin:          %sphpmyadmin/\n' "$gateway"
+    fi
     printf '  Skins API health:     %sskins-api/health\n' "$gateway"
     printf '  Skins renderer:       %sskins-api/render?name=default\n' "$gateway"
     printf '  Zoraxy management:    http://127.0.0.1:%s/\n' "$admin_port"

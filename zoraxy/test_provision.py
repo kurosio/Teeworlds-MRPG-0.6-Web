@@ -45,6 +45,7 @@ class RuleTests(CleanEnv):
                 ("/skins-api/", "skins-api:8000"),
                 ("/studio/", "editor-studio:80"),
                 ("/translations/", "web-translate-editor:3001"),
+                ("/phpmyadmin/", "phpmyadmin:80"),
             ],
         )
 

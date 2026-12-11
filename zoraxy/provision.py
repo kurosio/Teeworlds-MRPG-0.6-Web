@@ -49,6 +49,7 @@ ROUTES = (
     ("/skins-api/", "SKINS_UPSTREAM", "skins-api:8000"),
     ("/studio/", "STUDIO_UPSTREAM", "editor-studio:80"),
     ("/translations/", "TRANSLATIONS_UPSTREAM", "web-translate-editor:3001"),
+    ("/phpmyadmin/", "PHPMYADMIN_UPSTREAM", "phpmyadmin:80"),
 )
 
 UPSTREAM_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?:([0-9]{1,5})")

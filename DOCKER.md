@@ -16,6 +16,7 @@ while `TOOLS_DATA_DIR` holds configuration and bind-mounted data.
 | `/studio/` | `editor-studio` (PHP + Apache) | `editor-studio:80` | `TOOLS_DATA_DIR/editor-studio/data`, `TOOLS_DATA_DIR/editor-studio/scenarios`, `MAPS_DIR`, `MAPRES_DIR` |
 | `/skins-api/` | `skins-api` (FastAPI) | `skins-api:8000` | cache inside the container |
 | `/translations/` | `web-translate-editor` (Node.js) | `web-translate-editor:3001` | `TRANSLATION_ROOT` |
+| `/phpmyadmin/` | phpMyAdmin (optional) | `phpmyadmin:80` | `PHPMYADMIN=1` in `.env` |
 | — | `discord-bridge` | outbound Discord/Econ only | `TOOLS_DATA_DIR/tools/discord/bridge.cfg`, volume `discord-state` |
 
 Only Docker and Compose v2 (2.20 or newer) are needed. On start, the gateway

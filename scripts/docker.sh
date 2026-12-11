@@ -75,6 +75,10 @@ tools_container_ids() {
 
 compose_tools() {
     local bridge_gid=10001 bridge_group mode
+    local compose_profiles="${COMPOSE_PROFILES:-}"
+    if [[ "$(tools_setting PHPMYADMIN 0)" == "1" ]]; then
+        [[ ",$compose_profiles," == *,phpmyadmin,* ]] || compose_profiles="${compose_profiles:+$compose_profiles,}phpmyadmin"
+    fi
     tools_container_ids || return 1
     if [[ -f "$BRIDGE_CFG" ]]; then
         mode="$(stat -c %a "$BRIDGE_CFG" 2>/dev/null || true)"
@@ -91,7 +95,7 @@ compose_tools() {
             HOST_UID="$TOOLS_HOST_UID" HOST_GID="$TOOLS_HOST_GID" \
             EDITOR_STUDIO_UID="$TOOLS_STUDIO_UID" EDITOR_STUDIO_GID="$TOOLS_STUDIO_GID" \
             DISCORD_BRIDGE_GID="$bridge_gid" BRIDGE_CFG_PATH="$BRIDGE_CFG" \
-            "${DOCKER_BIN:-docker}" compose \
+            COMPOSE_PROFILES="$compose_profiles" "${DOCKER_BIN:-docker}" compose \
                 --project-directory "$TOOLS_DATA_DIR" --env-file "$TOOLS_ENV_FILE" \
                 -f "$TOOLS_COMPOSE_FILE" "$@"
     )
