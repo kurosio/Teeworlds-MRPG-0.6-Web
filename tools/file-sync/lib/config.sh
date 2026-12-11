@@ -1,58 +1,58 @@
 #!/usr/bin/env bash
 # sync.conf parsing and validation.
-# Sourced by file-sync after lib/conf-read.sh; this file is not a standalone command.
+# Sourced by file-sync after lib/common.sh; never executed.
 #
-# The file is parsed, never sourced: a malformed line can not run commands.
+# The file is data, never sourced: a malformed line can not run a command.
 # Directives:
-#   SETTING = value
-#   PATH <folder>                  folder under ROOT to synchronize
+#   SETTING = value                (see sync.conf.example)
+#   PATH <folder>                  a folder to synchronize, relative to ROOT
 #   TARGET <name> <destination> [<parent>]
-#   EXCLUDE <pattern>              file name (skins/*.png) or shell glob (*.log)
-#   SSH_OPTION <option>            passed to every ssh call
+#   EXCLUDE <pattern>              file name or glob, e.g. *.log or cache/*
+#   SSH_OPTION <option>            added to every ssh call
 
 # ── defaults (sync.conf replaces them) ───────────────────────────────────────
-# shellcheck disable=SC2034 # the values are read by the other sourced modules
-ROOT=$SELF_DIR
-MODE="push"                 # push = the master overwrites targets; two-way = newest wins
-CONFLICT="newer"            # newer | source | target
-DELETE=1                    # 1 = propagate deletions from the master
-PRUNE_DIRS=1                # 1 = remove directories that became empty
-CHECKSUM=0                  # 1 = sha256 when size matches but mtime differs
-INTERVAL=60                 # seconds between passes; 0 = exit after one pass
-LOG_FILE=""                 # empty = stderr only (the journal keeps it)
-MAX_LOG_SIZE="5M"
+# shellcheck disable=SC2034 # these values are read by the other sourced modules
+ROOT=${SELF_DIR:-.}
+MODE=push                  # push: the master wins | two-way: newest file wins
+DELETE=1                   # 1 = propagate deletions from the master
+PRUNE_DIRS=1               # 1 = remove target folders that became empty
+CHECKSUM=0                 # 1 = sha256 when size matches but mtime differs
+INTERVAL=60                # seconds between passes
+LOG_FILE=                  # empty = stderr only (the journal keeps it)
+MAX_LOG_SIZE=5M
 MAX_LOG_BYTES=5242880
 VERBOSE=0
-LOCK_FILE=""                # empty = $TMPDIR or /tmp; one lock per configuration
 DRY_RUN=0
+LOCK_FILE=""                # empty = the system temporary directory
+RETRIES=3                  # attempts per folder in one pass (network hiccups)
+RETRY_DELAY=15             # seconds between those attempts
 RUN_ERRORS=0
 CHANGED=0
-# shellcheck disable=SC2034 # read by lib/transport.sh and lib/sync.sh
-declare -a EXCLUDES=(".DS_Store" "*.swp" "*.tmp" "*~" "Thumbs.db")
+declare -a EXCLUDES=(.DS_Store '*.swp' '*.tmp' '*~' Thumbs.db)
 declare -a SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30)
 declare -a PATH_ITEMS=()
 declare -a T_NAME=() T_KIND=() T_HOST=() T_PORT=() T_USER=() T_PARENT=()
 
+# A folder to synchronize: relative to ROOT, no "..", no trailing slash.
+valid_folder() {
+    local value=$1
+    [[ -n $value && $value != "." && $value != "/" ]] || return 1
+    [[ $value != /* && $value != *".."* && $value != */ ]] || return 1
+    [[ $value != -* && $value != - ]] || return 1
+    [[ $value != *$'\n'* && $value != *$'\t'* ]] || return 1
+    return 0
+}
+
+# An absolute folder without a ".." component and without quotes.
 valid_abs_dir() {
     local value=$1 part
     [[ $value == /* ]] || return 1
+    [[ $value != *'"'* && $value != *$'\n'* && $value != *$'\t'* ]] || return 1
     local -a parts=()
     IFS=/ read -r -a parts <<<"$value"
     for part in ${parts[@]+"${parts[@]}"}; do
         [[ $part != ".." ]] || return 1
     done
-    [[ $value != *$'\n'* && $value != *$'\t'* ]] || return 1
-    [[ $value != *'"'* ]] || return 1
-    return 0
-}
-
-valid_folder() {
-    local value=$1
-    [[ -n $value && $value != "." && $value != "/" ]] || return 1
-    [[ $value != /* && $value != *".."* ]] || return 1
-    [[ $value != */ ]] || return 1
-    [[ $value != -* ]] || return 1
-    [[ $value != *$'\n'* && $value != *$'\t'* ]] || return 1
     return 0
 }
 
@@ -70,19 +70,19 @@ load_config() {
         rest=$(directive_rest "${line#"$directive"}")
 
         case $directive in
+            PATH)
+                read_words_into words "$rest"
+                (( ${#words[@]} == 1 )) || cfg_die "sync.conf:$line_no: PATH <folder> (one folder per line)"
+                valid_folder "${words[0]}" ||
+                    cfg_die "sync.conf:$line_no: PATH must be relative to ROOT, without '..' and without a trailing slash: ${words[0]}"
+                PATH_ITEMS+=("${words[0]}")
+                continue
+                ;;
             TARGET)
                 read_words_into words "$rest"
                 (( ${#words[@]} >= 2 )) || cfg_die "sync.conf:$line_no: TARGET <name> <destination> [<parent>]"
                 (( ${#words[@]} <= 3 )) || cfg_die "sync.conf:$line_no: TARGET takes at most three values"
                 add_target "${words[0]}" "${words[1]}" "${words[2]:-}" "$line_no"
-                continue
-                ;;
-            PATH)
-                read_words_into words "$rest"
-                (( ${#words[@]} == 1 )) || cfg_die "sync.conf:$line_no: PATH <folder> (one folder per line)"
-                valid_folder "${words[0]}" ||
-                    cfg_die "sync.conf:$line_no: PATH must be a relative folder without '..' and without a trailing slash: ${words[0]}"
-                PATH_ITEMS+=("${words[0]}")
                 continue
                 ;;
             EXCLUDE)
@@ -104,7 +104,6 @@ load_config() {
         case $directive in
             ROOT)         ROOT=$value ;;
             MODE)         MODE=$value ;;
-            CONFLICT)     CONFLICT=$value ;;
             DELETE)       DELETE=$value ;;
             PRUNE_DIRS)   PRUNE_DIRS=$value ;;
             CHECKSUM)     CHECKSUM=$value ;;
@@ -113,6 +112,8 @@ load_config() {
             MAX_LOG_SIZE) MAX_LOG_SIZE=$value ;;
             VERBOSE)      VERBOSE=$value ;;
             LOCK_FILE)    LOCK_FILE=$value ;;
+            RETRIES)      RETRIES=$value ;;
+            RETRY_DELAY)  RETRY_DELAY=$value ;;
             *) cfg_die "sync.conf:$line_no: unknown setting: $directive (see sync.conf.example)" ;;
         esac
     done <"$SYNC_CONFIG"
@@ -121,14 +122,10 @@ load_config() {
 # TARGET <name> <destination> [<parent>]
 #   destination ssh://[user@]host[:port]  → a remote server over SSH
 #   destination /absolute/path            → another folder on this machine
-# <parent> is the directory on that node holding the mirrored folders. It
-# defaults to ROOT on this machine and to ROOT on the server.
-#
-# "PATH = ..." is the only way to write a folder: a bare "PATH /srv/maps" would
-# silently become a setting.
+# <parent> is the folder on that node that holds the mirrored folders. It
+# defaults to ROOT on this machine and to ROOT on every server.
 add_target() {
     local name=$1 dest=$2 parent=$3 line_no=$4 idx existing
-
     [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
         cfg_die "sync.conf:$line_no: target name must match [A-Za-z0-9._-]: $name"
     for existing in ${T_NAME[@]+"${T_NAME[@]}"}; do
@@ -171,73 +168,54 @@ validate_config() {
         push|two-way) ;;
         *) cfg_die "MODE must be push or two-way: $MODE" ;;
     esac
-    case $CONFLICT in
-        newer|source|target) ;;
-        *) cfg_die "CONFLICT must be newer, source or target: $CONFLICT" ;;
-    esac
-    [[ $MODE != two-way || $CONFLICT != source ]] ||
-        cfg_die "MODE=two-way with CONFLICT=source would overwrite every newer remote file; use CONFLICT=newer"
-
     local name value
-    for name in DELETE PRUNE_DIRS CHECKSUM; do
+    for name in DELETE PRUNE_DIRS CHECKSUM VERBOSE; do
         value=${!name}
         [[ $value == 0 || $value == 1 ]] || cfg_die "$name must be 0 or 1: $value"
     done
-    is_positive_int "$INTERVAL" || cfg_die "INTERVAL must be a number of seconds: $INTERVAL"
-    [[ $VERBOSE == 0 || $VERBOSE == 1 ]] || cfg_die "VERBOSE must be 0 or 1: $VERBOSE"
+    is_int "$INTERVAL" || cfg_die "INTERVAL must be a number of seconds: $INTERVAL"
+    is_int "$RETRIES" || cfg_die "RETRIES must be a number: $RETRIES"
+    is_int "$RETRY_DELAY" || cfg_die "RETRY_DELAY must be a number of seconds: $RETRY_DELAY"
     MAX_LOG_BYTES=$(parse_size "$MAX_LOG_SIZE") || cfg_die "MAX_LOG_SIZE must be a size such as 5M: $MAX_LOG_SIZE"
-
-    if [[ -n $LOG_FILE ]]; then
-        valid_abs_dir "$LOG_FILE" || cfg_die "LOG_FILE must be an absolute path or empty: $LOG_FILE"
-    fi
-    if [[ -n $LOCK_FILE ]]; then
-        valid_abs_dir "$LOCK_FILE" || cfg_die "LOCK_FILE must be an absolute path or empty: $LOCK_FILE"
-    fi
+    [[ -z $LOG_FILE || $LOG_FILE == /* ]] || cfg_die "LOG_FILE must be an absolute path or empty: $LOG_FILE"
+    [[ -z $LOCK_FILE || $LOCK_FILE == /* ]] || cfg_die "LOCK_FILE must be an absolute path or empty: $LOCK_FILE"
+    [[ -z $LOG_FILE ]] || valid_abs_dir "$LOG_FILE" || cfg_die "LOG_FILE must be absolute and without '..': $LOG_FILE"
 
     (( ${#PATH_ITEMS[@]} )) || cfg_die "No PATH lines: list at least one folder to synchronize"
     (( ${#T_NAME[@]} )) || cfg_die "No TARGET lines: add at least one server or mirror folder"
 
-    local folder abs
+    local folder abs seen_folder
     local -A seen=()
     for folder in "${PATH_ITEMS[@]}"; do
         [[ -z ${seen[$folder]:-} ]] || cfg_die "PATH is listed twice: $folder"
         seen[$folder]=1
         abs=$(resolve_folder "$folder")
-        if [[ -n $LOG_FILE && $LOG_FILE == "$abs"/* ]]; then
+        if [[ -n $LOG_FILE && ( $LOG_FILE == "$abs"/* || $LOG_FILE == "$abs" ) ]]; then
             cfg_die "LOG_FILE is inside the synchronized folder $folder; it would sync against itself"
         fi
     done
 
-    local idx=0
-    for name in "${T_NAME[@]}"; do
+    local idx
+    for idx in "${!T_NAME[@]}"; do
         if [[ ${T_KIND[idx]} == local ]]; then
-            local dest=${T_PARENT[idx]}
             for folder in "${PATH_ITEMS[@]}"; do
-                [[ $(resolve_folder "$folder") != "$dest/$folder" ]] ||
-                    cfg_die "Target '$name' mirrors $folder onto itself"
+                [[ $(resolve_folder "$folder") != "${T_PARENT[idx]}/$folder" ]] ||
+                    cfg_die "Target '${T_NAME[idx]}' mirrors $folder onto itself"
             done
         fi
-        idx=$((idx + 1))
     done
 }
 
-# Absolute path of a PATH item: absolute entries are used as they are.
-resolve_folder() {
-    local folder=$1
-    if [[ $folder == /* ]]; then
-        printf '%s' "${folder%/}"
-    else
-        printf '%s/%s' "${ROOT%/}" "${folder%/}"
-    fi
-}
+resolve_folder() { printf '%s/%s' "${ROOT%/}" "${1%/}"; }
 
 target_label() {
     local idx=$1
     case ${T_KIND[idx]} in
-        ssh)
-            printf 'ssh://%s%s%s' "${T_USER[idx]:+${T_USER[idx]}@}" "${T_HOST[idx]}" \
-                "${T_PORT[idx]:+:${T_PORT[idx]}}"
-            ;;
+        ssh) printf 'ssh://%s%s%s' "${T_USER[idx]:+${T_USER[idx]}@}" "${T_HOST[idx]}" \
+                "${T_PORT[idx]:+:${T_PORT[idx]}}" ;;
         *) printf '%s' "${T_PARENT[idx]}" ;;
     esac
 }
+
+# The full folder path on a target node.
+target_folder() { printf '%s/%s' "${1%/}" "$2"; }

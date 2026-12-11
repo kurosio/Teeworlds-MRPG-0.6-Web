@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The long-running service loop.
-# Sourced by file-sync; this file is not a standalone command.
+# The two entry points the service uses.
+# Sourced by file-sync; never executed.
 
 run_once() {
     log "file-sync $SYNC_VERSION: one pass"
@@ -10,7 +10,7 @@ run_once() {
 # Runs until the service is stopped. A failed pass is logged and retried on the
 # next tick: a server that is down for a minute must not end the service.
 run_forever() {
-    log "file-sync $SYNC_VERSION started (interval ${INTERVAL}s, mode $MODE, user $(id -un), pid $$)"
+    log "file-sync $SYNC_VERSION started (interval ${INTERVAL}s, mode $MODE, pid $$)"
     trap 'log "Stopping (signal received)."; exit 0' INT TERM
     while :; do
         run_pass || true

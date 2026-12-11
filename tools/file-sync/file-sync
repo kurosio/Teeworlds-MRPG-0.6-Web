@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# file-sync — keep a list of folders identical on this machine and on remote servers.
+# file-sync — keep a list of folders identical on this machine and on servers.
 #
 # The machine that runs this script holds the master copy. Every folder listed
 # with PATH is mirrored to the same relative location on every TARGET. A target
@@ -8,11 +8,11 @@
 # Configuration: sync.conf next to this script (see sync.conf.example).
 # Documentation: README.md next to this script.
 #
-#   ./file-sync sync        keep syncing forever (the systemd service runs this)
-#   ./file-sync once        one pass, then exit
-#   ./file-sync status      configuration, targets and file counts
-#   ./file-sync doctor      check the host, the folders and every target
-#   ./file-sync test        offline regression tests
+#   ./file-sync sync     keep syncing forever (the systemd service runs this)
+#   ./file-sync once     one pass, then exit
+#   ./file-sync status   configuration, targets and file counts
+#   ./file-sync doctor   check the host, the folders and every target
+#   ./file-sync test     offline regression tests
 #
 # This file is the only entry point; lib/*.sh are sourced and never run.
 set -Eeuo pipefail
@@ -20,14 +20,12 @@ export LC_ALL=C
 umask 022
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SYNC_CONFIG="${SYNC_CONFIG:-$SELF_DIR/sync.conf}"
+SYNC_CONFIG=${SYNC_CONFIG:-$SELF_DIR/sync.conf}
 SYNC_EXAMPLE="$SELF_DIR/sync.conf.example"
-SYNC_VERSION="1.0.0"
+SYNC_VERSION="1.1.0"
 
 # shellcheck source=lib/common.sh
 source "$SELF_DIR/lib/common.sh"
-# shellcheck source=lib/conf-read.sh
-source "$SELF_DIR/lib/conf-read.sh"
 # shellcheck source=lib/config.sh
 source "$SELF_DIR/lib/config.sh"
 # shellcheck source=lib/transport.sh
@@ -49,11 +47,11 @@ main() {
             continue
         fi
         case $arg in
-            --config=*)  SYNC_CONFIG=${arg#--config=} ;;
-            --config)    config_next=1 ;;
-            --dry-run)   DRY_RUN=1 ;;
+            --config=*)   SYNC_CONFIG=${arg#--config=} ;;
+            --config)     config_next=1 ;;
+            --dry-run)    DRY_RUN=1 ;;
             --verbose|-v) VERBOSE=1 ;;
-            *) args+=("$arg") ;;
+            *)            args+=("$arg") ;;
         esac
     done
     (( !config_next )) || die "--config needs a file path"
@@ -70,12 +68,12 @@ main() {
     log_init
 
     case $command in
-        sync)        acquire_lock 0; run_forever ;;
-        once|run)    acquire_lock 60; run_once ;;
-        status|ps)   show_status ;;
-        config)      show_config ;;
+        sync)         acquire_lock 0; run_forever ;;
+        once|run)     acquire_lock 60; run_once ;;
+        status|ps)    show_status ;;
+        config)       show_config ;;
         doctor|check) run_doctor ;;
-        *)           print_usage >&2; die "Unknown command: $command" ;;
+        *)            print_usage >&2; die "Unknown command: $command" ;;
     esac
 }
 

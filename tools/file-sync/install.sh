@@ -1,35 +1,27 @@
 #!/usr/bin/env bash
-# Install file-sync as a systemd service: configuration file, folders and
-# autostart. Safe to re-run; an existing sync.conf is never overwritten.
+# Install file-sync as a systemd service: configuration file, folders, autostart.
+# Safe to re-run; an existing sync.conf is never overwritten.
 #
-#   sudo ./install.sh                 create sync.conf (if missing), folders, service
-#   sudo ./install.sh --no-start      set it up but do not start it now
-#   sudo ./install.sh --dry-run       print what would be done
-#   sudo ./install.sh --uninstall     stop the service, keep sync.conf and data
+#   sudo ./install.sh              create sync.conf (if missing), folders, service
+#   sudo ./install.sh --no-start   set it up without starting it now
+#   sudo ./install.sh --dry-run    print what would be done
+#   sudo ./install.sh --uninstall  stop the service, keep sync.conf and data
 set -Eeuo pipefail
 export LC_ALL=C
 umask 022
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SYNC_CONFIG="${SYNC_CONFIG:-$SELF_DIR/sync.conf}"
+SYNC_CONFIG=${SYNC_CONFIG:-$SELF_DIR/sync.conf}
 SYNC_EXAMPLE="$SELF_DIR/sync.conf.example"
-UNIT_NAME="${UNIT_NAME:-file-sync.service}"
-UNIT_PATH="${UNIT_PATH:-/etc/systemd/system/$UNIT_NAME}"
-SERVICE_USER="${SERVICE_USER:-root}"
+UNIT_NAME=${UNIT_NAME:-file-sync.service}
+UNIT_PATH=${UNIT_PATH:-/etc/systemd/system/$UNIT_NAME}
+SERVICE_USER=${SERVICE_USER:-root}
 DO_START=1
 DRY_RUN=0
 UNINSTALL=0
 
-log()  { printf '[ INFO] %s\n' "$*"; }
-warn() { printf '[ WARN] %s\n' "$*" >&2; }
-die()  { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
-run()  {
-    if (( DRY_RUN )); then
-        printf '  + %s\n' "$*"
-        return 0
-    fi
-    "$@"
-}
+# shellcheck source=lib/common.sh
+source "$SELF_DIR/lib/common.sh"
 
 usage() {
     cat <<EOF
@@ -42,38 +34,33 @@ Usage: sudo $(basename "$0") [--no-start] [--dry-run] [--uninstall]
   --uninstall   stop and remove the service (sync.conf and synchronized data stay)
 
 The installer copies sync.conf.example to sync.conf on the first run, creates
-the master folders from it, installs $UNIT_NAME and enables the autostart.
-Edit sync.conf and run 'sudo ./install.sh' again to apply the changes.
+the master folders from it, installs $UNIT_NAME with autostart and starts it.
+Edit sync.conf, then run 'sudo ./install.sh' again to apply the changes.
 EOF
 }
 
 for arg in "$@"; do
     case $arg in
-        --no-start)  DO_START=0 ;;
-        --dry-run)   DRY_RUN=1 ;;
-        --uninstall) UNINSTALL=1 ;;
+        --no-start)     DO_START=0 ;;
+        --dry-run)      DRY_RUN=1 ;;
+        --uninstall)    UNINSTALL=1 ;;
         help|-h|--help) usage; exit 0 ;;
         *) usage >&2; die "Unknown option: $arg" ;;
     esac
 done
 
-# ── settings of sync.conf (shared reader, the file is never executed) ────────
-# shellcheck source=lib/conf-read.sh
-source "$SELF_DIR/lib/conf-read.sh"
-
-CONFIG_ROOT=""
-CONFIG_LOG=""
-PATH_ITEMS=()
-
-read_config() {
-    CONFIG_ROOT=$(conf_value "$SYNC_CONFIG" ROOT)
-    CONFIG_LOG=$(conf_value "$SYNC_CONFIG" LOG_FILE)
-    mapfile -t PATH_ITEMS < <(conf_entries "$SYNC_CONFIG" PATH | cut -f1)
-    return 0
+run() {
+    if (( DRY_RUN )); then
+        printf '  + %s\n' "$*"
+        return 0
+    fi
+    "$@"
 }
 
 ensure_root() {
-    if [[ $EUID -eq 0 ]]; then
+    [[ $EUID -eq 0 ]] && return 0
+    if (( DRY_RUN )); then
+        warn "Not running as root: showing the plan only."
         return 0
     fi
     command -v sudo >/dev/null 2>&1 || die "Run this installer with sudo."
@@ -96,10 +83,6 @@ uninstall_service() {
 }
 
 write_unit() {
-    local workdir exec_start
-    workdir=$SELF_DIR
-    exec_start="$SELF_DIR/file-sync sync"
-
     log "Installing $UNIT_PATH"
     local content
     content="[Unit]
@@ -110,9 +93,9 @@ After=network-online.target
 [Service]
 Type=simple
 User=$SERVICE_USER
-WorkingDirectory=$workdir
+WorkingDirectory=$SELF_DIR
 Environment=SYNC_CONFIG=$SYNC_CONFIG
-ExecStart=$exec_start
+ExecStart=$SELF_DIR/file-sync sync
 Restart=always
 RestartSec=10
 TimeoutStopSec=20
@@ -132,9 +115,7 @@ WantedBy=multi-user.target"
 }
 
 main() {
-    if (( ! DRY_RUN )); then
-        ensure_root "$@" || true
-    fi
+    ensure_root "$@"
 
     if (( UNINSTALL )); then
         uninstall_service
@@ -142,32 +123,37 @@ main() {
     fi
 
     command -v systemctl >/dev/null 2>&1 ||
-        die "systemd is required for the autostart. On a container without systemd run './file-sync sync' in your process manager instead."
+        die "systemd is required for the autostart. Without systemd run './file-sync sync' in your process manager."
 
     if [[ ! -f $SYNC_CONFIG ]]; then
         log "Creating the configuration: $SYNC_CONFIG"
         run cp -- "$SYNC_EXAMPLE" "$SYNC_CONFIG"
-        run chmod 600 "$SYNC_CONFIG" || true
+        run chmod 600 "$SYNC_CONFIG"
     else
         log "Keeping the existing configuration: $SYNC_CONFIG"
     fi
 
-    read_config
-    [[ -n $CONFIG_ROOT ]] || die "ROOT is missing from $SYNC_CONFIG"
-    if [[ $CONFIG_ROOT != /* ]]; then
-        die "ROOT must be an absolute path: $CONFIG_ROOT"
-    fi
-    log "Master folder: $CONFIG_ROOT"
-    run mkdir -p -- "$CONFIG_ROOT"
+    local root
+    root=$(conf_value "$SYNC_CONFIG" ROOT)
+    [[ -n $root ]] || die "ROOT is missing from $SYNC_CONFIG"
+    [[ $root == /* ]] || die "ROOT must be an absolute path: $root"
+
+    log "Master folder: $root"
+    run mkdir -p -- "$root"
+    local -a folders=()
+    mapfile -t folders < <(conf_entries "$SYNC_CONFIG" PATH | cut -f1)
     local folder
-    for folder in ${PATH_ITEMS[@]+"${PATH_ITEMS[@]}"}; do
-        run mkdir -p -- "$CONFIG_ROOT/$folder"
+    for folder in ${folders[@]+"${folders[@]}"}; do
+        run mkdir -p -- "$root/$folder"
     done
-    if (( ! ${#PATH_ITEMS[@]} )); then
+    if (( ! ${#folders[@]} )); then
         warn "No PATH lines yet: add the folders to synchronize, then run this installer again."
     fi
-    if [[ -n $CONFIG_LOG ]]; then
-        run mkdir -p -- "${CONFIG_LOG%/*}"
+
+    local log_file
+    log_file=$(conf_value "$SYNC_CONFIG" LOG_FILE)
+    if [[ -n $log_file ]]; then
+        run mkdir -p -- "${log_file%/*}"
     fi
 
     write_unit
@@ -187,7 +173,7 @@ Next steps:
   1. Edit the folders and the servers:  ${EDITOR:-nano} $SYNC_CONFIG
   2. Prepare each remote server:        ./setup-server.sh --from-config
   3. Verify everything:                 ./file-sync doctor
-  4. Apply configuration changes:       sudo ./install.sh  (then: systemctl restart $UNIT_NAME)
+  4. Apply configuration changes:       sudo ./install.sh && sudo systemctl restart $UNIT_NAME
 EOF
 }
 

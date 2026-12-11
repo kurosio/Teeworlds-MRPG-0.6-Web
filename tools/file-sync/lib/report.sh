@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Read-only output: config, status and the doctor.
-# Sourced by file-sync; this file is not a standalone command.
+# Read-only output: usage, config, status and the doctor.
+# Sourced by file-sync; never executed.
 
 print_usage() {
     cat <<EOF
-file-sync $SYNC_VERSION — keep folders identical on this machine and on remote servers.
+file-sync $SYNC_VERSION — keep folders identical on this machine and on servers.
 
 Usage: $(basename "$0") [--config FILE] [--dry-run] [--verbose] <command>
 
@@ -14,7 +14,7 @@ Commands:
   status        configuration, targets, file counts and the last log lines
   doctor        check this host, the folders and every target
   test          run the offline regression tests
-  config        effective settings and resolved folders
+  config        effective settings
   help          this text
 
 The machine that runs this command holds the master copy. Folders and servers
@@ -26,18 +26,16 @@ show_config() {
     printf 'Configuration: %s\n' "$SYNC_CONFIG"
     printf 'ROOT:          %s\n' "$ROOT"
     printf 'MODE:          %s\n' "$MODE"
-    printf 'CONFLICT:      %s\n' "$CONFLICT"
-    printf 'DELETE:        %s\n' "$DELETE"
-    printf 'PRUNE_DIRS:    %s\n' "$PRUNE_DIRS"
-    printf 'CHECKSUM:      %s\n' "$CHECKSUM"
+    printf 'DELETE:        %s\n' "$DELETE"$'\n'"PRUNE_DIRS:    $PRUNE_DIRS"$'\n'"CHECKSUM:      $CHECKSUM"
     printf 'INTERVAL:      %s s\n' "$INTERVAL"
-    printf 'LOG_FILE:      %s\n' "${LOG_FILE:-stderr only (journal)}"
+    printf 'RETRIES:       %s x %s s\n' "$RETRIES" "$RETRY_DELAY"
+    printf 'LOG_FILE:      %s\n' "${LOG_FILE:-stderr only (the journal)}"
     printf 'MAX_LOG_SIZE:  %s\n' "$MAX_LOG_SIZE"
     printf 'LOCK_FILE:     %s\n' "${LOCK_FILE:-the system temporary directory}"
     printf 'EXCLUDES:      %s\n' "${EXCLUDES[*]}"
     printf 'SSH_OPTIONS:   %s\n' "${SSH_OPTIONS[*]}"
 
-    printf '\nFolders (master, relative to ROOT):\n'
+    printf '\nFolders (relative to ROOT):\n'
     local folder
     for folder in "${PATH_ITEMS[@]}"; do
         printf '  %-28s %s\n' "$folder" "$(resolve_folder "$folder")"
@@ -50,11 +48,11 @@ show_config() {
     done
 }
 
-# File count of one folder on one node; empty output if it cannot be read.
+# Count the files of one folder on one node; fails when it cannot be read.
 count_files() {
     local idx=$1 folder=$2 tmp
     tmp=$(mktemp) || return 1
-    if build_manifest "$idx" "$(target_base "${T_PARENT[idx]}" "$folder")" "$tmp" 2>/dev/null; then
+    if build_manifest "$idx" "$(target_folder "${T_PARENT[idx]}" "$folder")" "$tmp" 2>/dev/null; then
         manifest_count "$tmp"
         rm -f -- "$tmp"
         return 0
@@ -72,7 +70,7 @@ count_files_local() {
 }
 
 show_status() {
-    printf 'Configuration: %s (details: %s config)\n' "$SYNC_CONFIG" "$(basename "$0")"
+    printf 'Configuration: %s  (details: %s config)\n' "$SYNC_CONFIG" "$(basename "$0")"
 
     printf '\nMaster folders:\n'
     local folder count
@@ -88,13 +86,13 @@ show_status() {
     local idx state
     for idx in "${!T_NAME[@]}"; do
         if target_ssh "$idx"; then
-            if ssh_run "$idx" true >/dev/null 2>&1; then
-                state="reachable"
+            if ssh_probe "$idx" true >/dev/null 2>&1; then
+                state=reachable
             else
-                state="UNREACHABLE"
+                state=UNREACHABLE
             fi
         elif [[ -d ${T_PARENT[idx]} ]]; then
-            state="ok"
+            state=ok
         else
             state="folder not created yet"
         fi
@@ -110,6 +108,17 @@ show_status() {
         fi
         printf '\n'
     done
+
+    local pending
+    pending=$(state_list)
+    if [[ -n $pending ]]; then
+        printf '\nWaiting for a retry:\n'
+        while IFS=$'\t' read -r _target dir failures next; do
+            [[ -n $_target ]] || continue
+            printf '  %-12s %-28s failure %s, retry at %s\n' \
+                "$_target" "$dir" "$failures" "$(date -d "@$next" '+%F %T' 2>/dev/null || printf '%s' "$next")"
+        done <<<"$pending"
+    fi
 
     printf '\nService:\n'
     if command -v systemctl >/dev/null 2>&1; then
@@ -134,7 +143,7 @@ run_doctor() {
 
     printf '══════ file-sync doctor ══════\n\nHost:\n'
     local cmd
-    for cmd in find tar mktemp flock stat awk sed sort sha256sum xargs; do
+    for cmd in find tar mktemp flock stat awk sed sort sha256sum xargs sh; do
         if command -v "$cmd" >/dev/null 2>&1; then
             doctor_ok "command: $cmd"
         else
@@ -171,19 +180,16 @@ run_doctor() {
     for idx in "${!T_NAME[@]}"; do
         local name=${T_NAME[idx]}
         if target_ssh "$idx"; then
-            if ! ssh_run "$idx" true >/dev/null 2>&1; then
-                doctor_bad "$name: SSH login to $(target_label "$idx") failed (run ./setup-server.sh --from-config)"
+            if ! ssh_probe "$idx" true >/dev/null 2>&1; then
+                doctor_bad "$name: no SSH login to $(target_label "$idx") — run ./setup-server.sh $name"
                 continue
             fi
             doctor_ok "$name: SSH login to $(target_label "$idx") works"
-            if ! ssh_run "$idx" "command -v rsync >/dev/null 2>&1"; then
-                doctor_note "$name: rsync is not installed (not needed; tar streams the files)"
-            fi
-            missing=$(missing_remote_commands "$idx" "$(remote_required_commands)")
+            missing=$(missing_remote_commands "$idx")
             if [[ -z $missing ]]; then
                 doctor_ok "$name: remote tools present: $(remote_required_commands)"
             else
-                doctor_bad "$name: remote commands missing: $missing (run ./setup-server.sh --from-config)"
+                doctor_bad "$name: remote commands missing: $missing — run ./setup-server.sh $name"
             fi
         elif [[ -d ${T_PARENT[idx]} ]]; then
             doctor_ok "$name: local mirror folder: ${T_PARENT[idx]}"
@@ -194,7 +200,7 @@ run_doctor() {
             if count=$(count_files "$idx" "$folder"); then
                 doctor_ok "$name/$folder: $count file(s) on the target"
             else
-                doctor_bad "$name/$folder: the target folder is not readable/writable"
+                doctor_bad "$name/$folder: the target folder is not readable"
             fi
         done
     done

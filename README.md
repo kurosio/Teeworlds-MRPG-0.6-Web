@@ -420,24 +420,26 @@ on the host.
 
 ## 6. Synchronizing folders to the game servers
 
-`tools/file-sync/` mirrors any number of folders from this machine to the game
-servers. It is one plain-Bash utility with one configuration file, installed as a
-systemd service that compares every file on an interval and sends only the
-differences. It is independent of the Docker stack and needs no container.
+`tools/file-sync/` keeps any number of folders identical on this machine and on
+the game servers. It is plain Bash with one configuration file and runs as a
+systemd service that compares the folders every minute. It does not need Docker
+and does not touch the web stack.
 
 ```bash
 cd tools/file-sync
-sudo ./install.sh                 # creates sync.conf and the autostart service
-sudo nano sync.conf               # list the folders and the servers
-./setup-server.sh --from-config   # prepares each remote server (folders, tar, SSH key)
-./file-sync doctor                # verifies everything
+sudo ./install.sh                 # creates sync.conf, the folders and the service
+sudo nano sync.conf               # PATH = folders, TARGET = servers
+sudo ./install.sh                 # apply: creates new folders, keeps the rest
+./setup-server.sh --from-config   # once per server: folder, tools and SSH key
+./file-sync doctor                # [ OK ] everywhere means it works
 ```
 
-Folders are listed with `PATH = maps` (relative to `ROOT`), servers with
-`TARGET = game-eu ssh://root@game-eu.example.com`. Every folder is mirrored to the
-same relative path on every server, every `INTERVAL` seconds (60 by default).
-See [tools/file-sync/README.md](tools/file-sync/README.md) for the settings
-(`MODE`, `CONFLICT`, `DELETE`, `CHECKSUM`, `EXCLUDE`) and the troubleshooting table.
+A folder is one line (`PATH = maps`), a server is one line
+(`TARGET = game-eu ssh://root@game-eu.example.com`). Every folder is mirrored to
+the same relative path on every server. A server that is down is retried and
+queued; it catches up automatically when it is back. The full guide — settings,
+everyday commands, troubleshooting — is
+[tools/file-sync/README.md](tools/file-sync/README.md).
 
 ## Documentation
 

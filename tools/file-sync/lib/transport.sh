@@ -1,13 +1,23 @@
 #!/usr/bin/env bash
-# Talking to a target: manifests, tar streams, deletions and hashing.
-# Sourced by file-sync; this file is not a standalone command.
+# Talking to a target: manifests, transfers, deletions, hashing.
+# Sourced by file-sync after lib/config.sh; never executed.
 #
-# Files travel as one tar stream over stdin/stdout of a single SSH connection,
-# so a host without rsync still works and every transfer is one login. A
-# manifest has three NUL-terminated fields per file: path, size, mtime.
+# Files travel as one tar stream over one SSH call per folder, so a minimal
+# server without rsync works. A manifest has one NUL-terminated record per
+# file with three TAB-separated fields: relative path, size, mtime.
+
+# The same shell code runs locally (executed by script_shell) and remotely
+# (executed by the remote login shell). Keep it POSIX: a server may use sh.
+# shellcheck disable=SC2016 # "$1" is expanded by that shell, not here
+MANIFEST_SH='cd "$1" 2>/dev/null || exit 0; find . -type f -printf "%P\t%s\t%T@\0"'
+# shellcheck disable=SC2016 # "$1" is expanded by that shell, not here
+CHECK_SH='c=$1; command -v "$c" >/dev/null 2>&1'
 
 # Quote a value for the remote POSIX shell.
 shq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+
+# Run a snippet locally under sh (never bash: the remote side is sh too).
+script_shell() { sh -c "$@"; }
 
 target_ssh() { [[ ${T_KIND[$1]} == ssh ]]; }
 
@@ -24,8 +34,16 @@ ssh_run() {
     ssh "${args[@]}" -- "$(target_dest "$idx")" "$@"
 }
 
-# <parent folder on the target>/<folder>
-target_base() { printf '%s/%s' "${1%/}" "$2"; }
+# Same call with stdin closed: a target that asks for a password or a host key
+# fails at once instead of waiting forever. Used for all read-only work
+# (counts, doctor, status) so a pass can never hang.
+ssh_probe() {
+    local idx=$1
+    shift
+    local -a args=("${SSH_OPTIONS[@]}" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no)
+    [[ -n ${T_PORT[idx]} ]] && args+=(-p "${T_PORT[idx]}")
+    ssh "${args[@]}" -- "$(target_dest "$idx")" "$@" </dev/null
+}
 
 # ── exclusions ───────────────────────────────────────────────────────────────
 # A pattern with a slash matches the relative path, otherwise the file name.
@@ -46,22 +64,18 @@ path_excluded() {
 }
 
 # ── manifests ────────────────────────────────────────────────────────────────
-# A folder that does not exist yet is an empty folder, not an error: the first
-# pass creates it on the target.
+# A folder that does not exist yet is an empty folder: the first pass creates it.
 manifest_local() {
     local dir=$1 out=$2
-    if [[ -d $dir ]]; then
-        { cd -- "$dir" && find . -type f -printf '%P\t%s\t%T@\0'; } >"$out"
-    else
-        : >"$out"
-    fi
+    script_shell "$MANIFEST_SH" sh "$dir" >"$out"
 }
 
 manifest_remote() {
     local idx=$1 dir=$2 out=$3
-    ssh_run "$idx" "{ cd $(shq "$dir") 2>/dev/null || exit 0; } && find . -type f -printf '%P\t%s\t%T@\0'" >"$out"
+    ssh_run "$idx" "sh -c $(shq "$MANIFEST_SH") sh $(shq "$dir")" >"$out"
 }
 
+# 0 = the folder was read, 1 = the target could not be read.
 build_manifest() {
     local idx=$1 dir=$2 out=$3
     if target_ssh "$idx"; then
@@ -71,7 +85,7 @@ build_manifest() {
     fi
 }
 
-# Load a manifest into an associative array: relative path → "size<TAB>mtime".
+# Load a manifest into an associative array: path → "size<TAB>mtime".
 load_manifest() {
     local file=$1
     # shellcheck disable=SC2034 # the caller reads the resulting array
@@ -99,6 +113,14 @@ manifest_count() {
 }
 
 # ── transfers ────────────────────────────────────────────────────────────────
+TAR_EXTRACT_OPTS=(--extract --file=- --no-same-owner --no-overwrite-dir)
+# GNU tar warns when a mtime is slightly in the future (clock skew); the file is
+# fine, so silence only that warning when this tar knows the option.
+if tar --warning=no-timestamp --version >/dev/null 2>&1; then
+    TAR_EXTRACT_OPTS+=(--warning=no-timestamp)
+fi
+TAR_EXTRACT_ARGS="${TAR_EXTRACT_OPTS[*]}"
+
 # Archive exactly the named files (relative to <dir>) to stdout.
 tar_create() {
     local dir=$1
@@ -107,136 +129,115 @@ tar_create() {
         tar --null --files-from=- --create --file=- )
 }
 
-# GNU tar warns when a mtime is slightly in the future (clock skew between two
-# hosts). Such a file is valid: silence only that warning, when it exists.
-TAR_WARN_OPTS=()
-if tar --warning=no-timestamp --version >/dev/null 2>&1; then
-    TAR_WARN_OPTS=(--warning=no-timestamp)
-fi
-
-tar_extract() {
-    local dir=$1
-    tar "${TAR_WARN_OPTS[@]}" --extract --file=- --directory="$dir" \
-        --no-same-owner --no-overwrite-dir
-}
-
 push_files() {
-    local idx=$1 parent=$2 folder=$3
-    shift 3
+    local idx=$1 dir=$2
+    shift 2
     (( $# )) || return 0
     local source
-    source=$(resolve_folder "$folder")
+    source=$(resolve_folder "$dir")
     if (( DRY_RUN )); then
-        printf '  [%s] would send %d file(s)\n' "${T_NAME[idx]}/$folder" "$#"
+        printf '  [%s] would send %d file(s)\n' "${T_NAME[idx]}/$dir" "$#" >&2
         return 0
     fi
     if target_ssh "$idx"; then
+        local remote_dir
+        remote_dir=$(target_folder "${T_PARENT[idx]}" "$dir")
         tar_create "$source" "$@" |
-            ssh_run "$idx" "tar ${TAR_WARN_OPTS[*]} --extract --file=- --directory=$(shq "$(target_base "$parent" "$folder")") --no-same-owner --no-overwrite-dir"
+            ssh_run "$idx" "mkdir -p -- $(shq "$remote_dir") && tar $TAR_EXTRACT_ARGS --directory=$(shq "$remote_dir")"
     else
-        mkdir -p -- "$(target_base "$parent" "$folder")"
-        tar_create "$source" "$@" | tar_extract "$(target_base "$parent" "$folder")"
+        mkdir -p -- "$(target_folder "${T_PARENT[idx]}" "$dir")"
+        tar_create "$source" "$@" | tar "${TAR_EXTRACT_OPTS[@]}" --directory="$(target_folder "${T_PARENT[idx]}" "$dir")"
     fi
 }
 
 pull_files() {
-    local idx=$1 parent=$2 folder=$3
-    shift 3
+    local idx=$1 dir=$2
+    shift 2
     (( $# )) || return 0
-    local destination
-    destination=$(resolve_folder "$folder")
+    local destination remote_dir
+    destination=$(resolve_folder "$dir")
+    remote_dir=$(target_folder "${T_PARENT[idx]}" "$dir")
     if (( DRY_RUN )); then
-        printf '  [%s] would fetch %d file(s)\n' "${T_NAME[idx]}/$folder" "$#"
+        printf '  [%s] would fetch %d file(s)\n' "${T_NAME[idx]}/$dir" "$#" >&2
         return 0
     fi
     if target_ssh "$idx"; then
         printf '%s\0' "$@" |
-            ssh_run "$idx" "cd $(shq "$(target_base "$parent" "$folder")") && tar --null --files-from=- --create --file=-" |
-            tar_extract "$destination"
+            ssh_run "$idx" "cd $(shq "$remote_dir") && tar --null --files-from=- --create --file=-" |
+            tar "${TAR_EXTRACT_OPTS[@]}" --directory="$destination"
     else
-        tar_create "$(target_base "$parent" "$folder")" "$@" | tar_extract "$destination"
+        tar_create "$remote_dir" "$@" | tar "${TAR_EXTRACT_OPTS[@]}" --directory="$destination"
     fi
 }
 
 delete_files() {
-    local idx=$1 parent=$2 folder=$3
-    shift 3
+    local idx=$1 dir=$2
+    shift 2
     (( $# )) || return 0
-    local dir
-    dir=$(target_base "$parent" "$folder")
+    local remote_dir
+    remote_dir=$(target_folder "${T_PARENT[idx]}" "$dir")
     if (( DRY_RUN )); then
-        printf '  [%s] would delete %d file(s)\n' "${T_NAME[idx]}/$folder" "$#"
+        printf '  [%s] would delete %d file(s)\n' "${T_NAME[idx]}/$dir" "$#" >&2
         return 0
     fi
     if target_ssh "$idx"; then
         printf '%s\0' "$@" |
-            ssh_run "$idx" "cd $(shq "$dir") && xargs -0 -r rm -f --"
+            ssh_run "$idx" "cd $(shq "$remote_dir") && xargs -0 -r rm -f --"
     else
         local rel
         for rel in "$@"; do
-            rm -f -- "$dir/$rel"
+            rm -f -- "$remote_dir/$rel"
         done
     fi
 }
 
 prune_empty_dirs() {
-    local idx=$1 parent=$2 folder=$3
+    local idx=$1 dir=$2 remote_dir
     (( PRUNE_DIRS && !DRY_RUN )) || return 0
-    local dir
-    dir=$(target_base "$parent" "$folder")
+    remote_dir=$(target_folder "${T_PARENT[idx]}" "$dir")
     if target_ssh "$idx"; then
-        ssh_run "$idx" "cd $(shq "$dir") && find . -mindepth 1 -type d -empty -delete" || true
+        ssh_run "$idx" "cd $(shq "$remote_dir") && find . -mindepth 1 -type d -empty -delete" || true
     else
-        find "$dir" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+        find "$remote_dir" -mindepth 1 -type d -empty -delete 2>/dev/null || true
     fi
 }
 
 ensure_target_folder() {
-    local idx=$1 parent=$2 folder=$3
-    local dir
-    dir=$(target_base "$parent" "$folder")
+    local idx=$1 dir=$2 remote_dir
+    remote_dir=$(target_folder "${T_PARENT[idx]}" "$dir")
     (( DRY_RUN )) && return 0
     if target_ssh "$idx"; then
-        ssh_run "$idx" "mkdir -p -- $(shq "$dir")"
+        ssh_run "$idx" "mkdir -p -- $(shq "$remote_dir")"
     else
-        mkdir -p -- "$dir"
+        mkdir -p -- "$remote_dir"
     fi
 }
 
 # ── hashing ──────────────────────────────────────────────────────────────────
-file_hash() {
-    local idx=$1 parent=$2 folder=$3 rel=$4
-    local path
-    path="$(target_base "$parent" "$folder")/$rel"
-    if target_ssh "$idx"; then
-        ssh_run "$idx" "sha256sum -- $(shq "$path")" | cut -d' ' -f1
-    else
-        sha256sum -- "$path" | cut -d' ' -f1
-    fi
-}
-
 # CHECKSUM=1: same size but a different mtime — do the bytes really differ?
 same_content() {
-    local idx=$1 parent=$2 folder=$3 rel=$4
+    local idx=$1 dir=$2 rel=$3
     (( CHECKSUM )) || return 1
-    local source src_hash dst_hash
-    source="$(resolve_folder "$folder")/$rel"
+    local source remote_path src_hash dst_hash
+    source="$(resolve_folder "$dir")/$rel"
+    remote_path="$(target_folder "${T_PARENT[idx]}" "$dir")/$rel"
     [[ -f $source ]] || return 1
     src_hash=$(sha256sum -- "$source" 2>/dev/null | cut -d' ' -f1) || return 1
-    dst_hash=$(file_hash "$idx" "$parent" "$folder" "$rel" 2>/dev/null) || return 1
+    if target_ssh "$idx"; then
+        dst_hash=$(ssh_probe "$idx" "sha256sum -- $(shq "$remote_path")" 2>/dev/null | cut -d' ' -f1) || return 1
+    else
+        dst_hash=$(sha256sum -- "$remote_path" 2>/dev/null | cut -d' ' -f1) || return 1
+    fi
     [[ -n $src_hash && $src_hash == "$dst_hash" ]]
 }
 
-# Remote commands the sync itself needs (setup-server.sh and check-server.sh
-# install and test the same list; keep the three in step).
-remote_required_commands() {
-    printf '%s' "tar find stat xargs mkdir sha256sum"
-}
+# ── remote readiness ─────────────────────────────────────────────────────────
+remote_required_commands() { printf '%s' "tar find stat xargs mkdir sha256sum"; }
 
 missing_remote_commands() {
-    local idx=$1 commands=$2 cmd missing=""
-    for cmd in $commands; do
-        ssh_run "$idx" "command -v $cmd >/dev/null 2>&1" || missing+="$cmd "
+    local idx=$1 cmd missing=""
+    for cmd in $(remote_required_commands); do
+        ssh_probe "$idx" "sh -c $(shq "$CHECK_SH") sh $cmd" >/dev/null 2>&1 || missing+="$cmd "
     done
     printf '%s' "$missing"
 }

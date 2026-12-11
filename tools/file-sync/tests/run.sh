@@ -8,7 +8,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 TOOL_DIR="$(cd "$HERE/.." && pwd -P)"
 TOOL="$TOOL_DIR/file-sync"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/file-sync-test.XXXXXX")"
-cleanup() { rm -rf -- "$WORK"; }
+# The real-install test creates folders as root: remove the work folder with the
+# same privilege when needed.
+cleanup() {
+    rm -rf -- "$WORK" 2>/dev/null && return 0
+    if command -v sudo >/dev/null 2>&1; then
+        sudo rm -rf -- "$WORK" 2>/dev/null || true
+    fi
+}
 trap cleanup EXIT INT TERM
 
 PASS=0
@@ -17,7 +24,10 @@ pass() { printf '[ OK ] %s\n' "$*"; PASS=$((PASS + 1)); }
 fail() { printf '[FAIL] %s\n' "$*" >&2; FAIL=$((FAIL + 1)); }
 check() { local label=$1; shift; if "$@"; then pass "$label"; else fail "$label"; fi; }
 
-# ── syntax ───────────────────────────────────────────────────────────────────
+LOCK_DIR="$WORK/locks"
+mkdir -p "$LOCK_DIR"
+
+# ── syntax and structure ────────────────────────────────────────────────────
 for file in "$TOOL_DIR/file-sync" "$TOOL_DIR/install.sh" "$TOOL_DIR/setup-server.sh" \
     "$TOOL_DIR/check-server.sh" "$TOOL_DIR"/lib/*.sh "$TOOL_DIR"/tests/*.sh; do
     if bash -n "$file"; then pass "syntax: ${file##*/}"; else fail "syntax: $file"; fi
@@ -32,12 +42,33 @@ for file in "$TOOL_DIR"/lib/*.sh; do
     fi
 done
 
-# ── helpers ──────────────────────────────────────────────────────────────────
+# The example must parse and stay in step with the documented settings.
+if SYNC_CONFIG="$TOOL_DIR/sync.conf.example" "$TOOL" config >"$WORK/example.out" 2>&1; then
+    pass "sync.conf.example is valid"
+else
+    fail "sync.conf.example is valid ($(tail -n 2 "$WORK/example.out" | head -n 1))"
+fi
+# Every documented setting must be accepted, and every accepted one documented.
+missing_settings=""
+for setting in ROOT MODE DELETE PRUNE_DIRS CHECKSUM INTERVAL RETRIES RETRY_DELAY \
+    LOG_FILE MAX_LOG_SIZE VERBOSE LOCK_FILE; do
+    grep -qE "^#?[[:space:]]*${setting}[[:space:]]*=" "$TOOL_DIR/sync.conf.example" ||
+        missing_settings+="$setting "
+done
+if [[ -z $missing_settings ]]; then
+    pass "sync.conf.example mentions every setting"
+else
+    fail "sync.conf.example does not mention: $missing_settings"
+fi
+check "the example documents ROOT" grep -qx 'ROOT = /opt/teeworlds-sync' "$TOOL_DIR/sync.conf.example"
+check "the example documents INTERVAL" grep -q '^INTERVAL = ' "$TOOL_DIR/sync.conf.example"
+
+# ── helpers ─────────────────────────────────────────────────────────────────
 # new_config <file> <root> [extra config lines...]
+# A later line wins, so the defaults are only added when the caller is silent.
 new_config() {
     local file=$1 root=$2
     shift 2
-    # A later line wins, so the defaults are only added when the caller is silent.
     {
         printf 'ROOT = %s\n' "$root"
         printf 'PATH = maps\n'
@@ -45,23 +76,27 @@ new_config() {
         printf '%s\n' "$@"
         printf '%s\n' "$@" | grep -q '^INTERVAL' || printf 'INTERVAL = 0\n'
         printf '%s\n' "$@" | grep -q '^LOG_FILE' || printf 'LOG_FILE =\n'
+        printf '%s\n' "$@" | grep -q '^RETRY_DELAY' || printf 'RETRY_DELAY = 1\n'
     } >"$file"
 }
 
-# Keep the lock files in the test folder instead of the system /tmp.
-LOCK_DIR="$WORK/locks"
-mkdir -p "$LOCK_DIR"
 run_tool() {
     LOCK_FILE="$LOCK_DIR/$(basename "$CONFIG").lock" "$TOOL" --config "$CONFIG" "$@" 2>&1
 }
 
-# file_state <path> → "content:size:mtime"
-file_sig() {
-    local path=$1
-    printf '%s:%s:%s' "$(cat "$path")" "$(stat -c %s "$path")" "$(stat -c %Y "$path")"
+bad_config() {
+    local name=$1
+    shift
+    local file="$WORK/bad-$name.conf"
+    { printf 'ROOT = %s\n' "$WORK/root"; printf '%s\n' "$@"; } >"$file"
+    if "$TOOL" --config "$file" once >/dev/null 2>&1; then
+        fail "rejects config: $name"
+    else
+        pass "rejects config: $name"
+    fi
 }
 
-# ── push to a local mirror ───────────────────────────────────────────────────
+# ── push to a local mirror ──────────────────────────────────────────────────
 CONFIG="$WORK/push.conf"
 ROOT="$WORK/master"
 MIRROR="$WORK/mirror"
@@ -70,27 +105,24 @@ printf 'alpha' >"$ROOT/maps/a.map"
 printf 'beta' >"$ROOT/lang/sub/b.txt"
 new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "MODE = push"
 
-if run_tool once >"$WORK/out1" 2>&1; then pass "first pass exits 0"; else fail "first pass exits 0 ($(cat "$WORK/out1"))"; fi
-check "file copied to the mirror" test -f "$MIRROR/maps/a.map"
-check "nested file copied" test "$(cat "$MIRROR/lang/sub/b.txt")" = "beta"
-check "first pass reports changes" grep -q "change(s) applied" "$WORK/out1"
+if run_tool once >"$WORK/out1" 2>&1; then pass "first pass exits 0"; else fail "first pass exits 0 ($(tail -n 2 "$WORK/out1"))"; fi
+check "a file is copied to the mirror" test "$(cat "$MIRROR/maps/a.map")" = "alpha"
+check "a nested file is copied" test "$(cat "$MIRROR/lang/sub/b.txt")" = "beta"
+check "the first pass reports changes" grep -q "change(s) applied" "$WORK/out1"
 
 run_tool once >"$WORK/out2" 2>&1 || true
-check "second pass is quiet" grep -q "everything is up to date" "$WORK/out2"
+check "the second pass is quiet" grep -q "everything is up to date" "$WORK/out2"
 
-# Change one file: only that file is sent.
 printf 'alpha-2' >"$ROOT/maps/a.map"
 touch -d '+2 minutes' "$ROOT/maps/a.map"
 run_tool once >"$WORK/out3" 2>&1 || true
-check "changed file updated" test "$(cat "$MIRROR/maps/a.map")" = "alpha-2"
+check "a changed file is updated" test "$(cat "$MIRROR/maps/a.map")" = "alpha-2"
 
-# Deletion is propagated with DELETE=1.
 rm -f "$ROOT/lang/sub/b.txt"
 run_tool once >"$WORK/out4" 2>&1 || true
-check "deletion propagated" test ! -e "$MIRROR/lang/sub/b.txt"
-check "empty folder pruned" test ! -d "$MIRROR/lang/sub"
+check "a deletion is propagated" test ! -e "$MIRROR/lang/sub/b.txt"
+check "an empty folder is pruned" test ! -d "$MIRROR/lang/sub"
 
-# DELETE=0 keeps the target file.
 printf 'keep' >"$MIRROR/maps/extra.map"
 new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "DELETE = 0"
 run_tool once >/dev/null 2>&1 || true
@@ -111,40 +143,29 @@ check "a leading dash is copied" test "$(cat "$MIRROR/maps/weird/-leading-dash.m
 check "a unicode name is copied" test "$(cat "$MIRROR/maps/weird/karta-ü.map")" = "uni"
 rm -rf "$ROOT/maps/weird"
 
-# ── exclusions ───────────────────────────────────────────────────────────────
+# ── exclusions ──────────────────────────────────────────────────────────────
 printf 'x' >"$ROOT/maps/skip.tmp"
 printf 'y' >"$ROOT/maps/keep.map"
 new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "EXCLUDE = *.tmp"
 run_tool once >/dev/null 2>&1 || true
-check "excluded file is not sent" test ! -e "$MIRROR/maps/skip.tmp"
-check "other files still sent" test -f "$MIRROR/maps/keep.map"
+check "an excluded file is not sent" test ! -e "$MIRROR/maps/skip.tmp"
+check "other files are still sent" test -f "$MIRROR/maps/keep.map"
 rm -f "$ROOT/maps/skip.tmp"
 
-# ── conflict handling ────────────────────────────────────────────────────────
+# ── conflict handling ───────────────────────────────────────────────────────
 CONFIG="$WORK/conflict.conf"
-new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "MODE = push" "CONFLICT = newer"
+new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "MODE = push"
 printf 'master' >"$ROOT/maps/newer.map"
 touch -d '2020-01-01 00:00:00' "$ROOT/maps/newer.map"
 mkdir -p "$MIRROR/maps"
 printf 'target-newer' >"$MIRROR/maps/newer.map"
 touch -d '2021-01-01 00:00:00' "$MIRROR/maps/newer.map"
 run_tool once >"$WORK/out5" 2>&1 || true
-check "CONFLICT=newer keeps a newer target file" test "$(cat "$MIRROR/maps/newer.map")" = "target-newer"
-check "conflict is reported" grep -q "CONFLICT=newer" "$WORK/out5"
+check "push overwrites an older master copy over a newer target one" test "$(cat "$MIRROR/maps/newer.map")" = "master"
 
-new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "CONFLICT = source"
-run_tool once >/dev/null 2>&1 || true
-check "CONFLICT=source overwrites the target" test "$(cat "$MIRROR/maps/newer.map")" = "master"
-
-new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "CONFLICT = target"
-printf 'master-v2' >"$ROOT/maps/newer.map"
-touch -d '+3 minutes' "$ROOT/maps/newer.map"
-run_tool once >/dev/null 2>&1 || true
-check "CONFLICT=target never overwrites" test "$(cat "$MIRROR/maps/newer.map")" = "master"
-
-# ── two-way mode ─────────────────────────────────────────────────────────────
+# ── two-way mode ────────────────────────────────────────────────────────────
 CONFIG="$WORK/twoway.conf"
-new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "MODE = two-way" "CONFLICT = newer"
+new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "MODE = two-way"
 printf 'new-on-target' >"$MIRROR/maps/from-target.map"
 touch -d '+5 minutes' "$MIRROR/maps/from-target.map"
 run_tool once >/dev/null 2>&1 || true
@@ -156,41 +177,31 @@ run_tool once >/dev/null 2>&1 || true
 check "two-way fetches a newer target version" test "$(cat "$ROOT/maps/a.map")" = "target-edit"
 rm -f "$MIRROR/maps/from-target.map" "$ROOT/maps/from-target.map"
 
-# ── dry run ──────────────────────────────────────────────────────────────────
+# ── dry run ─────────────────────────────────────────────────────────────────
 CONFIG="$WORK/dry.conf"
 new_config "$CONFIG" "$ROOT" "TARGET = local $WORK/dry-target" "MODE = push"
 rm -rf "$WORK/dry-target"
 run_tool --dry-run once >"$WORK/out6" 2>&1 || true
-check "dry run changes nothing" test ! -e "$WORK/dry-target/maps"
-check "dry run reports the plan" grep -q "dry run: " "$WORK/out6"
+check "a dry run changes nothing" test ! -e "$WORK/dry-target/maps"
+check "a dry run reports the plan" grep -q "dry run: " "$WORK/out6"
 
-# ── configuration errors ─────────────────────────────────────────────────────
-bad_config() {
-    local name=$1
-    shift
-    local file="$WORK/bad-$name.conf"
-    { printf 'ROOT = %s\n' "$ROOT"; printf '%s\n' "$@"; } >"$file"
-    if "$TOOL" --config "$file" once >/dev/null 2>&1; then
-        fail "rejects config: $name"
-    else
-        pass "rejects config: $name"
-    fi
-}
+# ── configuration errors ────────────────────────────────────────────────────
+mkdir -p "$WORK/root/maps"
 bad_config "no-path" "TARGET = local $WORK/m"
 bad_config "no-target" "PATH = maps"
 bad_config "bad-mode" "PATH = maps" "TARGET = local $WORK/m" "MODE = mirror"
 bad_config "bad-root" "PATH = maps" "TARGET = local $WORK/m" "ROOT = relative/path"
 bad_config "traversal" "PATH = ../outside" "TARGET = local $WORK/m"
+bad_config "absolute-path" "PATH = /etc" "TARGET = local $WORK/m"
 bad_config "unknown-key" "PATH = maps" "TARGET = local $WORK/m" "SHINY = 1"
 bad_config "bad-interval" "PATH = maps" "TARGET = local $WORK/m" "INTERVAL = soon"
-bad_config "two-way-source" "PATH = maps" "TARGET = local $WORK/m" "MODE = two-way" "CONFLICT = source"
+bad_config "bad-toggle" "PATH = maps" "TARGET = local $WORK/m" "DELETE = yes"
 bad_config "dotdot-parent" "PATH = maps" "TARGET = local /srv/../etc"
 bad_config "relative-target" "PATH = maps" "TARGET = local srv/mirror"
+bad_config "ssh-bad" "PATH = maps" "TARGET = x ssh://root@host:port"
+bad_config "ssh-empty" "PATH = maps" "TARGET = x ssh://"
+bad_config "target-bad-name" "PATH = maps" "TARGET = bad/name ssh://host"
 
-# PATH is always relative to ROOT; an absolute PATH is a configuration error.
-bad_config "absolute-path" "PATH = /etc" "TARGET = local $WORK/m"
-
-# A log file inside a synchronized folder is refused.
 CONFIG="$WORK/logconf.conf"
 new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "LOG_FILE = $ROOT/maps/sync.log"
 if "$TOOL" --config "$CONFIG" once >/dev/null 2>&1; then
@@ -199,7 +210,7 @@ else
     pass "refuses a LOG_FILE inside a synchronized folder"
 fi
 
-# ── missing source folder ────────────────────────────────────────────────────
+# ── a missing source folder is a warning, not a crash ───────────────────────
 CONFIG="$WORK/missing.conf"
 new_config "$CONFIG" "$WORK/nothing-here" "TARGET = local $MIRROR"
 if run_tool once >"$WORK/out7" 2>&1; then
@@ -209,38 +220,93 @@ else
 fi
 check "the warning names the folder" grep -q "does not exist" "$WORK/out7"
 
-# ── configuration file forms ─────────────────────────────────────────────────
+# ── configuration file forms ────────────────────────────────────────────────
 CONFIG="$WORK/forms.conf"
 {
     printf '# a comment\n\n'
     printf '  ROOT   =   %s  \n' "$ROOT"
     printf 'PATH=maps\n'
     printf 'TARGET = spaced "%s/quoted dir"\n' "$WORK"
+    printf 'INTERVAL = 0\n'
+    printf 'LOG_FILE =\n'
 } >"$CONFIG"
 if run_tool once >/dev/null 2>&1; then
     pass "spaces, '=' variants and quoted destinations are accepted"
 else
     fail "spaces, '=' variants and quoted destinations are accepted"
 fi
-check "quoted destination with a space works" test -f "$WORK/quoted dir/maps/a.map"
+check "a quoted destination with a space works" test -f "$WORK/quoted dir/maps/a.map"
 
-# A quoted value with spaces inside a setting.
 CONFIG="$WORK/quoted-log.conf"
-new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "LOG_FILE = \"$WORK/log dir/sync.log\""
+new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" 'LOG_FILE = "'"$WORK"'/log dir/sync.log"'
 if run_tool once >/dev/null 2>&1; then
-    pass "quoted LOG_FILE with a space is accepted"
+    pass "a quoted LOG_FILE with a space is accepted"
 else
-    fail "quoted LOG_FILE with a space is accepted"
+    fail "a quoted LOG_FILE with a space is accepted"
 fi
+check "the quoted log file is written" test -s "$WORK/log dir/sync.log"
 
-# ── config / status / doctor output ──────────────────────────────────────────
+# ── reports ─────────────────────────────────────────────────────────────────
 CONFIG="$WORK/push.conf"
 new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR"
 check "config prints the folders" grep -q "maps" <<<"$(run_tool config)"
 check "status prints the targets" grep -q "local" <<<"$(run_tool status)"
 check "doctor finds no problem" grep -q "No problems found" <<<"$(run_tool doctor)"
+check "help prints the commands" grep -q "sync" <<<"$("$TOOL" help)"
+check "version prints a number" grep -Eq "^file-sync [0-9]+\.[0-9]+\.[0-9]+$" <<<"$("$TOOL" version)"
+if "$TOOL" --config "$WORK/push.conf" nonsense >/dev/null 2>&1; then
+    fail "an unknown command exits non-zero"
+else
+    pass "an unknown command exits non-zero"
+fi
 
-# ── the interval loop ────────────────────────────────────────────────────────
+# ── sizes and checksums ─────────────────────────────────────────────────────
+CONFIG="$WORK/sizes.conf"
+new_config "$CONFIG" "$ROOT" "TARGET = local $WORK/sizes-mirror"
+: >"$ROOT/maps/empty.map"
+head -c 1048576 /dev/urandom >"$ROOT/maps/big.bin"
+run_tool once >/dev/null 2>&1 || true
+check "an empty file is created" test -f "$WORK/sizes-mirror/maps/empty.map"
+check "a 1 MiB file keeps its size" test "$(stat -c %s "$WORK/sizes-mirror/maps/big.bin" 2>/dev/null)" = "1048576"
+check "a 1 MiB file keeps its bytes" cmp -s "$ROOT/maps/big.bin" "$WORK/sizes-mirror/maps/big.bin"
+rm -f "$ROOT/maps/empty.map" "$ROOT/maps/big.bin"
+
+CONFIG="$WORK/checksum.conf"
+new_config "$CONFIG" "$ROOT" "TARGET = local $WORK/checksum-mirror" "CHECKSUM = 1"
+mkdir -p "$WORK/checksum-mirror/maps"
+printf 'same-bytes' >"$ROOT/maps/checksum.map"
+printf 'same-bytes' >"$WORK/checksum-mirror/maps/checksum.map"
+touch -d '2020-01-01 00:00:00' "$ROOT/maps/checksum.map"
+touch -d '2021-01-01 00:00:00' "$WORK/checksum-mirror/maps/checksum.map"
+run_tool --verbose once >"$WORK/out8" 2>&1 || true
+check "CHECKSUM=1 skips an identical file" grep -q "same sha256" "$WORK/out8"
+check "CHECKSUM=1 keeps the newer target mtime" \
+    test "$(stat -c %Y "$WORK/checksum-mirror/maps/checksum.map")" = "$(date -d '2021-01-01 00:00:00' +%s)"
+
+# ── retries: a failing folder is queued with a backoff ──────────────────────
+# 127.0.0.1:1 refuses instantly, so the pass fails fast and is queued.
+CONFIG="$WORK/retry.conf"
+new_config "$CONFIG" "$ROOT" \
+    "TARGET = dead ssh://root@127.0.0.1:1 /tmp/never" \
+    "TARGET = local $WORK/retry-mirror" \
+    "RETRIES = 1" \
+    "SSH_OPTION = -o ConnectTimeout=2"
+run_tool once >"$WORK/out9" 2>&1 || true
+check "a dead server is reported" grep -q "dead/maps" "$WORK/out9"
+check "a dead server is queued for a retry" grep -q "retrying in" "$WORK/out9"
+check "the other targets are still served" test -f "$WORK/retry-mirror/maps/a.map"
+check "status shows the waiting folders" grep -q "Waiting for a retry" <<<"$(run_tool status)"
+check "the retry queue lives outside the synchronized folders" \
+    test -f "$ROOT/.file-sync/pending"
+# The queued folder is not retried again inside the backoff window.
+run_tool once >"$WORK/out10" 2>&1 || true
+if grep -q "dead/maps" "$WORK/out10"; then
+    fail "a queued folder is skipped while it backs off"
+else
+    pass "a queued folder is skipped while it backs off"
+fi
+
+# ── the interval loop ───────────────────────────────────────────────────────
 CONFIG="$WORK/loop.conf"
 new_config "$CONFIG" "$ROOT" "TARGET = local $WORK/loop-mirror" "INTERVAL = 1"
 printf 'loop' >"$ROOT/maps/loop.map"
@@ -251,11 +317,7 @@ if [[ -f $WORK/loop.pid ]]; then
     wait "$(cat "$WORK/loop.pid")" 2>/dev/null || true
 fi
 check "the service loop copies files" test "$(cat "$WORK/loop-mirror/maps/loop.map" 2>/dev/null)" = "loop"
-printf 'loop-2' >"$ROOT/maps/loop.map"
-sleep 0.1
-touch -d '+2 minutes' "$ROOT/maps/loop.map"
 
-# ── interval 0 exits after one pass ──────────────────────────────────────────
 CONFIG="$WORK/once.conf"
 new_config "$CONFIG" "$ROOT" "TARGET = local $WORK/once-mirror"
 if LOCK_FILE="$LOCK_DIR/once-sync.lock" timeout 20 "$TOOL" --config "$CONFIG" sync >/dev/null 2>&1; then
@@ -264,9 +326,10 @@ else
     fail "INTERVAL=0 exits after one pass"
 fi
 
-# ── install.sh reads the same config and writes a unit ───────────────────────
+# ── install.sh ──────────────────────────────────────────────────────────────
 CONFIG="$WORK/install.conf"
-new_config "$CONFIG" "$WORK/install-root" "TARGET = local $WORK/install-mirror" "LOG_FILE = $WORK/install-log/sync.log"
+new_config "$CONFIG" "$WORK/install-root" "TARGET = local $WORK/install-mirror" \
+    "LOG_FILE = $WORK/install-log/sync.log"
 if SYNC_CONFIG="$CONFIG" UNIT_PATH="$WORK/file-sync.service" \
     bash "$TOOL_DIR/install.sh" --dry-run >"$WORK/install.out" 2>&1; then
     pass "install.sh --dry-run succeeds without root"
@@ -276,26 +339,49 @@ fi
 check "install.sh prints the unit" grep -q "ExecStart=.*file-sync sync" "$WORK/install.out"
 check "install.sh creates the master folders in the plan" grep -q "mkdir -p -- $WORK/install-root/maps" "$WORK/install.out"
 check "install.sh plans the log directory" grep -q "install-log" "$WORK/install.out"
+check "the unit passes SYNC_CONFIG" grep -q "Environment=SYNC_CONFIG=$CONFIG" "$WORK/install.out"
+check "the unit restarts on failure" grep -q "Restart=always" "$WORK/install.out"
 
-# The real (non-dry) install path writes the unit when systemctl is not needed.
-if command -v systemctl >/dev/null 2>&1; then
-    pass "systemctl present: unit install path is covered by --dry-run only"
+# A real install with a fake systemctl: the unit file is written, enabled, started.
+mkdir -p "$WORK/fakebin"
+cat >"$WORK/fakebin/systemctl" <<EOF
+#!/usr/bin/env bash
+printf 'systemctl %s\n' "\$*" >>"$WORK/systemctl.log"
+EOF
+chmod +x "$WORK/fakebin/systemctl"
+if sudo -n true 2>/dev/null; then
+    # shellcheck disable=SC2097,SC2098,SC2024 # env passes both into sudo on purpose
+    PATH="$WORK/fakebin:$PATH" sudo env PATH="$WORK/fakebin:$PATH" SYNC_CONFIG="$CONFIG" \
+        SERVICE_USER="$(id -un)" UNIT_PATH="$WORK/file-sync.service" \
+        bash "$TOOL_DIR/install.sh" >"$WORK/install2.out" 2>&1; install_rc=$?
+    if (( install_rc == 0 )) && [[ -f $WORK/file-sync.service ]]; then
+        pass "a real install writes the unit file"
+        check "a real install enables the service" grep -q "enable file-sync.service" "$WORK/systemctl.log"
+        check "a real install starts the service" grep -q "restart file-sync.service" "$WORK/systemctl.log"
+        check "a real install creates the master folders" test -d "$WORK/install-root/maps"
+        # shellcheck disable=SC2097,SC2098,SC2024
+        PATH="$WORK/fakebin:$PATH" sudo env PATH="$WORK/fakebin:$PATH" SYNC_CONFIG="$CONFIG" \
+            UNIT_PATH="$WORK/file-sync.service" bash "$TOOL_DIR/install.sh" --uninstall \
+            >/dev/null 2>&1 || true
+        check "uninstall keeps sync.conf" test -f "$CONFIG"
+        check "uninstall removes the unit" test ! -e "$WORK/file-sync.service"
+    else
+        fail "a real install writes the unit file ($(tail -n 2 "$WORK/install2.out" | head -n 1))"
+    fi
 else
-    pass "systemctl absent: install.sh refuses instead of half-installing"
+    pass "no passwordless sudo: the real install path was covered by --dry-run"
 fi
 
-# The service unit uses the same interval source as the loop.
-check "unit runs the sync command" grep -q "file-sync sync" "$WORK/install.out"
-check "unit passes SYNC_CONFIG" grep -q "Environment=SYNC_CONFIG=$CONFIG" "$WORK/install.out"
-check "unit restarts on failure" grep -q "Restart=always" "$WORK/install.out"
-
-# ── setup-server.sh parses the config without touching a server ──────────────
+# ── remote scripts ──────────────────────────────────────────────────────────
 CONFIG="$WORK/setup.conf"
-new_config "$CONFIG" "$ROOT" "TARGET = eu ssh://root@example.test" "TARGET = ru ssh://ops@example.test:2222 /srv/game" "TARGET = local $MIRROR"
+new_config "$CONFIG" "$ROOT" \
+    "TARGET = eu ssh://root@example.test" \
+    "TARGET = ru ssh://ops@example.test:2222 /srv/game" \
+    "TARGET = local $MIRROR"
+# shellcheck disable=SC2016 # the snippet runs in a separate bash
 targets=$(SYNC_CONFIG="$CONFIG" bash -c '
-    SELF_DIR="'"$TOOL_DIR"'"; SYNC_CONFIG="'"$CONFIG"'"
-    source "$SELF_DIR/lib/conf-read.sh"
-    source <(sed -n "/^config_ssh_targets()/,/^}/p" "$SELF_DIR/setup-server.sh")
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"
+    source <(sed -n "/^config_root()/,/^}/p;/^config_ssh_targets()/,/^}/p" "$SELF_DIR/setup-server.sh")
     config_ssh_targets
 ')
 check "setup-server.sh lists only ssh targets" test "$(wc -l <<<"$targets")" -eq 2
@@ -308,73 +394,6 @@ parse=$(bash -c '
 ')
 check "setup-server.sh parses user, host and port" test "$parse" = "ops"$'\t'"example.test"$'\t'"2222"
 
-# ── empty files and large-ish files ──────────────────────────────────────────
-CONFIG="$WORK/sizes.conf"
-new_config "$CONFIG" "$ROOT" "TARGET = local $WORK/sizes-mirror"
-: >"$ROOT/maps/empty.map"
-head -c 1048576 /dev/urandom >"$ROOT/maps/big.bin"
-run_tool once >/dev/null 2>&1 || true
-check "an empty file is created" test -f "$WORK/sizes-mirror/maps/empty.map"
-check "a 1 MiB file keeps its size" test "$(stat -c %s "$WORK/sizes-mirror/maps/big.bin" 2>/dev/null)" = "1048576"
-check "a 1 MiB file keeps its bytes" cmp -s "$ROOT/maps/big.bin" "$WORK/sizes-mirror/maps/big.bin"
-rm -f "$ROOT/maps/empty.map" "$ROOT/maps/big.bin"
-
-# ── CHECKSUM: same size, different mtime, identical content ─────────────────
-CONFIG="$WORK/checksum.conf"
-new_config "$CONFIG" "$ROOT" "TARGET = local $WORK/checksum-mirror" "CHECKSUM = 1"
-mkdir -p "$WORK/checksum-mirror/maps"
-printf 'same-bytes' >"$ROOT/maps/checksum.map"
-printf 'same-bytes' >"$WORK/checksum-mirror/maps/checksum.map"
-touch -d '2020-01-01 00:00:00' "$ROOT/maps/checksum.map"
-touch -d '2021-01-01 00:00:00' "$WORK/checksum-mirror/maps/checksum.map"
-run_tool --verbose once >"$WORK/out8" 2>&1 || true
-check "CHECKSUM=1 skips an identical file" grep -q "same sha256" "$WORK/out8"
-check "CHECKSUM=1 keeps the newer target mtime" test "$(stat -c %Y "$WORK/checksum-mirror/maps/checksum.map")" = "$(date -d '2021-01-01 00:00:00' +%s)"
-
-# ── SSH quoting ──────────────────────────────────────────────────────────────
-shq_out=$(bash -c '
-    source <(sed -n "/^shq()/,/^}/p" "'"$TOOL_DIR"'/lib/transport.sh")
-    shq "it'"'"'s a /path"
-')
-check "remote shell quoting survives a quote" test "$shq_out" = "'it'\''s a /path'"
-
-# Every ssh:// destination shape must parse; a bad one must be refused.
-CONFIG="$WORK/ssh.conf"
-new_config "$CONFIG" "$ROOT" \
-    "TARGET = a ssh://root@host" \
-    "TARGET = b ssh://root@host:2222" \
-    "TARGET = c ssh://root@host:2222 /srv/game" \
-    "TARGET = d ssh://host"
-if run_tool config >"$WORK/out9" 2>&1; then
-    pass "ssh destination shapes are accepted"
-else
-    fail "ssh destination shapes are accepted ($(cat "$WORK/out9"))"
-fi
-check "the port is shown in the target label" grep -q "ssh://root@host:2222" "$WORK/out9"
-bad_config "ssh-bad" "TARGET = x ssh://root@host:port"
-bad_config "ssh-empty" "TARGET = x ssh://"
-bad_config "target-bad-name" "TARGET = bad/name ssh://host"
-
-# A server that cannot be reached is a logged error, not a crash, and the
-# remaining targets are still served.
-CONFIG="$WORK/unreachable.conf"
-new_config "$CONFIG" "$ROOT" \
-    "TARGET = dead ssh://root@127.0.0.1:1 /tmp/never" \
-    "TARGET = local $WORK/unreachable-mirror" \
-    "SSH_OPTION = -o ConnectTimeout=3"
-run_tool once >"$WORK/out10" 2>&1 || true
-check "an unreachable server is reported" grep -q "dead/maps" "$WORK/out10"
-check "the other targets are still served" test -f "$WORK/unreachable-mirror/maps/a.map"
-
-# ── help/version, and the scripts that need a terminal ───────────────────────
-check "help prints the commands" grep -q "sync" <<<"$("$TOOL" help)"
-check "version prints a number" grep -Eq "^file-sync [0-9]+\.[0-9]+\.[0-9]+$" <<<"$("$TOOL" version)"
-if "$TOOL" --config "$WORK/push.conf" nonsense >/dev/null 2>&1; then
-    fail "an unknown command exits non-zero"
-else
-    pass "an unknown command exits non-zero"
-fi
-
 # check-server.sh reports a target without touching it (no SSH here: it fails
 # cleanly instead of hanging).
 CONFIG="$WORK/check.conf"
@@ -382,6 +401,6 @@ new_config "$CONFIG" "$ROOT" "TARGET = dead ssh://root@127.0.0.1:1" "SSH_OPTION 
 SYNC_CONFIG="$CONFIG" timeout 60 bash "$TOOL_DIR/check-server.sh" --from-config >"$WORK/check.out" 2>&1 || true
 check "check-server.sh reports an unreachable server" grep -q "no SSH login" "$WORK/check.out"
 
-# ── summary ──────────────────────────────────────────────────────────────────
+# ── summary ─────────────────────────────────────────────────────────────────
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

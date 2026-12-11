@@ -1,156 +1,187 @@
 # file-sync
 
-Keep a short list of folders identical on this machine and on any number of
-remote servers. One configuration file, one background service, no rsync and no
-cron: files are streamed with `tar` over a single SSH connection, so a minimal
-server works too.
+Keeps folders identical on this machine and on your servers. One file to edit,
+one service, no cron, no rsync.
 
 ```
-this machine (master copy)                servers (mirrors)
-  /opt/teeworlds-sync/maps        ──ssh──▶  game-eu:/opt/teeworlds-sync/maps
-  /opt/teeworlds-sync/server_lang ──ssh──▶  game-ru:/opt/teeworlds-sync/server_lang
-  /opt/teeworlds-sync/data/mapres ────────▶  /mnt/backup/teeworlds-sync/data/mapres
+ this machine (master)                      servers (mirrors)
+ /opt/teeworlds-sync/maps          ──ssh──▶  game-eu:/opt/teeworlds-sync/maps
+ /opt/teeworlds-sync/server_lang   ──ssh──▶  game-ru:/opt/teeworlds-sync/server_lang
 ```
 
-Every `INTERVAL` seconds (60 by default) each folder is compared file by file
-(name, size, modification time) and only the differences travel: new and changed
-files are sent, deleted files are removed. A server that is down is logged and
-retried on the next pass; the other servers are still served in the same pass.
+Every minute the service compares the folders file by file and sends only what
+changed: new files are copied, edited files are replaced, deleted files are
+removed on the servers too.
 
-## Install in three steps
+---
+
+## Installation
+
+### 1. Install on this machine
 
 ```bash
 cd tools/file-sync
-sudo ./install.sh              # creates sync.conf, the folders and the autostart
-sudo nano sync.conf            # list the folders and the servers
-sudo ./install.sh              # apply the configuration (or: sudo systemctl restart file-sync)
+sudo ./install.sh
 ```
 
-`install.sh` copies `sync.conf.example` to `sync.conf` on the first run and never
-overwrites an existing `sync.conf`. It creates the master folders, installs
-`/etc/systemd/system/file-sync.service`, enables the autostart and starts it.
+That is all it needs to run. The installer:
 
-Prepare each remote server once:
+- creates `sync.conf` from the example (never overwrites an existing one);
+- creates the master folders under `ROOT`;
+- installs the systemd service `file-sync`, enables the autostart and starts it.
+
+### 2. Edit `sync.conf`
 
 ```bash
-./setup-server.sh --from-config   # folders, needed tools and the SSH key
-./check-server.sh --from-config   # read-only verification
-./file-sync doctor                # the same from the sync side
+sudo nano sync.conf
 ```
 
-`setup-server.sh` is idempotent: it creates the parent folder, installs `tar`,
-`findutils` and `coreutils` only if they are missing, and copies the public key
-`~/.ssh/file-sync.pub` into `authorized_keys`. On a brand-new server it asks for
-the password once (via `ssh-copy-id`) — after that the service logs in with the
-key alone.
-
-## Configuration (`sync.conf`)
+Three things matter:
 
 ```ini
-ROOT = /opt/teeworlds-sync          # parent of every folder below, on this machine
+ROOT = /opt/teeworlds-sync        # where the folders live on this machine
 
-PATH = maps                         # synchronized folders, one per line,
-PATH = server_lang                  # relative to ROOT
-PATH = data/mapres
+PATH = maps                       # one line per folder (relative to ROOT)
+PATH = server_lang
 
-TARGET = game-eu  ssh://root@game-eu.example.com
-TARGET = game-ru  ssh://root@game-ru.example.com:2222
-TARGET = backup   /mnt/backup/teeworlds-sync     # a folder on this machine
+TARGET = game-eu ssh://root@game-eu.example.com
+TARGET = game-ru ssh://root@game-ru.example.com:2222
 ```
 
-A target has the same relative folder layout: `PATH = maps` lives in
-`ROOT/maps` here and in `<parent>/maps` on the server. The third `TARGET` value
-overrides the parent folder on that node (`ROOT` by default everywhere):
+`PATH = maps` means `/opt/teeworlds-sync/maps` here and
+`/opt/teeworlds-sync/maps` on every server — the same relative path everywhere.
+A server with another layout can name its folder as a third value:
 
 ```ini
 TARGET = game-eu ssh://root@game-eu.example.com /srv/teeworlds
 ```
 
-Settings (every one is optional, the defaults are in `sync.conf.example`):
+### 3. Apply the changes
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `ROOT` | the utility folder | parent of every `PATH` on the master |
-| `MODE` | `push` | `push`: the master wins; `two-way`: the newest file wins, files edited on a server come back |
-| `CONFLICT` | `newer` | `newer`: a newer target file is kept; `source`: the master always wins; `target`: never overwrite a target file |
-| `DELETE` | `1` | `1`: a file removed from the master is removed from the servers |
-| `PRUNE_DIRS` | `1` | remove server folders that became empty |
-| `CHECKSUM` | `0` | `1`: compare sha256 when the size matches but the mtime differs |
-| `INTERVAL` | `60` | seconds between passes (`0` = one pass, then exit) |
-| `LOG_FILE` | empty | empty: the systemd journal only; otherwise an absolute path (rotated at `MAX_LOG_SIZE`) |
-| `EXCLUDE` | `*.swp`, `*.tmp`, `*~`, … | file names or globs, e.g. `cache/*`, `*.log` |
-| `SSH_OPTION` | `BatchMode`, `ConnectTimeout`, `ServerAliveInterval` | extra `ssh` arguments, e.g. `-i /root/.ssh/file-sync` |
-| `LOCK_FILE` | the system temporary directory | where the one-pass lock lives (one lock per configuration file) |
+```bash
+sudo ./install.sh                 # creates new folders, keeps everything else
+sudo systemctl restart file-sync
+```
 
-`TARGET`, `PATH`, `EXCLUDE` and `SSH_OPTION` may be written with or without
-`=`, and quotes keep a value with spaces together:
-`TARGET = eu ssh://root@host "/srv/my folder"`.
+### 4. Prepare the servers (once per server)
 
-## Commands
+```bash
+./setup-server.sh --from-config
+```
+
+For each server it creates the folder, installs `tar`/`findutils`/`coreutils`
+only if they are missing, and copies an SSH key, so the service can log in
+without a password. On a brand-new server it asks for the password **once**.
+
+### 5. Check
+
+```bash
+./file-sync doctor
+```
+
+`[ OK ]` everywhere means it works. Then:
+
+```bash
+sudo systemctl status file-sync --no-pager
+```
+
+That is the whole setup. To change folders or servers later, edit `sync.conf`
+and repeat step 3.
+
+---
+
+## Everyday commands
 
 | Command | What it does |
 | --- | --- |
-| `./file-sync sync` | keep synchronizing forever — what the service runs |
-| `./file-sync once` | one pass, then exit (cron, a first copy) |
-| `./file-sync status` | settings, targets, file counts and the last log lines |
-| `./file-sync doctor` | check the host, the folders and every server |
-| `./file-sync config` | effective settings and resolved folders |
-| `./file-sync test` | offline regression tests (no network) |
-| `./file-sync --dry-run once` | show what would happen, change nothing |
-| `./file-sync --verbose once` | log every comparison, not only changes |
-| `./check-server.sh --from-config` | read-only check of each remote server |
-| `./setup-server.sh --from-config` | prepare the remote servers |
-| `sudo ./install.sh` | install/repair the autostart; `--no-start`, `--dry-run`, `--uninstall` |
+| `./file-sync status` | settings, servers, file counts, what is waiting for a retry |
+| `./file-sync doctor` | checks this machine, the folders and every server |
+| `./file-sync config` | the effective settings |
+| `./file-sync once` | one pass now (a manual sync) |
+| `./file-sync test` | the offline tests |
+| `sudo systemctl restart file-sync` | apply `sync.conf` changes |
+| `journalctl -u file-sync -f` | live log (when `LOG_FILE` is empty) |
+| `tail -f /var/log/file-sync/file-sync.log` | live log (when `LOG_FILE` is set) |
 
-A second pass never runs in parallel with a first one: `flock` skips the tick.
-
-## What is compared
-
-For each file in a synchronized folder:
-
-| Master | Target | Result |
-| --- | --- | --- |
-| exists | missing | send |
-| size or mtime differ | | send, unless `CONFLICT` protects the target copy |
-| size and mtime equal | | identical |
-| size equal, mtime differs | | `CHECKSUM=1` compares sha256 first |
-| missing | exists | delete (`push`, `DELETE=1`) or fetch (`two-way`) |
-
-The transfer is one `tar` stream over one SSH call per folder; deletions use one
-`xargs rm` per folder. A folder that is empty on the target is created on the
-first pass.
-
-## Log and service
+One-off and safe experiments:
 
 ```bash
-systemctl status file-sync --no-pager
-journalctl -u file-sync -f                    # LOG_FILE is empty
-tail -f /var/log/file-sync/file-sync.log      # LOG_FILE is set
-sudo systemctl restart file-sync              # after editing sync.conf
+./file-sync --dry-run once        # show what would change, change nothing
+./file-sync --verbose once        # log every comparison
 ```
 
-The unit uses `Restart=always`: a crash is restarted after 10 seconds. A failed
-pass (a server offline, a disk full) never stops the loop.
+---
+
+## Settings
+
+Every setting is optional; the defaults below are what `sync.conf.example` shows.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ROOT` | the utility folder | parent of every `PATH` on this machine |
+| `MODE` | `push` | `push`: this machine is the master. `two-way`: the newest file wins, so an edit made on a server comes back |
+| `DELETE` | `1` | `1`: a file deleted here is deleted on the servers |
+| `PRUNE_DIRS` | `1` | remove server folders that became empty |
+| `INTERVAL` | `60` | seconds between passes |
+| `RETRIES` | `3` | attempts per folder inside one pass |
+| `RETRY_DELAY` | `15` | seconds between those attempts |
+| `CHECKSUM` | `0` | `1`: compare sha256 when the size matches but the time differs |
+| `LOG_FILE` | empty | empty = journal only; otherwise an absolute file path |
+| `MAX_LOG_SIZE` | `5M` | the log is rotated at this size |
+| `EXCLUDE` | `*.swp`, `*.tmp`, `*~`, … | file names or globs, e.g. `*.log`, `cache/*` |
+| `SSH_OPTION` | `BatchMode`, `ConnectTimeout`, `ServerAliveInterval` | extra `ssh` arguments, e.g. `-i /root/.ssh/file-sync` |
+
+`TARGET`, `PATH`, `EXCLUDE` and `SSH_OPTION` may be written with or without `=`.
+Quotes keep a value with spaces together: `TARGET = eu ssh://root@host "/srv/my dir"`.
+
+---
+
+## How it behaves when something goes wrong
+
+- **A server is down.** Its folders are retried 3 times, then queued and retried
+  later (after 30 s, 1 min, 2 min … at most 10 min). The other servers are served
+  normally in the same pass, and the pass never hangs.
+- **The pass takes longer than `INTERVAL`.** The next tick is skipped, not queued.
+- **The service crashes.** systemd restarts it after 10 seconds.
+- **A file was edited on a server** (`MODE = push`). The master wins. Use
+  `MODE = two-way` if the servers may also change files.
+- **A folder is missing on this machine.** It is reported and skipped; nothing is
+  deleted on the servers.
+
+The retry queue is kept in `ROOT/.file-sync/pending`, never inside a synced folder.
+
+---
 
 ## Troubleshooting
 
-| Symptom | Fix |
+| Symptom | What to do |
 | --- | --- |
-| `SSH login ... failed` | `./setup-server.sh <target>`; check the port and the user |
-| `Permission denied (publickey)` | the key is not in `authorized_keys`: rerun `./setup-server.sh <target>` |
-| `remote commands missing: …` | rerun `./setup-server.sh <target>` (installs `tar`, `findutils`, `coreutils`) |
-| `find does not support -printf` | install GNU `findutils` on the server (BusyBox `find` is not enough) |
-| nothing happens after an edit | `sudo systemctl restart file-sync`, then `./file-sync doctor` |
-| files come back that were deleted on the server | `MODE=push` with `DELETE=1` is authoritative: the master decides |
-| a file on a server is newer and still gets overwritten | `CONFLICT=source` does that; use `CONFLICT=newer` |
-| `Another pass is still running` | a pass takes longer than `INTERVAL`; raise `INTERVAL` |
+| `no SSH login` in `doctor` | `./setup-server.sh <name>`; check the host, user and port in `sync.conf` |
+| `Permission denied (publickey)` | rerun `./setup-server.sh <name>` |
+| `remote commands missing: …` | rerun `./setup-server.sh <name>` |
+| `find does not support -printf` | install GNU `findutils` on the server |
+| changes do not arrive | `sudo systemctl restart file-sync`, then `./file-sync doctor` |
+| `Waiting for a retry` in `status` | a server was unreachable; it catches up automatically |
+| a deleted file comes back | it still exists in the master: `MODE = push` follows this machine |
+| everything is slow | raise `INTERVAL` (for example `300`) |
 
-## Notes
+`./check-server.sh --from-config` checks the servers read-only, without changing
+anything, when `doctor` is not specific enough.
 
-- The machine running the service holds the master copy; with `MODE=push` it is
-  the only place to edit files.
-- Only the machine that runs `install.sh` needs this utility. Servers need SSH,
-  `tar`, `find`, `stat`, `xargs`, `mkdir` and `sha256sum` — `setup-server.sh`
-  takes care of that.
-- Everything is plain Bash and coreutils; there is no Python, Node or rsync
-  dependency, and the tests run offline (`./file-sync test`).
+---
+
+## Files in this folder
+
+| File | Purpose |
+| --- | --- |
+| `file-sync` | the utility (`sync`, `once`, `status`, `doctor`, `config`, `test`) |
+| `sync.conf.example` | the annotated configuration; the installer copies it to `sync.conf` |
+| `install.sh` | installs the folders and the `file-sync` service, `--uninstall` removes it |
+| `setup-server.sh` | prepares a server: folders, tools, SSH key |
+| `check-server.sh` | read-only check of the servers |
+| `lib/` | the sourced modules (config, transport, sync, reports, service) |
+| `tests/run.sh` | the offline regression tests (also run by `./tools.sh test`) |
+
+Only the machine that runs the service needs this folder. A server needs SSH and
+`tar`, `find`, `stat`, `xargs`, `mkdir`, `sha256sum` — `setup-server.sh` makes
+sure of that.
