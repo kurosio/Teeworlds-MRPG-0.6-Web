@@ -141,7 +141,7 @@ pin_key_in_config() {
     local existing
     existing=$(conf_value "$SYNC_CONFIG" KEY_FILE 2>/dev/null || true)
     if [[ -n $existing ]]; then
-        log "SSH key in the configuration: $existing"
+        log "SSH key from the configuration: $existing"
         KEY_FILE=$existing
         return 0
     fi
@@ -151,7 +151,7 @@ pin_key_in_config() {
     fi
     printf '\n# SSH key for every server (written by install.sh).\nKEY_FILE = %s\n' "$KEY_FILE" >>"$SYNC_CONFIG" ||
         warn "Could not record KEY_FILE in $SYNC_CONFIG"
-    log "SSH key recorded in the configuration: $KEY_FILE"
+    log "SSH key written to the configuration: $KEY_FILE"
 }
 
 # Older installs kept sync.conf inside the checkout, which is exactly what this
@@ -227,8 +227,14 @@ main() {
     create_config
     pin_key_in_config
 
+    # A dry run only planned the file, so its ROOT is not readable yet: report
+    # what it would be instead of failing with "ROOT is missing".
     local root
     root=$(conf_value "$SYNC_CONFIG" ROOT)
+    if [[ -z $root ]] && (( DRY_RUN )); then
+        root=$(data_dir)
+        log "Would read ROOT from the configuration it just planned ($root)."
+    fi
     [[ -n $root ]] || die "ROOT is missing from $SYNC_CONFIG"
     [[ $root == /* ]] || die "ROOT must be an absolute path: $root"
 
@@ -274,21 +280,17 @@ main() {
         log "Started. Check it with: systemctl status $UNIT_NAME --no-pager"
     fi
 
+    # One short summary; the caller prints this block unchanged.
     cat <<EOF
 
 The configuration is data, not code:
   $SYNC_CONFIG
-  'sudo ./tools.sh prepare' and './tools.sh update' create it the same way for
-  every utility under $(data_dir)/tools; this installer only adds the service.
 
 Next steps:
   1. Edit the folders and the servers:  ${EDITOR:-nano} $SYNC_CONFIG
-  2. Prepare each remote server:        sudo ./setup-server.sh --from-config
-  3. Verify everything:                 ./file-sync doctor
-  4. Apply configuration changes:       sudo ./install.sh && sudo systemctl restart $UNIT_NAME
-
-If a copy of this tool lives in another data dir (an older install), it reads
-that folder's sync.conf on its own; ./file-sync config shows which one is used.
+  2. Prepare each remote server:        sudo $SELF_DIR/setup-server.sh --from-config
+  3. Verify everything:                 sudo $SELF_DIR/file-sync doctor
+  4. After editing, apply it:           sudo $SELF_DIR/install.sh && sudo systemctl restart $UNIT_NAME
 EOF
 }
 

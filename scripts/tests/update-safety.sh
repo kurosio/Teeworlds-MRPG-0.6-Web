@@ -315,10 +315,11 @@ cat >"$fixture_root/tools/file-sync/install.sh" <<'EOF'
 #!/bin/sh
 # Stands in for the real installer: records its arguments, writes the config once.
 printf '%s\n' "$*" >> "$FIXTURE_INSTALL_LOG"
-# Like the real installer: create the configuration once, never overwrite it.
-[ -f "$FILE_SYNC_CONFIG" ] || \
-    printf 'ROOT = %s\nPATH = maps\nPATH = server_lang\nTARGET = eu ssh://root@example.test\n' \
-    "$TOOLS_DATA_ROOT" >"$FILE_SYNC_CONFIG"
+# Like the real installer: it is told the exact configuration and never rewrites it.
+if [ ! -f "$SYNC_CONFIG" ]; then
+    printf 'fixture: SYNC_CONFIG=%s is missing\n' "$SYNC_CONFIG" >&2
+    exit 3
+fi
 printf 'installed\n'
 EOF
 printf '#!/bin/sh
@@ -336,6 +337,11 @@ TOOLS_DATA_DIR="$TEST_DIR/utility-data"
 FILE_SYNC_DATA_DIR="$TOOLS_DATA_ROOT/tools/file-sync"
 FILE_SYNC_CONFIG="$FILE_SYNC_DATA_DIR/sync.conf"
 mkdir -p "$FILE_SYNC_DATA_DIR"
+# The harness owns the fixture's configuration, so the new binary must not
+# "create" it from the example again.
+printf 'ROOT = %s\nPATH = maps\nPATH = server_lang\nTARGET = eu ssh://root@example.test\nINTERVAL = 600\n' \
+    "$TOOLS_DATA_ROOT" >"$FILE_SYNC_CONFIG"
+chmod 644 "$FILE_SYNC_CONFIG"
 export FIXTURE_INSTALL_LOG="$TEST_DIR/fixture-install.log"
 : >"$FIXTURE_INSTALL_LOG"
 systemctl() {
@@ -349,10 +355,25 @@ systemctl() {
 export -f systemctl
 fine=0
 quick_install_file_sync >"$TEST_DIR/file-sync-install.log" 2>&1 || fine=1
-[[ "$fine" == 0 ]] || fail 'tools.sh file-sync install failed'
+[[ "$fine" == 0 ]] || { printf '%s\n' '--- quick install failed ---' >&2
+    cat "$TEST_DIR/file-sync-install.log" >&2
+    printf '%s\n' "--- expected config: $FILE_SYNC_CONFIG" >&2
+    fail 'tools.sh file-sync install failed'; }
 grep -Fxq -- '--create-folders' "$FIXTURE_INSTALL_LOG" || fail 'the quick install did not call the installer with --create-folders'
 [[ -f "$FILE_SYNC_CONFIG" ]] || fail 'the quick install did not create the configuration'
 grep -Fq 'Autostart: enabled' "$TEST_DIR/file-sync-install.log" || fail 'the quick install did not confirm the autostart'
+# The installer summary must be complete: a heading without its items is a bug.
+! grep -Fq 'Next steps:' "$TEST_DIR/file-sync-install.log" ||
+    grep -Fq '1. Edit the folders and the servers' "$TEST_DIR/file-sync-install.log" ||
+    fail 'the installer summary printed "Next steps:" without the steps'
+# The interval comes from the configuration, never a placeholder.
+grep -Fq 'one pass every 600s' "$TEST_DIR/file-sync-install.log" ||
+    { printf '%s\n' '--- quick install output ---' >&2; cat "$TEST_DIR/file-sync-install.log" >&2
+      printf '%s\n' "--- config $FILE_SYNC_CONFIG ---" >&2; cat "$FILE_SYNC_CONFIG" >&2
+      fail 'the quick install did not report the configured INTERVAL'; }
+if grep -Fq 'INTERVAL seconds' "$TEST_DIR/file-sync-install.log"; then
+    fail 'the quick install printed a literal INTERVAL placeholder'
+fi
 quick_install_file_sync >"$TEST_DIR/file-sync-install2.log" 2>&1 || fail 'the second quick install failed'
 [[ "$(wc -l <"$FIXTURE_INSTALL_LOG")" == 2 ]] || fail 'the second quick install ran something else'
 SYSTEMD_ENABLED_RC=1

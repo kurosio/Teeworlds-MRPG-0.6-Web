@@ -28,6 +28,8 @@ BRIDGE_CFG_EXAMPLE="${BRIDGE_CFG_EXAMPLE:-$TOOLS_CODE_DIR/tools/discord/bridge.c
 FILE_SYNC_DATA_DIR="${FILE_SYNC_DATA_DIR:-$TOOLS_DATA_ROOT/tools/file-sync}"
 FILE_SYNC_CONFIG="${FILE_SYNC_CONFIG:-$FILE_SYNC_DATA_DIR/sync.conf}"
 FILE_SYNC_CONFIG_EXAMPLE="${FILE_SYNC_CONFIG_EXAMPLE:-$TOOLS_CODE_DIR/tools/file-sync/sync.conf.example}"
+# The utility's entry point (code, like the rest of the checkout).
+FILE_SYNC_BIN="${FILE_SYNC_BIN:-$TOOLS_CODE_DIR/tools/file-sync/file-sync}"
 # shellcheck disable=SC2034 # read by scripts/docker.sh and scripts/checks.sh
 TOOLS_UTILITIES=("discord" "file-sync")
 # Every path below that holds data uses TOOLS_DATA_ROOT, never the checkout.
@@ -75,6 +77,7 @@ TOOLS_COMPOSE_FILE=$TOOLS_COMPOSE_FILE
 TOOLS_ENV_FILE=$TOOLS_ENV_FILE
 BRIDGE_CFG=$BRIDGE_CFG
 FILE_SYNC_CONFIG=$FILE_SYNC_CONFIG
+FILE_SYNC_BIN=$FILE_SYNC_BIN
 ZORAXY_CONFIG_DIR=$ZORAXY_CONFIG_DIR
 ZORAXY_ROUTE_FILE=$ZORAXY_ROUTE_FILE
 TOOLS_SERVICE_NAME=$TOOLS_SERVICE_NAME
