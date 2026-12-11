@@ -388,8 +388,12 @@ state_get() {
     return 0
 }
 
+# The optional fifth value is the human reason shown by "status".
 state_set() {
-    local target=$1 folder=$2 failures=$3 next=$4 file tmp line
+    local target=$1 folder=$2 failures=$3 next=$4 note=${5:-} file tmp line
+    # One line per entry: the note is free text from ssh.
+    note=${note//$'\t'/ }
+    note=${note//$'\n'/ }
     file=$(state_file) || return 1
     [[ -n $file ]] || return 1
     tmp="$file.new"
@@ -401,7 +405,7 @@ state_set() {
             [[ ${rest%%$'\t'*} == "$folder" ]] || { printf '%s\n' "$line" >>"$tmp"; continue; }
         done <"$file"
     fi
-    printf '%s\t%s\t%s\t%s\n' "$target" "$folder" "$failures" "$next" >>"$tmp"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$target" "$folder" "$failures" "$next" "$note" >>"$tmp"
     mv -f -- "$tmp" "$file" || return 1
 }
 

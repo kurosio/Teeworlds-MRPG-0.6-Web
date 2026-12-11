@@ -157,20 +157,35 @@ Every setting is optional; the defaults below are what `sync.conf.example` shows
 | `LOG_FILE` | empty | empty = journal only; otherwise an absolute file path |
 | `MAX_LOG_SIZE` | `5M` | the log is rotated at this size |
 | `EXCLUDE` | `*.swp`, `*.tmp`, `*~`, … | file names or globs, e.g. `*.log`, `cache/*` |
-| `SSH_OPTION` | `BatchMode`, `ConnectTimeout`, `ServerAliveInterval` | extra `ssh` arguments, e.g. `-i /root/.ssh/file-sync` |
+| `SSH_OPTION` | `BatchMode`, `ConnectTimeout=30`, `ServerAliveInterval`, `ServerAliveCountMax`, `TCPKeepAlive` | extra `ssh` arguments, e.g. `-i /root/.ssh/file-sync` |
 
-`TARGET`, `PATH`, `EXCLUDE` and `SSH_OPTION` may be written with or without `=`.
+A distant server can be given its own patience right on its `TARGET` line:
+`TIMEOUT` (seconds to wait for the connection), `RETRIES` and `RETRY_DELAY`.
+`TARGET = game-cn ssh://root@203.0.113.9 /root/mmorpg TIMEOUT=90 RETRIES=5 RETRY_DELAY=30`
+
+`TARGET`, `PATH`, `EXCLUDE`, `INCLUDE` and `SSH_OPTION` may be written with or without `=`.
 Quotes keep a value with spaces together: `TARGET = eu ssh://root@host "/srv/my dir"`.
 
 ---
 
 ## How it behaves when something goes wrong
 
-- **A server is down.** Its folders are retried 3 times, then queued and retried
-  later (after 30 s, 1 min, 2 min … at most 10 min). The other servers are served
-  normally in the same pass, and the pass never hangs.
+- **A server is slow.** The default connect timeout is 30 s and the session is
+  kept alive, so a server on another continent is not mistaken for a dead one.
+  Give a very slow server its own `TIMEOUT=` on the `TARGET` line.
+- **A server is down.** Its folders are retried 3 times, then queued with the
+  reason. A timeout or a dropped network is retried soon (10 s, 20 s, 40 s … at
+  most 2 min); an error that needs a human (rejected key, missing `findutils`)
+  waits 1 min, 2 min … at most 10 min. `file-sync status` shows the reason next
+  to each waiting folder. The other servers are served normally in the same
+  pass, and the pass never hangs.
 - **The pass takes longer than `INTERVAL`.** The next tick is skipped, not queued.
 - **The service crashes.** systemd restarts it after 10 seconds.
+- **"Everything is up to date" but a folder looks unchanged.** Each folder gets a
+  line naming both sides: `cn/maps: up to date — 42 file(s) on the master, 42 at
+  /root/mmorpg/maps`. Compare the path with what you expect on the server; a wrong
+  parent folder or an `INCLUDE` that hides everything is warned about there too.
+  Add `--verbose` to see every file decision.
 - **A file was edited on a server** (`MODE = push`). The master wins. Use
   `MODE = two-way` if the servers may also change files.
 - **A folder is missing on this machine.** It is reported and skipped; nothing is
@@ -188,7 +203,8 @@ The retry queue is kept in `ROOT/.file-sync/pending`, never inside a synced fold
 | `Permission denied (publickey)` | rerun `./setup-server.sh <name>` |
 | `remote commands missing: …` | rerun `./setup-server.sh <name>` |
 | `find does not support -printf` | install GNU `findutils` on the server |
-| changes do not arrive | `sudo systemctl restart file-sync`, then `./file-sync doctor` |
+| changes do not arrive | read the per-folder line of `./file-sync --verbose --dry-run once`; it names the remote path and the counts |
+| a distant server is slow | give it `TIMEOUT=120` (and `RETRIES=5`) on its `TARGET` line |
 | `Waiting for a retry` in `status` | a server was unreachable; it catches up automatically |
 | a deleted file comes back | it still exists in the master: `MODE = push` follows this machine |
 | everything is slow | raise `INTERVAL` (for example `300`) |

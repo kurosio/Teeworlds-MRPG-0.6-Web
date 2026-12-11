@@ -35,9 +35,16 @@ declare -a EXCLUDES=(.DS_Store '*.swp' '*.tmp' '*~' Thumbs.db)
 # Empty = every file of PATH. With one or more INCLUDE lines only the matching
 # files are synchronized, which is how a single file of a folder travels.
 declare -a INCLUDES=()
-declare -a SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30)
+# ConnectTimeout=30 rather than OpenSSH's 10: a server on another continent can
+# need more than ten seconds just to complete the handshake. ServerAliveCountMax
+# keeps a slow but healthy session from being dropped mid-transfer.
+declare -a SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=30
+    -o ServerAliveInterval=30 -o ServerAliveCountMax=6 -o TCPKeepAlive=yes)
 declare -a PATH_ITEMS=()
 declare -a T_NAME=() T_KIND=() T_HOST=() T_PORT=() T_USER=() T_PARENT=()
+# Per-target overrides: a distant server needs more patience than a neighbour.
+# Empty = the global RETRIES / RETRY_DELAY / SSH_OPTIONS.
+declare -a T_RETRIES=() T_RETRY_DELAY=() T_TIMEOUT=()
 
 # An INCLUDE glob: relative to ROOT (and to PATH), no "..", no absolute path.
 valid_include() {
@@ -125,9 +132,17 @@ load_config() {
                 ;;
             TARGET)
                 read_words_into words "$rest"
-                (( ${#words[@]} >= 2 )) || cfg_die "sync.conf:$line_no: TARGET <name> <destination> [<parent>]"
-                (( ${#words[@]} <= 3 )) || cfg_die "sync.conf:$line_no: TARGET takes at most three values"
-                add_target "${words[0]}" "${words[1]}" "${words[2]:-}" "$line_no"
+                (( ${#words[@]} >= 2 )) || cfg_die "sync.conf:$line_no: TARGET <name> <destination> [<parent>] [OPTION=value …]"
+                (( ${#words[@]} <= 6 )) || cfg_die "sync.conf:$line_no: TARGET takes at most six values"
+                # The parent is the third value only when it is a path, so a target
+                # without a parent can still be tuned: TARGET = eu ssh://… TIMEOUT=120
+                local tparent="" tindex=2
+                if (( ${#words[@]} > 2 )) && [[ ${words[2]} != *=* ]]; then
+                    tparent=${words[2]}
+                    tindex=3
+                fi
+                add_target "${words[0]}" "${words[1]}" "$tparent" "$line_no" \
+                    "${words[@]:tindex}"
                 continue
                 ;;
             EXCLUDE)
@@ -185,7 +200,9 @@ load_config() {
 # <parent> is the folder on that node that holds the mirrored folders. It
 # defaults to ROOT on this machine and to ROOT on every server.
 add_target() {
-    local name=$1 dest=$2 parent=$3 line_no=$4 idx existing
+    local name=$1 dest=$2 parent=$3 line_no=$4
+    shift 4
+    local idx existing
     [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] ||
         cfg_die "sync.conf:$line_no: target name must match [A-Za-z0-9._-]: $name"
     for existing in ${T_NAME[@]+"${T_NAME[@]}"}; do
@@ -216,6 +233,28 @@ add_target() {
     else
         cfg_die "sync.conf:$line_no: destination must be an absolute path or ssh://user@host[:port]: $dest"
     fi
+
+    # Per-target tuning after the parent: RETRIES=… RETRY_DELAY=… TIMEOUT=…
+    local option key value
+    for option in "$@"; do
+        [[ -n $option ]] || continue
+        key=${option%%=*}
+        value=${option#*=}
+        case $key in
+            RETRIES) is_int "$value" && (( value > 0 )) ||
+                cfg_die "sync.conf:$line_no: RETRIES must be a positive number: $option" ;;
+            RETRY_DELAY) is_int "$value" && (( value >= 0 )) ||
+                cfg_die "sync.conf:$line_no: RETRY_DELAY must be seconds: $option" ;;
+            TIMEOUT) is_int "$value" && (( value > 0 )) ||
+                cfg_die "sync.conf:$line_no: TIMEOUT must be seconds: $option" ;;
+            *) cfg_die "sync.conf:$line_no: unknown target option: $option (RETRIES=, RETRY_DELAY=, TIMEOUT=)" ;;
+        esac
+        case $key in
+            RETRIES) T_RETRIES[idx]=$value ;;
+            RETRY_DELAY) T_RETRY_DELAY[idx]=$value ;;
+            TIMEOUT) T_TIMEOUT[idx]=$value ;;
+        esac
+    done
 
     valid_abs_dir "${T_PARENT[idx]}" ||
         cfg_die "sync.conf:$line_no: parent folder must be absolute, without quotes or '..': ${T_PARENT[idx]}"

@@ -125,6 +125,15 @@ check "the first pass reports changes" grep -q "change(s) applied" "$WORK/out1"
 
 run_tool once >"$WORK/out2" 2>&1 || true
 check "the second pass is quiet" grep -q "everything is up to date" "$WORK/out2"
+# "Up to date" must be checkable: the line names the counts and the remote path.
+check "an up-to-date folder names its remote path" \
+    grep -q "up to date — 1 file(s) on the master, 1 at $MIRROR/maps" "$WORK/out2"
+# A filter that hides every file is not a silent no-op.
+CONFIG="$WORK/hidden.conf"
+new_config "$CONFIG" "$ROOT" "TARGET = local $WORK/hidden-mirror" "INCLUDE = nothing.txt"
+run_tool once >"$WORK/out-hidden" 2>&1 || true
+check "a filter that hides everything says so" grep -q "hides all" "$WORK/out-hidden"
+CONFIG="$WORK/push.conf" # the caller continues with the push config
 
 printf 'alpha-2' >"$ROOT/maps/a.map"
 touch -d '+2 minutes' "$ROOT/maps/a.map"
@@ -214,6 +223,9 @@ bad_config "relative-target" "PATH = maps" "TARGET = local srv/mirror"
 bad_config "ssh-bad" "PATH = maps" "TARGET = x ssh://root@host:port"
 bad_config "ssh-empty" "PATH = maps" "TARGET = x ssh://"
 bad_config "target-bad-name" "PATH = maps" "TARGET = bad/name ssh://host"
+bad_config "target-bad-timeout" "PATH = maps" "TARGET = x ssh://host TIMEOUT=soon"
+bad_config "target-zero-retries" "PATH = maps" "TARGET = x ssh://host RETRIES=0"
+bad_config "target-unknown-option" "PATH = maps" "TARGET = x ssh://host SHINY=1"
 
 CONFIG="$WORK/logconf.conf"
 new_config "$CONFIG" "$ROOT" "TARGET = local $MIRROR" "LOG_FILE = $ROOT/maps/sync.log"
@@ -663,6 +675,89 @@ key_from_conf=$(SYNC_CONFIG="$key_config_file" bash -c '
     printf "%s %s" "$FILE_SYNC_KEY" "$(ssh_key_file)"
 ')
 check "KEY_FILE in sync.conf is used" test "$key_from_conf" = "/root/.ssh/file-sync /root/.ssh/file-sync"
+
+# ── a distant server: its own patience, and the reason for every failure ────
+# A slow server needs a longer connect timeout and more attempts than a
+# neighbour; both live on the TARGET line. (The parent can be left out, so a
+# target without one can still be tuned.)
+tuned="$WORK/tuned.conf"
+new_config "$tuned" "$ROOT" \
+    "TARGET = cn ssh://root@203.0.113.9 /root/mmorpg TIMEOUT=180 RETRIES=7 RETRY_DELAY=45" \
+    "TARGET = eu ssh://root@198.51.100.7 TIMEOUT=60" \
+    "TARGET = near ssh://root@192.0.2.5"
+mapfile -t tuned_vals < <(SYNC_CONFIG="$tuned" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    load_config; validate_config
+    for i in 0 1 2; do printf "%s|%s|%s\n" "${T_TIMEOUT[i]:--}" "${T_RETRIES[i]:--}" "${T_RETRY_DELAY[i]:--}"; done
+')
+IFS='|' read -r cn_timeout cn_retries cn_delay <<<"${tuned_vals[0]:-}"
+IFS='|' read -r eu_timeout eu_retries _ <<<"${tuned_vals[1]:-}"
+IFS='|' read -r near_timeout _ _ <<<"${tuned_vals[2]:-}"
+check "a target takes its own RETRIES" test "$cn_retries" = 7
+check "a target takes its own RETRY_DELAY" test "$cn_delay" = 45
+check "a target takes its own TIMEOUT" test "$cn_timeout" = 180
+check "the parent stays optional before the options" test "$eu_timeout" = 60
+check "an untuned target keeps the defaults" test "$near_timeout" = "-"
+
+# TIMEOUT replaces the global ConnectTimeout and leaves the rest alone.
+opts=$(SYNC_CONFIG="$tuned" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    source "$SELF_DIR/lib/transport.sh"
+    load_config; validate_config
+    target_ssh_options 0 | tr "\n" " "
+')
+check "a slow target gets a longer ssh connect timeout" grep -q "ConnectTimeout=180" <<<"$opts"
+check "the ssh keep-alive options survive the tuning" grep -q "ServerAliveCountMax=6" <<<"$opts"
+check "the default connect timeout is patient enough for a distant server" \
+    bash -c 'SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+        [[ " ${SSH_OPTIONS[*]} " == *" ConnectTimeout=30 "* ]] && [[ " ${SSH_OPTIONS[*]} " == *" TCPKeepAlive=yes "* ]]'
+
+# Every kind of failure names its own cause and its own pace.
+kinds=$(SELF_DIR="$TOOL_DIR" bash -c '
+    source "$SELF_DIR/lib/common.sh"
+    source <(sed -n "/^failure_kind()/,/^}/p;/^failure_note()/,/^}/p;/^backoff_seconds()/,/^}/p" "$SELF_DIR/lib/sync.sh")
+    printf "%s|%s\n" "$(failure_kind "ssh: connect to host x port 22: Connection timed out")" "$(backoff_seconds 1 timeout)"
+    printf "%s|%s\n" "$(failure_kind "find: unrecognized: -printf")" "$(backoff_seconds 1 remote-tool)"
+    printf "%s|%s\n" "$(failure_kind "Permission denied (publickey).")" "$(backoff_seconds 1 access)"
+    printf "%s\n" "$(failure_note "Permission denied (publickey).")"
+')
+check "a timeout is recognised" grep -qx "timeout|10" <<<"$kinds"
+check "a broken remote find is recognised" grep -qx "remote-tool|60" <<<"$kinds"
+check "a rejected key is recognised" grep -qx "access|60" <<<"$kinds"
+check "a rejected key says what to check" grep -q "file-sync" <<<"$kinds"
+
+# The reason reaches the log, the queue and "status", not just the exit code.
+# A fake ssh fails the way a slow server does: no answer, then a timeout.
+mkdir -p "$WORK/fakebin"
+cat >"$WORK/fakebin/ssh" <<'FAKE'
+#!/usr/bin/env bash
+printf 'ssh: connect to host 203.0.113.9 port 22: Connection timed out\n' >&2
+exit 255
+FAKE
+chmod +x "$WORK/fakebin/ssh"
+slow="$WORK/slow.conf"
+new_config "$slow" "$ROOT" "TARGET = cn ssh://root@203.0.113.9" "RETRIES = 1"
+PATH="$WORK/fakebin:$PATH" run_tool once >"$WORK/out11" 2>&1 || true
+check "a timeout is shown with the ssh text" grep -q "Connection timed out" "$WORK/out11"
+check "a timeout is explained in plain words" grep -q "did not answer in time" "$WORK/out11"
+check "a timeout is queued with a short pause" grep -q "retrying in [0-9]\+s" "$WORK/out11"
+check "status shows why a folder waits" grep -q "did not answer in time" <<<"$(run_tool status)"
+
+# A folder that no longer exists in PATH is dropped from the queue instead of
+# being retried forever.
+rm -f "$ROOT/.file-sync/pending"
+printf 'cn\tmaps\t3\t1\tgone\n' >"$ROOT/.file-sync/pending"
+dropped="$WORK/dropped.conf"
+{
+    printf 'ROOT = %s\n' "$ROOT"
+    printf 'PATH = lang\n'
+    printf 'TARGET = cn ssh://root@203.0.113.9\n'
+    printf 'RETRIES = 1\nRETRY_DELAY = 1\nINTERVAL = 0\nLOG_FILE =\n'
+} >"$dropped"
+CONFIG="$dropped" PATH="$WORK/fakebin:$PATH" run_tool once >/dev/null 2>&1 || true
+# lang stays queued (the server is still unreachable); maps must be gone.
+check "a folder removed from PATH leaves the retry queue" \
+    bash -c '! grep -q "^cn$(printf "\t")maps$(printf "\t")" "'"$ROOT"'/.file-sync/pending" 2>/dev/null'
 
 # check-server.sh reports a target without touching it (no SSH here: it fails
 # cleanly instead of hanging).

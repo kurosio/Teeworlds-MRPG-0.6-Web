@@ -37,7 +37,7 @@ PATH = server_lang
 PATH = data/mapres
 
 # ── servers and folders to sync to ──────────────────────────────────────────
-# TARGET <name> <destination> [<parent folder on that node>]
+# TARGET <name> <destination> [<parent folder on that node>] [OPTION=value …]
 #
 #   ssh://user@host             a server reached over SSH
 #   ssh://user@host:2222        a server with a different SSH port
@@ -49,6 +49,11 @@ PATH = data/mapres
 TARGET = game-eu  ssh://root@game-eu.example.com
 TARGET = game-ru  ssh://root@game-ru.example.com:2222
 #TARGET = backup   /mnt/backup/teeworlds-sync
+#
+# A server far away (another continent, a slow VPS) can get its own patience
+# after the parent. TIMEOUT is the ssh connect timeout in seconds, RETRIES and
+# RETRY_DELAY work like the global settings below but only for this server:
+#TARGET = game-cn ssh://root@203.0.113.9 /root/mmorpg TIMEOUT=90 RETRIES=5 RETRY_DELAY=30
 
 # ── behaviour (the defaults are fine for a first start) ─────────────────────
 # push    = this machine is authoritative: its files and deletions win
@@ -77,8 +82,10 @@ INTERVAL = 60
 
 # ── reliability ─────────────────────────────────────────────────────────────
 # Attempts per folder inside one pass, and the pause between them. A folder
-# that still fails is retried later (30s, 1m, 2m … at most 10m) without
-# blocking the other folders and servers.
+# that still fails is queued and retried later: after 10s, 20s, 40s (at most
+# 2m) when the server timed out or the network dropped, and after 1m, 2m, 4m
+# (at most 10m) for errors that need a human, like a rejected key. Other
+# folders and servers are served normally in the same pass.
 RETRIES = 3
 RETRY_DELAY = 15
 
@@ -111,7 +118,11 @@ EXCLUDE = Thumbs.db
 #INCLUDE = tutorial_data.json
 
 # ── SSH ─────────────────────────────────────────────────────────────────────
-# The defaults (BatchMode, ConnectTimeout, ServerAliveInterval) are added for
-# you. Add a line only to change them, for example a different key:
+# The defaults (BatchMode, ConnectTimeout=30, ServerAliveInterval=30,
+# ServerAliveCountMax=6, TCPKeepAlive) are added for you; they are already
+# generous for a distant server. Add a line only to change them, for example a
+# different key, or a longer timeout for a very slow link (a per-target
+# TIMEOUT is usually enough):
 #SSH_OPTION = -o BatchMode=yes
 #SSH_OPTION = -i /root/.ssh/file-sync
+#SSH_OPTION = -o ConnectTimeout=60
