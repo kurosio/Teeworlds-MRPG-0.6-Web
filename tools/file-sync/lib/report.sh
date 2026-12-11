@@ -48,7 +48,11 @@ show_config() {
     printf '\nTargets:\n'
     local idx
     for idx in "${!T_NAME[@]}"; do
-        printf '  %-12s %-34s parent %s\n' "${T_NAME[idx]}" "$(target_label "$idx")" "${T_PARENT[idx]}"
+        local tuning=""
+        [[ -n ${T_TIMEOUT[idx]:-} ]] && tuning+=" timeout ${T_TIMEOUT[idx]}s"
+        [[ -n ${T_RETRIES[idx]:-} ]] && tuning+=" retries ${T_RETRIES[idx]}"
+        [[ -n ${T_RETRY_DELAY[idx]:-} ]] && tuning+=" delay ${T_RETRY_DELAY[idx]}s"
+        printf '  %-12s %-34s parent %s%s\n' "${T_NAME[idx]}" "$(target_label "$idx")" "${T_PARENT[idx]}" "$tuning"
     done
 }
 
@@ -117,10 +121,12 @@ show_status() {
     pending=$(state_list)
     if [[ -n $pending ]]; then
         printf '\nWaiting for a retry:\n'
-        while IFS=$'\t' read -r _target dir failures next; do
+        while IFS=$'\t' read -r _target dir failures next note; do
             [[ -n $_target ]] || continue
-            printf '  %-12s %-28s failure %s, retry at %s\n' \
-                "$_target" "$dir" "$failures" "$(date -d "@$next" '+%F %T' 2>/dev/null || printf '%s' "$next")"
+            printf '  %-12s %-28s failure %s, retry at %s%s\n' \
+                "$_target" "$dir" "$failures" \
+                "$(date -d "@$next" '+%F %T' 2>/dev/null || printf '%s' "$next")" \
+                "${note:+ — $note}"
         done <<<"$pending"
     fi
 

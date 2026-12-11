@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Fixed a distant (high-latency) server being treated as unavailable, and every
+  failure now names its real cause. The connect timeout is 30 s instead of
+  OpenSSH's 10 s, the session is kept alive (`ServerAliveCountMax=6`,
+  `TCPKeepAlive=yes`), and every `TARGET` accepts its own patience —
+  `TARGET = cn ssh://root@host /root/mmorpg TIMEOUT=180 RETRIES=7 RETRY_DELAY=45`
+  (the parent stays optional, so `TARGET = cn ssh://root@host TIMEOUT=60` works).
+  The error of a failed remote call is no longer discarded: the log shows
+  `cannot list /root/mmorpg/maps — ssh: connect to host …: Connection timed out`
+  or `find: unrecognized: -printf`, plus a plain sentence and a keystroke-sized
+  hint. A timeout, a dropped connection or a refused port is queued with a short
+  backoff (10 s, 20 s, 40 s … at most 2 min), while an error that needs a human
+  (rejected key, missing `findutils`) waits 1 min, 2 min … at most 10 min; the
+  reason is stored in the queue and printed by `file-sync status`. A folder that
+  was removed from `PATH` leaves the queue instead of being retried forever.
+- A pass now says what it compared instead of only "everything is up to date":
+  `cn/maps: up to date — 42 file(s) on the master, 42 at /root/mmorpg/maps`, and a
+  send names the destination folder. A target folder that stays empty while the
+  master has files, and an `EXCLUDE`/`INCLUDE` list that hides every file, are
+  warned about instead of looking like a healthy no-op.
+
 - Added `INCLUDE` to `sync.conf`: `PATH` names a folder, `INCLUDE` lines limit it to
   the listed files, so a single file inside a folder (`server_data/wiki_content.txt`,
   `server_data/tutorial_data.json`) can travel without the rest. A pattern with a

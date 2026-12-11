@@ -23,10 +23,42 @@ target_dest() {
     printf '%s%s' "${T_USER[idx]:+${T_USER[idx]}@}" "${T_HOST[idx]}"
 }
 
+# A distant server (China → Europe is ~250 ms) needs a longer connect timeout than a
+# neighbour; a per-target TIMEOUT replaces the global ConnectTimeout.
+target_ssh_options() {
+    local idx=$1
+    local option
+    # Separate lines: a combined "local idx=$1 timeout=${T_TIMEOUT[idx]}" expands
+    # before idx is set.
+    local timeout=${T_TIMEOUT[idx]:-}
+    local -a options=()
+    local -a global=(${SSH_OPTIONS[@]+"${SSH_OPTIONS[@]}"})
+    local i
+    for ((i = 0; i < ${#global[@]}; i++)); do
+        option=${global[i]}
+        # "-o ConnectTimeout=N" arrives as two words.
+        if [[ -n $timeout && $option == -o && ${global[i+1]:-} == ConnectTimeout=* ]]; then
+            options+=(-o "ConnectTimeout=$timeout")
+            i=$((i + 1))
+            continue
+        fi
+        if [[ -n $timeout && $option == ConnectTimeout=* ]]; then
+            options+=("ConnectTimeout=$timeout")
+            continue
+        fi
+        options+=("$option")
+    done
+    if [[ -n $timeout ]] && [[ " ${options[*]} " != *" ConnectTimeout="* ]]; then
+        options+=(-o "ConnectTimeout=$timeout")
+    fi
+    printf '%s\n' ${options[@]+"${options[@]}"}
+}
+
 ssh_run() {
     local idx=$1
     shift
-    local -a args=("${SSH_OPTIONS[@]}")
+    local -a args=()
+    mapfile -t args < <(target_ssh_options "$idx")
     mapfile -t -O "${#args[@]}" args < <(ssh_identity_args)
     [[ -n ${T_PORT[idx]} ]] && args+=(-p "${T_PORT[idx]}")
     ssh "${args[@]}" -- "$(target_dest "$idx")" "$@"
@@ -38,7 +70,9 @@ ssh_run() {
 ssh_probe() {
     local idx=$1
     shift
-    local -a args=("${SSH_OPTIONS[@]}" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no)
+    local -a args=()
+    mapfile -t args < <(target_ssh_options "$idx")
+    args+=(-o PasswordAuthentication=no -o KbdInteractiveAuthentication=no)
     mapfile -t -O "${#args[@]}" args < <(ssh_identity_args)
     [[ -n ${T_PORT[idx]} ]] && args+=(-p "${T_PORT[idx]}")
     ssh "${args[@]}" -- "$(target_dest "$idx")" "$@" </dev/null
@@ -97,17 +131,19 @@ manifest_local() {
 }
 
 manifest_remote() {
-    local idx=$1 dir=$2 out=$3
-    ssh_run "$idx" "sh -c $(shq "$MANIFEST_SH") sh $(shq "$dir")" >"$out"
+    local idx=$1 dir=$2 out=$3 err=${4:-/dev/null}
+    ssh_run "$idx" "sh -c $(shq "$MANIFEST_SH") sh $(shq "$dir")" >"$out" 2>"$err"
 }
 
 # 0 = the folder was read, 1 = the target could not be read.
+# $4 receives the error text of a failing remote call, so the caller can show the
+# real reason (unreachable, permission, BusyBox find) instead of only "unavailable".
 build_manifest() {
-    local idx=$1 dir=$2 out=$3
+    local idx=$1 dir=$2 out=$3 err=${4:-/dev/null}
     if target_ssh "$idx"; then
-        manifest_remote "$idx" "$dir" "$out"
+        manifest_remote "$idx" "$dir" "$out" "$err"
     else
-        manifest_local "$dir" "$out"
+        manifest_local "$dir" "$out" 2>"$err"
     fi
 }
 
