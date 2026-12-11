@@ -20,9 +20,7 @@ removed on the servers too.
 ### 1. Install on this machine
 
 ```bash
-sudo ./tools.sh prepare          # once per host: creates the utility data folder
-cd tools/file-sync
-sudo ./install.sh                # adds the systemd service and starts it
+sudo ./tools.sh file-sync install   # data + configuration + autostart, one command
 ```
 
 `sudo ./tools.sh prepare` and every `sudo ./tools.sh update` create the data of

@@ -450,6 +450,24 @@ found_conf=$(env -u SYNC_CONFIG -u TOOLS_CODE_DIR TOOLS_DATA_DIR="$legacy_root" 
 check "find_existing_config locates an existing configuration" \
     test -n "$found_conf" && test -f "$found_conf"
 
+# The configuration is 0600 for the service user; another user must get a clear
+# message instead of a raw shell error (the file is unreadable only for us, so
+# this is skipped when running as root).
+if [[ $EUID -ne 0 ]]; then
+    locked="$WORK/locked.conf"
+    new_config "$locked" "$ROOT" "TARGET = local $WORK/locked-mirror"
+    chmod 000 "$locked"
+    locked_out=$(SYNC_CONFIG="$locked" bash -c '
+        SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+        load_config
+    ' 2>&1 || true)
+    chmod 600 "$locked"
+    check "an unreadable configuration explains the permissions" \
+        grep -q "belongs to the service user" <<<"$locked_out"
+    check "an unreadable configuration is not a raw shell error" \
+        bash -c "! grep -q 'Permission denied' <<<'$locked_out'"
+fi
+
 # A data folder inside a Git checkout is reported (it would block tools.sh update).
 git_dir="$WORK/fake-checkout"
 mkdir -p "$git_dir/tools/file-sync"

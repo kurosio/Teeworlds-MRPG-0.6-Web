@@ -302,6 +302,84 @@ else
     pass 'Git is unavailable; Git worktree regression test skipped'
 fi
 
+# file-sync: one command installs it, enables the autostart and reports that state;
+# a second run repairs instead of duplicating, and without systemd it still says so.
+saved_web_tools_dir="$WEB_TOOLS_DIR"
+saved_fs_config="$FILE_SYNC_CONFIG"
+saved_fs_data_dir="$FILE_SYNC_DATA_DIR"
+saved_code_dir="$TOOLS_CODE_DIR"
+saved_utility_root="$TOOLS_DATA_ROOT"
+fixture_root="$TEST_DIR/fixture-tools"
+mkdir -p "$fixture_root/tools/file-sync"
+cat >"$fixture_root/tools/file-sync/install.sh" <<'EOF'
+#!/bin/sh
+# Stands in for the real installer: records its arguments, writes the config once.
+printf '%s\n' "$*" >> "$FIXTURE_INSTALL_LOG"
+# Like the real installer: create the configuration once, never overwrite it.
+[ -f "$FILE_SYNC_CONFIG" ] || \
+    printf 'ROOT = %s\nPATH = maps\nPATH = server_lang\nTARGET = eu ssh://root@example.test\n' \
+    "$TOOLS_DATA_ROOT" >"$FILE_SYNC_CONFIG"
+printf 'installed\n'
+EOF
+printf '#!/bin/sh
+' >"$fixture_root/tools/file-sync/file-sync"
+printf '#!/bin/sh
+echo doctor-ok
+' >>"$fixture_root/tools/file-sync/file-sync"
+chmod +x "$fixture_root/tools/file-sync/install.sh" "$fixture_root/tools/file-sync/file-sync"
+
+# The quick install uses TOOLS_DATA_ROOT; give it a data dir outside the checkout.
+TOOLS_DATA_ROOT="$TEST_DIR/utility-root"
+TOOLS_CODE_DIR="$fixture_root"
+WEB_TOOLS_DIR="$fixture_root"
+TOOLS_DATA_DIR="$TEST_DIR/utility-data"
+FILE_SYNC_DATA_DIR="$TOOLS_DATA_ROOT/tools/file-sync"
+FILE_SYNC_CONFIG="$FILE_SYNC_DATA_DIR/sync.conf"
+mkdir -p "$FILE_SYNC_DATA_DIR"
+export FIXTURE_INSTALL_LOG="$TEST_DIR/fixture-install.log"
+: >"$FIXTURE_INSTALL_LOG"
+systemctl() {
+    case "${1:-}" in
+        is-enabled) return "${SYSTEMD_ENABLED_RC:-0}" ;;
+        is-active) return 0 ;;
+        list-unit-files) printf 'file-sync.service enabled\n' ;;
+        *) return 0 ;;
+    esac
+}
+export -f systemctl
+fine=0
+quick_install_file_sync >"$TEST_DIR/file-sync-install.log" 2>&1 || fine=1
+[[ "$fine" == 0 ]] || fail 'tools.sh file-sync install failed'
+grep -Fxq -- '--create-folders' "$FIXTURE_INSTALL_LOG" || fail 'the quick install did not call the installer with --create-folders'
+[[ -f "$FILE_SYNC_CONFIG" ]] || fail 'the quick install did not create the configuration'
+grep -Fq 'Autostart: enabled' "$TEST_DIR/file-sync-install.log" || fail 'the quick install did not confirm the autostart'
+quick_install_file_sync >"$TEST_DIR/file-sync-install2.log" 2>&1 || fail 'the second quick install failed'
+[[ "$(wc -l <"$FIXTURE_INSTALL_LOG")" == 2 ]] || fail 'the second quick install ran something else'
+SYSTEMD_ENABLED_RC=1
+chmod 600 "$FILE_SYNC_CONFIG" 2>/dev/null || true
+file_sync_status >"$TEST_DIR/file-sync-status.log" 2>&1 || fail 'tools.sh file-sync status failed'
+grep -Fq 'Autostart: not enabled' "$TEST_DIR/file-sync-status.log" || fail 'status did not report a missing autostart'
+if ! grep -Fq 'PATH = maps' "$TEST_DIR/file-sync-status.log"; then
+    printf '%s\n' '--- file-sync status output ---' >&2
+    cat "$TEST_DIR/file-sync-status.log" >&2
+    printf '%s\n' "--- config $FILE_SYNC_CONFIG ---" >&2
+    cat "$FILE_SYNC_CONFIG" >&2 2>/dev/null || true
+    fail 'status did not list the synchronized folders'
+fi
+SYSTEMD_ENABLED_RC=0
+unset -f systemctl
+TOOLS_NO_SYSTEMD=1
+: >"$FIXTURE_INSTALL_LOG"
+quick_install_file_sync >"$TEST_DIR/file-sync-nosystemd.log" 2>&1 || fail 'the quick install failed without systemd'
+grep -Fq -- '--no-start' "$FIXTURE_INSTALL_LOG" || fail 'without systemd the installer was asked to start a service'
+TOOLS_NO_SYSTEMD=0
+WEB_TOOLS_DIR="$saved_web_tools_dir"
+TOOLS_CODE_DIR="$saved_code_dir"
+TOOLS_DATA_ROOT="$saved_utility_root"
+FILE_SYNC_DATA_DIR="$saved_fs_data_dir"
+FILE_SYNC_CONFIG="$saved_fs_config"
+pass 'tools.sh file-sync install enables the autostart and is idempotent; status reports it'
+
 # Existing systemd configuration is treated as user-owned during rebuild/update.
 touch "$TOOLS_SERVICE_UNIT_PATH"
 unit_before="operator-managed unit"

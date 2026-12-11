@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Added a quick install for `file-sync` to `tools.sh`: `file-sync install` creates the
+  data folder and configuration, installs the unit, enables the autostart and starts
+  the service in one command (idempotent, `--no-start` behaviour without systemd), and
+  `file-sync status` reports the configuration, the servers and whether the autostart
+  is really enabled. Both are also entries 16 and 17 of the interactive menu.
+- `file-sync` now says "run this with sudo" instead of a raw `Permission denied` when
+  the 0600 configuration belongs to the service user, and `install.sh` keeps `HOME`,
+  `KEY_FILE` and the data dir when it re-runs itself with sudo.
+
 - Fixed a broken `update` on an installation whose data folder was the checkout
   itself: `TOOLS_DATA_ROOT` now keeps data out of the code (it moves to
   `<data dir>/data` only in that case), the copy of the host scripts into the data

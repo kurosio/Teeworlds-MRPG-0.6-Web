@@ -509,7 +509,8 @@ tools_prepare_utility_data() {
         local tmp
         tmp="$(mktemp)" || return 1
         sed "s|@DATA@|${TOOLS_DATA_ROOT%/}|g" "$FILE_SYNC_CONFIG_EXAMPLE" >"$tmp" || { rm -f -- "$tmp"; return 1; }
-        # 0600 owned by the service user: it is created as root, the service reads it.
+        # 0600 owned by the service user (the service runs as root and reads it),
+        # so it is created as root: the service user reads it, nobody else does.
         if ! ( umask 077; run_sudo install -m 0600 -o "$SERVICE_USER" -g "${SERVICE_GROUP:-$SERVICE_USER}" "$tmp" "$FILE_SYNC_CONFIG" ); then
             rm -f -- "$tmp"
             warn "Cannot create $FILE_SYNC_CONFIG"
