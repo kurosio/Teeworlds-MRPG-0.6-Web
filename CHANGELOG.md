@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Added `INCLUDE` to `sync.conf`: `PATH` names a folder, `INCLUDE` lines limit it to
+  the listed files, so a single file inside a folder (`server_data/wiki_content.txt`,
+  `server_data/tutorial_data.json`) can travel without the rest. A pattern with a
+  slash matches inside the folder or relative to `ROOT`, otherwise it matches the
+  file name; with `INCLUDE`, `EXCLUDE` and `DELETE` apply to the allowed files only,
+  so nothing outside the list is ever sent or removed. `INCLUDE` is validated like a
+  path (relative, no `..`). `file-sync config` shows the list.
+
 - Cleaned up the `tools.sh file-sync install` output: the installer summary is
   printed unchanged (it no longer lost its "Next steps" items to an output filter),
   the autostart line reports the real interval from `sync.conf`

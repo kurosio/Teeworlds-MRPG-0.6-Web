@@ -468,6 +468,39 @@ if [[ $EUID -ne 0 ]]; then
         bash -c "! grep -q 'Permission denied' <<<'$locked_out'"
 fi
 
+# INCLUDE limits a folder to the listed files: nothing else is sent, compared or
+# deleted, and the pattern works inside the folder and relative to ROOT.
+inc_src="$WORK/include-src"; inc_dst="$WORK/include-dst"
+mkdir -p "$inc_src/server_data/account_rating" "$inc_dst/server_data/old"
+printf 'wiki\n' >"$inc_src/server_data/wiki_content.txt"
+printf 'tutorial\n' >"$inc_src/server_data/tutorial_data.json"
+printf 'other\n' >"$inc_src/server_data/other.cfg"
+printf 'rating\n' >"$inc_src/server_data/account_rating/a.txt"
+printf 'stale\n' >"$inc_dst/server_data/wiki_content.txt"
+printf 'keep\n' >"$inc_dst/server_data/other.cfg"
+printf 'keep\n' >"$inc_dst/server_data/old/x.txt"
+inc_conf="$WORK/include.conf"
+new_config "$inc_conf" "$inc_src" "PATH = server_data" \
+    "TARGET = local $inc_dst" "INCLUDE = server_data/wiki_content.txt" \
+    "INCLUDE = tutorial_data.json"
+bash "$TOOL" --config "$inc_conf" once >/dev/null 2>&1 || true
+check "INCLUDE sends the listed files" \
+    test "$(cat "$inc_dst/server_data/wiki_content.txt")" = "wiki" &&
+    test -f "$inc_dst/server_data/tutorial_data.json"
+check "INCLUDE keeps unlisted files out" test ! -e "$inc_dst/server_data/account_rating"
+check "INCLUDE does not delete unlisted files" test "$(cat "$inc_dst/server_data/other.cfg")" = "keep"
+check "INCLUDE does not delete unrelated folders" test -f "$inc_dst/server_data/old/x.txt"
+
+# INCLUDE is validated like a path: no absolute patterns, no "..".
+if SYNC_CONFIG="$WORK/include-bad.conf" bash -c '
+    printf "ROOT = $WORK\nPATH = maps\nINCLUDE = ../etc/passwd\nTARGET = local $WORK/m\n" >"'"$WORK"'/include-bad.conf"
+    SELF_DIR="'"$TOOL_DIR"'"; source "$SELF_DIR/lib/common.sh"; source "$SELF_DIR/lib/config.sh"
+    load_config; validate_config
+' >/dev/null 2>&1; then
+    fail 'INCLUDE accepted a .. pattern'
+fi
+check "INCLUDE with .. is refused" test ! -s "$WORK/include-ok"
+
 # A dry run plans everything and must not fail on the configuration it just
 # planned ("ROOT is missing"), nor print a placeholder interval.
 dry_dir="$WORK/dry-data"

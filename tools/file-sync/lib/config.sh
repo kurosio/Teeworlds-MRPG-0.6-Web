@@ -8,6 +8,7 @@
 #   PATH <folder>                  a folder to synchronize, relative to ROOT
 #   TARGET <name> <destination> [<parent>]
 #   EXCLUDE <pattern>              file name or glob, e.g. *.log or cache/*
+#   INCLUDE <pattern>              only paths matching one of these (allow-list)
 #   SSH_OPTION <option>            added to every ssh call
 
 # ── defaults (sync.conf replaces them) ───────────────────────────────────────
@@ -31,9 +32,21 @@ RETRY_DELAY=15             # seconds between those attempts
 RUN_ERRORS=0
 CHANGED=0
 declare -a EXCLUDES=(.DS_Store '*.swp' '*.tmp' '*~' Thumbs.db)
+# Empty = every file of PATH. With one or more INCLUDE lines only the matching
+# files are synchronized, which is how a single file of a folder travels.
+declare -a INCLUDES=()
 declare -a SSH_OPTIONS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30)
 declare -a PATH_ITEMS=()
 declare -a T_NAME=() T_KIND=() T_HOST=() T_PORT=() T_USER=() T_PARENT=()
+
+# An INCLUDE glob: relative to ROOT (and to PATH), no "..", no absolute path.
+valid_include() {
+    local value=$1
+    [[ -n $value ]] || return 1
+    [[ $value != /* && $value != *..* ]] || return 1
+    [[ $value != *$'\n'* && $value != *$'\t'* ]] || return 1
+    return 0
+}
 
 # A folder to synchronize: relative to ROOT, no "..", no trailing slash.
 valid_folder() {
@@ -121,6 +134,14 @@ load_config() {
                 read_words_into words "$rest"
                 (( ${#words[@]} == 1 )) || cfg_die "sync.conf:$line_no: EXCLUDE <pattern> (one pattern per line)"
                 EXCLUDES+=("${words[0]}")
+                continue
+                ;;
+            INCLUDE)
+                read_words_into words "$rest"
+                (( ${#words[@]} == 1 )) || cfg_die "sync.conf:$line_no: INCLUDE <pattern> (one pattern per line)"
+                valid_include "${words[0]}" ||
+                    cfg_die "sync.conf:$line_no: INCLUDE must be a relative glob without '..': ${words[0]}"
+                INCLUDES+=("${words[0]}")
                 continue
                 ;;
             SSH_OPTION)
