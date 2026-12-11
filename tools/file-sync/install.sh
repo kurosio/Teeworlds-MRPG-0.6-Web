@@ -248,6 +248,11 @@ main() {
 
     cat <<EOF
 
+The configuration is data, not code:
+  $SYNC_CONFIG
+  'sudo ./tools.sh prepare' and './tools.sh update' create it the same way for
+  every utility under $(data_dir)/tools; this installer only adds the service.
+
 Next steps:
   1. Edit the folders and the servers:  ${EDITOR:-nano} $SYNC_CONFIG
   2. Prepare each remote server:        ./setup-server.sh --from-config

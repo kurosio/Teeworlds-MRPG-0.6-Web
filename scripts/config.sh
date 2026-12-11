@@ -11,6 +11,15 @@ TOOLS_ENV_FILE="${TOOLS_ENV_FILE:-$TOOLS_DATA_DIR/.env}"
 TOOLS_ENV_EXAMPLE="${TOOLS_ENV_EXAMPLE:-$TOOLS_CODE_DIR/.env.example}"
 BRIDGE_CFG="${BRIDGE_CFG:-$TOOLS_DATA_DIR/tools/discord/bridge.cfg}"
 BRIDGE_CFG_EXAMPLE="${BRIDGE_CFG_EXAMPLE:-$TOOLS_CODE_DIR/tools/discord/bridge.cfg.example}"
+# Utilities with data. Every utility keeps its data at $TOOLS_DATA_DIR/tools/<name>,
+# exactly like the Discord bridge: configuration, state and nothing executable.
+# 'prepare' and 'update' guarantee the data folder of each one exists, which is
+# all a utility that ships as plain files in the checkout needs on the host.
+FILE_SYNC_DATA_DIR="${FILE_SYNC_DATA_DIR:-$TOOLS_DATA_DIR/tools/file-sync}"
+FILE_SYNC_CONFIG="${FILE_SYNC_CONFIG:-$FILE_SYNC_DATA_DIR/sync.conf}"
+FILE_SYNC_CONFIG_EXAMPLE="${FILE_SYNC_CONFIG_EXAMPLE:-$TOOLS_CODE_DIR/tools/file-sync/sync.conf.example}"
+# shellcheck disable=SC2034 # read by scripts/docker.sh and scripts/checks.sh
+TOOLS_UTILITIES=(discord file-sync)
 ZORAXY_CONFIG_DIR="${ZORAXY_CONFIG_DIR:-$TOOLS_DATA_DIR/zoraxy/config}"
 ZORAXY_ROUTE_FILE="${ZORAXY_ROUTE_FILE:-$ZORAXY_CONFIG_DIR/conf/proxy/web-tools.local.config}"
 ZORAXY_PROVISIONER="${ZORAXY_PROVISIONER:-$TOOLS_CODE_DIR/zoraxy/provision.py}"
@@ -53,6 +62,7 @@ TOOLS_DATA_DIR=$TOOLS_DATA_DIR
 TOOLS_COMPOSE_FILE=$TOOLS_COMPOSE_FILE
 TOOLS_ENV_FILE=$TOOLS_ENV_FILE
 BRIDGE_CFG=$BRIDGE_CFG
+FILE_SYNC_CONFIG=$FILE_SYNC_CONFIG
 ZORAXY_CONFIG_DIR=$ZORAXY_CONFIG_DIR
 ZORAXY_ROUTE_FILE=$ZORAXY_ROUTE_FILE
 TOOLS_SERVICE_NAME=$TOOLS_SERVICE_NAME

@@ -478,6 +478,69 @@ preflight_tools_stack() {
     fi
 }
 
+# Guarantee the data folder of every utility under $TOOLS_DATA_DIR/tools/<name>.
+# Code stays in the checkout; a utility's data (configuration, state) lives here,
+# so a utility that ships as plain files, like file-sync, is usable after
+# 'install' and after 'update' without a second installer.
+tools_prepare_utility_data() {
+    local name dir created=0
+    for name in "${TOOLS_UTILITIES[@]}"; do
+        dir="$TOOLS_DATA_DIR/tools/$name"
+        if [[ ! -e $dir && ! -L $dir ]]; then
+            run_sudo mkdir -p -- "$dir" || { warn "Cannot create the data folder of $name: $dir"; return 1; }
+            run_sudo chown "$SERVICE_USER:${SERVICE_GROUP:-$SERVICE_USER}" "$dir" 2>/dev/null || true
+            run_sudo chmod 0750 -- "$dir" 2>/dev/null || true
+            created=1
+            log "Created the data folder of $name: $dir"
+        elif [[ ! -d $dir ]]; then
+            warn "The data path of $name exists but is not a directory: $dir"
+            return 1
+        fi
+    done
+
+    # The file-sync configuration is a template with ROOT = @DATA@; the placeholder
+    # is the data dir, so the synchronized folders live with the rest of the data.
+    # An existing configuration is never touched.
+    if [[ ! -e $FILE_SYNC_CONFIG && ! -L $FILE_SYNC_CONFIG ]]; then
+        if [[ ! -f $FILE_SYNC_CONFIG_EXAMPLE ]]; then
+            warn "file-sync configuration example is missing: $FILE_SYNC_CONFIG_EXAMPLE"
+            return 1
+        fi
+        local tmp
+        tmp="$(mktemp)" || return 1
+        sed "s|@DATA@|${TOOLS_DATA_DIR%/}|g" "$FILE_SYNC_CONFIG_EXAMPLE" >"$tmp" || { rm -f -- "$tmp"; return 1; }
+        # 0600 owned by the service user: it is created as root, the service reads it.
+        if ! ( umask 077; run_sudo install -m 0600 -o "$SERVICE_USER" -g "${SERVICE_GROUP:-$SERVICE_USER}" "$tmp" "$FILE_SYNC_CONFIG" ); then
+            rm -f -- "$tmp"
+            warn "Cannot create $FILE_SYNC_CONFIG"
+            return 1
+        fi
+        rm -f -- "$tmp"
+        log "Created the file-sync configuration: $FILE_SYNC_CONFIG (edit it, then restart the service)"
+    elif [[ ! -f $FILE_SYNC_CONFIG ]]; then
+        warn "The file-sync configuration path exists but is not a regular file: $FILE_SYNC_CONFIG"
+        return 1
+    fi
+
+    if (( created )); then
+        log "Utility data: $TOOLS_DATA_DIR/tools (${TOOLS_UTILITIES[*]})"
+    fi
+    return 0
+}
+
+# The file-sync service systemd only starts if it exists; say so once.
+tools_report_file_sync() {
+    local unit=file-sync.service
+    if ! command -v systemctl >/dev/null 2>&1; then
+        return 0
+    fi
+    if systemctl list-unit-files "$unit" >/dev/null 2>&1 &&
+        systemctl list-unit-files "$unit" 2>/dev/null | grep -q "^$unit"; then
+        return 0
+    fi
+    log "file-sync is not a running service yet: sudo $TOOLS_CODE_DIR/tools/file-sync/install.sh (its configuration is ready at $FILE_SYNC_CONFIG)"
+}
+
 tools_prepare_bridge_cfg() {
     local created=0
     run_sudo mkdir -p "${BRIDGE_CFG%/*}" || return 1
@@ -554,6 +617,7 @@ prepare_tools_stack() {
     fi
 
     tools_prepare_bridge_cfg || return 1
+    tools_prepare_utility_data || return 1
     # Parse the exact Compose file before creating bind paths.
     validate_tools_compose || return 1
     tools_ensure_mount_directories || return 1

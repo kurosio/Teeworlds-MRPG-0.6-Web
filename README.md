@@ -425,15 +425,23 @@ the game servers. It is plain Bash with one configuration file and runs as a
 systemd service that compares the folders every minute. It does not need Docker
 and does not touch the web stack.
 
+`sudo ./tools.sh prepare` and `sudo ./tools.sh update` already create its data:
+`TOOLS_DATA_DIR/tools/file-sync/sync.conf`, next to the data of every other
+utility, and never overwrite a file that exists. So the utility is ready after an
+ordinary update; only the service is added by its installer.
+
 ```bash
-cd tools/file-sync
-sudo ./install.sh                 # writes the config to the data dir, enables the service
 sudo nano /var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf
                                   # PATH = folders, TARGET = servers
-sudo ./install.sh --create-folders --no-start && sudo systemctl restart file-sync
-./setup-server.sh --from-config   # once per server: folder, tools and SSH key
-./file-sync doctor                # [ OK ] everywhere means it works
+cd tools/file-sync
+sudo ./install.sh --create-folders  # enables the service and creates the folders
+./setup-server.sh --from-config     # once per server: folder, tools and SSH key
+./file-sync doctor                  # [ OK ] everywhere means it works
 ```
+
+The same folder is used when an older install keeps its data in `/root/web-tools`:
+both `prepare` and `update` then write `/root/web-tools/tools/file-sync/`, because
+`tools.sh` knows the data root of the installation.
 
 A folder is one line (`PATH = maps`), a server is one line
 (`TARGET = game-eu ssh://root@game-eu.example.com`). Every folder is mirrored to

@@ -289,6 +289,12 @@ update_tools() {
         return 1
     fi
 
+    # Prepare never fills a folder: after an update the data of every utility
+    # exists (configuration included) and nothing is synchronized yet.
+    if ! tools_prepare_utility_data; then
+        rollback_tools_update "$previous_revision" "The utility data folders could not be prepared; reverting the source and container images."
+        return 1
+    fi
     if ! preflight_tools_stack; then
         rollback_tools_update "$previous_revision" "Updated configuration failed preflight; reverting the source and container images."
         return 1
@@ -300,6 +306,7 @@ update_tools() {
 
     tools_recovery_discard
     log "Tools update completed."
+    tools_report_file_sync
     tools_service_report
     if tools_unit_present; then
         tools_doctor || true

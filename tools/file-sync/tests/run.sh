@@ -357,6 +357,39 @@ data_conf=$(TOOLS_DATA_DIR="$WORK/data-root" bash -c '
 check "TOOLS_DATA_DIR moves the configuration" \
     test "$data_conf" = "$WORK/data-root/tools/file-sync/sync.conf"
 
+# A legacy install keeps /root/web-tools by saving it in the code checkout with
+# 'git config tools.dataDir'; the tool must find that without an environment.
+stack_dir="$WORK/fake-stack"
+mkdir -p "$stack_dir"
+git -C "$stack_dir" init -q 2>/dev/null || true
+git -C "$stack_dir" config --local tools.dataDir "$WORK/legacy-root"
+data_conf=$(env -u TOOLS_DATA_DIR -u SYNC_CONFIG TOOLS_CODE_DIR="$stack_dir" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"
+    printf "%s\n" "$(resolve_sync_config)"
+')
+check "tools.dataDir in the checkout sets the data dir" \
+    test "$data_conf" = "$WORK/legacy-root/tools/file-sync/sync.conf"
+
+data_conf=$(TOOLS_DATA_DIR="$WORK/data-root" TOOLS_CODE_DIR="$stack_dir" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"
+    printf "%s\n" "$(resolve_sync_config)"
+')
+check "TOOLS_DATA_DIR wins over tools.dataDir" \
+    test "$data_conf" = "$WORK/data-root/tools/file-sync/sync.conf"
+
+# The checkout itself is never a data dir, even if tools.sh exported it as one.
+plain_dir="$WORK/plain-stack"
+mkdir -p "$plain_dir"
+data_conf=$(env -u TOOLS_DATA_DIR -u SYNC_CONFIG TOOLS_CODE_DIR="$plain_dir" bash -c '
+    SELF_DIR="'"$TOOL_DIR"'"
+    source "$SELF_DIR/lib/common.sh"
+    printf "%s\n" "$(resolve_sync_config)"
+')
+check "a checkout without tools.dataDir falls back to /var/lib" \
+    test "$data_conf" = "/var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf"
+
 data_conf=$(TOOLS_DATA_DIR="$WORK/data-root" SYNC_CONFIG="$WORK/explicit.conf" bash -c '
     SELF_DIR="'"$TOOL_DIR"'"
     source "$SELF_DIR/lib/common.sh"

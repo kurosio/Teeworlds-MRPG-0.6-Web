@@ -20,17 +20,19 @@ removed on the servers too.
 ### 1. Install on this machine
 
 ```bash
+sudo ./tools.sh prepare          # once per host: creates the utility data folder
 cd tools/file-sync
-sudo ./install.sh
+sudo ./install.sh                # adds the systemd service and starts it
 ```
 
-That is all it needs to run. The installer:
-
-- writes the configuration to the stack's data folder, outside this checkout:
-  `/var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf`
-  (or `$TOOLS_DATA_DIR/tools/file-sync/sync.conf`, next to `.env` and
-  `tools/discord/bridge.cfg`; an existing file is never overwritten);
-- installs the systemd service `file-sync`, enables the autostart and starts it.
+`sudo ./tools.sh prepare` and every `sudo ./tools.sh update` create the data of
+the utility the same way they create `tools/discord/bridge.cfg`: the configuration
+appears at `/var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf`
+(or `$TOOLS_DATA_DIR/tools/file-sync/sync.conf`, next to `.env`), mode 600, owned
+by the service user, as a copy of `sync.conf.example` with `ROOT` set to the data
+dir. That is why a plain `./tools.sh update` is enough to get a working utility:
+only the service — host state, not data — needs this installer, and `install.sh`
+creates the same file with the same rules if it is missing.
 
 **The utility folder is code, the configuration is data.** Nothing is written
 into `tools/file-sync/`, so the checkout stays clean and `./tools.sh update`
@@ -49,7 +51,7 @@ somewhere else — `./file-sync config` prints the exact path.)
 Three things matter:
 
 ```ini
-ROOT = /var/lib/teeworlds-mrpg-0.6-web   # written by install.sh (the data dir)
+ROOT = /var/lib/teeworlds-mrpg-0.6-web   # the data dir (created with @DATA@ filled in)
 
 PATH = maps                       # one line per folder (relative to ROOT)
 PATH = server_lang
@@ -203,7 +205,7 @@ anything, when `doctor` is not specific enough.
 | File | Purpose |
 | --- | --- |
 | `file-sync` | the utility (`sync`, `once`, `status`, `doctor`, `config`, `test`) |
-| `sync.conf.example` | the annotated template; `install.sh` copies it to the data dir as `sync.conf` |
+| `sync.conf.example` | the annotated template; `prepare`, `update` and `install.sh` copy it to the data dir as `sync.conf` |
 | `install.sh` | installs the folders and the `file-sync` service, `--uninstall` removes it |
 | `setup-server.sh` | prepares a server: folders, tools, SSH key |
 | `check-server.sh` | read-only check of the servers |
@@ -224,6 +226,9 @@ sure of that.
 | the retry queue | `ROOT/.file-sync/pending` | yes |
 | the log | `LOG_FILE` (`/var/log/file-sync/file-sync.log`) | yes |
 
-`<data dir>` is `TOOLS_DATA_DIR` — `/var/lib/teeworlds-mrpg-0.6-web` by default,
-the same folder `.env` and the Docker bind mounts use. Because no data is ever
+`<data dir>` is `TOOLS_DATA_DIR` — `/var/lib/teeworlds-mrpg-0.6-web` on a new
+install, `/root/web-tools` on an older one that saved that path in the code
+checkout (`git config tools.dataDir`); `./file-sync config` prints it. It is the
+same folder `.env` and the Docker bind mounts use, and `prepare`/`update` keep one
+`tools/<name>` folder per utility in it. Because no data is ever
 written into the checkout, `./tools.sh update` always finds a clean worktree.

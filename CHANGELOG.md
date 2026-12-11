@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- One layout for every utility: code in the Git checkout, data in `TOOLS_DATA_DIR`
+  under `tools/<name>`. `prepare` **and** `update` now create the data folder of
+  every utility (`discord`, `file-sync`, …) and the utility's configuration file
+  if it has one — mode 600, owned by the service user, never overwriting an
+  existing file — so `file-sync` is usable right after a plain `./tools.sh update`
+  instead of needing a second installer. `update` reports how to add the service
+  when its unit is absent, and `tools/file-sync/` resolves the data dir exactly
+  like `tools.sh`: `TOOLS_DATA_DIR`, then `git config tools.dataDir` in the code
+  checkout (which keeps legacy `/root/web-tools` installs working), then
+  `/var/lib/teeworlds-mrpg-0.6-web`; a data dir inside the checkout is refused.
+  STRUCTURE.md documents the code/data table and the per-utility data folders.
+
 - Added `tools/file-sync/`: a plain-Bash utility that mirrors the folders listed in
   `sync.conf` to remote servers over SSH with a systemd autostart. `install.sh`
   creates the configuration, the folders and the interval service; `setup-server.sh`
