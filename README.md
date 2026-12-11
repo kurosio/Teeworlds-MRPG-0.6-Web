@@ -11,12 +11,15 @@ for service paths and routing details.
 - Docker Compose 2.20 or newer. `tools.sh` offers to install Docker if it is missing.
 - MariaDB 10.6 or newer (11.4 LTS recommended) for the game database. It runs
   **outside** this stack — see section 3. Editor Studio cannot start work without
-  it: the studio manages the game tables of `mrpg_shared`.
+  it: the studio manages the game tables of `mrpg_shared`, which is the only schema
+  the central database server needs.
 
 ## 2. Step-by-step installation on Ubuntu/Debian: from apt-get to the first Docker start
 
 If Docker Engine and Docker Compose 2.20 or newer are already installed, skip
-steps 1–3 and continue with step 4; step 6 (MariaDB) is required in any case.
+steps 1–3 and continue with step 4. Step 6 (MariaDB) is needed in any case; on an
+existing installation the database may already be prepared — only `mrpg_shared` with
+its `mrpg_user` account is required.
 
 ### Step 1 — Update apt and install prerequisites
 
@@ -75,10 +78,12 @@ Set database credentials and gateway ports in `.env`; put the bot token and
 per-server Econ settings in `bridge.cfg`. The full variable and path reference is
 in [DOCKER.md](DOCKER.md).
 
-The studio variables must match the MariaDB account created in section 3:
+The studio variables must match the MariaDB account created in section 3. The studio
+connects to `mrpg_shared` only; `mrpg_local` is not used by the stack and does not have to
+exist at all.
 
 ```ini
-# host.docker.internal is the Docker host, where the MariaDB runs
+# the MariaDB host; host.docker.internal = the Docker host itself
 EDITOR_DB_HOST=host.docker.internal
 EDITOR_DB_PORT=3306
 EDITOR_DB_NAME=mrpg_shared
@@ -94,8 +99,9 @@ The database itself is installed in step 6, before the stack starts.
 ### Step 6 — Install and configure MariaDB
 
 Follow [section 3](#3-mariadb-for-the-game-database): install MariaDB 11.4 LTS, create
-`mrpg_shared`/`mrpg_local`, the accounts for the game and for the studio, import the
-dumps and apply `60-mrpg.cnf`. Do not skip `bind-address = 0.0.0.0` and the
+`mrpg_shared` (the central server needs only this schema — `mrpg_local` is a per-game-server
+database and is not deployed there), the accounts for the game and for the studio, import
+`mrpg_shared.sql` and apply `60-mrpg.cnf`. Do not skip `bind-address = 0.0.0.0` and the
 `'mrpg_user'@'172.%'` grant — they are what makes the containerized studio reach the
 database.
 
@@ -134,10 +140,22 @@ your Teeworlds-MRPG game server, because it edits the live game tables. Install 
 configure the database **before** the first `tools.sh install`, otherwise the studio
 starts but reports `Could not connect` and cannot show the game data.
 
-The game needs two schemas — `mrpg_shared` (shared accounts and content) and
-`mrpg_local` (the state of one game server: `tw_groups`, guild decorations/history/
-invites, house decorations and `tw_links`). The studio uses `mrpg_shared` only. The
-database layout is documented in the game repository (`docs/database.md`,
+For the web stack only **one schema is required: `mrpg_shared`** — shared accounts,
+content and everything the studio edits. It is created on the central (main) database
+server, and that server does **not** need `mrpg_local` — the local schema is not
+deployed there:
+
+- The studio works with `mrpg_shared` only, so a central MariaDB that hosts nothing but
+  `mrpg_shared` is a complete setup for the web tools.
+- Each game server may keep its own local schema `mrpg_local` (`tw_groups`, guild
+  decorations/history/invites, house decorations and `tw_links`). When it is used, it is
+  created on the MariaDB of that game server, never on the central one. Creating it at
+  all is optional — for the web stack it is not needed at all, and section 3.3 can be
+  skipped.
+- The six local tables never live in `mrpg_shared`: they are absent from the shared dump,
+  the studio does not touch them and they are not synchronized.
+
+The database layout is documented in the game repository (`docs/database.md`,
 `docs/mariadb.md`).
 
 ### 3.1 Install MariaDB 11.4 LTS (Ubuntu/Debian)
@@ -166,25 +184,22 @@ On the questions of `mariadb-secure-installation` answer `Y`, except *Change the
 password* if root already has one. Root stays available through the unix socket
 (`sudo mariadb`), which is what the checks below use.
 
-### 3.2 Create the databases and the account for the stack
+### 3.2 Central server: create `mrpg_shared` and the accounts
+
+On the MariaDB that hosts the shared database (the central server):
 
 ```bash
 sudo mariadb
 ```
 
 ```sql
+-- only the shared schema is needed here
 CREATE DATABASE IF NOT EXISTS mrpg_shared
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE DATABASE IF NOT EXISTS mrpg_local
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 
--- account of the game server: data only
-CREATE USER IF NOT EXISTS 'mrpg_user'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME_SHARED';
-GRANT SELECT, INSERT, UPDATE, DELETE ON mrpg_shared.* TO 'mrpg_user'@'127.0.0.1';
-
--- account of one local game server
-CREATE USER IF NOT EXISTS 'mrpg_local'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME_LOCAL';
-GRANT SELECT, INSERT, UPDATE, DELETE ON mrpg_local.* TO 'mrpg_local'@'127.0.0.1';
+-- account of the game servers: data only
+CREATE USER IF NOT EXISTS 'mrpg_user'@'%' IDENTIFIED BY 'CHANGE_ME_SHARED';
+GRANT SELECT, INSERT, UPDATE, DELETE ON mrpg_shared.* TO 'mrpg_user'@'%';
 
 -- account of Editor Studio: it is a container, so a separate host pattern
 CREATE USER IF NOT EXISTS 'mrpg_user'@'172.%' IDENTIFIED BY 'CHANGE_ME_SHARED';
@@ -194,37 +209,71 @@ GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES,
 FLUSH PRIVILEGES;
 ```
 
-Notes:
-
-- `'mrpg_user'@'172.%'` is a second account for the same user name: MariaDB chooses it
-  by the address the client connects from. The studio arrives from the Compose network,
-  not from loopback, so without this account it fails with
-  `Host '172.x.x.x' is not allowed to connect`. Check the actual subnet with
-  `docker network ls | grep tools-net`, then
-  `docker network inspect <id> -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` — Compose
-  may pick `192.168.x.0/24` if `172.16/12` is taken, then use `'192.168.%'` instead.
-- A `GRANT ... ON mrpg_local.*` for the studio account is needed only if you also want
-  to see the local tables there; the studio itself uses `mrpg_shared`.
-- The studio needs `CREATE`/`ALTER`/`DROP`/`INDEX` for dump import/export and the table
-  maintenance pages; the resource editors themselves use `SELECT`/`INSERT`/`UPDATE`/
-  `DELETE`. The game server only needs data privileges, so keep the two accounts apart
-  when they differ in scope, and revoke the DDL privileges if the schema must never be
-  changed from the UI.
-- Do not use `root` for the studio. `mariadb-secure-installation` disables remote root
-  login, so a container cannot authenticate as root anyway.
-
-Import the dumps from the game repository (they are not part of this repository):
+Then import the shared dump from the game repository (it is not part of this
+repository):
 
 ```bash
 mysql -u root -p mrpg_shared < mrpg_shared.sql
-mysql -u root -p mrpg_local  < mrpg_local.sql
 ```
 
-Create the schemas manually as shown instead of using the studio's *reset database*
-button: the studio creates `utf8mb4_general_ci`, while the game dumps are
-`utf8mb4_unicode_ci`, and mixing the two breaks comparisons of nicknames and item names.
+Notes:
 
-### 3.3 Recommended MariaDB settings
+- If the game servers run on the same machine, narrow the first account to
+  `'mrpg_user'@'127.0.0.1'` (or the exact addresses of the game hosts) instead of `'%'`.
+  Keep the `@'127.0.0.1'` variant as well when `skip-name-resolve = 1` is set.
+- `'mrpg_user'@'172.%'` is a second account for the same user name: MariaDB picks it by
+  the address the client connects from. The studio arrives from the Compose network, not
+  from loopback, so without it the studio fails with
+  `Host '172.x.x.x' is not allowed to connect`. Check the real subnet with
+  `docker network ls | grep tools-net`, then
+  `docker network inspect <id> -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}'` — Compose
+  may pick `192.168.x.0/24` if `172.16/12` is taken, then use `'192.168.%'` instead.
+- The studio needs `CREATE`/`ALTER`/`DROP`/`INDEX` for dump import/export and the table
+  maintenance pages; the resource editors themselves use `SELECT`/`INSERT`/`UPDATE`/
+  `DELETE`. Revoke the DDL privileges if the schema must never change from the UI.
+- Do not use `root` for the studio. `mariadb-secure-installation` disables remote root
+  login, so a container cannot authenticate as root anyway.
+- Create the schema manually as shown rather than with the studio's *reset database*
+  button: the dump's tables declare `utf8mb4_general_ci` themselves (and `tw_groups` /
+  `tw_guilds_decorations` are `latin1` in the current `mrpg_local.sql`), so keep the
+  database default equal to the dump and do not "fix" the collations of imported tables —
+  a mixed server-wide collation shows up as `Illegal mix of collations` in the studio's
+  joins. A fresh database created by own schema files may use `utf8mb4_unicode_ci`; do not
+  mix the two.
+
+### 3.3 Game servers (optional): `mrpg_local`
+
+Creating a local schema is not a prerequisite for the web stack and it is **never** done
+on the central server: Editor Studio needs only `mrpg_shared`. Follow this section only
+when a game server is to keep its local state (guild/group/house data) on its own machine.
+
+Each game server that keeps its own state gets a local schema on **its own** MariaDB —
+one database per server (`mrpg_local`, `mrpg_local_eu`, `mrpg_local_us`, …), because the
+table list is per-server data:
+
+```sql
+CREATE DATABASE IF NOT EXISTS mrpg_local
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+
+CREATE USER IF NOT EXISTS 'mrpg_local'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME_LOCAL';
+GRANT SELECT, INSERT, UPDATE, DELETE ON mrpg_local.* TO 'mrpg_local'@'127.0.0.1';
+FLUSH PRIVILEGES;
+```
+
+```bash
+mysql -u root -p mrpg_local < mrpg_local.sql
+```
+
+and point the server at both endpoints in `autoexec_server.cfg` / `custom.cfg`:
+`sv_sql_host` → the central MariaDB with `mrpg_shared`, `sv_sql_local_host` →
+`127.0.0.1` with `mrpg_local`. The server refuses to start if the local database is
+missing one of the six local tables, or if one of them is present in `mrpg_shared` — a
+half-finished split must not happen.
+
+The studio does not read `mrpg_local`: it is bound to `EDITOR_DB_NAME=mrpg_shared`, and
+those six tables are not in the shared dump and are not synchronized.
+
+### 3.4 Recommended MariaDB settings
 
 Do not edit the distribution's `50-server.cnf`. Add one dedicated file, so a package
 update cannot overwrite your values:
@@ -238,9 +287,10 @@ bind-address            = 0.0.0.0
 port                    = 3306
 skip-name-resolve       = 1
 
-# Encoding of the dumps (utf8mb4_unicode_ci) — do not change on an existing DB
+# Encoding: the dumps need utf8mb4. The server default does not change the
+# collations of already imported tables — do not convert those.
 character-set-server    = utf8mb4
-collation-server        = utf8mb4_unicode_ci
+collation-server        = utf8mb4_general_ci
 
 # InnoDB: about 50–70 % of RAM on a dedicated DB host; 1G is a safe start
 innodb_buffer_pool_size = 1G
@@ -250,7 +300,7 @@ innodb_flush_method     = O_DIRECT
 innodb_file_per_table   = 1
 innodb_io_capacity      = 400
 
-# Connections: game pools (3 remote + 1–2 local per server) + studio + backups
+# Connections: game pools (3 shared + 1–2 local per server) + studio + backups
 max_connections         = 200
 thread_cache_size       = 100
 table_open_cache        = 2000
@@ -288,7 +338,7 @@ sudo mariadb -e "SHOW VARIABLES LIKE 'innodb_buffer_pool_size';
 all supported versions are fine. Reduce it on a small VPS (512 MB RAM → `256M`); a value
 larger than available RAM prevents MariaDB from starting.
 
-### 3.4 What must stay as it is
+### 3.5 What must stay as it is
 
 - **`sql_mode`** — keep the default strict mode (`STRICT_TRANS_TABLES,…`). The game
   and the studio rely on MariaDB rejecting truncated values; with a non-strict mode an
@@ -305,7 +355,7 @@ larger than available RAM prevents MariaDB from starting.
   table names of the game are case-sensitive.
 - **GTID / replication** is optional; the studio works over a normal client connection.
 
-### 3.5 Firewall
+### 3.6 Firewall
 
 With `bind-address = 0.0.0.0` MariaDB listens on every interface, so restrict 3306 to
 the Docker networks and the game host:
@@ -321,7 +371,7 @@ Never open 3306 to the internet. If only the studio container on this host must 
 the database, `bind-address` may be the gateway address of the Compose network instead
 of `0.0.0.0` (for the default bridge: `172.17.0.1`).
 
-### 3.6 Verify before starting the stack
+### 3.7 Verify before starting the stack
 
 ```bash
 # 1. the account and the grants
@@ -334,23 +384,25 @@ ss -ltn | grep 3306
 # 3. from inside the network namespace the studio will use
 docker run --rm --add-host host.docker.internal:host-gateway \
   mariadb:11.4 mariadb -h host.docker.internal -u mrpg_user -p'CHANGE_ME_SHARED' \
-  -e "SELECT 1; SHOW DATABASES LIKE 'mrpg%';"
+  -e "SELECT 1; SHOW DATABASES LIKE 'mrpg_shared';"
 ```
 
-The third command proves both the network path and the password; if it prints `1` and
-the two schema names, `.env` will work with the same values. After `tools.sh install`
+When the database is on another host, put its address into `EDITOR_DB_HOST` instead of
+`host.docker.internal` and use it in the third command. The command proves both the
+network path and the password; if it prints `1` and `mrpg_shared`, `.env` will work with
+the same values. `mrpg_local` is not expected here. After `tools.sh install`
 the wrapper repeats this check itself: `sudo ./tools.sh doctor` reports
 *Editor Studio: the game database answers*.
 
 | symptom in the studio or in `doctor` | cause and fix |
 | --- | --- |
-| `Could not connect … (111)` / connection refused | MariaDB listens on `127.0.0.1` only, is stopped, or ufw blocks 3306: check section 3.3 and 3.5, `systemctl status mariadb` |
+| `Could not connect … (111)` / connection refused | MariaDB listens on `127.0.0.1` only, is stopped, ufw blocks 3306, or `EDITOR_DB_HOST` points at the wrong host: see 3.4 and 3.6, `systemctl status mariadb` |
 | `Access denied for user 'mrpg_user'@'172.x.x.x'` | no `@'172.%'` account, or a wrong `EDITOR_DB_PASSWORD` in `.env` |
 | `Host '…' is not allowed to connect` | the grant exists for another host pattern only (`localhost`/`127.0.0.1`); add `@'172.%'` |
 | `Unknown database 'mrpg_shared'` | the schema was not created or is misnamed; section 3.2 |
 | `Access denied … to database` for an editor page | the studio account lacks `CREATE`/`ALTER`/`DROP`; re-run the `GRANT` in 3.2 |
-| text is shown as `????` or `ÐÐ¸…` | the server or the tables are not `utf8mb4`; section 3.4 |
-| `ERROR 2006 … server has gone away` on a dump | `max_allowed_packet` is below 64M; section 3.3 |
+| text is shown as `????` or `ÐÐ¸…` | the server or the tables are not `utf8mb4`, or a table was converted to another collation; section 3.5 |
+| `ERROR 2006 … server has gone away` on a dump | `max_allowed_packet` is below 64M; section 3.4 |
 
 ## 4. First start and access
 

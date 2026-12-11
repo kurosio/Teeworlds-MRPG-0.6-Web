@@ -443,9 +443,10 @@ container itself**, so the database host is set explicitly: `EDITOR_DB_HOST=host
   `mysqli_connect` with the `EDITOR_DB_*` values from inside the studio container.
 
 The complete database procedure — installing MariaDB 11.4 LTS from the official repository,
-creating `mrpg_shared`/`mrpg_local`, the accounts for the game server and for the studio,
-`60-mrpg.cnf` server settings that must not be changed, the firewall and the connection
-checks — is section 3 of [README.md](README.md#3-mariadb-for-the-game-database).
+creating `mrpg_shared` on the central server and the optional per-game-server `mrpg_local`,
+the accounts for the game server and for the studio, `60-mrpg.cnf` server settings that must
+not be changed, the firewall and the connection checks — is section 3 of
+[README.md](README.md#3-mariadb-for-the-game-database).
 
 ## Discord bridge
 
