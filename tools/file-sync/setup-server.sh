@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# Prepare a remote server for file-sync: create the folders, install the tools
+# and let this machine log in with a key instead of a password.
+#
+#   ./setup-server.sh --from-config                 all SSH targets from sync.conf
+#   ./setup-server.sh game-eu                       one target of sync.conf
+#   ./setup-server.sh root@host                     a server that is not in sync.conf
+#   ./setup-server.sh root@host:2222 "/srv/game"    custom SSH port and parent folder
+#
+# It is safe to run again: existing folders, keys and permissions are kept.
+set -Eeuo pipefail
+export LC_ALL=C
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SYNC_CONFIG="${SYNC_CONFIG:-$SELF_DIR/sync.conf}"
+SSH_DIR="${SSH_DIR:-$HOME/.ssh}"
+KEY_FILE="${KEY_FILE:-$SSH_DIR/file-sync}"
+KEY_TYPE="${KEY_TYPE:-ed25519}"
+
+log()  { printf '[ INFO] %s\n' "$*"; }
+warn() { printf '[ WARN] %s\n' "$*" >&2; }
+die()  { printf '[ERROR] %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+# shellcheck source=lib/conf-read.sh
+source "$SELF_DIR/lib/conf-read.sh"
+
+# name<TAB>destination<TAB>parent, one line per SSH target in sync.conf.
+config_ssh_targets() {
+    [[ -f $SYNC_CONFIG ]] || die "Configuration not found: $SYNC_CONFIG"
+    local root name destination parent
+    root=$(conf_value "$SYNC_CONFIG" ROOT)
+    [[ -n $root ]] || root=/opt/teeworlds-sync
+    while IFS=$'\t' read -r name destination parent; do
+        [[ -n $name && -n $destination ]] || continue
+        [[ $destination == ssh://* ]] || continue
+        printf '%s\t%s\t%s\n' "$name" "$destination" "${parent:-$root}"
+    done < <(conf_entries "$SYNC_CONFIG" TARGET)
+}
+
+ensure_key() {
+    mkdir -p -- "$SSH_DIR"
+    chmod 700 -- "$SSH_DIR"
+    if [[ -f $KEY_FILE ]]; then
+        log "SSH key already exists: $KEY_FILE"
+        return 0
+    fi
+    log "Creating an SSH key without a passphrase (the service has no terminal): $KEY_FILE"
+    ssh-keygen -t "$KEY_TYPE" -N "" -C "file-sync@$(hostname)" -f "$KEY_FILE" >/dev/null
+    chmod 600 -- "$KEY_FILE"
+}
+
+# ssh://user@host:port → USER HOST PORT
+parse_destination() {
+    local dest=${1#ssh://}
+    dest=${dest%/}
+    local user="" port=""
+    if [[ $dest == *@* ]]; then
+        user=${dest%%@*}
+        dest=${dest#*@}
+    fi
+    if [[ $dest =~ ^(.+):([0-9]+)$ ]]; then
+        dest=${BASH_REMATCH[1]}
+        port=${BASH_REMATCH[2]}
+    fi
+    [[ -n $dest ]] || die "Cannot read the destination: $1"
+    printf '%s\t%s\t%s\n' "${user:-root}" "$dest" "$port"
+}
+
+# Runs on the remote side, where "$c" and "$missing" are its own variables.
+# shellcheck disable=SC2016
+REMOTE_PACKAGES_CHECK='
+missing=""
+for c in tar find stat xargs mkdir sha256sum; do
+    command -v "$c" >/dev/null 2>&1 || missing="$missing $c"
+done
+printf "%s" "$missing"
+'
+
+setup_server() {
+    local name=$1 destination=$2 parent=$3
+    local user host port _unused
+    IFS=$'\t' read -r user host port _unused < <(parse_destination "$destination")
+
+    local -a ssh_args=(-o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new)
+    [[ -n $port ]] && ssh_args+=(-p "$port")
+    [[ -f $KEY_FILE ]] && ssh_args+=(-i "$KEY_FILE")
+    local target="$user@$host"
+
+    if ! ssh "${ssh_args[@]}" -- "$target" true >/dev/null 2>&1; then
+        # A brand-new server usually has only a password. Ask for it once,
+        # interactively, and install the key: after that no password is needed.
+        if [[ ! -t 0 ]]; then
+            die "Cannot log in as $target without a password. Run this script in a terminal (it asks for the password once), or copy the key by hand: ssh-copy-id -i $KEY_FILE.pub $target"
+        fi
+        log "$name: no key yet — logging in with a password once to install it"
+        local -a copy_args=(-o StrictHostKeyChecking=accept-new)
+        [[ -n $port ]] && copy_args+=(-p "$port")
+        if ! command -v ssh-copy-id >/dev/null 2>&1; then
+            die "ssh-copy-id is missing: install openssh-client, or add $KEY_FILE.pub to ~/.ssh/authorized_keys on $target yourself."
+        fi
+        ssh-copy-id "${copy_args[@]}" -i "$KEY_FILE.pub" -- "$target" ||
+            die "Could not install the key on $target."
+        ssh "${ssh_args[@]}" -- "$target" true >/dev/null 2>&1 ||
+            die "The key was copied but logging in as $target still fails. Check the server's sshd_config (PubkeyAuthentication yes, permissions of ~/.ssh)."
+    fi
+    log "$name: SSH login to $target works"
+
+    # 1. The tools the sync uses. tar/find/stat/xargs/mkdir/sha256sum ship with
+    #    any Linux; install them only when the server is a minimal image.
+    local missing
+    missing=$(ssh "${ssh_args[@]}" -- "$target" "$REMOTE_PACKAGES_CHECK")
+    if [[ -n ${missing// /} ]]; then
+        log "$name: installing missing tools:$missing"
+        ssh "${ssh_args[@]}" -- "$target" \
+            "if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install -y tar findutils coreutils; \
+             elif command -v dnf >/dev/null 2>&1; then dnf install -y tar findutils coreutils; \
+             elif command -v yum >/dev/null 2>&1; then yum install -y tar findutils coreutils; \
+             elif command -v apk >/dev/null 2>&1; then apk add --no-cache tar findutils coreutils; \
+             else echo 'no supported package manager' >&2; exit 1; fi"
+    else
+        log "$name: tar, find, stat, xargs, mkdir, sha256sum are present"
+    fi
+
+    # 2. The parent folder that receives the mirrored folders.
+    local quoted_parent
+    quoted_parent=$(printf '%q' "$parent")
+    ssh "${ssh_args[@]}" -- "$target" "mkdir -p -- $quoted_parent"
+    log "$name: folder ready: $parent"
+
+    # 3. The public key, so the service logs in without a password.
+    [[ -f $KEY_FILE.pub ]] || die "Missing public key: $KEY_FILE.pub"
+    local quoted_key
+    quoted_key=$(printf '%q' "$(cat "$KEY_FILE.pub")")
+    ssh "${ssh_args[@]}" -- "$target" \
+        "mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && \
+         chmod 600 ~/.ssh/authorized_keys && \
+         grep -qxF -- $quoted_key ~/.ssh/authorized_keys || printf '%s\n' $quoted_key >> ~/.ssh/authorized_keys"
+    log "$name: public key installed in ~/.ssh/authorized_keys"
+
+    # 4. Prove that the key alone is enough (BatchMode=yes, PasswordAuthentication=no).
+    if ssh -o BatchMode=yes -o PasswordAuthentication=no -o ConnectTimeout=10 \
+        ${port:+-p "$port"} -i "$KEY_FILE" -- "$target" true >/dev/null 2>&1; then
+        log "$name: key login works"
+    else
+        warn "$name: key login did not work yet. Start ssh-agent or add the key to ~/.ssh/config:"
+        printf '   Host %s\n     IdentityFile %s\n' "$host" "$KEY_FILE" >&2
+        return 1
+    fi
+    return 0
+}
+
+main() {
+    local -a names=()
+    case ${1:-} in
+        ""|help|-h|--help) usage; [[ -n ${1:-} ]] && exit 0; die "Give --from-config, a target name or user@host" ;;
+        --from-config)
+            mapfile -t names < <(config_ssh_targets | cut -f1)
+            (( ${#names[@]} )) || die "No ssh:// TARGET lines in $SYNC_CONFIG"
+            ;;
+        *) names=("$1") ;;
+    esac
+
+    ensure_key
+    local rc=0 name destination parent
+    local -a seen=()
+
+    for name in "${names[@]}"; do
+        [[ " ${seen[*]:-} " == *" $name "* ]] && continue
+        seen+=("$name")
+
+        if [[ $name == *@* || $name == ssh://* ]]; then
+            # A server given on the command line.
+            local parent="${2:-$(conf_value "$SYNC_CONFIG" ROOT)}"
+            [[ -n $parent ]] || parent=/opt/teeworlds-sync
+            setup_server "$name" "$name" "$parent" || rc=1
+            continue
+        fi
+
+        local found=0
+        while IFS=$'\t' read -r _tname tdest tparent; do
+            [[ $_tname == "$name" ]] || continue
+            found=1
+            setup_server "$name" "$tdest" "$tparent" || rc=1
+        done < <(config_ssh_targets)
+        (( found )) || die "Target '$name' is not an ssh:// TARGET in $SYNC_CONFIG"
+    done
+
+    (( rc == 0 )) && log "Done. Check with: ./file-sync doctor"
+    return "$rc"
+}
+
+main "$@"

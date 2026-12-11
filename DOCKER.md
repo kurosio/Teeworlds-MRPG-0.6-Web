@@ -216,6 +216,7 @@ Offline tests need no running Docker daemon:
 python3 -m unittest discover -s zoraxy -p 'test_*.py' -v     # route file
 python3 zoraxy/provision.py --check                          # print the rule
 python3 -m unittest discover -s tools/discord/tests -v       # Discord bridge
+bash tools/file-sync/tests/run.sh                            # file-sync (also in ./tools.sh test)
 cd editor-studio
 npm ci
 npm run check

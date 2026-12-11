@@ -1,0 +1,92 @@
+# file-sync configuration — one file, plain text.
+#
+# The machine that runs the service holds the MASTER copy of every folder.
+# Each folder listed with PATH is mirrored into the same relative location on
+# every TARGET. A target is another folder on this machine or a server over SSH.
+#
+# After editing:  ./file-sync doctor     (checks everything)
+#                 sudo ./install.sh      (enables autostart and starts it)
+#
+# Lines start with "#" for comments. TARGET, PATH, EXCLUDE and SSH_OPTION take
+# values separated by spaces; quotes keep a value with spaces together.
+
+# ── where the folders live ───────────────────────────────────────────────────
+# Parent folder of every PATH below, on this machine.
+ROOT = /opt/teeworlds-sync
+
+# ── what to synchronize ──────────────────────────────────────────────────────
+# One line per folder, relative to ROOT. The same relative path is used on every
+# target, so "maps" means ROOT/maps here and <parent>/maps on a server.
+PATH = maps
+PATH = server_lang
+PATH = data/mapres
+
+# ── servers and folders to sync to ──────────────────────────────────────────
+# TARGET <name> <destination> [<parent folder on that node>]
+#
+#   ssh://user@host            a server reached over SSH
+#   ssh://user@host:2222       a server with a non-standard SSH port
+#   /absolute/path             another folder on this same machine
+#
+# The optional third value is the folder on that node that holds the mirrored
+# folders. It defaults to ROOT, i.e. /opt/teeworlds-sync on this machine and on
+# every server. Leave it out until you really need a different layout, and use
+# ./setup-server.sh --from-config to prepare a remote server.
+TARGET = game-eu  ssh://root@game-eu.example.com
+TARGET = game-ru  ssh://root@game-ru.example.com:2222
+#TARGET = backup   /mnt/backup/teeworlds-sync
+
+# ── behaviour ────────────────────────────────────────────────────────────────
+# push    = this machine is authoritative: its files and deletions win
+# two-way = the newest file wins, so a file edited on a server comes back
+MODE = push
+
+# What to do when a target copy is newer than the master copy:
+#   newer  = the newer file wins (with MODE=push a newer target file is kept)
+#   source = the master always wins (MODE=push only)
+#   target = never overwrite a target file (MODE=push only)
+CONFLICT = newer
+
+# 1 = a file removed from the master is removed from the targets (MODE=push).
+DELETE = 1
+
+# 1 = remove target folders that became empty after a deletion.
+PRUNE_DIRS = 1
+
+# 1 = when the size matches but the modification time differs, compare sha256
+# before sending the file. Slower on big folders, exact on streams of rewrites.
+CHECKSUM = 0
+
+# Seconds between passes. 60 is a good default; 300 is fine for big folders.
+INTERVAL = 60
+
+# ── logging ──────────────────────────────────────────────────────────────────
+# Empty = the systemd journal only (journalctl -u file-sync). Give an absolute
+# path to also keep a file. Never point it inside a synchronized folder.
+LOG_FILE = /var/log/file-sync/file-sync.log
+MAX_LOG_SIZE = 5M
+
+# 1 = log every file comparison, not only the changes.
+VERBOSE = 0
+
+# Where the single-pass lock lives (default: the system temporary directory).
+#LOCK_FILE = /run/file-sync.lock
+
+# ── exclusions ───────────────────────────────────────────────────────────────
+# File names or shell globs. "*.log" matches a name at any depth, "cache/*"
+# matches a path relative to the synchronized folder.
+EXCLUDE = .DS_Store
+EXCLUDE = *.swp
+EXCLUDE = *.tmp
+EXCLUDE = *~
+EXCLUDE = Thumbs.db
+#EXCLUDE = *.log
+
+# ── SSH ──────────────────────────────────────────────────────────────────────
+# Options added to every ssh call. BatchMode fails instead of asking for a
+# password: the service has no terminal. Run ./setup-server.sh once per server
+# to create the key and copy it there.
+SSH_OPTION = -o BatchMode=yes
+SSH_OPTION = -o ConnectTimeout=10
+SSH_OPTION = -o ServerAliveInterval=30
+#SSH_OPTION = -i /root/.ssh/file-sync

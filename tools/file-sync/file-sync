@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# file-sync — keep a list of folders identical on this machine and on remote servers.
+#
+# The machine that runs this script holds the master copy. Every folder listed
+# with PATH is mirrored to the same relative location on every TARGET. A target
+# is another folder on this machine or a server reached over SSH.
+#
+# Configuration: sync.conf next to this script (see sync.conf.example).
+# Documentation: README.md next to this script.
+#
+#   ./file-sync sync        keep syncing forever (the systemd service runs this)
+#   ./file-sync once        one pass, then exit
+#   ./file-sync status      configuration, targets and file counts
+#   ./file-sync doctor      check the host, the folders and every target
+#   ./file-sync test        offline regression tests
+#
+# This file is the only entry point; lib/*.sh are sourced and never run.
+set -Eeuo pipefail
+export LC_ALL=C
+umask 022
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+SYNC_CONFIG="${SYNC_CONFIG:-$SELF_DIR/sync.conf}"
+SYNC_EXAMPLE="$SELF_DIR/sync.conf.example"
+SYNC_VERSION="1.0.0"
+
+# shellcheck source=lib/common.sh
+source "$SELF_DIR/lib/common.sh"
+# shellcheck source=lib/conf-read.sh
+source "$SELF_DIR/lib/conf-read.sh"
+# shellcheck source=lib/config.sh
+source "$SELF_DIR/lib/config.sh"
+# shellcheck source=lib/transport.sh
+source "$SELF_DIR/lib/transport.sh"
+# shellcheck source=lib/sync.sh
+source "$SELF_DIR/lib/sync.sh"
+# shellcheck source=lib/service.sh
+source "$SELF_DIR/lib/service.sh"
+# shellcheck source=lib/report.sh
+source "$SELF_DIR/lib/report.sh"
+
+main() {
+    local -a args=()
+    local arg config_next=0
+    for arg in "$@"; do
+        if (( config_next )); then
+            SYNC_CONFIG=$arg
+            config_next=0
+            continue
+        fi
+        case $arg in
+            --config=*)  SYNC_CONFIG=${arg#--config=} ;;
+            --config)    config_next=1 ;;
+            --dry-run)   DRY_RUN=1 ;;
+            --verbose|-v) VERBOSE=1 ;;
+            *) args+=("$arg") ;;
+        esac
+    done
+    (( !config_next )) || die "--config needs a file path"
+
+    local command=${args[0]:-help}
+    case $command in
+        help|-h|--help) print_usage; return 0 ;;
+        version|--version) printf 'file-sync %s\n' "$SYNC_VERSION"; return 0 ;;
+        test|tests) exec bash "$SELF_DIR/tests/run.sh" "${args[@]:1}" ;;
+    esac
+
+    load_config
+    validate_config
+    log_init
+
+    case $command in
+        sync)        acquire_lock 0; run_forever ;;
+        once|run)    acquire_lock 60; run_once ;;
+        status|ps)   show_status ;;
+        config)      show_config ;;
+        doctor|check) run_doctor ;;
+        *)           print_usage >&2; die "Unknown command: $command" ;;
+    esac
+}
+
+main "$@"

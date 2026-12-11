@@ -5,6 +5,9 @@
 # multi-line blocks when the file has LF endings only.
 *.bat text eol=crlf
 *.cmd text eol=crlf
+# Extensionless bash script (a CRLF shebang breaks it with
+# "/bin/bash^M: bad interpreter"): the file-sync utility entry point.
+tools/file-sync/file-sync text eol=lf
 # Extensionless POSIX shell script (runs inside the container: a CRLF shebang
 # breaks it with "/bin/sh^M: bad interpreter")
 editor-studio/docker/editor-studio-init text eol=lf

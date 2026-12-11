@@ -418,6 +418,27 @@ Add a container exposed on `tools-net` and its route to `ROUTES` in
 `zoraxy/provision.py`, then run `sudo ./tools.sh zoraxy`. Do not publish its port
 on the host.
 
+## 6. Synchronizing folders to the game servers
+
+`tools/file-sync/` mirrors any number of folders from this machine to the game
+servers. It is one plain-Bash utility with one configuration file, installed as a
+systemd service that compares every file on an interval and sends only the
+differences. It is independent of the Docker stack and needs no container.
+
+```bash
+cd tools/file-sync
+sudo ./install.sh                 # creates sync.conf and the autostart service
+sudo nano sync.conf               # list the folders and the servers
+./setup-server.sh --from-config   # prepares each remote server (folders, tar, SSH key)
+./file-sync doctor                # verifies everything
+```
+
+Folders are listed with `PATH = maps` (relative to `ROOT`), servers with
+`TARGET = game-eu ssh://root@game-eu.example.com`. Every folder is mirrored to the
+same relative path on every server, every `INTERVAL` seconds (60 by default).
+See [tools/file-sync/README.md](tools/file-sync/README.md) for the settings
+(`MODE`, `CONFLICT`, `DELETE`, `CHECKSUM`, `EXCLUDE`) and the troubleshooting table.
+
 ## Documentation
 
 - [STRUCTURE.md](STRUCTURE.md) — the map of the repository: which file does what and
@@ -425,6 +446,8 @@ on the host.
 - [DOCKER.md](DOCKER.md) — installation, database, Zoraxy and maintenance.
 - Section [3](#3-mariadb-for-the-game-database) of this file — installing and tuning
   MariaDB for the game database (schemas, accounts, `60-mrpg.cnf`, firewall, checks).
+- [tools/file-sync/README.md](tools/file-sync/README.md) — mirroring folders to the
+  game servers (configuration, service, remote-server setup).
 - [zoraxy/README.md](zoraxy/README.md) — route configuration.
 
 License: [LICENSE](LICENSE).
