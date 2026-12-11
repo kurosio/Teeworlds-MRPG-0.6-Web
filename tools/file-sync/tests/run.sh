@@ -468,6 +468,16 @@ if [[ $EUID -ne 0 ]]; then
         bash -c "! grep -q 'Permission denied' <<<'$locked_out'"
 fi
 
+# A dry run plans everything and must not fail on the configuration it just
+# planned ("ROOT is missing"), nor print a placeholder interval.
+dry_dir="$WORK/dry-data"
+dry_out=$(TOOLS_DATA_DIR="$dry_dir" bash "$TOOL_DIR/install.sh" --dry-run 2>&1 || true)
+check "install.sh --dry-run completes on a fresh data dir" \
+    bash -c "! grep -q 'ROOT is missing' <<<'$dry_out'"
+check "install.sh --dry-run prints the complete next steps" \
+    grep -q 'Edit the folders and the servers' <<<"$dry_out"
+check "install.sh --dry-run creates nothing" test ! -e "$dry_dir/tools/file-sync/sync.conf"
+
 # A data folder inside a Git checkout is reported (it would block tools.sh update).
 git_dir="$WORK/fake-checkout"
 mkdir -p "$git_dir/tools/file-sync"

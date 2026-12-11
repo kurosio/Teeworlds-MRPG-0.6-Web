@@ -317,6 +317,31 @@ update_tools() {
 # 'prepare'/'update' already keep), autostart (systemd, enabled) and a check.
 # install.sh stays the full installer; this only calls it without a prompt, so a
 # second run repairs instead of duplicating anything.
+# The file-sync configuration is data with mode 0600 owned by the service user, so
+# an unprivileged run cannot read it directly; read it through sudo in that case.
+file_sync_config_text() {
+    if [[ -r $FILE_SYNC_CONFIG ]]; then
+        cat -- "$FILE_SYNC_CONFIG"
+    else
+        sudo cat -- "$FILE_SYNC_CONFIG"
+    fi
+}
+
+# One value of the configuration, e.g. INTERVAL; empty when it is not set.
+file_sync_setting() {
+    local key=$1 text
+    text=$(file_sync_config_text 2>/dev/null) || return 0
+    awk -v key="$key" '
+        { line = $0; sub(/#.*/, "", line) }
+        line ~ "^[[:space:]]*" key "[[:space:]]*=" {
+            sub("^[[:space:]]*" key "[[:space:]]*=[[:space:]]*", "", line)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", line); print line; exit
+        }' <<<"$text"
+}
+
+# The defaults of sync.conf, so the report never prints a placeholder.
+FILE_SYNC_DEFAULT_INTERVAL=60
+
 quick_install_file_sync() {
     print_header "FILE-SYNC: INSTALL AND AUTOSTART"
 
@@ -338,19 +363,25 @@ quick_install_file_sync() {
         warn "Run it under your own process manager: $dir/file-sync sync"
     fi
 
-    # install.sh re-runs itself with sudo when it is not root.
+    # install.sh re-runs itself with sudo when it is not root. It gets the paths
+    # this run resolved, so root never picks a different installation.
     local output
-    if ! output=$(bash "$dir/install.sh" "${args[@]}" 2>&1); then
+    if ! output=$(SYNC_CONFIG="$FILE_SYNC_CONFIG" TOOLS_DATA_DIR="$TOOLS_DATA_DIR" \
+        TOOLS_CODE_DIR="$TOOLS_CODE_DIR" bash "$dir/install.sh" "${args[@]}" 2>&1); then
         printf '%s\n' "$output" >&2
         warn "file-sync installation failed."
         return 1
     fi
-    printf '%s\n' "$output" | grep -vE '^[[:space:]]*[0-9]\.' || true
+    # The installer's summary is already short; print it as it is.
+    printf '%s\n' "$output"
 
     if command -v systemctl >/dev/null 2>&1 && [[ ${TOOLS_NO_SYSTEMD:-0} != 1 ]]; then
         # Autostart is what makes it survive a reboot; report it, do not assume it.
+        local interval
+        interval=$(file_sync_setting INTERVAL)
+        interval=${interval:-$FILE_SYNC_DEFAULT_INTERVAL}
         if systemctl is-enabled --quiet file-sync.service 2>/dev/null; then
-            log "Autostart: enabled (file-sync.service). It compares the folders every INTERVAL seconds."
+            log "Autostart: enabled (file-sync.service), one pass every ${interval}s."
         else
             warn "Autostart is NOT enabled: check 'systemctl status file-sync.service'."
         fi
@@ -358,8 +389,8 @@ quick_install_file_sync() {
             warn "The service is not running yet: journalctl -u file-sync -n 20"
     fi
 
-    log "Next: edit $FILE_SYNC_CONFIG, then 'sudo $WEB_TOOLS_DIR/tools.sh file-sync status' shows the state."
-    log "Full check: sudo $dir/file-sync doctor"
+    log "Next: edit $FILE_SYNC_CONFIG; 'sudo $WEB_TOOLS_DIR/tools.sh file-sync status' shows the state."
+    log "Full check: sudo $FILE_SYNC_BIN doctor"
     return 0
 }
 
@@ -371,10 +402,8 @@ file_sync_status() {
     if [[ -f $FILE_SYNC_CONFIG ]]; then
         printf 'Utility data:  %s\n' "$FILE_SYNC_DATA_DIR"
         # The file is 0600 for the service; an unprivileged run reads it via sudo.
-        local -a read_cmd=(cat)
-        [[ -r $FILE_SYNC_CONFIG ]] || read_cmd=(sudo cat)
         local config_text
-        config_text=$("${read_cmd[@]}" -- "$FILE_SYNC_CONFIG" 2>/dev/null || true)
+        config_text=$(file_sync_config_text 2>/dev/null || true)
         printf 'Folders:\n'
         grep -E '^[[:space:]]*PATH[[:space:]]*=' <<<"$config_text" | sed 's/^/  /' || true
         printf 'Servers:\n'
@@ -394,7 +423,9 @@ file_sync_status() {
     fi
 
     if systemctl is-enabled --quiet file-sync.service 2>/dev/null; then
-        log "Autostart: enabled at boot (WantedBy=multi-user.target)"
+        local interval
+        interval=$(file_sync_setting INTERVAL)
+        log "Autostart: enabled at boot (WantedBy=multi-user.target), one pass every ${interval:-$FILE_SYNC_DEFAULT_INTERVAL}s"
     else
         local state
         state=$(systemctl is-enabled file-sync.service 2>&1 | head -1 || true)
@@ -406,11 +437,11 @@ file_sync_status() {
         warn "Service: not running"
     fi
 
-    if [[ -x $WEB_TOOLS_DIR/tools/file-sync/file-sync ]] && [[ -r $FILE_SYNC_CONFIG ]]; then
-        ( cd "$WEB_TOOLS_DIR/tools/file-sync" && SYNC_CONFIG="$FILE_SYNC_CONFIG" ./file-sync status ) || true
-    elif [[ -x $WEB_TOOLS_DIR/tools/file-sync/file-sync ]]; then
-        warn "The detailed pass needs the configuration, which only the service user can read: sudo $WEB_TOOLS_DIR/tools.sh file-sync status"
+    if [[ ! -x $FILE_SYNC_BIN ]]; then
+        return 0
     fi
+    log "Detailed status (the tool in $FILE_SYNC_BIN):"
+    ( cd "${FILE_SYNC_BIN%/*}" && SYNC_CONFIG="$FILE_SYNC_CONFIG" ./file-sync status ) || true
     return 0
 }
 

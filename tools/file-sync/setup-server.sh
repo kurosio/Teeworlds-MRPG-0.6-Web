@@ -109,7 +109,7 @@ remember_key() {
     [[ -n $existing ]] && return 0
     [[ -w $SYNC_CONFIG ]] || return 0
     printf '\n# SSH key for every server (written by setup-server.sh).\nKEY_FILE = %s\n' "$KEY_FILE" >>"$SYNC_CONFIG" &&
-        log "SSH key recorded in the configuration: $KEY_FILE"
+        log "SSH key written to the configuration: $KEY_FILE"
 }
 
 # Runs on the server: prints the tools that are missing.

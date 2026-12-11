@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Cleaned up the `tools.sh file-sync install` output: the installer summary is
+  printed unchanged (it no longer lost its "Next steps" items to an output filter),
+  the autostart line reports the real interval from `sync.conf`
+  (`one pass every 900s`) instead of the literal word `INTERVAL`, the key log says
+  whether the key came from or was written to the configuration, and the tool is
+  named explicitly (`$FILE_SYNC_BIN`) instead of relying on "a copy in another data
+  dir". `install.sh --dry-run` no longer fails with "ROOT is missing" on a fresh
+  data dir, and the quick install passes `SYNC_CONFIG`/`TOOLS_DATA_DIR`/
+  `TOOLS_CODE_DIR` to the installer so a sudo re-run keeps the same paths.
+
 - Added a quick install for `file-sync` to `tools.sh`: `file-sync install` creates the
   data folder and configuration, installs the unit, enables the autostart and starts
   the service in one command (idempotent, `--no-start` behaviour without systemd), and

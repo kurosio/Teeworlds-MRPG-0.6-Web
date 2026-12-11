@@ -68,7 +68,7 @@ handle_cli() {
                 install|setup|enable) quick_install_file_sync ;;
                 status|ps|"") file_sync_status ;;
                 doctor|check)
-                    ( cd "$WEB_TOOLS_DIR/tools/file-sync" &&
+                    ( cd "${FILE_SYNC_BIN%/*}" &&
                         SYNC_CONFIG="$FILE_SYNC_CONFIG" ./file-sync doctor ) ;;
                 *) die "Usage: $0 file-sync [install|status|doctor]" ;;
             esac
