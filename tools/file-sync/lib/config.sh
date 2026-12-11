@@ -86,6 +86,11 @@ load_config() {
         missing_config_message >&2
         exit 2
     fi
+    # The configuration is 0600 for the service user; another user gets a message
+    # instead of a raw shell error.
+    if [[ ! -r $SYNC_CONFIG ]]; then
+        cfg_die "Cannot read $SYNC_CONFIG — it belongs to the service user (mode 0600). Run this command with sudo."
+    fi
 
     local line line_no=0 value directive rest
     local -a words=()

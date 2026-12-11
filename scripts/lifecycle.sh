@@ -313,6 +313,107 @@ update_tools() {
     fi
 }
 
+# One command for the whole file-sync utility: data (the configuration, which
+# 'prepare'/'update' already keep), autostart (systemd, enabled) and a check.
+# install.sh stays the full installer; this only calls it without a prompt, so a
+# second run repairs instead of duplicating anything.
+quick_install_file_sync() {
+    print_header "FILE-SYNC: INSTALL AND AUTOSTART"
+
+    local dir="$WEB_TOOLS_DIR/tools/file-sync"
+    [[ -x $dir/install.sh ]] || { warn "file-sync installer not found: $dir/install.sh"; return 1; }
+
+    # The configuration and the utility data folder come from the same rule as
+    # every other utility; the installer never overwrites an existing file.
+    if ! tools_prepare_utility_data; then
+        warn "Cannot prepare the file-sync data folder."
+        return 1
+    fi
+    log "Configuration: $FILE_SYNC_CONFIG"
+
+    local -a args=(--create-folders)
+    if [[ ${TOOLS_NO_SYSTEMD:-0} == 1 ]] || ! command -v systemctl >/dev/null 2>&1; then
+        args+=(--no-start)
+        warn "No systemd here: the configuration is ready, but there is no autostart."
+        warn "Run it under your own process manager: $dir/file-sync sync"
+    fi
+
+    # install.sh re-runs itself with sudo when it is not root.
+    local output
+    if ! output=$(bash "$dir/install.sh" "${args[@]}" 2>&1); then
+        printf '%s\n' "$output" >&2
+        warn "file-sync installation failed."
+        return 1
+    fi
+    printf '%s\n' "$output" | grep -vE '^[[:space:]]*[0-9]\.' || true
+
+    if command -v systemctl >/dev/null 2>&1 && [[ ${TOOLS_NO_SYSTEMD:-0} != 1 ]]; then
+        # Autostart is what makes it survive a reboot; report it, do not assume it.
+        if systemctl is-enabled --quiet file-sync.service 2>/dev/null; then
+            log "Autostart: enabled (file-sync.service). It compares the folders every INTERVAL seconds."
+        else
+            warn "Autostart is NOT enabled: check 'systemctl status file-sync.service'."
+        fi
+        systemctl is-active --quiet file-sync.service 2>/dev/null ||
+            warn "The service is not running yet: journalctl -u file-sync -n 20"
+    fi
+
+    log "Next: edit $FILE_SYNC_CONFIG, then 'sudo $WEB_TOOLS_DIR/tools.sh file-sync status' shows the state."
+    log "Full check: sudo $dir/file-sync doctor"
+    return 0
+}
+
+# Read-only state of the utility: configuration, autostart and the last check.
+file_sync_status() {
+    print_header "FILE-SYNC STATUS"
+
+    printf 'Configuration: %s\n' "$FILE_SYNC_CONFIG"
+    if [[ -f $FILE_SYNC_CONFIG ]]; then
+        printf 'Utility data:  %s\n' "$FILE_SYNC_DATA_DIR"
+        # The file is 0600 for the service; an unprivileged run reads it via sudo.
+        local -a read_cmd=(cat)
+        [[ -r $FILE_SYNC_CONFIG ]] || read_cmd=(sudo cat)
+        local config_text
+        config_text=$("${read_cmd[@]}" -- "$FILE_SYNC_CONFIG" 2>/dev/null || true)
+        printf 'Folders:\n'
+        grep -E '^[[:space:]]*PATH[[:space:]]*=' <<<"$config_text" | sed 's/^/  /' || true
+        printf 'Servers:\n'
+        grep -E '^[[:space:]]*TARGET[[:space:]]*=' <<<"$config_text" | sed 's/^/  /' || true
+    else
+        warn "No configuration yet: run 'sudo $WEB_TOOLS_DIR/tools.sh file-sync install' (or 'prepare')."
+        return 1
+    fi
+
+    if ! command -v systemctl >/dev/null 2>&1; then
+        warn "No systemd: the utility runs only while '$WEB_TOOLS_DIR/tools/file-sync/file-sync sync' does."
+        return 0
+    fi
+    if ! systemctl list-unit-files file-sync.service 2>/dev/null | grep -q '^file-sync\.service'; then
+        warn "Not installed: run 'sudo $WEB_TOOLS_DIR/tools.sh file-sync install' to add the service and its autostart."
+        return 0
+    fi
+
+    if systemctl is-enabled --quiet file-sync.service 2>/dev/null; then
+        log "Autostart: enabled at boot (WantedBy=multi-user.target)"
+    else
+        local state
+        state=$(systemctl is-enabled file-sync.service 2>&1 | head -1 || true)
+        warn "Autostart: ${state:-not enabled} — fix it with: sudo $WEB_TOOLS_DIR/tools.sh file-sync install"
+    fi
+    if systemctl is-active --quiet file-sync.service; then
+        log "Service: active"
+    else
+        warn "Service: not running"
+    fi
+
+    if [[ -x $WEB_TOOLS_DIR/tools/file-sync/file-sync ]] && [[ -r $FILE_SYNC_CONFIG ]]; then
+        ( cd "$WEB_TOOLS_DIR/tools/file-sync" && SYNC_CONFIG="$FILE_SYNC_CONFIG" ./file-sync status ) || true
+    elif [[ -x $WEB_TOOLS_DIR/tools/file-sync/file-sync ]]; then
+        warn "The detailed pass needs the configuration, which only the service user can read: sudo $WEB_TOOLS_DIR/tools.sh file-sync status"
+    fi
+    return 0
+}
+
 update_tools_git() {
     print_header "UPDATE GIT REPOSITORY"
 

@@ -434,13 +434,22 @@ utility, and never overwrite a file that exists. So the utility is ready after a
 ordinary update; only the service is added by its installer.
 
 ```bash
+sudo ./tools.sh file-sync install   # install, enable the autostart, start it
 sudo nano /var/lib/teeworlds-mrpg-0.6-web/tools/file-sync/sync.conf
                                   # PATH = folders, TARGET = servers
+sudo ./tools.sh file-sync status   # configuration, autostart state, servers
 cd tools/file-sync
-sudo ./install.sh --create-folders  # enables the service and creates the folders
 ./setup-server.sh --from-config     # once per server: folder, tools and SSH key
 ./file-sync doctor                  # [ OK ] everywhere means it works
 ```
+
+`sudo ./tools.sh file-sync install` is the quick path: it creates the data folder
+and the configuration (never overwriting them), installs the systemd unit,
+**enables the autostart** and starts the service. Running it again repairs an
+existing installation instead of duplicating anything. `tools.sh file-sync status`
+shows the folders, the servers and whether the autostart is really enabled;
+`tools/file-sync/install.sh` stays the full installer with `--dry-run`,
+`--no-start`, `--create-folders` and `--uninstall`.
 
 The same folder is used when an older install keeps its data in `/root/web-tools`:
 both `prepare` and `update` then write `/root/web-tools/tools/file-sync/`, because

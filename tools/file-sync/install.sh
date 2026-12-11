@@ -83,8 +83,11 @@ ensure_root() {
     fi
     command -v sudo >/dev/null 2>&1 || die "Run this installer with sudo."
     log "Re-running with sudo..."
-    exec sudo SYNC_CONFIG="$SYNC_CONFIG" SERVICE_USER="$SERVICE_USER" \
+    # Keep every path the caller resolved: root has a different HOME, and a
+    # re-resolved data dir would target another installation.
+    exec sudo HOME="$HOME" KEY_FILE="$KEY_FILE" SYNC_CONFIG="$SYNC_CONFIG" SERVICE_USER="$SERVICE_USER" \
         SERVICE_GROUP="$SERVICE_GROUP" UNIT_NAME="$UNIT_NAME" UNIT_PATH="$UNIT_PATH" \
+        TOOLS_DATA_DIR="${TOOLS_DATA_DIR:-}" TOOLS_CODE_DIR="${TOOLS_CODE_DIR:-}" \
         bash "${BASH_SOURCE[0]}" "$@"
 }
 

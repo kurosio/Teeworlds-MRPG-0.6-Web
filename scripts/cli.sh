@@ -24,6 +24,11 @@ Checks:
 Discord bridge (no web page: it connects outwards only):
   bridge                  container, config, token and the last log lines
 
+File sync (mirrors folders to the game servers, runs as a service):
+  file-sync install       install the utility, enable its autostart and start it
+  file-sync status        configuration, autostart state and the last pass
+  file-sync doctor        check this host, the folders and every server
+
 Zoraxy management UI (127.0.0.1:8000, loopback or SSH tunnel):
   zoraxy-admin            is there an administrator account yet, and where to sign in
   zoraxy-admin-reset      forget the password: drop the accounts, create a new one
@@ -58,6 +63,16 @@ handle_cli() {
         zoraxy-admin) zoraxy_admin_report ;;
         zoraxy-admin-reset) zoraxy_admin_reset ;;
         bridge|discord) bridge_status ;;
+        file-sync|filesync)
+            case "${1:-status}" in
+                install|setup|enable) quick_install_file_sync ;;
+                status|ps|"") file_sync_status ;;
+                doctor|check)
+                    ( cd "$WEB_TOOLS_DIR/tools/file-sync" &&
+                        SYNC_CONFIG="$FILE_SYNC_CONFIG" ./file-sync doctor ) ;;
+                *) die "Usage: $0 file-sync [install|status|doctor]" ;;
+            esac
+            ;;
         logs)       logs_tools "$@" ;;
         build)      rebuild_and_restart_tools ;;
         update)     update_tools ;;
@@ -97,8 +112,12 @@ main_menu() {
         echo "14. Administrator: state and where to sign in"
         echo "15. Reset the administrator (forgot the password)"
 
+        echo "--- File sync (folders → game servers, autostart) ---"
+        echo "16. Install and enable the autostart"
+        echo "17. State: configuration, autostart, servers"
+
         echo "--- Other ---"
-        echo "16. Uninstall (data is kept)"
+        echo "18. Uninstall (data is kept)"
         echo " 0. Exit"
 
         local choice=""
@@ -120,7 +139,9 @@ main_menu() {
             13) bridge_status || true ;;
             14) zoraxy_admin_report ;;
             15) zoraxy_admin_reset || true ;;
-            16) uninstall_tools || true ;;
+            16) quick_install_file_sync || true ;;
+            17) file_sync_status || true ;;
+            18) uninstall_tools || true ;;
             0) echo "Goodbye."; break ;;
             "") warn "No input."; break ;;
             *) warn "Invalid choice: $choice" ;;
