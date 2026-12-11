@@ -18,6 +18,15 @@ KEY_FILE=${KEY_FILE:-$SSH_DIR/file-sync}
 # shellcheck source=lib/common.sh
 source "$SELF_DIR/lib/common.sh"
 SYNC_CONFIG=$(resolve_sync_config)
+# An explicit SYNC_CONFIG may point at another data dir; keep the tool honest.
+[[ -f $SYNC_CONFIG ]] || {
+    if existing=$(find_existing_config); then
+        printf '[ERROR] Configuration not found: %s\n' "$SYNC_CONFIG" >&2
+        printf '        A configuration exists here: %s\n' "$existing" >&2
+        printf '        Use it:  SYNC_CONFIG=%s sudo ./setup-server.sh --from-config\n' "$existing" >&2
+        exit 2
+    fi
+}
 
 log()  { printf '[ INFO] %s\n' "$*"; }
 warn() { printf '[ WARN] %s\n' "$*" >&2; }
@@ -109,7 +118,9 @@ setup_server() {
         # A brand-new server usually has only a password. Ask for it once and
         # install the key; after that no password is needed.
         if [[ ! -t 0 ]]; then
-            die "Cannot log in as $target without a password. Run this script in a terminal (it asks once), or copy the key by hand: ssh-copy-id -i $KEY_FILE.pub $target"
+            die "Cannot log in as $target with the key $KEY_FILE and there is no terminal to ask for a password.
+  Run it again in an interactive terminal:  sudo ./setup-server.sh --from-config
+  Or copy the public key once, then retry here:  ssh-copy-id -i $KEY_FILE.pub ${port:+-p $port }$target"
         fi
         command -v ssh-copy-id >/dev/null 2>&1 ||
             die "ssh-copy-id is missing: install openssh-client, or add $KEY_FILE.pub to ~/.ssh/authorized_keys on $target yourself."

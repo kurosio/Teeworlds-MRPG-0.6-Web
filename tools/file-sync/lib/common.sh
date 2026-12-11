@@ -11,32 +11,58 @@
 #   <data dir>/tools/file-sync/sync.conf
 #
 # The data dir is the one tools.sh uses, in the same order:
-#   1. TOOLS_DATA_DIR from the environment,
-#   2. the tools.dataDir value saved in the checkout by tools.sh (/root/web-tools
-#      on older installs, /var/lib/... on new ones),
-#   3. /var/lib/teeworlds-mrpg-0.6-web.
+#   1. TOOLS_DATA_DIR from the environment (tools.sh exports it, and the systemd
+#      unit bakes it in),
+#   2. the data dir this copy of the tool lives in, when it runs from
+#      <data dir>/tools/file-sync: the copy that 'tools.sh prepare/update' makes,
+#      which must read the data of THAT folder and not the default,
+#   3. the tools.dataDir value saved in the code checkout by tools.sh
+#      (/root/web-tools on older installs, /var/lib/... on new ones),
+#   4. /var/lib/teeworlds-mrpg-0.6-web.
 # SYNC_CONFIG overrides the file and --config overrides both.
 DEFAULT_DATA_DIR=/var/lib/teeworlds-mrpg-0.6-web
 
 data_dir() {
     local dir=${TOOLS_DATA_DIR:-}
     if [[ -z $dir || $dir == "." ]]; then
+        dir=$(self_data_dir)
+    fi
+    if [[ -z $dir ]]; then
         dir=$(checkout_data_dir)
     fi
     if [[ -z $dir ]]; then
         dir=$DEFAULT_DATA_DIR
     fi
-    # The checkout is code: writing data there would make 'tools.sh update' fail.
-    if path_in_git_checkout "$dir"; then
+    # The data dir may be a Git checkout itself: a legacy install keeps its data
+    # in /root/web-tools, which is an old clone of this repository and is never
+    # pulled again. Only the checkout that 'tools.sh update' fast-forwards is off
+    # limits, because data there makes the worktree dirty and stops the update.
+    local code=${TOOLS_CODE_DIR:-${WEB_TOOLS_DIR:-}}
+    if [[ -n $code && $dir == "${code%/}" ]]; then
         # Say it once, from the main shell: data_dir also runs inside $(...) and
         # a warning repeated by every subshell would only be noise.
         if (( BASH_SUBSHELL == 0 )) && [[ ${_DATA_DIR_WARNED:-0} == 0 ]]; then
-            warn "Ignoring the data dir inside a Git checkout: $dir"
+            warn "The data dir is the checkout this tool updates ($dir); using $DEFAULT_DATA_DIR instead."
+            warn "Run ./tools.sh from outside the checkout (it keeps code in /opt and data here)."
             _DATA_DIR_WARNED=1
         fi
         dir=$DEFAULT_DATA_DIR
     fi
     printf '%s' "${dir%/}"
+}
+
+# <data dir>/tools/file-sync is the standard place of this utility, so a copy that
+# runs there belongs to that data dir — that is how a legacy /root/web-tools
+# install keeps reading its own sync.conf. The marker is the configuration: a
+# plain source checkout of this repository has none, so running the tests in it
+# still resolves to the default data dir.
+self_data_dir() {
+    local self=${SELF_DIR:-}
+    [[ $self == */tools/file-sync ]] || return 0
+    local dir=${self%/tools/file-sync}
+    [[ -n $dir && $dir != "/" ]] || return 0
+    [[ -f $dir/tools/file-sync/sync.conf ]] || return 0
+    printf '%s' "$dir"
 }
 
 # The persistent data path tools.sh stored in the code checkout, if any.
@@ -50,6 +76,35 @@ checkout_data_dir() {
 }
 
 sync_conf_path() { printf '%s/tools/file-sync/sync.conf' "$(data_dir)"; }
+
+# Every place a configuration can legitimately be, most likely first. The tool
+# never guesses silently: when the default file is missing it names these, so a
+# legacy install is one --config (or one SYNC_CONFIG) away instead of a dead end.
+config_candidates() {
+    local -a dirs=()
+    local dir
+    # Most likely first: the selected data dir, then the well-known installs.
+    for dir in "${TOOLS_DATA_DIR:-}" "$(self_data_dir)" "$DEFAULT_DATA_DIR" /root/web-tools \
+        /var/lib/teeworlds-mrpg-0.6-web "$(checkout_data_dir)"; do
+        [[ -n $dir && $dir != "." ]] || continue
+        dir=${dir%/}
+        [[ " ${dirs[*]:-} " == *" $dir "* ]] && continue
+        [[ -n ${TOOLS_CODE_DIR:-} && $dir == "${TOOLS_CODE_DIR%/}" ]] && continue
+        dirs+=("$dir")
+    done
+    for dir in "${dirs[@]}"; do
+        printf '%s/tools/file-sync/sync.conf\n' "$dir"
+    done
+}
+
+# The first candidate that exists, so 'file-sync config' can point at it.
+find_existing_config() {
+    local candidate
+    while IFS= read -r candidate; do
+        [[ -f $candidate ]] && { printf '%s' "$candidate"; return 0; }
+    done < <(config_candidates)
+    return 1
+}
 
 # Where the configuration actually is: the explicit path, or the data dir.
 resolve_sync_config() {

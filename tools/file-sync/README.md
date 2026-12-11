@@ -226,6 +226,13 @@ sure of that.
 | the retry queue | `ROOT/.file-sync/pending` | yes |
 | the log | `LOG_FILE` (`/var/log/file-sync/file-sync.log`) | yes |
 
+A copy of this tool also lives in the data dir (`<data dir>/tools/file-sync/`,
+written by `tools.sh install`/`update`). That copy reads the configuration of the
+data dir it sits in, so a legacy install that keeps `/root/web-tools` keeps using
+`/root/web-tools/tools/file-sync/sync.conf`. A missing configuration lists every
+path that was checked and the file that was found; point at any file directly with
+`./file-sync --config /path/to/sync.conf doctor`.
+
 `<data dir>` is `TOOLS_DATA_DIR` — `/var/lib/teeworlds-mrpg-0.6-web` on a new
 install, `/root/web-tools` on an older one that saved that path in the code
 checkout (`git config tools.dataDir`); `./file-sync config` prints it. It is the

@@ -20,6 +20,9 @@ FILE_SYNC_CONFIG="${FILE_SYNC_CONFIG:-$FILE_SYNC_DATA_DIR/sync.conf}"
 FILE_SYNC_CONFIG_EXAMPLE="${FILE_SYNC_CONFIG_EXAMPLE:-$TOOLS_CODE_DIR/tools/file-sync/sync.conf.example}"
 # shellcheck disable=SC2034 # read by scripts/docker.sh and scripts/checks.sh
 TOOLS_UTILITIES=(discord file-sync)
+# The data dir also carries a copy of the host scripts, so the folder that holds
+# .env holds a runnable set of scripts. 'install' and 'update' refresh the copies
+# from the code checkout, which stays the only code (the copies are never edited).
 ZORAXY_CONFIG_DIR="${ZORAXY_CONFIG_DIR:-$TOOLS_DATA_DIR/zoraxy/config}"
 ZORAXY_ROUTE_FILE="${ZORAXY_ROUTE_FILE:-$ZORAXY_CONFIG_DIR/conf/proxy/web-tools.local.config}"
 ZORAXY_PROVISIONER="${ZORAXY_PROVISIONER:-$TOOLS_CODE_DIR/zoraxy/provision.py}"
