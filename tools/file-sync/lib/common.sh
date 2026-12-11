@@ -10,15 +10,43 @@
 #
 #   <data dir>/tools/file-sync/sync.conf
 #
-# The data dir is the one tools.sh uses (TOOLS_DATA_DIR, /var/lib/... by default).
-# SYNC_CONFIG and TOOLS_DATA_DIR may still be set explicitly, and --config wins
-# over both.
+# The data dir is the one tools.sh uses, in the same order:
+#   1. TOOLS_DATA_DIR from the environment,
+#   2. the tools.dataDir value saved in the checkout by tools.sh (/root/web-tools
+#      on older installs, /var/lib/... on new ones),
+#   3. /var/lib/teeworlds-mrpg-0.6-web.
+# SYNC_CONFIG overrides the file and --config overrides both.
+DEFAULT_DATA_DIR=/var/lib/teeworlds-mrpg-0.6-web
+
 data_dir() {
     local dir=${TOOLS_DATA_DIR:-}
     if [[ -z $dir || $dir == "." ]]; then
-        dir=/var/lib/teeworlds-mrpg-0.6-web
+        dir=$(checkout_data_dir)
+    fi
+    if [[ -z $dir ]]; then
+        dir=$DEFAULT_DATA_DIR
+    fi
+    # The checkout is code: writing data there would make 'tools.sh update' fail.
+    if path_in_git_checkout "$dir"; then
+        # Say it once, from the main shell: data_dir also runs inside $(...) and
+        # a warning repeated by every subshell would only be noise.
+        if (( BASH_SUBSHELL == 0 )) && [[ ${_DATA_DIR_WARNED:-0} == 0 ]]; then
+            warn "Ignoring the data dir inside a Git checkout: $dir"
+            _DATA_DIR_WARNED=1
+        fi
+        dir=$DEFAULT_DATA_DIR
     fi
     printf '%s' "${dir%/}"
+}
+
+# The persistent data path tools.sh stored in the code checkout, if any.
+checkout_data_dir() {
+    # tools.sh exports both; the tool itself sits in <checkout>/tools/file-sync.
+    local root=${TOOLS_CODE_DIR:-${WEB_TOOLS_DIR:-}}
+    [[ -n $root ]] || root="${SELF_DIR%/tools/file-sync}"
+    [[ -f $root/.git/config ]] || return 0
+    command -v git >/dev/null 2>&1 || return 0
+    git -C "$root" config --local --get tools.dataDir 2>/dev/null || true
 }
 
 sync_conf_path() { printf '%s/tools/file-sync/sync.conf' "$(data_dir)"; }

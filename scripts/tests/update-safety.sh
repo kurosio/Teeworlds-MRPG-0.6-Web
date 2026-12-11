@@ -277,6 +277,7 @@ start_calls=0
 compose_calls=0
 unit_active=1
 prepare_calls=0
+utility_data_calls=0
 preflight_calls=0
 pull_calls=0
 build_calls=0
@@ -287,6 +288,8 @@ tools_recovery_begin() { TOOLS_RECOVERY_ACTIVE=1; TOOLS_RECOVERY_HAD_CONTAINERS=
 tools_recovery_discard() { TOOLS_RECOVERY_ACTIVE=0; TOOLS_RECOVERY_HAD_CONTAINERS=0; return 0; }
 tools_recovery_restore_stack() { return 0; }
 prepare_tools_stack() { prepare_calls=$((prepare_calls + 1)); return 0; }
+tools_prepare_utility_data() { utility_data_calls=$((utility_data_calls + 1)); return 0; }
+tools_report_file_sync() { :; }
 preflight_tools_stack() { preflight_calls=$((preflight_calls + 1)); return 0; }
 pull_tools_images() { pull_calls=$((pull_calls + 1)); }
 build_tools_images() { build_calls=$((build_calls + 1)); return 0; }
@@ -317,6 +320,7 @@ rebuild_and_restart_tools >/dev/null || fail 'rebuild/restart path failed'
 [[ "$compose_calls" == 1 ]] || fail 'active update did not reconcile containers directly through Compose'
 [[ "$preflight_calls" == 1 ]] || fail 'rebuild did not run the read-only preflight'
 [[ "$prepare_calls" == 0 ]] || fail 'rebuild ran setup that can create paths or change data ownership'
+[[ "$utility_data_calls" == 0 ]] || fail 'rebuild re-ran utility data preparation instead of leaving it to prepare/update'
 [[ "$(cat "$TOOLS_SERVICE_UNIT_PATH")" == "$unit_before" ]] || fail 'systemd unit content changed'
 pass 'active update preserves the installed unit and reconciles containers without ExecStop or data preparation'
 
@@ -379,6 +383,8 @@ if command -v git >/dev/null 2>&1; then
     fi
     [[ "$(git -C "$WEB_TOOLS_DIR" rev-parse HEAD)" == "$rollback_test_old" ]] || fail 'failed update did not restore the previous Git revision'
     [[ "$restore_calls" == 1 && "$restore_source_safe" == 1 ]] || fail 'failed update did not reconcile the previous container snapshot'
+    [[ "$utility_data_calls" == 1 ]] || fail 'update did not ensure the data folder of every utility'
+    pass 'update prepares the data folder of every utility, file-sync included'
     pass 'failed update rolls source back and requests restoration of the previous container images'
 
     # A concurrent local change must never be overwritten by rollback.

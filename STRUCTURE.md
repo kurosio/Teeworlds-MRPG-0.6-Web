@@ -15,9 +15,38 @@ tools/skins_api/          FastAPI renderer of Teeworlds skins
 tools/web-translate-editor/  Node.js + React editor of server_lang/*.txt
 tools/file-sync/          plain-Bash service that mirrors folders to the game servers
                           (code only; its sync.conf lives in TOOLS_DATA_DIR/tools/file-sync)
-TOOLS_DATA_DIR/         persistent config and bind data (outside the Linux code clone)
-  maps/ data/mapres/ server_lang/ editor-studio/data/ zoraxy/ tools/discord/bridge.cfg
+TOOLS_DATA_DIR/         persistent data, never inside the Linux code clone
+  .env                    stack settings
+  maps/ data/mapres/ server_lang/     bind data of the stack
+  editor-studio/data/ zoraxy/         bind data of a service
+  tools/<utility>/        the data of every utility, one folder each
 ```
+
+## Code and data
+
+Two folders, one rule. Nothing needs to be installed twice, and neither folder
+ever holds the other's files.
+
+| | Path | Owner of the content |
+| --- | --- | --- |
+| Code | `/opt/teeworlds-mrpg-0.6-web` (`TOOLS_CODE_DIR`) | Git. `./tools.sh update` fast-forwards it |
+| Data | `TOOLS_DATA_DIR` | you. Never touched by `update` |
+| Utility data | `TOOLS_DATA_DIR/tools/<name>` | one folder per entry of `TOOLS_UTILITIES` |
+
+`TOOLS_DATA_DIR` is `/var/lib/teeworlds-mrpg-0.6-web` on a new install, or
+`/root/web-tools` when an older install saved that path with
+`git config tools.dataDir` in the code checkout — `tools.sh` reads it back from
+there, so both layouts keep working. `prepare` and `update` create
+`TOOLS_DATA_DIR/tools/<name>` for every utility, with the configuration file of
+the utility in it if it has one, and never overwrite an existing file:
+
+| Utility | Data folder | Created file |
+| --- | --- | --- |
+| `discord` | `tools/discord` | `bridge.cfg` (mode 640) |
+| `file-sync` | `tools/file-sync` | `sync.conf` (mode 600, `ROOT = <data dir>`) |
+
+Because the folders are data, `file-sync` works right after `./tools.sh update`:
+only its service, which is host state, is added by `tools/file-sync/install.sh`.
 
 ## Where to start
 

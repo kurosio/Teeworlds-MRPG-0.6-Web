@@ -25,6 +25,7 @@ EOF
 show_config() {
     printf 'Configuration: %s\n' "$SYNC_CONFIG"
     printf 'Data dir:      %s\n' "$(data_dir)"
+    printf 'Utility data:  %s\n' "$(data_dir)/tools/file-sync"
     printf 'Utility (code): %s\n' "$SELF_DIR"
     printf 'ROOT:          %s\n' "$ROOT"
     printf 'MODE:          %s\n' "$MODE"
@@ -168,6 +169,11 @@ run_doctor() {
     fi
 
     printf '\nConfiguration:\n'
+    if [[ -d $(data_dir)/tools ]]; then
+        doctor_ok "utility data folder, prepared by tools.sh: $(data_dir)/tools"
+    else
+        doctor_note "no utility data folder yet: 'sudo ./tools.sh prepare' (or this installer) creates it"
+    fi
     if [[ -f $SYNC_CONFIG ]]; then
         doctor_ok "configuration: $SYNC_CONFIG"
     else
