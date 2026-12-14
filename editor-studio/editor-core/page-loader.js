@@ -87,6 +87,7 @@
     '<script src="editor-core/db-editor-runtime.js"></script>',
     // Выбор позиции: общие данные о мирах, окно карты и единый UI-элемент.
     '<script src="editor-core/map-worlds.js"></script>',
+    '<script src="editor-core/map-themes.js"></script>',
     '<script src="editor-core/point-map.js"></script>',
     '<script src="editor-core/position-picker.js"></script>',
     '<script src="editor-core/db-sync.js"></script>',

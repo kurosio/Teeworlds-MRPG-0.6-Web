@@ -34,6 +34,9 @@ editor-studio/data/*.sqlite-*
 editor-studio/data/*.json
 !editor-studio/data/db-config.example.json
 editor-studio/data/*.db
+editor-studio/data/map-themes/
+editor-studio/data/map-backups/
+editor-studio/data/map-locks/
 
 # Editor Studio CSS build dependencies
 editor-studio/node_modules/

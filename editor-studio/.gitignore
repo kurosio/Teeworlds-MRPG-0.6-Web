@@ -8,3 +8,10 @@ data/ssh-known-hosts
 data/*.lock
 data/*.tmp*
 ssh-keys/
+
+# Map appearance themes, pristine map baselines, backups and locks (runtime data).
+data/map-themes/
+data/map-backups/
+data/map-locks/
+data/map-theme-state.json
+data/map-theme-state.json.lock

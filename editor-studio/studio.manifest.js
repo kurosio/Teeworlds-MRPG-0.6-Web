@@ -42,6 +42,13 @@ window.STUDIO_MANIFEST = [
     ]
   },
   {
+    id: 'map_editors',
+    title: 'Map editors',
+    items: [
+      { key: 'map_themes', title: 'Map themes', icon: 'fa-palette', src: 'map-themes-editor.html', adminOnly: true, hint: 'Create and safely apply visual map themes', keywords: 'maps themes textures appearance apply revert' },
+    ]
+  },
+  {
     id: 'system',
     title: 'System',
     items: [
