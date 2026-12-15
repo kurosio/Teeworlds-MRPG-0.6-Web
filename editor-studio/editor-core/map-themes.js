@@ -52,7 +52,7 @@
     return Number.isFinite(number) ? Math.round(number) : null;
   };
 
-  const emptyTheme = () => ({ id: '', name: '', description: '', images: [], rules: [] });
+  const emptyTheme = () => ({ id: '', name: '', description: '', images: [], rules: [], plugins: [] });
 
   /** Empty rule form state: wildcards are stored as empty strings. */
   const emptyRule = () => ({
@@ -136,6 +136,11 @@
           ...(typeof entry?.data === 'string' && entry.data ? { data: entry.data } : {}),
         }))
         .filter((entry) => entry.name || entry.file),
+      plugins: (Array.isArray(source.plugins) ? source.plugins : []).filter((plugin) => plugin && typeof plugin === 'object').map((plugin) => ({
+        id: str(plugin.id).toLowerCase(),
+        position: ['top', 'bottom', 'above', 'below'].includes(plugin.position) ? plugin.position : 'bottom',
+        layerOrdinal: ['above', 'below'].includes(plugin.position) && Number.isSafeInteger(Number(plugin.layerOrdinal)) && Number(plugin.layerOrdinal) >= 0 ? Number(plugin.layerOrdinal) : null,
+      })).filter((plugin) => ID_RE.test(plugin.id)),
       rules: rules
         .map((rule) => {
           if (!rule || typeof rule !== 'object') return null;
@@ -159,6 +164,8 @@
     if (value.description.length > 500) return 'The theme description is too long (up to 500 characters).';
     if (value.images.length > MAX_IMAGES) return 'A theme can hold up to 32 textures.';
     if (value.rules.length > MAX_RULES) return 'A theme can hold up to 64 rules.';
+    if (value.plugins.length > 32) return 'A theme can hold up to 32 template plugins.';
+    if (value.plugins.some((plugin) => !['top', 'bottom', 'above', 'below'].includes(plugin.position) || (['above', 'below'].includes(plugin.position) && (!Number.isSafeInteger(plugin.layerOrdinal) || plugin.layerOrdinal < 0)))) return 'Each template plugin needs a valid insertion position.';
     const names = new Set();
     const files = new Set();
     for (const image of value.images) {
@@ -211,6 +218,7 @@
     description: state.description,
     images: state.images,
     rules: (state.rules || []).map(formToRule),
+    plugins: state.plugins || [],
   });
 
   /** Suggest a PNG file name for a texture name: "bg_snow" → "bg_snow.png". */

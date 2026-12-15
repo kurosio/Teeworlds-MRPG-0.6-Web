@@ -20,6 +20,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/db-core.php';
 require_once __DIR__ . '/map-datafile.php';
 require_once __DIR__ . '/map-theme-lib.php';
+require_once __DIR__ . '/map-template-lib.php';
 require_once __DIR__ . '/map-shared.php';
 
 bootstrap_editor_api_roles([EDITOR_ROLE_ADMIN]);
@@ -29,6 +30,18 @@ const MAP_THEME_STATE_FILE = 'map-theme-state.json';
 function map_theme_data_dir(): string
 {
     return __DIR__ . '/../data';
+}
+
+function map_theme_resolve_plugins(array $plugins): array
+{
+    $root = map_theme_data_dir() . '/templates';
+    $resolved = [];
+    foreach ($plugins as $plugin) {
+        $loaded = map_template_load($root, (string)$plugin['id']);
+        if ($loaded === null) map_theme_http_fail('template_missing', 'Сохранённый в теме template-плагин не найден или повреждён: ' . (string)$plugin['id'], 404);
+        $resolved[] = $plugin + ['sourceBytes' => $loaded['sourceBytes'], 'name' => $loaded['manifest']['name']];
+    }
+    return $resolved;
 }
 
 function map_theme_themes_dir(): string
@@ -288,7 +301,8 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
             ? static fn(string $file): array => map_theme_fail('Тема не требуется для отката.')
             : map_theme_png_loader($themeDir, (string)$themeId);
 
-        $result = map_theme_build($currentBytes, $baseline, $theme, $pngLoader, $excludeGroups, $excludeLayers);
+        $resolvedPlugins = $isRevert ? [] : map_theme_resolve_plugins($theme['plugins'] ?? []);
+        $result = map_theme_build($currentBytes, $baseline, $theme, $pngLoader, $excludeGroups, $excludeLayers, $resolvedPlugins);
         $newBytes = $result['bytes'];
         $newHash = hash('sha256', $newBytes);
         $changed = $newHash !== $currentHash;
@@ -543,7 +557,8 @@ try {
         if ($theme === null) {
             map_theme_http_fail('theme_missing', 'Тема оформления не найдена.', 404);
         }
-        $result = map_theme_build($bytes, $baseline, $theme, map_theme_png_loader($themeDir, $themeId), (array)($body['exclude_groups'] ?? []), (array)($body['exclude_layers'] ?? []));
+        $resolvedPlugins = map_theme_resolve_plugins($theme['plugins'] ?? []);
+        $result = map_theme_build($bytes, $baseline, $theme, map_theme_png_loader($themeDir, $themeId), (array)($body['exclude_groups'] ?? []), (array)($body['exclude_layers'] ?? []), $resolvedPlugins);
         try {
             ddnet_parse_datafile($result['bytes'], MAP_THEME_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, false);
         } catch (Throwable $e) {

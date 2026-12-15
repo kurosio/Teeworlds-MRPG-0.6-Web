@@ -285,7 +285,31 @@ function map_theme_normalize_rules(mixed $raw): array
     return $rules;
 }
 
-/** @return array{id:string,name:string,description:string,images:list<array{name:string,file:string}>,rules:list<array<string,mixed>>} */
+/** @return list<array{id:string,position:string,layerOrdinal:?int}> */
+function map_theme_normalize_plugins(mixed $raw): array
+{
+    if ($raw === null) return [];
+    if (!is_array($raw) || count($raw) > 32) map_theme_fail('Список template-плагинов темы должен содержать не более 32 записей.');
+    $plugins = [];
+    foreach ($raw as $plugin) {
+        if (!is_array($plugin)) map_theme_fail('Настройка template-плагина должна быть объектом.');
+        $id = trim((string)($plugin['id'] ?? ''));
+        $position = (string)($plugin['position'] ?? 'bottom');
+        $layer = $plugin['layerOrdinal'] ?? null;
+        if (!preg_match('/^[a-z0-9][a-z0-9_-]{0,40}$/', $id)) map_theme_fail('Некорректный идентификатор template-плагина.');
+        if (!in_array($position, ['top', 'bottom', 'above', 'below'], true)) map_theme_fail('Некорректная позиция template-плагина.');
+        if ($position === 'above' || $position === 'below') {
+            $layer = filter_var($layer, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if ($layer === false) map_theme_fail('Для template-плагина выберите слой позиционирования.');
+        } else {
+            $layer = null;
+        }
+        $plugins[] = ['id' => $id, 'position' => $position, 'layerOrdinal' => $layer];
+    }
+    return $plugins;
+}
+
+/** @return array{id:string,name:string,description:string,images:list<array{name:string,file:string}>,rules:list<array<string,mixed>>,plugins:list<array{id:string,position:string,layerOrdinal:?int}>} */
 function map_theme_normalize_theme(array $input): array
 {
     $meta = map_theme_normalize_meta($input);
@@ -295,6 +319,7 @@ function map_theme_normalize_theme(array $input): array
         'description' => $meta['description'],
         'images' => map_theme_normalize_images($input['images'] ?? null),
         'rules' => map_theme_normalize_rules($input['rules'] ?? null),
+        'plugins' => map_theme_normalize_plugins($input['plugins'] ?? null),
     ];
 }
 
@@ -726,6 +751,7 @@ function map_theme_save(string $dataDir, array $input): array
         'description' => $theme['description'],
         'images' => $theme['images'],
         'rules' => $theme['rules'],
+        'plugins' => $theme['plugins'],
     ];
     $json = json_encode($stored, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
     if (!is_string($json)) {
@@ -2028,8 +2054,17 @@ function map_theme_remove_visual_exclusions(array &$model, array $excludeGroups,
     return count($removed);
 }
 
-function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $theme, callable $pngLoader, array $excludeGroups = [], array $excludeLayers = []): array
+function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $theme, callable $pngLoader, array $excludeGroups = [], array $excludeLayers = [], array $plugins = []): array
 {
+    $rollbackBaselineBytes = $baselineBytes ?? $currentBytes;
+    if ($plugins) {
+        $pluginBaseline = $baselineBytes ?? $currentBytes;
+        foreach ($plugins as $plugin) {
+            $pluginBaseline = map_template_apply_bytes($pluginBaseline, (string)$plugin['sourceBytes'], (string)$plugin['position'], $plugin['layerOrdinal'] ?? null)['bytes'];
+            $currentBytes = map_template_apply_bytes($currentBytes, (string)$plugin['sourceBytes'], (string)$plugin['position'], $plugin['layerOrdinal'] ?? null)['bytes'];
+        }
+        $baselineBytes = $pluginBaseline;
+    }
     $currentModel = map_theme_model_read($currentBytes);
     $baselineReset = false;
     $useBaseline = false;
@@ -2108,7 +2143,7 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
         'bytes' => $bytes,
         'changes' => $changes,
         'warnings' => $warnings,
-        'baseline_bytes' => (string)$baselineBytes,
+        'baseline_bytes' => (string)$rollbackBaselineBytes,
         'baseline_reset' => $baselineReset,
         'gameplay_preserved' => $gameplayPreserved,
         'gameplay_changed' => $gameplayChanged,

@@ -36,6 +36,17 @@ test('rule layer choices retain group filtering and show map-preview draw order'
 });
 
 
+test('saved themes can attach template plugins and run them before style rules', () => {
+  assert.match(page, /id="theme-plugins"/);
+  assert.match(page, /current\.plugins = \[\.\.\.\(current\.plugins \|\| \[\]\), \{id: currentTemplate\.id, position, layerOrdinal:/);
+  assert.match(page, /plugins:current\.plugins\|\|\[\]/);
+  assert.match(api, /map_theme_resolve_plugins\(\$theme\['plugins'\] \?\? \[\]\)/);
+  assert.match(api, /map_theme_build\([\s\S]*?\$resolvedPlugins\)/);
+  assert.match(lib, /map_template_apply_bytes\(\$pluginBaseline/);
+  assert.match(lib, /map_theme_apply_model\(\$target, \$theme/);
+  assert.match(lib, /'plugins' => \$theme\['plugins'\]/);
+});
+
 test('group and layer exclusions are saved per world, removed on apply, and template positions are per template', () => {
   assert.match(page, /id="layer-exclusions"/);
   assert.match(page, /save-exclusions/);
