@@ -6,6 +6,7 @@ const root = path.join(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'map-themes-editor.html'), 'utf8');
 const api = fs.readFileSync(path.join(root, 'api/map-theme.php'), 'utf8');
 const lib = fs.readFileSync(path.join(root, 'api/map-theme-lib.php'), 'utf8');
+const styles = fs.readFileSync(path.join(root, 'editor-core/editor-template.css'), 'utf8');
 
 test('new rules survive normalization and quad vertex color alpha controls serialize', () => {
   assert.match(page, /current\.rules\.push\(\{type:'tiles'\}\)/);
@@ -45,6 +46,12 @@ test('themes are listed, saved, and loaded in the selected world scope', () => {
   assert.match(page, /body:\{action:'save-theme',world:Number\(\$\('world'\)\.value\),theme\}/);
   assert.match(api, /function map_theme_world_themes_dir/);
   assert.match(api, /map_theme_list\(map_theme_world_themes_dir\(\$worldId\)\)/);
+});
+
+test('map themes editor uses a balanced desktop two-column layout and stacks cards on tablets', () => {
+  assert.match(styles, /\.map-theme-layout\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(styles, /@media \(max-width:1100px\)\{[\s\S]*?\.map-theme-layout\{grid-template-columns:minmax\(0,1fr\);\}/);
+  assert.match(styles, /\.map-theme-map-card,\.map-theme-form-card,\.map-template-card\{grid-column:1\/-1;\}/);
 });
 
 test('map themes page loads the shared editor model and theme', () => {

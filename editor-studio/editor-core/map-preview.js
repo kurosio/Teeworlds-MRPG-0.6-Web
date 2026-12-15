@@ -127,6 +127,11 @@
       button.className = 'map-preview-icon-btn';
       button.dataset.mapPreviewAction = action;
       button.innerHTML = ICONS[action];
+      if (action === 'layers') {
+        const label = document.createElement('span');
+        label.textContent = labels.layers;
+        button.appendChild(label);
+      }
       button.title = actionLabels[action];
       button.setAttribute('aria-label', actionLabels[action]);
       if (action === 'expand') button.setAttribute('aria-haspopup', 'dialog');
