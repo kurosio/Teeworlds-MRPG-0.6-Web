@@ -18,9 +18,13 @@ test('new rules survive normalization and quad vertex color alpha controls seria
 test('rule layer choices retain group filtering and show map-preview draw order', () => {
   assert.match(page, /layer\.group === groupName/);
   assert.match(page, /!excludedLayer\(layer\)/);
-  assert.match(page, /label = `#\$\{index \+ 1\} · \$\{layer\.group/);
+  assert.match(page, /function visualLayerLabel\(layer, position, includeKind = true\)/);
+  assert.match(page, /return `#\$\{position\} · \$\{groupName\} \/ \$\{layerName\}/);
   assert.match(page, /value = `@ordinal:\$\{Number\(layer\.ordinal\)\}`/);
-  assert.match(page, /displayName = layer\.name \|\| `\$\{t\('Unnamed layer'\)\}/);
+  assert.match(page, /Page\.esc\(visualLayerLabel\(layer, index \+ 1\)\)/);
+  assert.match(page, /positionByOrdinal = new Map\(layers\.map\(\(layer, index\) => \[Number\(layer\.ordinal\), index \+ 1\]\)\)/);
+  assert.match(page, /renderLayer\(layer, excluded\)/);
+  assert.match(page, /visualLayerLabel\(layer, position, false\)/);
   assert.doesNotMatch(page, /const seen = new Set\(\)/);
   assert.match(page, /Layer options are numbered in the map preview draw order/);
   assert.match(page, /select\.innerHTML=ruleLayerOptions\(group/);

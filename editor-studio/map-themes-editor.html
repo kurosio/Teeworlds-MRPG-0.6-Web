@@ -381,13 +381,29 @@
   function excludedLayer(layer) {
     return exclusions.groups.includes(Number(layer.groupOrdinal)) || exclusions.layers.includes(Number(layer.ordinal));
   }
+  function visualLayerLabel(layer, position, includeKind = true) {
+    const groupName = String(layer.group || '').trim() || t('Ungrouped');
+    const layerName = String(layer.name || '').trim() || `${t('Unnamed layer')} (${Number(layer.ordinal) + 1})`;
+    return `#${position} · ${groupName} / ${layerName}${includeKind && layer.kind ? ` · ${layer.kind}` : ''}`;
+  }
   function renderExclusions() {
     const groups = mapInfo?.groups || [], layers = mapInfo?.layers || [];
-    $('layer-exclusions').innerHTML = groups.map(group => {
+    const positionByOrdinal = new Map(layers.map((layer, index) => [Number(layer.ordinal), index + 1]));
+    const renderLayer = (layer, disabled = false) => {
+      const ordinal = Number(layer.ordinal);
+      const checked = exclusions.layers.includes(ordinal) || exclusions.groups.includes(Number(layer.groupOrdinal));
+      const position = positionByOrdinal.get(ordinal) || ordinal + 1;
+      return `<label class="map-theme-check map-theme-exclusion-layer"><input type="checkbox" data-exclude-layer="${ordinal}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span>${Page.esc(visualLayerLabel(layer, position, false))}</span><small>${Page.esc(layer.kind || '')}</small></label>`;
+    };
+    const grouped = groups.map(group => {
       const ordinal = Number(group.ordinal);
+      const excluded = exclusions.groups.includes(ordinal);
       const members = layers.filter(layer => Number(layer.groupOrdinal) === ordinal);
-      return `<section class="map-theme-exclusion-group"><label class="map-theme-check"><input type="checkbox" data-exclude-group="${ordinal}" ${exclusions.groups.includes(ordinal) ? 'checked' : ''} ${group.gameplay ? 'disabled title="'+Page.esc(t('Contains gameplay layers; group exclusion is disabled.'))+'"' : ''}><strong>${Page.esc(group.name || t('Unnamed group'))}</strong> <span class="map-theme-exclusion-x" aria-hidden="true">X</span></label>${members.map(layer => `<label class="map-theme-check map-theme-exclusion-layer"><input type="checkbox" data-exclude-layer="${Number(layer.ordinal)}" ${exclusions.layers.includes(Number(layer.ordinal)) || exclusions.groups.includes(ordinal) ? 'checked' : ''} ${exclusions.groups.includes(ordinal) ? 'disabled' : ''}><span>${Page.esc(layer.name || t('Unnamed layer'))}</span><small>${Page.esc(layer.kind || '')}</small></label>`).join('')}</section>`;
-    }).join('') + layers.filter(layer => layer.groupOrdinal === null || layer.groupOrdinal === undefined).map(layer => `<label class="map-theme-check map-theme-exclusion-layer"><input type="checkbox" data-exclude-layer="${Number(layer.ordinal)}" ${exclusions.layers.includes(Number(layer.ordinal)) ? 'checked' : ''}><span>${Page.esc(layer.name || t('Unnamed layer'))}</span><small>${Page.esc(layer.kind || '')}</small></label>`).join('') || `<p class="editor-muted-text">${t('No visual groups or layers.')}</p>`;
+      return `<section class="map-theme-exclusion-group"><label class="map-theme-check"><input type="checkbox" data-exclude-group="${ordinal}" ${excluded ? 'checked' : ''} ${group.gameplay ? 'disabled title="'+Page.esc(t('Contains gameplay layers; group exclusion is disabled.'))+'"' : ''}><strong>${Page.esc(group.name || t('Unnamed group'))}</strong> <span class="map-theme-exclusion-x" aria-hidden="true">X</span></label>${members.map(layer => renderLayer(layer, excluded)).join('')}</section>`;
+    }).join('');
+    const ungrouped = layers.filter(layer => layer.groupOrdinal === null || layer.groupOrdinal === undefined)
+      .map(layer => renderLayer(layer)).join('');
+    $('layer-exclusions').innerHTML = grouped + ungrouped || `<p class="editor-muted-text">${t('No visual groups or layers.')}</p>`;
   }
 
   function ruleLayerOptions(groupName, selectedRule = {}) {
@@ -402,10 +418,8 @@
       ? `<option value="@name:${Page.esc(selectedLayer)}" selected>${Page.esc(t('Match layer name: {0}', [selectedLayer]))}</option>` : '';
     return `<option value="">${t('Any layer')}</option>${legacyOption}${layers.map(({ layer, index }) => {
       const value = `@ordinal:${Number(layer.ordinal)}`;
-      const displayName = layer.name || `${t('Unnamed layer')} (${Number(layer.ordinal) + 1})`;
-      const label = `#${index + 1} · ${layer.group || t('Ungrouped')} / ${displayName}${layer.kind ? ` · ${layer.kind}` : ''}`;
       const selected = selectedOrdinal !== null && Number(layer.ordinal) === selectedOrdinal;
-      return `<option value="${value}" ${selected ? 'selected' : ''}>${Page.esc(label)}</option>`;
+      return `<option value="${value}" ${selected ? 'selected' : ''}>${Page.esc(visualLayerLabel(layer, index + 1))}</option>`;
     }).join('')}`;
   }
   function renderRules() {
