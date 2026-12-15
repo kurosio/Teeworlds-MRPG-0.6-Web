@@ -40,6 +40,8 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(page, /id="theme-plugins"/);
   assert.match(page, /current\.plugins = \[\.\.\.\(current\.plugins \|\| \[\]\), \{id: currentTemplate\.id, position, layerOrdinal:/);
   assert.match(page, /plugins:current\.plugins\|\|\[\]/);
+  assert.match(page, /const saved = await api\('save-theme'[\s\S]*?body\.theme = current\.id/);
+  assert.match(page, /if \(action === 'preview' && result\.preview_url\)[\s\S]*?mapPreview\.setMap/);
   assert.match(api, /map_theme_resolve_plugins\(\$theme\['plugins'\] \?\? \[\]\)/);
   assert.match(api, /map_theme_build\([\s\S]*?\$resolvedPlugins\)/);
   assert.match(lib, /map_template_apply_bytes\(\$pluginBaseline/);
