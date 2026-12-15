@@ -14,10 +14,12 @@ test('new rules survive normalization and quad vertex color alpha controls seria
   assert.match(page, /map_theme_normalize_rule/);
 });
 
-test('layer choices are filtered by the selected rule group', () => {
-  assert.match(page, /layer\.group===r\.group/);
-  assert.match(page, /filter\(layer=>!excludedLayer\(layer\)&&\(!group\|\|layer\.group===group\)\)/);
-  assert.match(page, /filter\(layer=>!excludedLayer\(layer\)&&\(!r\.group\|\|layer\.group===r\.group\)\)/);
+test('rule layer choices retain group filtering and show map-preview draw order', () => {
+  assert.match(page, /layer\.group === groupName/);
+  assert.match(page, /!excludedLayer\(layer\)/);
+  assert.match(page, /label = `#\$\{index \+ 1\} · \$\{layer\.group/);
+  assert.match(page, /Layer options are numbered in the map preview draw order/);
+  assert.match(page, /select\.innerHTML=ruleLayerOptions\(group,prior\)/);
 });
 
 

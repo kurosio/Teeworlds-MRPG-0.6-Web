@@ -51,7 +51,12 @@
         <div class="map-preview-tools" role="group"></div>
         <strong class="map-preview-title"></strong>
         <div class="map-preview-layer-popover" hidden>
-          <div class="map-preview-layer-head"><strong></strong><button type="button" data-layer-reset></button></div>
+          <div class="map-preview-layer-head"><strong></strong><output class="map-preview-layer-count" aria-live="polite"></output></div>
+          <label class="map-preview-layer-search"><span class="sr-only"></span><input type="search" data-layer-search autocomplete="off"></label>
+          <div class="map-preview-layer-actions">
+            <button type="button" data-layer-hide-all></button>
+            <button type="button" data-layer-reset></button>
+          </div>
           <div class="map-preview-layer-list" role="group"></div>
           <p class="map-preview-layer-empty"></p>
         </div>
@@ -73,6 +78,9 @@
     const layerList = root.querySelector('.map-preview-layer-list');
     const layerEmpty = root.querySelector('.map-preview-layer-empty');
     const layerReset = root.querySelector('[data-layer-reset]');
+    const layerHideAll = root.querySelector('[data-layer-hide-all]');
+    const layerSearch = root.querySelector('[data-layer-search]');
+    const layerCount = root.querySelector('.map-preview-layer-count');
     const title = root.querySelector('.map-preview-title');
     const dialogTitle = root.querySelector('.map-preview-dialog-title');
     const iframe = root.querySelector('.map-preview-iframe');
@@ -91,14 +99,24 @@
       layerTitle: t('Visible map layers'),
       layerReset: t('Show all layers'),
       layerEmpty: t('No decoration layers on this map.'),
+      layerNoMatch: t('No layers match this filter.'),
+      layerSearch: t('Filter layers by group, type, or order'),
+      layerSearchLabel: t('Filter map layers'),
+      layerHideAll: t('Hide all layers'),
     };
     tools.setAttribute('aria-label', labels.controls);
     iframe.title = labels.title;
     closeButton.textContent = labels.close;
     closeButton.setAttribute('aria-label', labels.close);
     dialog.setAttribute('aria-label', labels.title);
+    layerPopover.setAttribute('role', 'dialog');
+    layerPopover.setAttribute('aria-label', labels.layerTitle);
     layerPopover.querySelector('.map-preview-layer-head strong').textContent = labels.layerTitle;
     layerReset.textContent = labels.layerReset;
+    layerHideAll.textContent = labels.layerHideAll;
+    layerSearch.placeholder = labels.layerSearch;
+    layerSearch.setAttribute('aria-label', labels.layerSearchLabel);
+    layerPopover.querySelector('.map-preview-layer-search .sr-only').textContent = labels.layerSearchLabel;
     layerEmpty.textContent = labels.layerEmpty;
 
     const actionLabels = { center: labels.center, fit: labels.fit, layers: labels.layers, expand: labels.expand };
@@ -113,7 +131,7 @@
       button.setAttribute('aria-label', actionLabels[action]);
       if (action === 'expand') button.setAttribute('aria-haspopup', 'dialog');
       if (action === 'layers') {
-        button.setAttribute('aria-haspopup', 'true');
+        button.setAttribute('aria-haspopup', 'dialog');
         button.setAttribute('aria-expanded', 'false');
       }
       tools.appendChild(button);
@@ -147,8 +165,12 @@
     };
     const layerButton = tools.querySelector('[data-map-preview-action="layers"]');
     const renderLayers = () => {
+      const filter = layerSearch.value.trim().toLocaleLowerCase();
+      const filteredLayers = layerItems.filter((layer) => !filter || layer.label.toLocaleLowerCase().includes(filter));
+      const visibleCount = layerItems.filter((layer) => layer.visible).length;
+      layerCount.textContent = t('Showing {0} of {1}; {2} visible', [filteredLayers.length, layerItems.length, visibleCount]);
       layerList.replaceChildren();
-      layerItems.forEach((layer) => {
+      filteredLayers.forEach((layer) => {
         const label = document.createElement('label');
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
@@ -159,15 +181,19 @@
         label.append(checkbox, text);
         layerList.appendChild(label);
       });
-      layerEmpty.hidden = layerItems.length > 0;
-      layerList.hidden = layerItems.length === 0;
-      layerReset.disabled = !layerItems.length || layerItems.every((layer) => layer.visible !== false);
+      layerEmpty.hidden = filteredLayers.length > 0;
+      layerEmpty.textContent = layerItems.length && filter ? labels.layerNoMatch : labels.layerEmpty;
+      layerList.hidden = filteredLayers.length === 0;
+      const allVisible = layerItems.every((layer) => layer.visible !== false);
+      const allHidden = layerItems.every((layer) => layer.visible === false);
+      layerReset.disabled = !layerItems.length || allVisible;
+      layerHideAll.disabled = !layerItems.length || allHidden;
       if (layerButton) layerButton.disabled = !ready || !layerItems.length;
     };
     const toggleLayerPopover = (show) => {
       layerPopover.hidden = !show;
       layerButton?.setAttribute('aria-expanded', String(show));
-      if (show) layerList.querySelector('input')?.focus();
+      if (show) layerSearch.focus();
     };
     const sendCommand = (command) => {
       if (!['center', 'fit'].includes(command)) return false;
@@ -259,6 +285,12 @@
       renderLayers();
       post({ type: 'map-preview:layers-reset' });
     };
+    const onLayerHideAll = () => {
+      layerItems = layerItems.map((layer) => ({ ...layer, visible: false }));
+      renderLayers();
+      post({ type: 'map-preview:layers-hide-all' });
+    };
+    const onLayerSearch = () => renderLayers();
     const onOutsideClick = (event) => {
       if (!layerPopover.hidden && !layerPopover.contains(event.target) && !layerButton?.contains(event.target)) toggleLayerPopover(false);
     };
@@ -274,6 +306,8 @@
     root.addEventListener('click', onClick);
     layerList.addEventListener('change', onLayerChange);
     layerReset.addEventListener('click', onLayerReset);
+    layerHideAll.addEventListener('click', onLayerHideAll);
+    layerSearch.addEventListener('input', onLayerSearch);
     document.addEventListener('click', onOutsideClick);
     document.addEventListener('keydown', onKeyDown);
     closeButton.addEventListener('click', close);
@@ -301,6 +335,7 @@
         ready = false;
         pendingCommands = [];
         layerItems = [];
+        layerSearch.value = '';
         toggleLayerPopover(false);
         renderLayers();
         root.dataset.ready = 'false';
@@ -323,6 +358,8 @@
         root.removeEventListener('click', onClick);
         layerList.removeEventListener('change', onLayerChange);
         layerReset.removeEventListener('click', onLayerReset);
+        layerHideAll.removeEventListener('click', onLayerHideAll);
+        layerSearch.removeEventListener('input', onLayerSearch);
         document.removeEventListener('click', onOutsideClick);
         document.removeEventListener('keydown', onKeyDown);
         closeButton.removeEventListener('click', close);
