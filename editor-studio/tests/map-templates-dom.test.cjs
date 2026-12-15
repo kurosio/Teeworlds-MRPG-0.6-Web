@@ -4,7 +4,7 @@
  *   - template dropdown is populated from the server list,
  *   - the insertion-point picker (position + layer) drives the desc line,
  *   - preview/apply POST the right body (position, layerOrdinal, sha256),
- *   - create/update/delete flow posts and refreshes.
+ *   - editor UI exposes no template-management controls.
  */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -183,10 +183,9 @@ test('template card renders the server-stored template', { skip: needsJsdom }, a
   assert.match(document.getElementById('template-thumb').getAttribute('src') || '', /action=thumb&id=rain/);
   assert.equal(document.getElementById('template-layer').disabled, true, 'layer picker disabled at the default position');
   assert.equal(document.getElementById('template-insert-desc').textContent, 'New layers below the stack');
-  // Apply/preview buttons wired
-  for (const id of ['template-preview', 'template-apply', 'template-create', 'template-update', 'template-delete']) {
-    assert.ok(document.getElementById(id), `missing ${id}`);
-  }
+  // Apply/preview remain available; all template management controls are gone.
+  for (const id of ['template-preview', 'template-apply']) assert.ok(document.getElementById(id), `missing ${id}`);
+  for (const id of ['template-create-form', 'template-update-form', 'template-delete']) assert.equal(document.getElementById(id), null, `${id} should not exist`);
 });
 
 test('insertion picker drives the insertion description', { skip: needsJsdom }, async () => {
@@ -231,29 +230,13 @@ test('preview/apply POST the right body and render stats', { skip: needsJsdom },
   assert.equal(applyPost.body.layerOrdinal, 1);
 });
 
-test('create/update/delete flow posts and refreshes', { skip: needsJsdom }, async () => {
-  const { window, document, calls } = createHarness();
+test('template management controls are absent from the editor', { skip: needsJsdom }, async () => {
+  const { document, calls } = createHarness();
   await waitFor(() => document.getElementById('template-select')?.options?.length === 1);
-
-  // Create
-  document.getElementById('template-new-name').value = 'Rainy alley';
-  document.getElementById('template-new-description').value = 'an animated rain overlay';
-  document.getElementById('template-create-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
-  const created = await waitFor(() => calls.some((c) => c.action === 'create'));
-  assert.ok(created, 'create POST issued');
-  const createBody = calls.find((c) => c.action === 'create').body;
-  assert.equal(createBody.name, 'Rainy alley', 'create POST carries the typed name');
-  assert.equal(createBody.description, 'an animated rain overlay', 'create POST carries the typed description');
-  // Delete
-  document.getElementById('template-delete').click();
-  const deleted = await waitFor(() => calls.some((c) => c.action === 'delete'));
-  assert.ok(deleted, 'delete POST issued');
-  // Update
-  const updateForm = document.getElementById('template-update-form');
-  document.getElementById('template-update-name').value = 'Rainy alley 2';
-  updateForm.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
-  const updated = await waitFor(() => calls.some((c) => c.action === 'update'));
-  assert.ok(updated, 'update POST issued');
+  for (const id of ['template-create-form', 'template-update-form', 'template-delete', 'template-new-name', 'template-update-name']) {
+    assert.equal(document.getElementById(id), null, `${id} should be absent`);
+  }
+  assert.equal(calls.some((call) => ['create', 'update', 'delete'].includes(call.action)), false);
 });
 
 test('no duplicate ids anywhere on the page', { skip: needsJsdom }, () => {
@@ -310,4 +293,19 @@ test('adding a texture does not rebuild rules', { skip: needsJsdom }, async () =
   await waitFor(() => document.getElementById('images').querySelectorAll('[data-image]').length >= 1);
   assert.equal(document.getElementById('rules').querySelector('[data-rule]'), ruleNode,
     'rule node preserved across texture addition');
+});
+
+test('map preview expands into a responsive dialog and returns inline when closed', { skip: needsJsdom }, async () => {
+  const { window, document } = createHarness();
+  const frame = document.getElementById('map-preview');
+  const dialog = document.getElementById('map-preview-dialog');
+  const body = document.getElementById('map-preview-dialog-body');
+  dialog.showModal = () => { dialog.setAttribute('open', ''); };
+  dialog.close = () => { dialog.removeAttribute('open'); };
+  document.getElementById('map-preview-expand').click();
+  assert.equal(dialog.hasAttribute('open'), true);
+  assert.equal(frame.parentElement, body, 'the same iframe is moved, so the loaded map state is preserved');
+  document.getElementById('map-preview-close').click();
+  assert.equal(dialog.hasAttribute('open'), false);
+  assert.equal(frame.parentElement.id, 'map-preview-inline');
 });

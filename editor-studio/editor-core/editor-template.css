@@ -34,9 +34,18 @@ body[data-editor="dungeons"]{ --editor-accent:#e879f9; }
 body[data-editor="quests"]{ --editor-accent:#8b5cf6; }
 body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
 
-/* Map preview iframe: cap the height on short/portrait screens so the
-   form stays reachable without scrolling past the whole map. */
-.map-theme-preview{display:block;width:100%;height:560px;min-height:500px;border:0;border-radius:12px;background:var(--editor-panel,#111827);margin-top:14px;}
+/* Map preview stays compact inline; the dialog provides a true viewport-sized
+   workspace without letting the embedded picker escape its own frame. */
+.map-theme-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;min-width:0;}
+.map-theme-preview-heading strong,.map-theme-preview-dialog-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.map-theme-preview-frame{width:100%;height:clamp(300px,48vh,560px);min-height:0;overflow:hidden;border:1px solid var(--editor-border,rgba(148,163,184,.22));border-radius:12px;background:var(--editor-panel,#111827);}
+.map-theme-preview{display:block;width:100%;height:100%;min-height:0;border:0;background:var(--editor-panel,#111827);}
+.map-theme-preview-dialog{width:min(96vw,1600px);height:min(94dvh,1100px);max-width:none;max-height:none;padding:0;overflow:hidden;color:inherit;border:1px solid var(--editor-border,rgba(148,163,184,.3));border-radius:16px;background:var(--editor-panel,#111827);box-shadow:0 24px 80px rgba(0,0,0,.55);}
+.map-theme-preview-dialog::backdrop{background:rgba(2,6,23,.82);backdrop-filter:blur(5px);}
+.map-theme-preview-dialog[open]{display:flex;flex-direction:column;}
+.map-theme-preview-dialog-head{display:flex;flex:0 0 auto;align-items:center;justify-content:space-between;gap:12px;min-height:54px;padding:8px 14px 8px 18px;border-bottom:1px solid var(--editor-border,rgba(148,163,184,.22));}
+.map-theme-preview-dialog-body{flex:1 1 auto;min-height:0;overflow:hidden;}
+.map-theme-preview-dialog-body .map-theme-preview{border-radius:0;}
 .map-theme-texture-preview-wrap{position:relative;display:grid;place-items:center;width:100%;max-width:220px;height:96px;margin-top:8px;overflow:hidden;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:linear-gradient(135deg,rgba(99,102,241,.14),rgba(15,23,42,.92));}
 .map-theme-texture-preview{display:block;width:100%;height:100%;object-fit:contain;border-radius:8px;}
 .map-theme-texture-preview[hidden]{display:none;}
@@ -121,11 +130,16 @@ body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
    (iOS zoom guard).
 ------------------------------------------------------------- */
 @media (max-width:1100px){
-  .map-theme-preview{min-height:0;height:min(56vh,500px);}
+  .map-theme-preview-frame{height:clamp(280px,44vh,500px);}
 }
 @media (max-width:760px){
   .map-theme-layout{gap:12px;}
-  .map-theme-preview{height:min(52vh,440px);min-height:240px;border-radius:10px;margin-top:10px;}
+  .map-theme-preview-frame{height:clamp(260px,42svh,440px);border-radius:10px;}
+  .map-theme-preview-heading{margin-top:10px;}
+  .map-theme-preview-dialog{width:100vw;height:100dvh;max-height:100dvh;margin:0;border-radius:0;border:0;}
+  .map-theme-preview-dialog-head{min-height:56px;padding:8px 12px;}
+  .map-theme-preview-dialog-head .editor-btn{min-height:44px;}
+
   .map-theme-steps{grid-template-columns:1fr;gap:8px;}
   .map-theme-steps>div{grid-template-columns:28px 1fr;column-gap:8px;padding:10px 12px;}
   .map-theme-steps b{width:26px;height:26px;font-size:.8rem;}

@@ -18,7 +18,7 @@
         <label for="world" data-i18n="World">World<select id="world" class="editor-input form-input"></select></label>
         <label for="theme-select" data-i18n="Theme">Theme<select id="theme-select" class="editor-input form-input"></select></label>
       </div><div class="editor-page-actions"><button id="preview" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview changes">Preview changes</button><button id="apply" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply theme">Apply theme</button><button id="revert" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Revert to baseline">Revert to baseline</button></div>
-      <iframe id="map-preview" class="map-theme-preview" title="Map preview" loading="lazy"></iframe><ul id="changes" aria-live="polite"></ul></div>
+      <div class="map-theme-preview-heading"><strong id="map-preview-title" data-i18n="Map preview">Map preview</strong><button type="button" id="map-preview-expand" class="editor-btn editor-btn-secondary editor-btn--sm" aria-haspopup="dialog" data-i18n="Expand preview">Expand preview</button></div><div id="map-preview-inline" class="map-theme-preview-frame"><iframe id="map-preview" class="map-theme-preview" title="Map preview" loading="lazy"></iframe></div><dialog id="map-preview-dialog" class="map-theme-preview-dialog" aria-labelledby="map-preview-dialog-title"><div class="map-theme-preview-dialog-head"><strong id="map-preview-dialog-title" data-i18n="Map preview">Map preview</strong><button type="button" id="map-preview-close" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Close preview">Close preview</button></div><div id="map-preview-dialog-body" class="map-theme-preview-dialog-body"></div></dialog><ul id="changes" aria-live="polite"></ul></div>
       <div class="editor-panel-card map-theme-form-card"><div class="map-theme-card-heading"><div><h2 data-i18n="Theme details">Theme details</h2><p class="editor-muted-text" data-i18n="A theme is reusable: save it once, then preview it on different worlds.">A theme is reusable: save it once, then preview it on different worlds.</p></div><span class="map-theme-badge" data-i18n="Reusable preset">Reusable preset</span></div><form id="theme-form">
         <div class="editor-form-grid">
           <label for="theme-id" data-i18n="ID">ID<input id="theme-id" class="editor-input form-input" maxlength="41" required></label>
@@ -64,32 +64,7 @@
             <span id="template-applied" class="map-theme-badge" hidden></span>
           </div>
         </div>
-        <hr class="map-template-divider">
-        <div class="map-template-admin">
-          <div class="map-theme-card-heading"><div><h3 data-i18n="Add a template from this world">Add a template from this world</h3><p class="editor-muted-text" data-i18n="Snapshot the current world's map as a template. Gameplay and sound layers are not imported; rendering, animation and texture data are.">Snapshot the current world's map as a template. Gameplay and sound layers are not imported; rendering, animation and texture data are.</p></div></div>
-          <form id="template-create-form">
-            <div class="editor-form-grid">
-              <label class="editor-label" for="template-new-name" data-i18n="Name">Name<input id="template-new-name" class="editor-input form-input" maxlength="80" placeholder="Rainy alley" required></label>
-              <label class="editor-label" for="template-id" data-i18n="ID">ID<input id="template-id" class="editor-input form-input" maxlength="41" pattern="[a-z0-9][a-z0-9_-]{0,40}" placeholder="auto" inputmode="latin" spellcheck="false"></label>
-              <label class="editor-label map-template-full" for="template-new-description" data-i18n="Description">Description<textarea id="template-new-description" class="editor-input form-input" maxlength="500" placeholder=""></textarea></label>
-              <label class="editor-label map-template-full" for="template-thumb-file" data-i18n="Thumbnail (PNG)">Thumbnail (PNG)<span class="map-template-file-row"><input type="file" id="template-thumb-file" accept="image/png" data-create-thumb><span id="template-thumb-label" class="editor-muted-text" data-i18n="Choose a PNG snapshot — optional">Choose a PNG snapshot — optional</span></span></label>
-            </div>
-            <div class="editor-page-actions"><button type="submit" id="template-create" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Create template">Create template</button></div>
-          </form>
-          <div class="map-theme-card-heading"><div><h3 data-i18n="Manage selected template">Manage selected template</h3></div></div>
-          <form id="template-update-form" novalidate>
-            <div class="editor-form-grid">
-              <label class="editor-label" for="template-update-name" data-i18n="Name">Name<input id="template-update-name" class="editor-input form-input" maxlength="80" required></label>
-              <label class="editor-label map-template-full" for="template-update-description" data-i18n="Description">Description<textarea id="template-update-description" class="editor-input form-input" maxlength="500"></textarea></label>
-              <label class="editor-label map-template-full" for="template-update-thumb-file" data-i18n="New thumbnail (PNG)">New thumbnail (PNG)<span class="map-template-file-row"><input type="file" id="template-update-thumb-file" accept="image/png" data-update-thumb><span id="template-update-thumb-label" class="editor-muted-text" data-i18n="No change — choose a PNG to replace">No change — choose a PNG to replace</span></span></label>
-            </div>
-            <div class="editor-page-actions">
-              <button type="submit" id="template-update" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Save changes">Save changes</button>
-              <button type="button" id="template-clear-thumb" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Clear thumbnail">Clear thumbnail</button>
-              <button type="button" id="template-delete" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Delete template">Delete template</button>
-            </div>
-          </form>
-        </div>
+        <p class="editor-muted-text map-template-admin-note" data-i18n="Templates are installed by an administrator in data/templates; this editor only applies them.">Templates are installed by an administrator in data/templates; this editor only applies them.</p>
       </div>
     </section>
   </main>
@@ -111,21 +86,15 @@
   const api = (action, opts = {}) => Page.api(Core.API, action, opts);
   const say = (message) => { $('status').textContent = message || ''; };
 
-  // ── Map templates (server-stored; admin adds them; user applies) ─────────
+  // ── Read-only server template catalog and map application ────────────────
   const Templates = EditorCore.MapTemplates;
   const templateApi = (action, opts = {}) => Page.api(Templates.API, action, opts);
+  const templateWorldId = () => { const id = Number($('world').value); return Number.isInteger(id) && id >= 0 ? id : null; };
   const templateStatus = (message) => { $('template-status').textContent = message || ''; };
   let templates = [];
   let templateMap = null;
   let appliedState = null;
   let currentTemplate = null;
-  let createThumbData = '';
-  let updateThumbData = '';
-
-  const templateWorldId = () => {
-    const id = Number($('world').value);
-    return Number.isInteger(id) && id >= 0 ? id : null;
-  };
 
   function renderTemplateSelect(preferredId = '') {
     const select = $('template-select');
@@ -210,10 +179,6 @@
     const ready = currentTemplate !== null && Boolean(templateMap?.sha256) && layerOk;
     $('template-preview').disabled = !ready;
     $('template-apply').disabled = !ready;
-    $('template-update').disabled = !ready;
-    $('template-delete').disabled = !ready;
-    $('template-clear-thumb').disabled = !ready;
-    $('template-create').disabled = templateWorldId() === null;
   }
 
   function renderInsertDesc() {
@@ -231,26 +196,12 @@
     $('template-changes').innerHTML = (lines || []).filter(Boolean).map(line => `<li>${Page.esc(line)}</li>`).join('');
   }
 
-  function syncUpdateForm() {
-    if (!currentTemplate) {
-      $('template-update-name').value = ''; $('template-update-description').value = '';
-      $('template-update-thumb-label').textContent = t('No change — choose a PNG to replace');
-      $('template-update-thumb-file').value = '';
-      updateThumbData = '';
-      return;
-    }
-    $('template-update-name').value = currentTemplate.name || '';
-    $('template-update-description').value = currentTemplate.description || '';
-    $('template-update-thumb-label').textContent = currentTemplate.thumbnail ? t('Thumbnail on file — choose a PNG to replace') : t('No PNG on file — choose one to add');
-  }
-
   async function loadTemplateSection(preferredId = '') {
     const worldId = templateWorldId();
     if (worldId === null) {
       templates = []; templateMap = null; appliedState = null; currentTemplate = null;
       renderTemplateSelect(); renderLayerOptions(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
       renderTemplateChanges([]);
-      syncUpdateForm();
       return;
     }
     try {
@@ -279,12 +230,11 @@
       renderTemplatePane();
       renderTemplateButtons();
       renderInsertDesc();
-      syncUpdateForm();
     } catch (e) {
       templates = []; templateMap = null; appliedState = null; currentTemplate = null;
       templateStatus(e.message || t('Unable to load map templates.'));
       renderTemplateSelect(); renderLayerOptions(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
-      syncUpdateForm(); renderTemplateChanges([]);
+      renderTemplateChanges([]);
     }
   }
 
@@ -338,25 +288,6 @@
     });
   }
 
-  function fileToDataUrl(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function readThumb(input, state) {
-    const file = input?.files?.[0];
-    if (!file) return false;
-    if (file.type !== 'image/png') { templateStatus(t('Choose a PNG snapshot.')); return false; }
-    if (file.size > 4 * 1024 * 1024) { templateStatus(t('PNG snapshot is too large (max 4 MB).')); return false; }
-    const data = await fileToDataUrl(file);
-    if (state === 'create') { createThumbData = data; $('template-thumb-label').textContent = `${file.name} · ${Math.ceil(file.size / 1024)} KB`; }
-    else { updateThumbData = data; $('template-update-thumb-label').textContent = `${file.name} · ${Math.ceil(file.size / 1024)} KB`; }
-    return true;
-  }
   async function refreshThemes(preferredId = '') {
     const id=$('world').value;
     if(!id){themes=[];$('theme-select').innerHTML=`<option value="">${t('Choose a world first')}</option>`;current=Core.emptyTheme();render();return;}
@@ -429,7 +360,7 @@
     [...$('images').querySelectorAll('[data-image]')].forEach((row,i)=>{const image=current.images[i]||{};row.dataset.fileName=image.file||'';const source=mapInfo?.images?.find(item=>item.name===image.name);row.dataset.sourceExternal=source?.external?'1':'0';row.querySelector('[data-image-mode]').textContent=source?.external?(image.data?t('External mapres image will be embedded on save'):t('Choose a replacement PNG to embed')):t('PNG replacement will be embedded on save');if(image.data)row.dataset.data=image.data;const src=image.data||((current.id&&image.file)?`${Core.API}?action=image&world=${encodeURIComponent($('world').value)}&theme=${encodeURIComponent(current.id)}&file=${encodeURIComponent(image.file)}`:'');const thumb=row.querySelector('[data-thumb]');const empty=row.querySelector('[data-thumb-empty]');thumb.onerror=()=>{thumb.hidden=true;empty.hidden=false;};thumb.onload=()=>{thumb.hidden=false;empty.hidden=true;};if(src){thumb.hidden=false;thumb.src=src;}else{thumb.hidden=true;empty.hidden=false;}});
   }
   function loadTemplatePlacements() { try { templatePlacements = JSON.parse(localStorage.getItem(templatePrefsKey()) || '{}') || {}; } catch { templatePlacements = {}; } }
-  function saveTemplatePlacement() { if (currentTemplate?.id) { templatePlacements[currentTemplate.id] = {position: $('template-position').value, layer: $('template-layer').value === '' ? null : Number($('template-layer').value)}; try { localStorage.setItem(templatePrefsKey(), JSON.stringify(templatePlacements)); } catch {} templateApi('save-placement', {method:'POST', body:{action:'save-placement', world:templateWorldId(), template:currentTemplate.id, ...templatePlacements[currentTemplate.id]}}).catch(() => {}); } }
+  function saveTemplatePlacement() { if (currentTemplate?.id) { templatePlacements[currentTemplate.id] = {position: $('template-position').value, layer: $('template-layer').value === '' ? null : Number($('template-layer').value)}; try { localStorage.setItem(templatePrefsKey(), JSON.stringify(templatePlacements)); } catch {}  } }
   function restoreTemplatePlacement() { const pref = currentTemplate ? templatePlacements[currentTemplate.id] : null; $('template-position').value = ['top','bottom','above','below'].includes(pref?.position) ? pref.position : 'bottom'; renderLayerOptions(pref?.layer ?? null); }
   function loadExclusions() { exclusions = {groups: [], layers: []}; }
   function saveExclusions() {
@@ -468,7 +399,7 @@
     const rules = [...$('rules').querySelectorAll('[data-rule]')].map(row => { const out={}; for(const key of ['name','group','layer','type','image','parallaxX','parallaxY','offsetX','offsetY']){const value=row.querySelector(`[data-field="${key}"]`)?.value?.trim();if(value)out[key]=['parallaxX','parallaxY','offsetX','offsetY'].includes(key)?Number(value):value;} if(row.querySelector('[data-field="useColor"]')?.checked){if(row.querySelector('[data-field="type"]')?.value==='quads'){out.quadColors=[...row.querySelectorAll('[data-quad-color]')].map((input,index)=>[...(Core.hexToRgb(input.value)||[255,255,255]),Number(row.querySelector(`[data-quad-alpha="${index}"]`)?.value??255)]);}else{const hex=row.querySelector('[data-field="colorHex"]')?.value||'#ffffff';out.color=[...(Core.hexToRgb(hex)||[255,255,255]),Math.max(0,Math.min(255,Number(row.querySelector('[data-field="alpha"]')?.value)||0))];}} return out; });
     return Core.normalizeTheme({id:$('theme-id').value,name:$('theme-name').value,description:$('theme-description').value,images,rules});
   }
-  async function loadMap() { const id=$('world').value; if(!id)return; const r=await Page.api(`${Core.API}?action=map&world=${encodeURIComponent(id)}`,null); if(!r.ok){say(r.error?.message||t('Unable to load map.'));return;} mapInfo=r.data;baseHash=r.data.sha256||'';const saved=mapInfo.state?.exclusions;if(saved&&typeof saved==='object'){exclusions={groups:Array.isArray(saved.groups)?saved.groups.map(Number):[],layers:Array.isArray(saved.layers)?saved.layers.map(Number):[]};}render(); $('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../api/map.php?action=file&world=${id}`)}&world=${encodeURIComponent(worlds.find(w=>String(w.id)===String(id))?.name||id)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}`; }
+  async function loadMap() { const id=$('world').value; if(!id)return; const r=await Page.api(`${Core.API}?action=map&world=${encodeURIComponent(id)}`,null); if(!r.ok){say(r.error?.message||t('Unable to load map.'));return;} mapInfo=r.data;baseHash=r.data.sha256||'';updatePreviewTitle();const saved=mapInfo.state?.exclusions;if(saved&&typeof saved==='object'){exclusions={groups:Array.isArray(saved.groups)?saved.groups.map(Number):[],layers:Array.isArray(saved.layers)?saved.layers.map(Number):[]};}render(); $('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../api/map.php?action=file&world=${id}`)}&world=${encodeURIComponent(worlds.find(w=>String(w.id)===String(id))?.name||id)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}`; }
   async function operate(action) { try { await exclusionSaveQueue; say(t('Working…')); const body={action,world:Number($('world').value),base_sha256:baseHash,exclude_groups:exclusions.groups,exclude_layers:exclusions.layers}; if(action==='preview'||action==='apply'){const theme=readTheme();const invalid=Core.validateTheme(theme);if(invalid)throw new Error(t(invalid));if(hasMissingPng(theme))throw new Error(t('Upload a PNG for each new or replaced texture before saving.'));const saved=await api('save-theme',{method:'POST',body:{action:'save-theme',world:Number($('world').value),theme}});if(!saved.ok)throw new Error(saved.error||t('Unable to save theme.'));current=saved.data.theme;await refreshThemes(current.id);body.theme=current.id;} const r=await api(action,{method:'POST',body}); if(!r.ok) throw new Error(r.error?.message||r.error||t('Operation failed.')); const d=r.data; $('changes').innerHTML=(d.changes||[]).map(c=>`<li>${Page.esc(Core.changeText(c,t))}</li>`).join(''); if(action==='preview'&&d.preview_url){const worldName=worlds.find(w=>String(w.id)===String($('world').value))?.name||$('world').value;$('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../${d.preview_url}`)}&world=${encodeURIComponent(worldName)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}&v=${Date.now()}`;} if(action==='apply'||action==='revert') await loadMap(); say(t(d.changed?'Map updated.':'No map changes.')); } catch(e){say(e.message||t('Operation failed.'));} }
   $('btn-new').addEventListener('click',()=>{current=Core.emptyTheme();render();say('');});
   $('theme-select').addEventListener('change',e=>selectTheme(e.target.value)); $('world').addEventListener('change',()=>loadWorldContext().catch(error=>say(error.message||t('Unable to load map themes.'))));
@@ -495,13 +426,42 @@
   $('images').addEventListener('change',async e=>{const row=e.target.closest('[data-image]');if(!row)return;if(e.target.matches('[data-existing-texture]')){const name=e.target.value;if(!name)return;row.querySelector('[data-field=name]').value=name;row.dataset.fileName=Core.fileForName(name)||'texture.png';const source=mapInfo?.images?.find(image=>image.name===name);row.dataset.sourceExternal=source?.external?'1':'0';row.querySelector('[data-file-label]').textContent=t('Upload a PNG to replace this map texture');row.querySelector('[data-image-mode]').textContent=source?.external?t('Mapres external image → replacement will be embedded'):t('Embedded map image → replacement stays embedded');return;}if(!e.target.matches('[data-file]'))return;const file=e.target.files[0];if(!file)return;if(file.type!=='image/png'){say(t('Choose a PNG image.'));return;}if(file.size>4*1024*1024){say(t('PNG image is too large (max 4 MB).'));e.target.value='';return;}const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});row.dataset.data=data;row.dataset.fileName=Core.fileForName(row.querySelector('[data-field=name]').value)||'texture.png';row.querySelector('[data-file-label]').textContent=row.dataset.fileName+' · '+Math.ceil(file.size/1024)+' KB';row.querySelector('[data-thumb]').src=data;row.querySelector('[data-thumb]').hidden=false;row.querySelector('[data-image-mode]').textContent=row.dataset.sourceExternal==='1'?t('External mapres image will be embedded on save'):t('PNG replacement will be embedded on save');});
   $('theme-form').addEventListener('submit',async e=>{e.preventDefault();const theme=readTheme();const error=Core.validateTheme(theme);if(error){say(t(error));return;}if(hasMissingPng(theme)){say(t('Upload a PNG for each new or replaced texture before saving.'));return;}try{const r=await api('save-theme',{method:'POST',body:{action:'save-theme',world:Number($('world').value),theme}});if(!r.ok)throw new Error(r.error?.message||r.error||t('Unable to save theme.'));await refreshThemes(theme.id);say(t('Theme saved.')); }catch(err){say(err.message||t('Unable to save theme.'));}});
   $('delete-theme').addEventListener('click',async()=>{if(!current.id)return;try{const r=await api('delete-theme',{method:'POST',body:{action:'delete-theme',world:Number($('world').value),theme:current.id}});if(!r.ok)throw new Error(r.error?.message||r.error||t('Unable to delete theme.'));await refreshThemes();say(t('Theme deleted.'));}catch(e){say(e.message||t('Unable to delete theme.'));}});
+  const previewFrame = $('map-preview');
+  const previewDialog = $('map-preview-dialog');
+  const previewInline = $('map-preview-inline');
+  const previewDialogBody = $('map-preview-dialog-body');
+  const updatePreviewTitle = () => {
+    const selected = worlds.find(world => String(world.id) === String($('world').value));
+    const title = selected?.name || t('Map preview');
+    $('map-preview-title').textContent = title;
+    $('map-preview-dialog-title').textContent = title;
+  };
+  function closeMapPreview() {
+    if (!previewDialog.open) return;
+    previewInline.appendChild(previewFrame);
+    previewDialog.close();
+    $('map-preview-expand').focus();
+  }
+  $('map-preview-expand').addEventListener('click', () => {
+    if (typeof previewDialog.showModal === 'function') {
+      previewDialogBody.appendChild(previewFrame);
+      previewDialog.showModal();
+      $('map-preview-close').focus();
+    }
+  });
+  $('map-preview-close').addEventListener('click', closeMapPreview);
+  previewDialog.addEventListener('click', event => { if (event.target === previewDialog) closeMapPreview(); });
+  previewDialog.addEventListener('cancel', event => { event.preventDefault(); closeMapPreview(); });
+  window.addEventListener('message', event => {
+    if (event.source === previewFrame.contentWindow && event.data?.type === 'editor-map:close') closeMapPreview();
+  });
+  $('world').addEventListener('change', updatePreviewTitle);
   $('preview').addEventListener('click',()=>operate('preview')); $('apply').addEventListener('click',()=>operate('apply')); $('revert').addEventListener('click',()=>operate('revert'));
   // ── Map templates: events ────────────────────────────────────────────────
   $('template-select').addEventListener('change', e => {
     saveTemplatePlacement();
     const found = templates.find(item => item.id === e.target.value) || null;
     currentTemplate = found;
-    syncUpdateForm();
     restoreTemplatePlacement(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
   });
   $('template-position').addEventListener('change', () => {
@@ -515,81 +475,6 @@
   $('template-layer').addEventListener('change', () => { saveTemplatePlacement(); renderInsertDesc(); renderTemplateButtons(); });
   $('template-preview').addEventListener('click', () => applyTemplate(true));
   $('template-apply').addEventListener('click', () => applyTemplate(false));
-  $('template-thumb-file').addEventListener('change', async e => { await readThumb(e.target, 'create'); });
-  $('template-update-thumb-file').addEventListener('change', async e => { await readThumb(e.target, 'update'); });
-  $('template-create-form').addEventListener('submit', async e => {
-    e.preventDefault();
-    const worldId = templateWorldId();
-    if (worldId === null) { templateStatus(t('Choose a world first.')); return; }
-    const name = $('template-new-name').value.trim();
-    const id = $('template-id').value.trim();
-    const description = $('template-new-description').value.trim();
-    if (!name) { templateStatus(t('Enter a name for the template.')); return; }
-    if (id && !/^[a-z0-9][a-z0-9_-]{0,40}$/.test(id)) { templateStatus(t('Template ID: lowercase Latin letters, digits, "_" and "-".')); return; }
-    await Page.withBusy($('template-create'), async () => {
-      try {
-        const body = { action: 'create', world: worldId, name, description };
-        if (id) body.id = id;
-        if (createThumbData) body.thumbData = createThumbData;
-        const r = await templateApi('create', { method: 'POST', body });
-        if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to create template.'));
-        createThumbData = ''; $('template-thumb-file').value = '';
-        $('template-thumb-label').textContent = t('Choose a PNG snapshot — optional');
-        $('template-new-name').value = ''; $('template-id').value = ''; $('template-new-description').value = '';
-        await loadTemplateSection(r.data?.template?.id || '');
-        templateStatus(t('Template saved.'));
-      } catch (err) {
-        templateStatus(err.message || t('Unable to create template.'));
-      }
-    });
-  });
-  $('template-update-form').addEventListener('submit', async e => {
-    e.preventDefault();
-    if (!currentTemplate) { templateStatus(t('Select a template first.')); return; }
-    const name = $('template-update-name').value.trim();
-    const description = $('template-update-description').value.trim();
-    if (!name) { templateStatus(t('Enter a name for the template.')); return; }
-    await Page.withBusy($('template-update'), async () => {
-      try {
-        const body = { action: 'update', id: currentTemplate.id, name, description };
-        if (updateThumbData) body.image = updateThumbData;
-        const r = await templateApi('update', { method: 'POST', body });
-        if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to update template.'));
-        updateThumbData = ''; $('template-update-thumb-file').value = '';
-        await loadTemplateSection(currentTemplate.id);
-        templateStatus(t('Template updated.'));
-      } catch (err) {
-        templateStatus(err.message || t('Unable to update template.'));
-      }
-    });
-  });
-  $('template-clear-thumb').addEventListener('click', async () => {
-    if (!currentTemplate) return;
-    await Page.withBusy($('template-clear-thumb'), async () => {
-      try {
-        const r = await templateApi('update', { method: 'POST', body: { action: 'update', id: currentTemplate.id, image: '' } });
-        if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to update template.'));
-        updateThumbData = ''; $('template-update-thumb-file').value = '';
-        await loadTemplateSection(currentTemplate.id);
-        templateStatus(t('Thumbnail cleared.'));
-      } catch (err) { templateStatus(err.message || t('Unable to update template.')); }
-    });
-  });
-  $('template-delete').addEventListener('click', async () => {
-    if (!currentTemplate) return;
-    const ok = await Page.confirm(t('Delete template "{0}"?', [currentTemplate.name]), { danger: true, confirmText: t('Delete') });
-    if (!ok) return;
-    await Page.withBusy($('template-delete'), async () => {
-      try {
-        const r = await templateApi('delete', { method: 'POST', body: { action: 'delete', id: currentTemplate.id } });
-        if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to delete template.'));
-        currentTemplate = null;
-        await loadTemplateSection();
-        templateStatus(t('Template deleted.'));
-      } catch (err) { templateStatus(err.message || t('Unable to delete template.')); }
-    });
-  });
-
   EditorCore.bootstrapEditor(); load().catch(e=>say(e.message||t('Unable to load map themes.')));
 })();
 </script>

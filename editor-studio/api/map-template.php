@@ -1,20 +1,15 @@
 <?php
 // Map templates for DDNet/Teeworlds .map files.
 //
-// Templates are server-stored snapshots of a world's map. An administrator
-// creates a template in the theme editor; in the theme editor a user applies
-// one or more templates to a world's map, choosing where the template's
-// layers are inserted (top/bottom or above/below a selected layer).
+// Templates are installed by administrators as files under data/templates/<id>/;
+// the editor only lists, previews and applies them.
 //
 // Endpoint: api/map-template.php (administrator only)
 //   GET  ?action=list                      — templates + worlds for the editor
 //   GET  ?action=thumb&id=<id>             — the template's thumbnail PNG
 //   GET  ?action=map&world=<ID>            — the map's visual structure (layers)
-//   POST ?action=create                    — create a template from a world's map
 //   POST ?action=preview                   — dry run (no file writes)
 //   POST ?action=apply                     — apply a template to a world's map
-//   POST ?action=update                    — update name/description/thumbnail
-//   POST ?action=delete                    — delete a template
 //
 // A template carries images, animations (envelopes + points) and every
 // importable visual layer, following the same append pattern as the theme
@@ -37,7 +32,18 @@ function map_template_data_dir(): string
 
 function map_template_root(): string
 {
-    return map_template_data_dir() . '/map-templates';
+    $dataDir = map_template_data_dir();
+    $root = $dataDir . '/templates';
+    $legacy = $dataDir . '/map-templates';
+    if (!is_dir($root) && is_dir($legacy) && !@rename($legacy, $root)) {
+        throw new EditorUserError('Не удалось перенести каталог шаблонов из data/map-templates в data/templates.');
+    }
+    if (!is_dir($root) && !@mkdir($root, 0775, true) && !is_dir($root)) {
+        throw new EditorUserError('Не удалось создать каталог data/templates.');
+    }
+    if (!is_file($root . '/.htaccess')) @file_put_contents($root . '/.htaccess', "Require all denied\n");
+    if (!is_file($root . '/index.html')) @file_put_contents($root . '/index.html', "<!doctype html><title>Not found</title>\n");
+    return $root;
 }
 
 function map_template_state_path(): string
@@ -120,7 +126,8 @@ function map_template_load_or_fail(string $id): array
         map_template_http_fail('template_missing', 'Шаблон не найден.', 404);
     }
     $bytes = $loaded['sourceBytes'];
-    if (hash('sha256', $bytes) !== (string)($loaded['manifest']['sourceSha256'] ?? '')) {
+    $declaredHash = strtolower(trim((string)($loaded['manifest']['sourceSha256'] ?? '')));
+    if ($declaredHash !== '' && !hash_equals($declaredHash, hash('sha256', $bytes))) {
         map_template_http_fail('template_corrupt', 'Карта шаблона повреждена или изменена.', 400);
     }
     return $loaded;
@@ -339,104 +346,6 @@ try {
     editor_release_session_lock();
     $body = editor_read_json_body(16 * 1024 * 1024);
     $action = (string)($body['action'] ?? $action);
-
-    if ($action === 'save-placement') {
-        $worldId = filter_var((string)($body['world'] ?? ''), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
-        $templateId = (string)($body['template'] ?? '');
-        $position = (string)($body['position'] ?? '');
-        $layer = $body['layer'] ?? null;
-        if ($worldId === false || !map_template_valid_id($templateId)) map_template_http_fail('bad_name', 'Некорректный мир или шаблон.', 400);
-        if (!in_array($position, ['top', 'bottom', 'above', 'below'], true)) map_template_http_fail('bad_position', 'Некорректное место вставки.', 400);
-        if (in_array($position, ['above', 'below'], true)) {
-            $layer = filter_var($layer, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
-            if ($layer === false) map_template_http_fail('bad_position', 'Выберите слой для вставки.', 400);
-        } else $layer = null;
-        $state = map_shared_state_read(map_template_state_path());
-        $key = (string)(int)$worldId;
-        $entry = is_array($state['worlds'][$key] ?? null) ? $state['worlds'][$key] : [];
-        $placements = is_array($entry['placements'] ?? null) ? $entry['placements'] : [];
-        $placements[$templateId] = ['position' => $position, 'layer' => $layer];
-        $entry['placements'] = $placements;
-        $state['worlds'][$key] = $entry;
-        map_shared_state_write(map_template_state_path(), $state, 'позиции шаблонов карты');
-        respond(['ok' => true, 'placements' => $placements]);
-    }
-
-    if ($action === 'create') {
-        $worldId = filter_var((string)($body['world'] ?? ''), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
-        if ($worldId === false) {
-            map_template_http_fail('bad_world', 'Для создания шаблона выберите мир.', 400);
-        }
-        $info = map_template_world_map((int)$worldId, false);
-        if ($info === null) {
-            map_template_http_fail('map_missing', 'Файл карты мира не найден в локальной папке карт.', 404);
-        }
-        $bytes = @file_get_contents($info['file']);
-        if (!is_string($bytes) || $bytes === '') {
-            map_template_http_fail('map_missing', 'Файл карты мира не найден в локальной папке карт.', 404);
-        }
-        if (strlen($bytes) > MAP_TEMPLATE_MAX_BYTES) {
-            map_template_http_fail('map_too_large', 'Карта превышает лимит 48 МиБ.', 413);
-        }
-        // Source file must be a real DDNet v4 map with layers — templates are
-        // visual content.
-        try {
-            map_theme_model_read($bytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED);
-        } catch (Throwable $e) {
-            map_template_http_fail('map_invalid', 'Источник шаблона не является корректной картой: ' . $e->getMessage(), 400);
-        }
-        $input = [
-            'id' => (string)($body['id'] ?? ''),
-            'name' => (string)($body['name'] ?? ''),
-            'description' => (string)($body['description'] ?? ''),
-            'thumbData' => (string)($body['thumbData'] ?? ''),
-        ];
-        $result = map_template_create(map_template_root(), (int)$worldId, $info['relative'], $bytes, $input);
-        if (function_exists('editor_audit')) {
-            editor_audit('map.template.save', '', ['world_id' => (int)$worldId, 'template' => $result['manifest']['id'], 'name' => $result['manifest']['name']]);
-        }
-        respond(['ok' => true, 'template' => $result['manifest']]);
-    }
-
-    if ($action === 'update') {
-        $templateId = (string)($body['id'] ?? '');
-        if (!map_template_valid_id($templateId)) {
-            map_template_http_fail('bad_name', 'Некорректный идентификатор шаблона.', 400);
-        }
-        $input = [];
-        if (array_key_exists('name', $body)) {
-            $input['name'] = (string)$body['name'];
-        }
-        if (array_key_exists('description', $body)) {
-            $input['description'] = (string)$body['description'];
-        }
-        if (array_key_exists('image', $body)) {
-            $input['image'] = (string)$body['image'];
-        }
-        $result = map_template_update(map_template_root(), $templateId, $input);
-        if (function_exists('editor_audit')) {
-            editor_audit('map.template.update', '', ['template' => $templateId]);
-        }
-        respond(['ok' => true, 'template' => $result['manifest']]);
-    }
-
-    if ($action === 'delete') {
-        $templateId = (string)($body['id'] ?? '');
-        if (!map_template_valid_id($templateId)) {
-            map_template_http_fail('bad_name', 'Некорректный идентификатор шаблона.', 400);
-        }
-        $state = map_shared_state_read(map_template_state_path());
-        foreach ($state['worlds'] as $worldId => $entry) {
-            if (is_array($entry) && ($entry['template'] ?? null) === $templateId) {
-                map_template_http_fail('template_in_use', 'Шаблон применён к карте мира. Сначала отмените применение в редакторе карт.', 409);
-            }
-        }
-        $deleted = map_template_delete(map_template_root(), $templateId);
-        if (function_exists('editor_audit')) {
-            editor_audit('map.template.delete', '', ['template' => $templateId, 'deleted' => $deleted]);
-        }
-        respond(['ok' => true, 'deleted' => $deleted]);
-    }
 
     if ($action === 'preview') {
         $worldId = filter_var((string)($body['world'] ?? ''), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);

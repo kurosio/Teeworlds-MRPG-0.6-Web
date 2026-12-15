@@ -2,11 +2,10 @@
 // Map templates: server-stored snapshots of a world's map for insertion into
 // another world's map.
 //
-// A template is a small folder `data/map-templates/<id>/` containing:
-//   manifest.json — { id, name, description, image, sourceWorldId, sourceMap,
-//                     sourceSha256, sourceStats, version, createdAt, updatedAt }
-//   source.map    — the source .map file copied verbatim at creation time
-//   thumb.png     — optional thumbnail copied at creation time
+// A template is provisioned outside the editor as `data/templates/<id>/`:
+//   manifest.json — { id, name, description, sourceSha256? }
+//   source.map    — validated DDNet .map file
+//   thumb.png     — optional preview image
 //
 // Applying a template merges the TEMPLATE's visual content into the target:
 //   • every non-external IMAGE item is appended to the target's IMAGE type;
@@ -33,10 +32,8 @@ require_once __DIR__ . '/map-datafile.php';
 require_once __DIR__ . '/map-theme-lib.php';
 
 const MAP_TEMPLATE_MAX_BYTES = 50331648;        // 48 MiB, same limit as themes
-const MAP_TEMPLATE_MAX_UPLOAD_BYTES = 4194304;  // 4 MiB thumbnail PNG
 const MAP_TEMPLATE_MAX_NAME = 80;
 const MAP_TEMPLATE_MAX_DESCRIPTION = 500;
-const MAP_TEMPLATE_VERSION = 1;
 
 // Flags (0x3f) that describe a tiles layer as gameplay — never importable.
 const MAP_TEMPLATE_GAMEPLAY_TILE_FLAGS = 0x3f;
@@ -57,97 +54,31 @@ function map_template_valid_name(string $name): bool
     return $name !== '' && mb_strlen($name, 'UTF-8') <= MAP_TEMPLATE_MAX_NAME;
 }
 
-function map_template_valid_description(string $description): bool
-{
-    return mb_strlen(trim($description), 'UTF-8') <= MAP_TEMPLATE_MAX_DESCRIPTION;
-}
-
-function map_template_thumbnail_valid_png(string $bytes): bool
-{
-    return map_template_png_info($bytes) !== null;
-}
-
-function map_template_png_info(string $png): ?array
-{
-    if (strlen($png) < 24 || substr($png, 0, 8) !== "\x89PNG\r\n\x1a\n") {
-        return null;
-    }
-    $len = unpack('N', substr($png, 8, 4))[1] ?? null;
-    $chunk = substr($png, 12, 4);
-    if ($chunk !== 'IHDR' || !is_int($len) || $len < 13 || $len > 0x1000) {
-        return null;
-    }
-    $width = unpack('N', substr($png, 16, 4))[1] ?? null;
-    $height = unpack('N', substr($png, 20, 4))[1] ?? null;
-    if (!is_int($width) || !is_int($height) || $width < 1 || $height < 1 || $width > 8192 || $height > 8192) {
-        return null;
-    }
-    return ['width' => $width, 'height' => $height];
-}
-
-function map_template_decode_thumb(string $data): ?string
-{
-    $data = trim($data);
-    if ($data === '') {
-        return null;
-    }
-    if (preg_match('/^data:image\/png;base64,/', $data, $m) === 1) {
-        $data = substr($data, strlen($m[0]));
-    }
-    $raw = base64_decode($data, true);
-    if (!is_string($raw) || $raw === '' || strlen($raw) > MAP_TEMPLATE_MAX_UPLOAD_BYTES) {
-        return null;
-    }
-    if (!map_template_thumbnail_valid_png($raw)) {
-        return null;
-    }
-    return $raw;
-}
-
-// ── Storage ────────────────────────────────────────────────────────────────────
-
 function map_template_safe_dir(string $dataDir, string $id): string
 {
-    if (!map_template_valid_id($id)) {
-        map_template_fail('Некорректный идентификатор шаблона.');
-    }
-    $dir = rtrim($dataDir, '/') . '/' . $id;
-    $realBase = realpath(rtrim($dataDir, '/'));
-    if ($realBase !== false && !str_starts_with($dir, $realBase)) {
-        map_template_fail('Некорректный идентификатор шаблона.');
-    }
-    return $dir;
+    if (!map_template_valid_id($id)) map_template_fail('Некорректный идентификатор шаблона.');
+    $base = realpath($dataDir);
+    if ($base === false) map_template_fail('Каталог шаблонов не найден.');
+    $candidate = $base . DIRECTORY_SEPARATOR . $id;
+    if (is_link($candidate)) map_template_fail('Каталог шаблона не может быть символической ссылкой.');
+    $real = realpath($candidate);
+    if ($real !== false && dirname($real) !== $base) map_template_fail('Каталог шаблона выходит за пределы хранилища.');
+    return $candidate;
 }
 
-function map_template_data_dir(string $dataDir): void
+function map_template_safe_file(string $dir, string $name): ?string
 {
-    if (!is_dir($dataDir) && !@mkdir($dataDir, 0700, true) && !is_dir($dataDir)) {
-        map_template_fail('Не удалось создать каталог шаблонов.');
-    }
-    if (!is_file($dataDir . '/.htaccess')) {
-        @file_put_contents($dataDir . '/.htaccess', "Require all denied\n");
-    }
-}
-
-function map_template_manifest_path(string $dir): string
-{
-    return rtrim($dir, '/') . '/manifest.json';
-}
-
-function map_template_source_path(string $dir): string
-{
-    return rtrim($dir, '/') . '/source.map';
-}
-
-function map_template_thumb_path(string $dir): string
-{
-    return rtrim($dir, '/') . '/thumb.png';
+    if (!in_array($name, ['manifest.json', 'source.map', 'thumb.png'], true)) return null;
+    $base = realpath($dir);
+    $path = realpath(rtrim($dir, '/') . '/' . $name);
+    if ($base === false || $path === false || !is_file($path) || !is_readable($path)) return null;
+    return str_starts_with($path, rtrim($base, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) ? $path : null;
 }
 
 function map_template_load_manifest(string $dir): ?array
 {
-    $path = map_template_manifest_path($dir);
-    if (!is_file($path)) {
+    $path = map_template_safe_file($dir, 'manifest.json');
+    if ($path === null) {
         return null;
     }
     $raw = @file_get_contents($path);
@@ -170,8 +101,8 @@ function map_template_load_manifest(string $dir): ?array
 
 function map_template_read_source(string $dir): ?string
 {
-    $path = map_template_source_path($dir);
-    if (!is_file($path) || !is_readable($path)) {
+    $path = map_template_safe_file($dir, 'source.map');
+    if ($path === null) {
         return null;
     }
     $bytes = @file_get_contents($path);
@@ -251,7 +182,7 @@ function map_template_load(string $dataDir, string $id): ?array
     }
     $dir = map_template_safe_dir($dataDir, $id);
     $manifest = map_template_load_manifest($dir);
-    if ($manifest === null) {
+    if ($manifest === null || (string)$manifest['id'] !== $id) {
         return null;
     }
     $bytes = map_template_read_source($dir);
@@ -264,13 +195,16 @@ function map_template_load(string $dataDir, string $id): ?array
     } catch (Throwable $e) {
         return null;
     }
+    $checksum = strtolower(trim((string)($manifest['sourceSha256'] ?? '')));
+    if ($checksum !== '' && (preg_match('/^[a-f0-9]{64}$/', $checksum) !== 1 || !hash_equals($checksum, hash('sha256', $bytes)))) {
+        return null;
+    }
     $stats = map_template_stats($bytes);
     return [
         'manifest' => $manifest,
         'sourceBytes' => $bytes,
-        'sourcePath' => map_template_source_path($dir),
         'stats' => $stats,
-        'thumbnailPath' => is_file(map_template_thumb_path($dir)) ? map_template_thumb_path($dir) : null,
+        'thumbnailPath' => map_template_safe_file($dir, 'thumb.png'),
     ];
 }
 
@@ -291,7 +225,7 @@ function map_template_list(string $dataDir): array
             'id' => (string)$manifest['id'],
             'name' => (string)$manifest['name'],
             'description' => (string)($manifest['description'] ?? ''),
-            'image' => (string)($manifest['image'] ?? ''),
+            'image' => $loaded['thumbnailPath'] !== null ? 'thumb.png' : '',
             'sourceWorldId' => isset($manifest['sourceWorldId']) ? (int)$manifest['sourceWorldId'] : null,
             'sourceMap' => (string)($manifest['sourceMap'] ?? ''),
             'createdAt' => (string)($manifest['createdAt'] ?? ''),
@@ -302,164 +236,6 @@ function map_template_list(string $dataDir): array
     }
     usort($items, static fn($a, $b) => strcasecmp($a['name'], $b['name']));
     return $items;
-}
-
-function map_template_slug(string $name): string
-{
-    $slug = strtolower(trim($name));
-    $slug = preg_replace('/[^a-z0-9_-]+/', '_', $slug) ?? '';
-    $slug = preg_replace('/[-_]+/', '_', $slug) ?? '';
-    $slug = trim($slug, '-_');
-    if ($slug === '') {
-        $slug = 'template';
-    }
-    if (!preg_match('/^[a-z0-9]/', $slug)) {
-        $slug = 't_' . $slug;
-    }
-    return substr($slug, 0, 41);
-}
-
-function map_template_unique_id(string $dataDir, string $id): string
-{
-    $candidate = $id;
-    $n = 2;
-    while (is_dir(rtrim($dataDir, '/') . '/' . $candidate) && $n < 100) {
-        $candidate = substr($id, 0, 37) . '_' . $n;
-        $n++;
-    }
-    return $candidate;
-}
-
-function map_template_create(string $dataDir, int $worldId, string $sourceMap, string $sourceBytes, array $input): array
-{
-    map_template_data_dir($dataDir);
-
-    $candidateId = map_template_valid_id((string)($input['id'] ?? '')) ? (string)$input['id'] : null;
-    $name = trim((string)($input['name'] ?? ''));
-    if (!map_template_valid_name($name)) {
-        map_template_fail('Шаблон: нужны имя и идентификатор.');
-    }
-    $description = trim((string)($input['description'] ?? ''));
-    if (!map_template_valid_description($description)) {
-        map_template_fail('Шаблон: описание слишком длинно.');
-    }
-    $thumb = map_template_decode_thumb((string)($input['thumbData'] ?? ''));
-    if (trim((string)($input['thumbData'] ?? '')) !== '' && $thumb === null) {
-        map_template_fail('Снимок шаблона должен быть валидным PNG.');
-    }
-
-    // The source map must be a valid DDNet v4 datafile and a real map.
-    ddnet_parse_header($sourceBytes, MAP_TEMPLATE_MAX_BYTES);
-    map_theme_model_read($sourceBytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED);
-
-    $id = $candidateId ?? map_template_slug($name);
-    $id = map_template_unique_id($dataDir, $id);
-    $target = map_template_safe_dir($dataDir, $id);
-    if (!@mkdir($target, 0700) && !is_dir($target)) {
-        map_template_fail('Не удалось создать каталог шаблона.');
-    }
-    if ($thumb !== null && !@file_put_contents($target . '/thumb.png', $thumb)) {
-        map_template_fail('Не удалось сохранить снимок шаблона.');
-    }
-    if (!@file_put_contents($target . '/source.map', $sourceBytes)) {
-        map_template_fail('Не удалось сохранить карту шаблона.');
-    }
-    $now = gmdate('c');
-    $manifest = [
-        'id' => $id,
-        'name' => $name,
-        'description' => $description,
-        'image' => $thumb !== null ? 'thumb.png' : '',
-        'sourceWorldId' => (int)$worldId,
-        'sourceMap' => $sourceMap,
-        'sourceSha256' => hash('sha256', $sourceBytes),
-        'sourceStats' => map_template_stats($sourceBytes),
-        'version' => MAP_TEMPLATE_VERSION,
-        'createdAt' => $now,
-        'updatedAt' => $now,
-    ];
-    $raw = json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if (!is_string($raw) || !@file_put_contents($target . '/manifest.json', $raw . "\n")) {
-        map_template_fail('Не удалось сохранить манифест шаблона.');
-    }
-    return ['manifest' => $manifest];
-}
-
-function map_template_update(string $dataDir, string $id, array $input): array
-{
-    $dir = map_template_safe_dir($dataDir, $id);
-    $manifest = map_template_load_manifest($dir);
-    if ($manifest === null) {
-        map_template_fail('Шаблон не найден.');
-    }
-    $updated = false;
-    if (array_key_exists('name', $input)) {
-        $name = trim((string)$input['name']);
-        if (!map_template_valid_name($name)) {
-            map_template_fail('Шаблон: некорректное имя.');
-        }
-        $manifest['name'] = $name;
-        $updated = true;
-    }
-    if (array_key_exists('description', $input)) {
-        $description = trim((string)$input['description']);
-        if (!map_template_valid_description($description)) {
-            map_template_fail('Шаблон: описание слишком длинно.');
-        }
-        $manifest['description'] = $description;
-        $updated = true;
-    }
-    if (array_key_exists('image', $input)) {
-        $provided = trim((string)$input['image']);
-        if ($provided === '') {
-            // Explicit reset: the thumbnail is cleared.
-            @unlink(map_template_thumb_path($dir));
-            $manifest['image'] = '';
-            $updated = true;
-        } else {
-            $thumb = map_template_decode_thumb($provided);
-            if ($thumb === null) {
-                map_template_fail('Снимок шаблона должен быть валидным PNG.');
-            }
-            if (!@file_put_contents(map_template_thumb_path($dir), $thumb)) {
-                map_template_fail('Не удалось сохранить снимок шаблона.');
-            }
-            $manifest['image'] = 'thumb.png';
-            $updated = true;
-        }
-    }
-    if ($updated) {
-        $manifest['updatedAt'] = gmdate('c');
-        $raw = json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        if (!is_string($raw) || !@file_put_contents(map_template_manifest_path($dir), $raw . "\n")) {
-            map_template_fail('Не удалось сохранить манифест шаблона.');
-        }
-    }
-    return ['manifest' => $manifest];
-}
-
-function map_template_delete(string $dataDir, string $id): bool
-{
-    if (!map_template_valid_id($id)) {
-        return false;
-    }
-    $dir = map_template_safe_dir($dataDir, $id);
-    if (!is_dir($dir)) {
-        return false;
-    }
-    $removed = true;
-    foreach (@glob($dir . '/*') ?: [] as $entry) {
-        if (is_dir($entry)) {
-            $removed = map_template_delete($entry, basename($entry)) && $removed;
-            @rmdir($entry);
-            continue;
-        }
-        if (!@unlink($entry)) {
-            $removed = false;
-        }
-    }
-    @rmdir($dir);
-    return $removed;
 }
 
 // ── Visual layer import ────────────────────────────────────────────────────────
