@@ -227,8 +227,9 @@ off. Pressing the active tool again also returns to the point mode.
   length in px and in tiles, ΔX and ΔY.
 - **Radius preview** — an additional circle around the point (0–100000). If the number matches
   a declared radius, the duplicate is not drawn. The record field is not changed.
-- **Decoration layers** — checkboxes of groups/layers and **"Show all layers"**. It applies
-  only in the open window.
+- **Decoration layers** — checkboxes are prefixed with `#N`, the layer's global order in the
+  preview/render pass; `Group N / N` retains the original group and in-group layer position.
+  Toggle visibility or use **"Show all layers"**. This applies only in the open window.
 
 ### What the editor declares
 

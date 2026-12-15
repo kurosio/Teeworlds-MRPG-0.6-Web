@@ -381,9 +381,10 @@ preview.command('fit');
 ```
 
 The viewer always opens maps read-only (`preview=1`). Its **Map layers** toolbar control opens
-an accessible, scrollable visibility list for decorative tile and quad layers; toggle layers
-individually or restore them all. This is a per-preview view aid only: it never edits the map
-file or changes the stored theme/rules. The full picker keeps its original layer controls too.
+an accessible, scrollable visibility list for decorative tile and quad layers. Search by group,
+type, or render-order number, see how many layers remain visible, and hide or restore all with
+one action. This is a per-preview view aid only: it never edits the map file or changes the
+stored theme/rules. The full picker keeps its original layer controls too.
 Gameplay and switch layers are deliberately excluded from this list.
 
 `pickerOptions` are URL-encoded through `URLSearchParams`; reserved transport keys (`map`,

@@ -1392,6 +1392,9 @@
     } else if (data.type === 'map-preview:layers-reset' && OPTIONS.previewSession && data.session === OPTIONS.previewSession) {
       workbench?.resetDecorationLayers?.();
       post('map-preview:layers', { layers: workbench?.getDecorationLayers?.() || [] });
+    } else if (data.type === 'map-preview:layers-hide-all' && OPTIONS.previewSession && data.session === OPTIONS.previewSession) {
+      workbench?.setAllDecorationLayers?.(false);
+      post('map-preview:layers', { layers: workbench?.getDecorationLayers?.() || [] });
     } else if (data.type === 'editor-map:world-name') {
       worldName = String(data.name || '').trim();
       el.title.textContent = worldName ? `${STR.mapOf}: ${worldName}` : STR.mapOf;

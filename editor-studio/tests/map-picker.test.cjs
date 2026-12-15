@@ -230,6 +230,18 @@ test('measurement isolates content position; using endpoint is explicit and undo
   p.node('undo').click();
   assert.equal(p.node('out-x').textContent,'0');
 });
+test('decoration layer labels show global preview draw order and original group position', () => {
+  const p = picker('?map=/map', {
+    groups: [
+      { layers: [{ type: 2, width: 10, height: 8 }, { type: 3 }] },
+      { layers: [{ type: 2, width: 4, height: 5 }] },
+    ],
+  });
+  const captions = p.node('layer-list').children.map(label => label.children[1].textContent);
+  assert.match(captions[0], /^#1 · Группа 1 \/ 1:/);
+  assert.match(captions[1], /^#2 · Группа 1 \/ 2:/);
+  assert.match(captions[2], /^#3 · Группа 2 \/ 1:/);
+});
 test('layer toggles, spawn navigation, collision inspection and radius rendering', () => {
   const layer = {type:2,width:2,height:2};
   const p = picker('?map=/map&x=16&y=16', {
