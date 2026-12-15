@@ -81,9 +81,8 @@ html[data-embedded-preview] .pk-bar {
 }
 html[data-embedded-preview] .pk-bar-main{flex:1 1 auto;gap:7px;}
 html[data-embedded-preview] .pk-sub,
-html[data-embedded-preview] .pk-coords{display:none;}
-html[data-embedded-preview] .pk-tools{display:flex;flex-wrap:nowrap;gap:4px;margin-left:auto;}
-html[data-embedded-preview] .pk-tools .pk-btn{min-width:34px;height:34px;padding:0 8px;}
+html[data-embedded-preview] .pk-coords,
+html[data-embedded-preview] .pk-tools{display:none !important;}
 
 /* ── верхняя панель ─────────────────────────────────────────────── */
 
