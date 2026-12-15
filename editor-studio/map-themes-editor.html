@@ -38,8 +38,8 @@
         </div>
         <div class="map-template-grid">
           <div class="map-template-picker">
-            <label class="editor-label" for="template-select" data-i18n="Template">Template</label>
-            <select id="template-select" class="editor-input form-input"></select>
+            <h3 data-i18n="Choose a template plugin">Choose a template plugin</h3>
+            <div id="template-catalog" class="map-template-catalog" role="listbox" aria-label="Template plugins"></div>
             <label class="editor-label" for="template-position" data-i18n="Insert the layers">Insert the layers</label>
             <select id="template-position" class="editor-input form-input">
               <option value="bottom">Bottom of the layer stack</option>
@@ -52,10 +52,7 @@
             <p id="template-insert-desc" class="editor-muted-text" aria-live="polite"></p>
             <div class="editor-page-actions">
               <button id="template-add-plugin" type="button" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Add to selected theme">Add to selected theme</button>
-              <button id="template-preview" type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview template">Preview template</button>
-              <button id="template-apply" type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Apply to map">Apply to map</button>
             </div>
-            <ul id="template-changes" aria-live="polite"></ul>
             <p id="template-status" role="status"></p>
           </div>
           <div class="map-template-pane">
@@ -63,7 +60,6 @@
             <h3 id="template-name" data-i18n="No template selected">No template selected</h3>
             <p id="template-description" class="editor-muted-text"></p>
             <dl id="template-meta" class="map-template-meta"></dl>
-            <span id="template-applied" class="map-theme-badge" hidden></span>
           </div>
         </div>
         <p class="editor-muted-text map-template-admin-note" data-i18n="Templates are installed by an administrator in data/templates; this editor only applies them.">Templates are installed by an administrator in data/templates; this editor only applies them.</p>
@@ -100,20 +96,16 @@
   const templateStatus = (message) => { $('template-status').textContent = message || ''; };
   let templates = [];
   let templateMap = null;
-  let appliedState = null;
   let currentTemplate = null;
 
-  function renderTemplateSelect(preferredId = '') {
-    const select = $('template-select');
+  function renderTemplateCatalog(preferredId = '') {
     const previous = preferredId || currentTemplate?.id || '';
-    if (!templates.length) {
-      select.innerHTML = `<option value="">${Page.esc(t('No templates stored yet'))}</option>`;
-      currentTemplate = null;
-      return;
-    }
-    select.innerHTML = templates.map(item => `<option value="${Page.esc(item.id)}">${Page.esc(item.name || item.id)}</option>`).join('');
-    currentTemplate = templates.find(item => item.id === previous) || templates[0];
-    select.value = currentTemplate ? currentTemplate.id : '';
+    currentTemplate = templates.find(item => item.id === previous) || templates[0] || null;
+    $('template-catalog').innerHTML = templates.map(item => {
+      const selected = item.id === currentTemplate?.id;
+      const thumb = item.thumbnail ? `<img src="${Templates.API}?action=thumb&id=${encodeURIComponent(item.id)}" alt="" loading="lazy">` : `<span class="map-template-card-placeholder"><i class="fa-regular fa-image" aria-hidden="true"></i></span>`;
+      return `<button type="button" class="map-template-choice ${selected ? 'is-selected' : ''}" role="option" aria-selected="${selected}" data-template-id="${Page.esc(item.id)}">${thumb}<span class="map-template-choice-copy"><strong>${Page.esc(item.name)}</strong><small>${Page.esc(item.description || t('No description'))}</small></span><i class="fa-solid fa-circle-check" aria-hidden="true"></i></button>`;
+    }).join('') || `<p class="editor-muted-text">${t('No templates stored yet')}</p>`;
   }
 
   function layerOrdinalFromRaw(raw) {
@@ -146,7 +138,6 @@
   function renderTemplatePane() {
     const thumb = $('template-thumb');
     const empty = $('template-thumb-empty');
-    const applied = $('template-applied');
     const has = currentTemplate !== null;
     if (!has) {
       thumb.hidden = true; empty.hidden = false; thumb.removeAttribute('src');
@@ -171,21 +162,11 @@
       if (currentTemplate.updatedAt) lines.push(`${t('Updated')}: ${currentTemplate.updatedAt}`);
       $('template-meta').innerHTML = lines.map(line => `<div class="map-template-meta-line">${Page.esc(line)}</div>`).join('');
     }
-    if (appliedState) {
-      applied.hidden = false;
-      applied.textContent = t('Last applied: {0}', [appliedState.templateName || appliedState.template || '']);
-      applied.title = appliedState.template ? t('Last applied on {0}', [appliedState.appliedAt || '']) : '';
-    } else {
-      applied.hidden = true;
-    }
   }
 
   function renderTemplateButtons() {
     const needsLayer = Templates.needsLayer($('template-position').value);
     const layerOk = !needsLayer || $('template-layer').value !== '';
-    const ready = currentTemplate !== null && Boolean(templateMap?.sha256) && layerOk;
-    $('template-preview').disabled = !ready;
-    $('template-apply').disabled = !ready;
     $('template-add-plugin').disabled = currentTemplate === null || (needsLayer && !layerOk);
   }
 
@@ -200,16 +181,11 @@
     $('template-insert-desc').textContent = Templates.insertionDescription(position, layer, t);
   }
 
-  function renderTemplateChanges(lines) {
-    $('template-changes').innerHTML = (lines || []).filter(Boolean).map(line => `<li>${Page.esc(line)}</li>`).join('');
-  }
-
   async function loadTemplateSection(preferredId = '') {
     const worldId = templateWorldId();
     if (worldId === null) {
-      templates = []; templateMap = null; appliedState = null; currentTemplate = null;
-      renderTemplateSelect(); renderLayerOptions(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
-      renderTemplateChanges([]);
+      templates = []; templateMap = null; currentTemplate = null;
+      renderTemplateCatalog(); renderLayerOptions(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
       return;
     }
     try {
@@ -226,75 +202,22 @@
         templateMap = {
           layers: Array.isArray(map.data?.layers) ? map.data.layers : [],
           groups: Array.isArray(map.data?.groups) ? map.data.groups : [],
-          sha256: String(map.data?.sha256 || ''),
         };
-        appliedState = map.data?.state && typeof map.data.state === 'object' ? map.data.state : null;
       } else {
-        templateMap = null; appliedState = null;
+        templateMap = null;
         throw new Error(map.error?.message || map.error || t('Unable to load map structure.'));
       }
-      renderTemplateSelect(preferredId);
+      renderTemplateCatalog(preferredId);
       restoreTemplatePlacement();
       renderTemplatePane();
       renderTemplateButtons();
       renderInsertDesc();
       renderThemePlugins();
     } catch (e) {
-      templates = []; templateMap = null; appliedState = null; currentTemplate = null;
+      templates = []; templateMap = null; currentTemplate = null;
       templateStatus(e.message || t('Unable to load map templates.'));
-      renderTemplateSelect(); renderLayerOptions(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
-      renderTemplateChanges([]);
+      renderTemplateCatalog(); renderLayerOptions(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc(); renderThemePlugins();
     }
-  }
-
-  function templateInsertionBody(dryRun, baseSha) {
-    const position = $('template-position').value;
-    const body = { action: dryRun ? 'preview' : 'apply', world: templateWorldId(), template: currentTemplate?.id || '', position, base_sha256: baseSha };
-    if (Templates.needsLayer(position)) {
-      const raw = $('template-layer').value;
-      const ordinal = raw === '' ? null : Number(raw);
-      if (!Number.isInteger(ordinal) || ordinal < 0) return null;
-      body.layerOrdinal = ordinal;
-    }
-    return body;
-  }
-
-  async function applyTemplate(dryRun) {
-    if (!currentTemplate) { templateStatus(t('Select a template first.')); return; }
-    const baseSha = templateMap?.sha256 || '';
-    if (!baseSha) { templateStatus(t('Map data is not loaded yet.')); return; }
-    const position = $('template-position').value;
-    const body = templateInsertionBody(dryRun, baseSha);
-    if (!body) { templateStatus(t('Select a layer for the insertion point.')); return; }
-    const button = dryRun ? $('template-preview') : $('template-apply');
-    await Page.withBusy(button, async () => {
-      try {
-        const r = await templateApi(dryRun ? 'preview' : 'apply', { method: 'POST', body });
-        if (!r.ok) throw new Error(r.error?.message || r.error || t('Operation failed.'));
-        const info = r.data?.info || {};
-        const lines = [];
-        if (info.layers_inserted) lines.push(t('Inserted {0} visual layers at position {1}.', [info.layers_inserted, info.insert_at]));
-        if (info.groups_inserted) lines.push(t('Added {0} groups.', [info.groups_inserted]));
-        if (info.images_inserted) lines.push(t('Added {0} textures.', [info.images_inserted]));
-        if (info.envelopes_inserted) lines.push(t('Added {0} animations.', [info.envelopes_inserted]));
-        if (info.points_copied) lines.push(t('Copied {0} envelope points.', [info.points_copied]));
-        if (info.extended_items_copied) lines.push(t('Copied {0} extended items.', [info.extended_items_copied]));
-        if (info.sounds_skipped) lines.push(t('Sound layers skipped: {0}.', [info.sounds_skipped]));
-        if (info.images_skipped_missing || info.layers_skipped) lines.push(t('Skipped: {0} layers, {1} textures.', [info.layers_skipped || 0, info.images_skipped_missing || 0]));
-        renderTemplateChanges(lines);
-        if (dryRun) {
-          templateStatus(r.data?.changed ? t('Preview ok — no map changes are written.') : t('No map changes.'));
-        } else if (r.data?.changed) {
-          templateStatus(t('Template applied to the map.'));
-          await Promise.all([loadMap(), loadTemplateSection(currentTemplate.id)]);
-        } else {
-          templateStatus(t('No map changes.'));
-        }
-      } catch (e) {
-        renderTemplateChanges([]);
-        templateStatus(e.message || t('Operation failed.'));
-      }
-    });
   }
 
   async function refreshThemes(preferredId = '') {
@@ -318,7 +241,7 @@
     loadExclusions(); loadTemplatePlacements();
     mapInfo=null;baseHash='';themes=[];current=Core.emptyTheme();$('changes').replaceChildren();
     $('theme-select').innerHTML=`<option value="">${t('Loading themes…')}</option>`;
-    $('template-select').innerHTML=`<option value="">${t('Loading templates…')}</option>`;
+    $('template-catalog').innerHTML=`<p class="editor-muted-text">${t('Loading templates…')}</p>`;
     render();
     // The three loaders touch disjoint state (themes / preview map / template
     // card) — load them in parallel, then re-render the form once.
@@ -439,7 +362,8 @@
       const template = templates.find(item => item.id === plugin.id);
       const where = Templates.positionLabel(plugin.position, t);
       const anchor = Number.isInteger(plugin.layerOrdinal) ? ` · ${Templates.layerLabel(mapInfo?.layers?.find(layer => Number(layer.ordinal) === plugin.layerOrdinal), plugin.layerOrdinal, t)}` : '';
-      return `<label class="map-theme-check"><span><strong>${Page.esc(template?.name || plugin.id)}</strong><small> · ${Page.esc(where + anchor)}</small></span><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove-plugin="${index}">${t('Remove')}</button></label>`;
+      const image = template?.thumbnail ? `<img src="${Templates.API}?action=thumb&id=${encodeURIComponent(plugin.id)}" alt="" loading="lazy">` : `<span class="map-theme-plugin-placeholder"><i class="fa-regular fa-image" aria-hidden="true"></i></span>`;
+      return `<article class="map-theme-plugin-card">${image}<div class="map-theme-plugin-copy"><strong>${Page.esc(template?.name || plugin.id)}</strong><p>${Page.esc(template?.description || t('No description'))}</p><small>${Page.esc(where + anchor)}</small></div><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove-plugin="${index}" aria-label="${Page.esc(t('Remove {0}', [template?.name || plugin.id]))}">${t('Remove')}</button></article>`;
     }).join('') || `<p class="editor-muted-text map-theme-empty">${t('No template plugins added to this theme.')}</p>`;
   }
   function render() { renderMeta(); renderImages(); renderExclusions(); renderRules(); renderThemePlugins(); }
@@ -554,10 +478,12 @@
   });
   $('preview').addEventListener('click',()=>operate('preview')); $('apply').addEventListener('click',()=>operate('apply')); $('revert').addEventListener('click',()=>operate('revert'));
   // ── Map templates: events ────────────────────────────────────────────────
-  $('template-select').addEventListener('change', e => {
+  $('template-catalog').addEventListener('click', event => {
+    const card = event.target.closest('[data-template-id]');
+    if (!card) return;
     saveTemplatePlacement();
-    const found = templates.find(item => item.id === e.target.value) || null;
-    currentTemplate = found;
+    currentTemplate = templates.find(item => item.id === card.dataset.templateId) || null;
+    renderTemplateCatalog(currentTemplate?.id || '');
     restoreTemplatePlacement(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
   });
   $('template-position').addEventListener('change', () => {
@@ -584,8 +510,6 @@
     if (!button) return;
     current = readTheme(); current.plugins.splice(Number(button.dataset.removePlugin), 1); renderThemePlugins();
   });
-  $('template-preview').addEventListener('click', () => applyTemplate(true));
-  $('template-apply').addEventListener('click', () => applyTemplate(false));
   EditorCore.bootstrapEditor(); load().catch(e=>say(e.message||t('Unable to load map themes.')));
 })();
 </script>

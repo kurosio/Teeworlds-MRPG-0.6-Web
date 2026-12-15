@@ -7,6 +7,7 @@ const root = path.join(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'map-themes-editor.html'), 'utf8');
 const endpoint = fs.readFileSync(path.join(root, 'api/map-template.php'), 'utf8');
 const modelSource = fs.readFileSync(path.join(root, 'editor-core/map-templates.js'), 'utf8');
+const styles = fs.readFileSync(path.join(root, 'editor-core/editor-template.css'), 'utf8');
 
 function loadModel() {
   const context = vm.createContext({ window: {} });
@@ -97,11 +98,11 @@ test('model: isViewable requires id and name', () => {
 
 test('template card is wired into the themes page', () => {
   assert.match(page, /id="map-template-card"/);
-  assert.match(page, /id="template-select"/);
+  assert.match(page, /id="template-catalog"/);
   assert.match(page, /id="template-position"/);
   assert.match(page, /id="template-layer"/);
-  assert.match(page, /id="template-preview"/);
-  assert.match(page, /id="template-apply"/);
+  assert.match(page, /id="template-add-plugin"/);
+  assert.doesNotMatch(page, /id="template-preview"|id="template-apply"/);
   assert.doesNotMatch(page, /template-create-form|template-update-form|id="template-delete"/);
   assert.match(page, /data\/templates/);
   assert.match(page, /editor-core\/map-templates\.js/);
@@ -111,14 +112,22 @@ test('template card is wired into the themes page', () => {
 test('templates are loaded from the server and inserted relative to layers', () => {
   assert.match(page, /action=list&world=\$\{id\}/);
   assert.match(page, /action=map&world=\$\{id\}/);
-  assert.match(page, /action: dryRun \? 'preview' : 'apply'/);
-  assert.match(page, /body\.layerOrdinal = ordinal/);
+  assert.match(page, /data-template-id="\$\{Page\.esc\(item\.id\)\}"/);
+  assert.match(page, /current\.plugins = \[\.\.\.\(current\.plugins \|\| \[\]\)/);
   assert.match(page, /action=thumb&id=/);
 });
 
-test('apply reloads the map and the template section', () => {
-  assert.match(page, /await Promise\.all\(\[loadMap\(\), loadTemplateSection\(currentTemplate\.id\)\]\)/);
-  assert.match(page, /\$\('template-apply'\)\.addEventListener\('click', \(\) => applyTemplate\(false\)\)/);
+test('templates are selectable as cards and only apply through the selected theme', () => {
+  assert.match(page, /class="map-template-choice \$\{selected \? 'is-selected' : ''\}"/);
+  assert.match(page, /theme-plugins/);
+  assert.match(page, /\$\('apply'\)\.addEventListener\('click',\(\)=>operate\('apply'\)\)/);
+  assert.doesNotMatch(page, /applyTemplate\(|template-apply|template-preview/);
+});
+
+test('layer exclusion groups and long template catalogs scroll independently', () => {
+  assert.match(styles, /\.map-theme-exclusion-group\{max-height:340px;overflow:auto/);
+  assert.match(styles, /\.map-template-catalog\{display:grid;[\s\S]*?max-height:390px;overflow:auto/);
+  assert.match(styles, /\.map-theme-plugin-card/);
 });
 
 test('editor is read-only for template management and retains local placement preferences', () => {
