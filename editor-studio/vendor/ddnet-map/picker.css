@@ -70,6 +70,21 @@ canvas#ovl {
   pointer-events: none;
 }
 
+/* Compact, unobstructed mode used when the picker is embedded in the theme
+   editor. Full controls return automatically in the expanded dialog. */
+html[data-embedded-preview] .pk-dock,
+html[data-embedded-preview] .pk-foot,
+html[data-embedded-preview] .pk-hint { display:none !important; }
+html[data-embedded-preview] .pk-bar {
+  top:max(6px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));
+  gap:6px;padding:6px 8px;border-radius:10px;
+}
+html[data-embedded-preview] .pk-bar-main{flex:1 1 auto;gap:7px;}
+html[data-embedded-preview] .pk-sub,
+html[data-embedded-preview] .pk-coords{display:none;}
+html[data-embedded-preview] .pk-tools{display:flex;flex-wrap:nowrap;gap:4px;margin-left:auto;}
+html[data-embedded-preview] .pk-tools .pk-btn{min-width:34px;height:34px;padding:0 8px;}
+
 /* ── верхняя панель ─────────────────────────────────────────────── */
 
 .pk-bar {
