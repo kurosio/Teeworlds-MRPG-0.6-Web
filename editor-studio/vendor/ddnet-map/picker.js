@@ -1383,6 +1383,13 @@
     } else if (data.type === 'editor-map:view-command' && OPTIONS.previewSession && data.session === OPTIONS.previewSession) {
       if (data.command === 'center') el.center.click();
       else if (data.command === 'fit') el.fit.click();
+    } else if (data.type === 'map-preview:layers-get' && OPTIONS.previewSession && data.session === OPTIONS.previewSession) {
+      post('map-preview:layers', { layers: workbench?.getDecorationLayers?.() || [] });
+    } else if (data.type === 'map-preview:layer-set' && OPTIONS.previewSession && data.session === OPTIONS.previewSession) {
+      if (workbench?.setDecorationLayer?.(data.id, data.visible)) post('map-preview:layers', { layers: workbench.getDecorationLayers() });
+    } else if (data.type === 'map-preview:layers-reset' && OPTIONS.previewSession && data.session === OPTIONS.previewSession) {
+      workbench?.resetDecorationLayers?.();
+      post('map-preview:layers', { layers: workbench?.getDecorationLayers?.() || [] });
     } else if (data.type === 'editor-map:world-name') {
       worldName = String(data.name || '').trim();
       el.title.textContent = worldName ? `${STR.mapOf}: ${worldName}` : STR.mapOf;
