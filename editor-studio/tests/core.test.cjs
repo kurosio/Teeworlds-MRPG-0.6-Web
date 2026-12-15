@@ -367,7 +367,7 @@ test('dynamic page loader awaits every dependency and runs inline bootstrap last
   // The map modules are plain literals defined above the script list (kept for
   // static checks) but execute after db-editor-runtime.js — splice them into
   // their real position so the expected sequence matches the loader contract.
-  const mapRequested = ['editor-core/map-worlds.js', 'editor-core/point-map.js', 'editor-core/position-picker.js'];
+  const mapRequested = ['editor-core/map-worlds.js', 'editor-core/point-map.js', 'editor-core/position-picker.js', 'editor-core/map-preview.js'];
   const expectedAll = [...loaderSource.matchAll(/'<script src="([^"]+)"><\/script>'/g)].map(match => match[1]);
   const expectedStatic = expectedAll.filter(src => !mapRequested.includes(src));
   const splitAt = expectedStatic.indexOf('editor-core/db-editor-runtime.js') + 1;
@@ -402,7 +402,7 @@ test('dynamic page loader awaits every dependency and runs inline bootstrap last
     // The loader reads data-map-modules off its own <script> tag — the test
     // models that tag so the map bundle (as loaded on the map-aware pages) is
     // included in the expected sequence.
-    currentScript: { getAttribute: () => 'map-worlds.js point-map.js position-picker.js' },
+    currentScript: { getAttribute: () => 'position-picker.js map-preview.js' },
     createElement(tag) {
       if (tag === 'template') {
         return {
@@ -462,12 +462,16 @@ test('map-aware pages opt into the map bundle via data-map-modules; other pages 
   const root = path.join(__dirname, '..');
   const failures = [];
   const mapPages = {
-    'aethers-editor.html': ['map-worlds.js'],
-    'dungeons-editor.html': ['map-worlds.js'],
-    'nodes-collecting-editor.html': ['map-worlds.js', 'point-map.js'],
-    'quest-boards-editor.html': ['map-worlds.js', 'point-map.js', 'position-picker.js'],
-    'quests-editor.html': ['map-worlds.js', 'point-map.js', 'position-picker.js'],
-    'scenario-editor.html': ['map-worlds.js', 'point-map.js', 'position-picker.js'],
+    'aethers-editor.html': ['position-picker.js'],
+    'bots-npc-editor.html': ['position-picker.js'],
+    'dungeons-editor.html': ['position-picker.js'],
+    'map-themes-editor.html': ['map-preview.js'],
+    'mobs-editor.html': ['position-picker.js'],
+    'nodes-collecting-editor.html': ['point-map.js'],
+    'quest-boards-editor.html': ['position-picker.js'],
+    'quests-editor.html': ['position-picker.js'],
+    'scenario-editor.html': ['position-picker.js'],
+    'warehouse-editor.html': ['position-picker.js'],
   };
   for (const [file, modules] of Object.entries(mapPages)) {
     const html = fs.readFileSync(path.join(root, file), 'utf8');

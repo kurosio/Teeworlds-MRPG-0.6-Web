@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Map themes</title>
-  <script src="editor-core/page-loader.js"></script>
+  <script src="editor-core/page-loader.js" data-map-modules="map-preview.js"></script>
 </head>
 <body class="editor-theme" data-editor="map-themes">
   <main class="editor-page">
@@ -18,7 +18,7 @@
         <label for="world" data-i18n="World">World<select id="world" class="editor-input form-input"></select></label>
         <label for="theme-select" data-i18n="Theme">Theme<select id="theme-select" class="editor-input form-input"></select></label>
       </div><div class="editor-page-actions"><button id="preview" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview changes">Preview changes</button><button id="apply" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply theme">Apply theme</button><button id="revert" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Revert to baseline">Revert to baseline</button></div>
-      <div class="map-theme-preview-heading"><div id="map-preview-tools" class="map-theme-preview-tools" role="group" aria-label="Map preview controls"><button type="button" id="map-preview-center" class="map-preview-icon-btn" title="Center on point" aria-label="Center on point"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></button><button type="button" id="map-preview-fit" class="map-preview-icon-btn" title="Show full map" aria-label="Show full map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button><button type="button" id="map-preview-expand" class="map-preview-icon-btn" aria-haspopup="dialog" title="Expand preview" aria-label="Expand preview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path d="M8 8 3 3m13 5 5-5M8 16l-5 5m13-5 5 5"/></svg></button></div><strong id="map-preview-title" data-i18n="Map preview">Map preview</strong></div><div id="map-preview-inline" class="map-theme-preview-frame"><iframe id="map-preview" class="map-theme-preview" title="Map preview" loading="lazy"></iframe></div><dialog id="map-preview-dialog" class="map-theme-preview-dialog" aria-labelledby="map-preview-dialog-title"><div class="map-theme-preview-dialog-head"><strong id="map-preview-dialog-title" data-i18n="Map preview">Map preview</strong><button type="button" id="map-preview-close" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Close preview">Close preview</button></div><div id="map-preview-dialog-body" class="map-theme-preview-dialog-body"></div></dialog><ul id="changes" aria-live="polite"></ul></div>
+      <div id="map-preview-host" class="map-preview-host"></div><ul id="changes" aria-live="polite"></ul></div>
       <div class="editor-panel-card map-theme-form-card"><div class="map-theme-card-heading"><div><h2 data-i18n="Theme details">Theme details</h2><p class="editor-muted-text" data-i18n="A theme is reusable: save it once, then preview it on different worlds.">A theme is reusable: save it once, then preview it on different worlds.</p></div><span class="map-theme-badge" data-i18n="Reusable preset">Reusable preset</span></div><form id="theme-form">
         <div class="editor-form-grid">
           <label for="theme-id" data-i18n="ID">ID<input id="theme-id" class="editor-input form-input" maxlength="41" required></label>
@@ -83,6 +83,11 @@
   const templatePrefsKey = id => `map-template-placements:${$('world')?.value || ''}`;
   let templatePlacements = {};
   const t = (s, args) => Page.t(s, args);
+  if (!EditorCore.MapPreview?.mount) throw new Error('Map preview module is missing; declare map-preview.js on page-loader.js.');
+  const mapPreview = EditorCore.MapPreview.mount($('map-preview-host'), {
+    translate: t,
+    pickerPath: 'vendor/ddnet-map/picker.html',
+  });
   const api = (action, opts = {}) => Page.api(Core.API, action, opts);
   const say = (message) => { $('status').textContent = message || ''; };
 
@@ -399,8 +404,78 @@
     const rules = [...$('rules').querySelectorAll('[data-rule]')].map(row => { const out={}; for(const key of ['name','group','layer','type','image','parallaxX','parallaxY','offsetX','offsetY']){const value=row.querySelector(`[data-field="${key}"]`)?.value?.trim();if(value)out[key]=['parallaxX','parallaxY','offsetX','offsetY'].includes(key)?Number(value):value;} if(row.querySelector('[data-field="useColor"]')?.checked){if(row.querySelector('[data-field="type"]')?.value==='quads'){out.quadColors=[...row.querySelectorAll('[data-quad-color]')].map((input,index)=>[...(Core.hexToRgb(input.value)||[255,255,255]),Number(row.querySelector(`[data-quad-alpha="${index}"]`)?.value??255)]);}else{const hex=row.querySelector('[data-field="colorHex"]')?.value||'#ffffff';out.color=[...(Core.hexToRgb(hex)||[255,255,255]),Math.max(0,Math.min(255,Number(row.querySelector('[data-field="alpha"]')?.value)||0))];}} return out; });
     return Core.normalizeTheme({id:$('theme-id').value,name:$('theme-name').value,description:$('theme-description').value,images,rules});
   }
-  async function loadMap() { const id=$('world').value; if(!id)return; const r=await Page.api(`${Core.API}?action=map&world=${encodeURIComponent(id)}`,null); if(!r.ok){say(r.error?.message||t('Unable to load map.'));return;} mapInfo=r.data;baseHash=r.data.sha256||'';updatePreviewTitle();const saved=mapInfo.state?.exclusions;if(saved&&typeof saved==='object'){exclusions={groups:Array.isArray(saved.groups)?saved.groups.map(Number):[],layers:Array.isArray(saved.layers)?saved.layers.map(Number):[]};}render(); $('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../api/map.php?action=file&world=${id}`)}&world=${encodeURIComponent(worlds.find(w=>String(w.id)===String(id))?.name||id)}&preview=1&embedded=1&lang=${encodeURIComponent(Page.locale?.()||'en')}`; }
-  async function operate(action) { try { await exclusionSaveQueue; say(t('Working…')); const body={action,world:Number($('world').value),base_sha256:baseHash,exclude_groups:exclusions.groups,exclude_layers:exclusions.layers}; if(action==='preview'||action==='apply'){const theme=readTheme();const invalid=Core.validateTheme(theme);if(invalid)throw new Error(t(invalid));if(hasMissingPng(theme))throw new Error(t('Upload a PNG for each new or replaced texture before saving.'));const saved=await api('save-theme',{method:'POST',body:{action:'save-theme',world:Number($('world').value),theme}});if(!saved.ok)throw new Error(saved.error||t('Unable to save theme.'));current=saved.data.theme;await refreshThemes(current.id);body.theme=current.id;} const r=await api(action,{method:'POST',body}); if(!r.ok) throw new Error(r.error?.message||r.error||t('Operation failed.')); const d=r.data; $('changes').innerHTML=(d.changes||[]).map(c=>`<li>${Page.esc(Core.changeText(c,t))}</li>`).join(''); if(action==='preview'&&d.preview_url){const worldName=worlds.find(w=>String(w.id)===String($('world').value))?.name||$('world').value;$('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../${d.preview_url}`)}&world=${encodeURIComponent(worldName)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}&v=${Date.now()}`;} if(action==='apply'||action==='revert') await loadMap(); say(t(d.changed?'Map updated.':'No map changes.')); } catch(e){say(e.message||t('Operation failed.'));} }
+  async function loadMap() {
+    const id = $('world').value;
+    if (!id) return;
+    const response = await Page.api(`${Core.API}?action=map&world=${encodeURIComponent(id)}`, null);
+    if (!response.ok) {
+      say(response.error?.message || response.error || t('Unable to load map.'));
+      return;
+    }
+    mapInfo = response.data;
+    baseHash = response.data.sha256 || '';
+    mapPreview.setWorldName(worlds.find(world => String(world.id) === String(id))?.name || id);
+    const saved = mapInfo.state?.exclusions;
+    if (saved && typeof saved === 'object') {
+      exclusions = {
+        groups: Array.isArray(saved.groups) ? saved.groups.map(Number) : [],
+        layers: Array.isArray(saved.layers) ? saved.layers.map(Number) : [],
+      };
+    }
+    render();
+    const worldName = worlds.find(world => String(world.id) === String(id))?.name || id;
+    mapPreview.setMap({
+      url: `../../api/map.php?action=file&world=${encodeURIComponent(id)}`,
+      worldName,
+      language: Page.locale?.() || 'en',
+      theme: EditorCore.theme?.get?.() === 'light' ? 'light' : 'dark',
+    });
+  }
+  async function operate(action) {
+    try {
+      await exclusionSaveQueue;
+      say(t('Working…'));
+      const worldId = Number($('world').value);
+      const body = {
+        action,
+        world: worldId,
+        base_sha256: baseHash,
+        exclude_groups: exclusions.groups,
+        exclude_layers: exclusions.layers,
+      };
+      if (action === 'preview' || action === 'apply') {
+        const theme = readTheme();
+        const invalid = Core.validateTheme(theme);
+        if (invalid) throw new Error(t(invalid));
+        if (hasMissingPng(theme)) throw new Error(t('Upload a PNG for each new or replaced texture before saving.'));
+        const saved = await api('save-theme', { method: 'POST', body: { action: 'save-theme', world: worldId, theme } });
+        if (!saved.ok) throw new Error(saved.error?.message || saved.error || t('Unable to save theme.'));
+        current = saved.data.theme;
+        await refreshThemes(current.id);
+        body.theme = current.id;
+      }
+
+      const response = await api(action, { method: 'POST', body });
+      if (!response.ok) throw new Error(response.error?.message || response.error || t('Operation failed.'));
+      const result = response.data;
+      $('changes').innerHTML = (result.changes || [])
+        .map(change => `<li>${Page.esc(Core.changeText(change, t))}</li>`).join('');
+
+      if (action === 'preview' && result.preview_url) {
+        const worldName = worlds.find(world => String(world.id) === String(worldId))?.name || String(worldId);
+        mapPreview.setMap({
+          url: `../../${result.preview_url}`,
+          worldName,
+          language: Page.locale?.() || 'en',
+          theme: EditorCore.theme?.get?.() === 'light' ? 'light' : 'dark',
+        });
+      }
+      if (action === 'apply' || action === 'revert') await loadMap();
+      say(t(result.changed ? 'Map updated.' : 'No map changes.'));
+    } catch (error) {
+      say(error.message || t('Operation failed.'));
+    }
+  }
   $('btn-new').addEventListener('click',()=>{current=Core.emptyTheme();render();say('');});
   $('theme-select').addEventListener('change',e=>selectTheme(e.target.value)); $('world').addEventListener('change',()=>loadWorldContext().catch(error=>say(error.message||t('Unable to load map themes.'))));
   $('add-image').addEventListener('click',()=>{current=readTheme();const name=nextTextureName(current.images);current.images.push({name,file:Core.fileForName(name)});renderImages();const rows=[...$('images').querySelectorAll('[data-image]')];rows[rows.length-1]?.querySelector('[data-field="name"]')?.focus();}); $('add-rule').addEventListener('click',()=>{current=readTheme();current.rules.push({type:'tiles'});renderRules();const rows=$('rules').querySelectorAll('[data-rule]');rows[rows.length-1]?.scrollIntoView?.({block:'nearest',behavior:'smooth'});rows[rows.length-1]?.querySelector('[data-field="name"]')?.focus?.();});
@@ -426,52 +501,10 @@
   $('images').addEventListener('change',async e=>{const row=e.target.closest('[data-image]');if(!row)return;if(e.target.matches('[data-existing-texture]')){const name=e.target.value;if(!name)return;row.querySelector('[data-field=name]').value=name;row.dataset.fileName=Core.fileForName(name)||'texture.png';const source=mapInfo?.images?.find(image=>image.name===name);row.dataset.sourceExternal=source?.external?'1':'0';row.querySelector('[data-file-label]').textContent=t('Upload a PNG to replace this map texture');row.querySelector('[data-image-mode]').textContent=source?.external?t('Mapres external image → replacement will be embedded'):t('Embedded map image → replacement stays embedded');return;}if(!e.target.matches('[data-file]'))return;const file=e.target.files[0];if(!file)return;if(file.type!=='image/png'){say(t('Choose a PNG image.'));return;}if(file.size>4*1024*1024){say(t('PNG image is too large (max 4 MB).'));e.target.value='';return;}const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});row.dataset.data=data;row.dataset.fileName=Core.fileForName(row.querySelector('[data-field=name]').value)||'texture.png';row.querySelector('[data-file-label]').textContent=row.dataset.fileName+' · '+Math.ceil(file.size/1024)+' KB';row.querySelector('[data-thumb]').src=data;row.querySelector('[data-thumb]').hidden=false;row.querySelector('[data-image-mode]').textContent=row.dataset.sourceExternal==='1'?t('External mapres image will be embedded on save'):t('PNG replacement will be embedded on save');});
   $('theme-form').addEventListener('submit',async e=>{e.preventDefault();const theme=readTheme();const error=Core.validateTheme(theme);if(error){say(t(error));return;}if(hasMissingPng(theme)){say(t('Upload a PNG for each new or replaced texture before saving.'));return;}try{const r=await api('save-theme',{method:'POST',body:{action:'save-theme',world:Number($('world').value),theme}});if(!r.ok)throw new Error(r.error?.message||r.error||t('Unable to save theme.'));await refreshThemes(theme.id);say(t('Theme saved.')); }catch(err){say(err.message||t('Unable to save theme.'));}});
   $('delete-theme').addEventListener('click',async()=>{if(!current.id)return;try{const r=await api('delete-theme',{method:'POST',body:{action:'delete-theme',world:Number($('world').value),theme:current.id}});if(!r.ok)throw new Error(r.error?.message||r.error||t('Unable to delete theme.'));await refreshThemes();say(t('Theme deleted.'));}catch(e){say(e.message||t('Unable to delete theme.'));}});
-  const previewFrame = $('map-preview');
-  const previewDialog = $('map-preview-dialog');
-  const previewInline = $('map-preview-inline');
-  const previewDialogBody = $('map-preview-dialog-body');
-  const updatePreviewTitle = () => {
+  $('world').addEventListener('change', () => {
     const selected = worlds.find(world => String(world.id) === String($('world').value));
-    const title = selected?.name || t('Map preview');
-    $('map-preview-title').textContent = title;
-    $('map-preview-dialog-title').textContent = title;
-  };
-  function setPickerEmbeddedMode(embedded) {
-    previewFrame.contentWindow?.postMessage({ type: 'editor-map:embedded-preview', embedded }, window.location.origin);
-  }
-  function closeMapPreview() {
-    if (!previewDialog.open) return;
-    setPickerEmbeddedMode(true);
-    previewInline.appendChild(previewFrame);
-    previewDialog.close();
-    $('map-preview-expand').focus();
-  }
-  $('map-preview-tools').setAttribute('aria-label', t('Map preview controls'));
-  const previewActionLabels = {
-    center: t('Center on point'), fit: t('Show full map'), expand: t('Expand preview'),
-  };
-  for (const [action, label] of Object.entries(previewActionLabels)) {
-    const button = $(`map-preview-${action}`);
-    button.title = label;
-    button.setAttribute('aria-label', label);
-  }
-  $('map-preview-center').addEventListener('click', () => previewFrame.contentWindow?.postMessage({type:'editor-map:view-command', command:'center'}, window.location.origin));
-  $('map-preview-fit').addEventListener('click', () => previewFrame.contentWindow?.postMessage({type:'editor-map:view-command', command:'fit'}, window.location.origin));
-  $('map-preview-expand').addEventListener('click', () => {
-    if (typeof previewDialog.showModal === 'function') {
-      previewDialogBody.appendChild(previewFrame);
-      previewDialog.showModal();
-      setPickerEmbeddedMode(false);
-      $('map-preview-close').focus();
-    }
+    mapPreview.setWorldName(selected?.name || $('world').value || t('Map preview'));
   });
-  $('map-preview-close').addEventListener('click', closeMapPreview);
-  previewDialog.addEventListener('click', event => { if (event.target === previewDialog) closeMapPreview(); });
-  previewDialog.addEventListener('cancel', event => { event.preventDefault(); closeMapPreview(); });
-  window.addEventListener('message', event => {
-    if (event.source === previewFrame.contentWindow && event.data?.type === 'editor-map:close') closeMapPreview();
-  });
-  $('world').addEventListener('change', updatePreviewTitle);
   $('preview').addEventListener('click',()=>operate('preview')); $('apply').addEventListener('click',()=>operate('apply')); $('revert').addEventListener('click',()=>operate('revert'));
   // ── Map templates: events ────────────────────────────────────────────────
   $('template-select').addEventListener('change', e => {

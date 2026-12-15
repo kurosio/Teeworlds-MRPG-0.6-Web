@@ -343,6 +343,54 @@ fields and does not load the DB. The shared cache of the list of worlds, the par
 (including world 0) and the "last selected world" live in `editor-core/map-worlds.js`. The map
 button is handled by the element itself — there is no second global click listener.
 
+## MapPreview (read-only map viewer)
+
+Use the shared viewer when a page needs a map for inspection. It owns the iframe, its ready
+handshake, camera command queue, compact/full modes, accessible icon controls, and responsive
+native dialog; page code only supplies the map URL and options.
+
+Request it through the single page loader:
+
+```html
+<script src="editor-core/page-loader.js" data-map-modules="map-preview.js"></script>
+```
+
+Mount once into a host and change the source as the selected world or generated preview changes:
+
+```js
+const preview = EditorCore.MapPreview.mount(host, {
+  pickerPath: 'vendor/ddnet-map/picker.html',
+  translate: (key) => Page.t(key),
+  controls: ['center', 'fit', 'expand'], // omit any action the page should not expose
+});
+
+preview.setMap({
+  url: '../../api/map.php?action=file&world=3',
+  worldName: 'Main world',
+  language: 'en',
+  theme: 'dark',
+  pickerOptions: {
+    highlightLayer: 'game',
+    highlightTiles: [209],
+    radii: [{ value: 192, label: 'Spawn radius', color: '#52df9a' }],
+  },
+});
+preview.setWorldName('Main world');
+preview.command('fit');
+// On page teardown: preview.destroy();
+```
+
+The viewer always opens maps read-only (`preview=1`). `pickerOptions` are URL-encoded through
+`URLSearchParams`; reserved transport keys (`map`, `world`, `lang`, `theme`, `preview`,
+`embedded`, `previewSession`) cannot be overridden. Map paths are interpreted by picker.html,
+so use the same base-relative paths as the existing map endpoint. `map-preview:ready` and
+`map-preview:error` events bubble from the host. Commands issued while loading are queued and
+bound to a per-load session, so a stale map load cannot apply controls to its replacement.
+
+For a form that edits/stores a coordinate, use `PositionPicker` instead. It has its own apply,
+validation and provisional-world behavior; a read-only preview and a position editor therefore
+share the map renderer without duplicating their distinct workflows.
+
 ## Map of the core modules
 
 A module is one responsibility. If something is tempting to copy from page to page, the place
@@ -356,7 +404,7 @@ of the new helper is in this list, not in a third copy.
 | Data | `db.js`, `db-crud.js`, `db-map.js`, `related-records.js`, `ui.js`, `validation.js`, `ui-manager.js`, `defaults.js` | selects from the DB, CRUD, the map of tables, related records, modals and toasts, checks, default values |
 | Page | `page-loader.js`, `page-kit.js`, `i18n.js`, `help.js`, `bootstrap.js` | connecting the modules, page helpers (`esc`, `byId`, `fmtDate`, `confirmDiscard`), language, help, the common wrapper |
 | Editor | `db-editor-runtime.js`, `db-sync.js`, `db-history.js`, `request-workbench.js` | list + record form, synchronization, change history, the "Requests" tab |
-| Map | `map-worlds.js`, `point-map.js`, `position-picker.js`, `blueprint-view.js` | worlds, map rendering, position picking, the scenario blueprint |
+| Map | `map-worlds.js`, `point-map.js`, `position-picker.js`, `map-preview.js`, `blueprint-view.js` | world data, shared picker dialog, coordinate input, read-only map viewer, scenario blueprint |
 | Other | `collecting-properties.js`, `scenario-events.js`, `studio-palette.js` | the format of resource properties, scenario events, the command palette of the shell |
 
 ## Page rules (checked by `tools/check.mjs`)

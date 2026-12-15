@@ -15,14 +15,9 @@
  * capture-фазы для синхронизации мира здесь больше нет.
  */
 (() => {
-  const MapWorlds = () => window.EditorCore?.MapWorlds;
-  // Резерв на случай подключения модуля без map-worlds.js (например, в тесте).
-  const parseWorldId = (value) => {
-    if (MapWorlds()?.parseWorldId) return MapWorlds().parseWorldId(value);
-    if (value === null || value === undefined || String(value).trim() === '') return null;
-    const n = Number(value);
-    return Number.isSafeInteger(n) && n >= 0 ? n : null;
-  };
+  const MapWorlds = window.EditorCore?.MapWorlds;
+  if (!MapWorlds) throw new Error('point-map.js requires map-worlds.js; declare point-map.js in page-loader.js.');
+  const parseWorldId = MapWorlds.parseWorldId;
   const t = (text, vars) => {
     const i18n = window.EditorCore?.I18n;
     return i18n?.t ? i18n.t(text, vars) : String(text ?? '').replace(/\{(\d+)\}/g, (m, i) => (Array.isArray(vars) ? vars[Number(i)] : vars) ?? m);
@@ -106,7 +101,7 @@
   /** Список миров грузим один раз (кэш в MapWorlds) и используем для подписи. */
   const fillWorldList = async () => {
     if (!worldSelect) return;
-    try { worldList = await (MapWorlds()?.list?.() || Promise.resolve([])); } catch { worldList = []; }
+    try { worldList = await MapWorlds.list(); } catch { worldList = []; }
     const options = [`<option value="">${esc(t('— select a world —'))}</option>`];
     worldList.forEach((world) => {
       options.push(`<option value="${world.id}">${world.id}: ${esc(world.name)}</option>`);
@@ -118,8 +113,7 @@
   const worldNameById = (id) => {
     const worldId = parseWorldId(id);
     if (worldId === null) return '';
-    return MapWorlds()?.name?.(worldList, worldId)
-      || String(worldList.find((w) => w.id === worldId)?.name || '');
+    return MapWorlds.name(worldList, worldId);
   };
 
   // ── Адреса и параметры карты ──────────────────────────────────────────────
@@ -252,7 +246,7 @@
       : parseWorldId(options.worldId);
     const allowWorldChange = options.allowWorldChange ?? (worldId === null);
     // ID 0 — полноценный мир (Tutorilishe), а не отсутствие мира.
-    if (worldId === null) worldId = MapWorlds()?.rememberedWorld?.() ?? null;
+    if (worldId === null) worldId = MapWorlds.rememberedWorld();
 
     // PositionPicker явно помечает «точки ещё нет», чтобы (0, 0) в скрытых
     // инпутах не превращался в фантомный маркер на карте.

@@ -116,6 +116,7 @@ function createHarness({ layers = THREE_LAYERS, templates = [TEMPLATE_A], failLi
     Map, Set, Array, Object, JSON, Number, BigInt, String, Boolean, RegExp, Error, TypeError, RangeError,
     Date, Math, Intl, Promise, fetch: async () => { throw new Error('fetch not stubbed'); },
     EditorCore: {
+      MapPreview: { mount: (host) => ({ setWorldName() {}, setMap() {}, destroy() {} }) },
       Page: {
         byId: (id) => window.document.getElementById(id),
         esc, t,

@@ -30,7 +30,7 @@ test('group and layer exclusions are saved per world, removed on apply, and temp
   assert.match(api, /exclude_groups/);
   assert.match(lib, /map_theme_remove_visual_exclusions/);
   assert.match(lib, /\$isExcluded\(\$layer\)/);
-  assert.match(page, /exclude_layers:exclusions\.layers/);
+  assert.match(page, /exclude_layers:\s*exclusions\.layers/);
 });
 
 test('render sanitizes persisted theme and map rows before reading names', () => {
@@ -52,7 +52,7 @@ test('map themes page loads the shared editor model and theme', () => {
 });
 
 test('map preview uses a generated map file, not the unchanged source map', () => {
-  assert.match(page, /d\.preview_url/);
+  assert.match(page, /result\.preview_url/);
   assert.match(api, /'preview-file'/);
   assert.match(api, /'preview_url' => 'api\/map-theme\.php\?action=preview-file&token='/);
 });

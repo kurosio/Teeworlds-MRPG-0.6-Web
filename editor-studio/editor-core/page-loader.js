@@ -9,7 +9,7 @@
   // Карточные модули мира (миров, окна карты, пикер позиции) требуются не
   // всем страницам: страницы, которые пользуются редактором мирового
   // размещения, объявляют их на самом теге loader'а, например:
-  //   <script src="editor-core/page-loader.js" data-map-modules="map-worlds.js point-map.js position-picker.js"></script>
+  //   <script src="editor-core/page-loader.js" data-map-modules="position-picker.js"></script>
   // Остальным страницам они не нужны — мы не грузим ~150 КБ лишнего JS и
   // лишний CSS позиции. Сами теги остаются строковыми константами, чтобы их
   // можно было сопоставить статически.
@@ -17,8 +17,17 @@
     'map-worlds.js': '<script src="editor-core/map-worlds.js"></script>',
     'point-map.js': '<script src="editor-core/point-map.js"></script>',
     'position-picker.js': '<script src="editor-core/position-picker.js"></script>',
+    'map-preview.js': '<script src="editor-core/map-preview.js"></script>',
   };
-  const MAP_POSITION_PICKER_LINK = '<link rel="stylesheet" href="editor-core/position-picker.css">';
+  const MAP_MODULE_DEPENDENCIES = {
+    'point-map.js': ['map-worlds.js'],
+    'position-picker.js': ['map-worlds.js', 'point-map.js'],
+  };
+  const MAP_MODULE_ORDER = ['map-worlds.js', 'point-map.js', 'position-picker.js', 'map-preview.js'];
+  const MAP_MODULE_STYLES = {
+    'position-picker.js': '<link rel="stylesheet" href="editor-core/position-picker.css">',
+    'map-preview.js': '<link rel="stylesheet" href="editor-core/map-preview.css">',
+  };
 
   const requestedMapModules = () => {
     // document.currentScript — только во время синхронного исполнения loader'а;
@@ -27,11 +36,18 @@
       || (typeof document !== 'undefined' && document.querySelector?.('script[src*="page-loader.js"]'));
     const raw = tag && typeof tag.getAttribute === 'function' ? tag.getAttribute('data-map-modules') : null;
     if (typeof raw !== 'string' || !raw.trim()) return [];
-    return raw.split(/\s+/).filter((name) => MAP_MODULE_TAGS[name]);
+    const requested = new Set();
+    const include = (name) => {
+      if (!MAP_MODULE_TAGS[name] || requested.has(name)) return;
+      (MAP_MODULE_DEPENDENCIES[name] || []).forEach(include);
+      requested.add(name);
+    };
+    raw.split(/\s+/).forEach(include);
+    return MAP_MODULE_ORDER.filter((name) => requested.has(name));
   };
   const mapModules = requestedMapModules();
   const mapScripts = mapModules.map((name) => MAP_MODULE_TAGS[name]);
-  const mapLinks = mapModules.includes('position-picker.js') ? [MAP_POSITION_PICKER_LINK] : [];
+  const mapLinks = [...new Set(mapModules.map((name) => MAP_MODULE_STYLES[name]).filter(Boolean))];
 
   const linkTags = [
     '<link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">',
