@@ -341,6 +341,7 @@ test('MapPreview has accessible icon controls and queues commands until the matc
   const layersButton = root.querySelector('[data-map-preview-action="layers"]');
   assert.ok(layersButton.querySelector('svg'));
   assert.ok(layersButton.getAttribute('aria-label'));
+  assert.match(layersButton.textContent, /Map layers/);
   window.dispatchEvent(new window.MessageEvent('message', {
     data: { type: 'map-preview:layers', session, layers: [
       { id: '0', label: 'Group 1 / 1: Tile layer', visible: true },

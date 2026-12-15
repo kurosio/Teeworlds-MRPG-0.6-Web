@@ -40,7 +40,9 @@ body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
 .map-theme-texture-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:rgba(203,213,225,.72);font-size:.75rem;}
 .map-theme-texture-empty[hidden]{display:none;}
 .map-theme-texture-empty i{font-size:1.5rem;color:var(--editor-accent,#8b5cf6);}
-.map-theme-layout{display:grid;gap:16px;}
+.map-theme-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;}
+.map-theme-steps,.map-template-card{grid-column:1/-1;}
+.map-theme-map-card,.map-theme-form-card,.map-template-card{min-width:0;}
 .map-theme-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
 .map-theme-steps>div,.map-theme-rule{border:1px solid var(--editor-border,rgba(148,163,184,.22));background:var(--editor-panel,rgba(15,23,42,.72));border-radius:12px;padding:14px;}
 .map-theme-steps>div{display:grid;grid-template-columns:32px 1fr;column-gap:10px;align-items:center;}
@@ -118,6 +120,8 @@ body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
    (iOS zoom guard).
 ------------------------------------------------------------- */
 @media (max-width:1100px){
+  .map-theme-layout{grid-template-columns:minmax(0,1fr);}
+  .map-theme-map-card,.map-theme-form-card,.map-template-card{grid-column:1/-1;}
 }
 @media (max-width:760px){
   .map-theme-layout{gap:12px;}
