@@ -19,8 +19,16 @@ test('rule layer choices retain group filtering and show map-preview draw order'
   assert.match(page, /layer\.group === groupName/);
   assert.match(page, /!excludedLayer\(layer\)/);
   assert.match(page, /label = `#\$\{index \+ 1\} · \$\{layer\.group/);
+  assert.match(page, /value = `@ordinal:\$\{Number\(layer\.ordinal\)\}`/);
+  assert.match(page, /displayName = layer\.name \|\| `\$\{t\('Unnamed layer'\)\}/);
+  assert.doesNotMatch(page, /const seen = new Set\(\)/);
   assert.match(page, /Layer options are numbered in the map preview draw order/);
-  assert.match(page, /select\.innerHTML=ruleLayerOptions\(group,prior\)/);
+  assert.match(page, /select\.innerHTML=ruleLayerOptions\(group/);
+  assert.match(lib, /'layerOrdinal'/);
+  assert.match(lib, /\(int\)\$rule\['layerOrdinal'\] !== \(int\)\$layer\['ordinal'\]/);
+  assert.match(page, /@ordinal:\\d\+/);
+  assert.match(page, /out\.layerOrdinal=Number\(layerChoice\.slice\(9\)\)/);
+  assert.match(page, /layers\.map\(\(\{ layer, index \}\) =>/);
 });
 
 
