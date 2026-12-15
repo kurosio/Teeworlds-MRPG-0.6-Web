@@ -15,6 +15,7 @@
   const ICONS = {
     center: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>',
     fit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg>',
+    layers: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg>',
     expand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 8 3 3m13 5 5-5M8 16l-5 5m13-5 5 5"/></svg>',
   };
 
@@ -37,7 +38,7 @@
     }
     mountedWidgets.get(host)?.destroy?.();
     const t = typeof options.translate === 'function' ? options.translate : defaultTranslate;
-    const controls = Array.isArray(options.controls) ? options.controls : ['center', 'fit', 'expand'];
+    const controls = Array.isArray(options.controls) ? options.controls : ['center', 'fit', 'layers', 'expand'];
     const allowedControls = new Set(controls);
     const initialMode = options.mode === 'expanded' ? 'expanded' : 'compact';
     const origin = window.location.origin;
@@ -49,6 +50,11 @@
       <div class="map-preview-heading">
         <div class="map-preview-tools" role="group"></div>
         <strong class="map-preview-title"></strong>
+        <div class="map-preview-layer-popover" hidden>
+          <div class="map-preview-layer-head"><strong></strong><button type="button" data-layer-reset></button></div>
+          <div class="map-preview-layer-list" role="group"></div>
+          <p class="map-preview-layer-empty"></p>
+        </div>
       </div>
       <div class="map-preview-frame">
         <iframe class="map-preview-iframe" loading="lazy" referrerpolicy="same-origin"></iframe>
@@ -63,6 +69,10 @@
     host.replaceChildren(root);
 
     const tools = root.querySelector('.map-preview-tools');
+    const layerPopover = root.querySelector('.map-preview-layer-popover');
+    const layerList = root.querySelector('.map-preview-layer-list');
+    const layerEmpty = root.querySelector('.map-preview-layer-empty');
+    const layerReset = root.querySelector('[data-layer-reset]');
     const title = root.querySelector('.map-preview-title');
     const dialogTitle = root.querySelector('.map-preview-dialog-title');
     const iframe = root.querySelector('.map-preview-iframe');
@@ -74,18 +84,25 @@
       center: t('Center on point'),
       fit: t('Show full map'),
       expand: t('Expand preview'),
+      layers: t('Map layers'),
       close: t('Close preview'),
       controls: t('Map preview controls'),
       title: t('Map preview'),
+      layerTitle: t('Visible map layers'),
+      layerReset: t('Show all layers'),
+      layerEmpty: t('No decoration layers on this map.'),
     };
     tools.setAttribute('aria-label', labels.controls);
     iframe.title = labels.title;
     closeButton.textContent = labels.close;
     closeButton.setAttribute('aria-label', labels.close);
     dialog.setAttribute('aria-label', labels.title);
+    layerPopover.querySelector('.map-preview-layer-head strong').textContent = labels.layerTitle;
+    layerReset.textContent = labels.layerReset;
+    layerEmpty.textContent = labels.layerEmpty;
 
-    const actionLabels = { center: labels.center, fit: labels.fit, expand: labels.expand };
-    for (const action of ['center', 'fit', 'expand']) {
+    const actionLabels = { center: labels.center, fit: labels.fit, layers: labels.layers, expand: labels.expand };
+    for (const action of ['center', 'fit', 'layers', 'expand']) {
       if (!allowedControls.has(action)) continue;
       const button = document.createElement('button');
       button.type = 'button';
@@ -95,6 +112,10 @@
       button.title = actionLabels[action];
       button.setAttribute('aria-label', actionLabels[action]);
       if (action === 'expand') button.setAttribute('aria-haspopup', 'dialog');
+      if (action === 'layers') {
+        button.setAttribute('aria-haspopup', 'true');
+        button.setAttribute('aria-expanded', 'false');
+      }
       tools.appendChild(button);
     }
 
@@ -103,6 +124,7 @@
     let ready = false;
     let mode = initialMode;
     let pendingCommands = [];
+    let layerItems = [];
     let returnFocus = null;
     let destroyed = false;
 
@@ -122,6 +144,30 @@
       setMode(mode);
       for (const command of pendingCommands) post({ type: 'editor-map:view-command', command });
       pendingCommands = [];
+    };
+    const layerButton = tools.querySelector('[data-map-preview-action="layers"]');
+    const renderLayers = () => {
+      layerList.replaceChildren();
+      layerItems.forEach((layer) => {
+        const label = document.createElement('label');
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = layer.visible !== false;
+        checkbox.dataset.layerId = layer.id;
+        const text = document.createElement('span');
+        text.textContent = layer.label;
+        label.append(checkbox, text);
+        layerList.appendChild(label);
+      });
+      layerEmpty.hidden = layerItems.length > 0;
+      layerList.hidden = layerItems.length === 0;
+      layerReset.disabled = !layerItems.length || layerItems.every((layer) => layer.visible !== false);
+      if (layerButton) layerButton.disabled = !ready || !layerItems.length;
+    };
+    const toggleLayerPopover = (show) => {
+      layerPopover.hidden = !show;
+      layerButton?.setAttribute('aria-expanded', String(show));
+      if (show) layerList.querySelector('input')?.focus();
     };
     const sendCommand = (command) => {
       if (!['center', 'fit'].includes(command)) return false;
@@ -174,7 +220,14 @@
         ready = true;
         root.dataset.ready = 'true';
         flushCommands();
+        post({ type: 'map-preview:layers-get' });
+        renderLayers();
         emit('ready', { session: currentSession, map });
+      } else if (data.type === 'map-preview:layers' && data.session === currentSession) {
+        layerItems = Array.isArray(data.layers) ? data.layers.map((layer) => ({
+          id: String(layer.id), label: String(layer.label || ''), visible: layer.visible !== false,
+        })) : [];
+        renderLayers();
       } else if (data.type === 'editor-map:error' && data.session === currentSession) {
         ready = false;
         root.dataset.ready = 'false';
@@ -189,12 +242,40 @@
       if (!button || !root.contains(button)) return;
       const action = button.dataset.mapPreviewAction;
       if (action === 'center' || action === 'fit') sendCommand(action);
+      else if (action === 'layers') toggleLayerPopover(layerPopover.hidden);
       else if (action === 'expand') open();
+    };
+    const onLayerChange = (event) => {
+      const input = event.target.closest('[data-layer-id]');
+      if (!input || !layerList.contains(input)) return;
+      const layer = layerItems.find((item) => item.id === input.dataset.layerId);
+      if (!layer) return;
+      layer.visible = input.checked;
+      renderLayers();
+      post({ type: 'map-preview:layer-set', id: layer.id, visible: layer.visible });
+    };
+    const onLayerReset = () => {
+      layerItems = layerItems.map((layer) => ({ ...layer, visible: true }));
+      renderLayers();
+      post({ type: 'map-preview:layers-reset' });
+    };
+    const onOutsideClick = (event) => {
+      if (!layerPopover.hidden && !layerPopover.contains(event.target) && !layerButton?.contains(event.target)) toggleLayerPopover(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape' && !layerPopover.hidden) {
+        toggleLayerPopover(false);
+        layerButton?.focus();
+      }
     };
     const onDialogClick = (event) => { if (event.target === dialog) close(); };
     const onCancel = (event) => { event.preventDefault(); close(); };
 
     root.addEventListener('click', onClick);
+    layerList.addEventListener('change', onLayerChange);
+    layerReset.addEventListener('click', onLayerReset);
+    document.addEventListener('click', onOutsideClick);
+    document.addEventListener('keydown', onKeyDown);
     closeButton.addEventListener('click', close);
     dialog.addEventListener('click', onDialogClick);
     dialog.addEventListener('cancel', onCancel);
@@ -219,6 +300,9 @@
         currentSession = createSessionId();
         ready = false;
         pendingCommands = [];
+        layerItems = [];
+        toggleLayerPopover(false);
+        renderLayers();
         root.dataset.ready = 'false';
         api.setWorldName(definition.worldName);
         if (!mapUrl) {
@@ -237,6 +321,10 @@
         destroyed = true;
         window.removeEventListener('message', onMessage);
         root.removeEventListener('click', onClick);
+        layerList.removeEventListener('change', onLayerChange);
+        layerReset.removeEventListener('click', onLayerReset);
+        document.removeEventListener('click', onOutsideClick);
+        document.removeEventListener('keydown', onKeyDown);
         closeButton.removeEventListener('click', close);
         dialog.removeEventListener('click', onDialogClick);
         dialog.removeEventListener('cancel', onCancel);

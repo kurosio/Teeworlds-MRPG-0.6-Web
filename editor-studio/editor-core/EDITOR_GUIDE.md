@@ -361,7 +361,7 @@ Mount once into a host and change the source as the selected world or generated 
 const preview = EditorCore.MapPreview.mount(host, {
   pickerPath: 'vendor/ddnet-map/picker.html',
   translate: (key) => Page.t(key),
-  controls: ['center', 'fit', 'expand'], // omit any action the page should not expose
+  controls: ['center', 'fit', 'layers', 'expand'], // omit any action the page should not expose
 });
 
 preview.setMap({
@@ -380,9 +380,14 @@ preview.command('fit');
 // On page teardown: preview.destroy();
 ```
 
-The viewer always opens maps read-only (`preview=1`). `pickerOptions` are URL-encoded through
-`URLSearchParams`; reserved transport keys (`map`, `world`, `lang`, `theme`, `preview`,
-`embedded`, `previewSession`) cannot be overridden. Map paths are interpreted by picker.html,
+The viewer always opens maps read-only (`preview=1`). Its **Map layers** toolbar control opens
+an accessible, scrollable visibility list for decorative tile and quad layers; toggle layers
+individually or restore them all. This is a per-preview view aid only: it never edits the map
+file or changes the stored theme/rules. The full picker keeps its original layer controls too.
+Gameplay and switch layers are deliberately excluded from this list.
+
+`pickerOptions` are URL-encoded through `URLSearchParams`; reserved transport keys (`map`,
+`world`, `lang`, `theme`, `preview`, `embedded`, `previewSession`) cannot be overridden. Map paths are interpreted by picker.html,
 so use the same base-relative paths as the existing map endpoint. `map-preview:ready` and
 `map-preview:error` events bubble from the host. Commands issued while loading are queued and
 bound to a per-load session, so a stale map load cannot apply controls to its replacement.

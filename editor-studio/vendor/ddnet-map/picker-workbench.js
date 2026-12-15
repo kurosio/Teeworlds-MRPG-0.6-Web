@@ -789,6 +789,30 @@
       };
 
       return {
+        getDecorationLayers() {
+          return layers.map(({ layer: decoration }, index) => ({
+            id: String(index),
+            label: `${text.group} ${decoration.editorGroupIndex || '?'} / ${decoration.editorLayerIndex || index + 1}: `
+              + `${decoration.type === tw.LAYERTYPE_TILES ? text.tileLayer : text.quadLayer}`
+              + `${decoration.width ? ` (${decoration.width} x ${decoration.height})` : ''}`,
+            visible: decoration.editorHidden !== true,
+          }));
+        },
+        setDecorationLayer(id, visible) {
+          const entry = layers[Number(id)];
+          if (!entry || typeof visible !== 'boolean') return false;
+          entry.layer.editorHidden = !visible;
+          entry.input.checked = visible;
+          redraw();
+          return true;
+        },
+        resetDecorationLayers() {
+          for (const { layer: decoration, input } of layers) {
+            decoration.editorHidden = false;
+            input.checked = true;
+          }
+          redraw();
+        },
         get mode() { return editMode ? 'tile' : 'point'; },
         /** Есть ли вообще что править по объявлению highlightTiles. */
         get editEnabled() { return editEnabled; },
@@ -911,6 +935,8 @@
               const input = document.createElement('input');
               input.type = 'checkbox';
               input.checked = decoration.editorHidden !== true;
+              decoration.editorGroupIndex = g + 1;
+              decoration.editorLayerIndex = l + 1;
               const caption = document.createElement('span');
               caption.textContent = `${text.group} ${g + 1} / ${l + 1}: `
                 + `${decoration.type === tw.LAYERTYPE_TILES ? text.tileLayer : text.quadLayer}`

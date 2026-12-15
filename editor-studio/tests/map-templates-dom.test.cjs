@@ -335,7 +335,24 @@ test('MapPreview has accessible icon controls and queues commands until the matc
   window.dispatchEvent(new window.MessageEvent('message', {
     data: { type: 'editor-map:ready', session }, origin: window.location.origin, source: frame.contentWindow,
   }));
-  assert.deepEqual(sent.map(message => message.type === 'editor-map:view-command' ? message.command : message.embedded), [true, 'center', 'fit']);
+  assert.deepEqual(sent.filter(message => message.type !== 'map-preview:layers-get')
+    .map(message => message.type === 'editor-map:view-command' ? message.command : message.embedded), [true, 'center', 'fit']);
+  assert.ok(sent.some(message => message.type === 'map-preview:layers-get' && message.session === session));
+  const layersButton = root.querySelector('[data-map-preview-action="layers"]');
+  assert.ok(layersButton.querySelector('svg'));
+  assert.ok(layersButton.getAttribute('aria-label'));
+  window.dispatchEvent(new window.MessageEvent('message', {
+    data: { type: 'map-preview:layers', session, layers: [
+      { id: '0', label: 'Group 1 / 1: Tile layer', visible: true },
+      { id: '1', label: 'Group 1 / 2: Quad layer', visible: true },
+    ] }, origin: window.location.origin, source: frame.contentWindow,
+  }));
+  layersButton.click();
+  assert.equal(layersButton.getAttribute('aria-expanded'), 'true');
+  const visibility = root.querySelector('[data-layer-id="1"]');
+  visibility.checked = false;
+  visibility.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.ok(sent.some(message => message.type === 'map-preview:layer-set' && message.id === '1' && message.visible === false));
   const expand = root.querySelector('[data-map-preview-action="expand"]');
   assert.ok(expand.querySelector('svg'));
   assert.ok(expand.getAttribute('aria-label'));
