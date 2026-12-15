@@ -8,6 +8,23 @@ const window = { EditorCore: {} };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/map-themes.js'), 'utf8'), { window });
 const Core = window.EditorCore.MapThemes;
 
+test('themes normalize and validate ordered template plugins with insertion settings', () => {
+  const theme = Core.normalizeTheme({
+    id: 'plugin_theme',
+    name: 'Plugin theme',
+    plugins: [
+      { id: 'forest', position: 'bottom' },
+      { id: 'clouds', position: 'above', layerOrdinal: 3 },
+    ],
+  });
+  assert.equal(JSON.stringify(theme.plugins.map((plugin) => [plugin.id, plugin.position, plugin.layerOrdinal])), JSON.stringify([
+    ['forest', 'bottom', null],
+    ['clouds', 'above', 3],
+  ]));
+  assert.equal(Core.validateTheme(theme), '');
+  assert.match(Core.validateTheme({...theme, plugins: [{id: 'forest', position: 'below'}]}), /valid insertion position/);
+});
+
 test('map theme rule model preserves exact visual layer ordinal selectors', () => {
   const theme = Core.normalizeTheme({
     id: 'visual_layers',

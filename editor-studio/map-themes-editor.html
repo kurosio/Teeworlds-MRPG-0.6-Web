@@ -28,6 +28,7 @@
         <h3 data-i18n="Textures">Textures</h3><div class="editor-page-actions"><button type="button" id="add-image" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Add texture">Add texture</button></div><div id="images"></div>
         <h3 data-i18n="Excluded layers">Excluded layers</h3><p class="editor-muted-text" data-i18n="Mark groups or layers with X to remove them when applying this theme. Gameplay layers are never removed.">Mark groups or layers with X to remove them when applying this theme. Gameplay layers are never removed.</p><div id="layer-exclusions" class="map-theme-exclusions" aria-label="Excluded layers"></div>
         <h3 data-i18n="Rules">Rules</h3><div class="editor-page-actions"><button type="button" id="add-rule" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Add rule">Add rule</button></div><div id="rules"></div>
+        <h3 data-i18n="Template plugins">Template plugins</h3><p class="editor-muted-text" data-i18n="Templates saved here run when this theme is previewed or applied, before its texture and layer rules.">Templates saved here run when this theme is previewed or applied, before its texture and layer rules.</p><div id="theme-plugins" class="map-theme-exclusions"></div>
         <div class="editor-page-actions"><button class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Save theme">Save theme</button><button type="button" id="delete-theme" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Delete theme">Delete theme</button></div><p id="status" role="status"></p>
       </form></div>
       <div class="editor-panel-card map-template-card" id="map-template-card" aria-labelledby="map-template-title">
@@ -50,8 +51,9 @@
             <select id="template-layer" class="editor-input form-input" disabled></select>
             <p id="template-insert-desc" class="editor-muted-text" aria-live="polite"></p>
             <div class="editor-page-actions">
+              <button id="template-add-plugin" type="button" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Add to selected theme">Add to selected theme</button>
               <button id="template-preview" type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview template">Preview template</button>
-              <button id="template-apply" type="button" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply to map">Apply to map</button>
+              <button id="template-apply" type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Apply to map">Apply to map</button>
             </div>
             <ul id="template-changes" aria-live="polite"></ul>
             <p id="template-status" role="status"></p>
@@ -184,6 +186,7 @@
     const ready = currentTemplate !== null && Boolean(templateMap?.sha256) && layerOk;
     $('template-preview').disabled = !ready;
     $('template-apply').disabled = !ready;
+    $('template-add-plugin').disabled = currentTemplate === null || (needsLayer && !layerOk);
   }
 
   function renderInsertDesc() {
@@ -235,6 +238,7 @@
       renderTemplatePane();
       renderTemplateButtons();
       renderInsertDesc();
+      renderThemePlugins();
     } catch (e) {
       templates = []; templateMap = null; appliedState = null; currentTemplate = null;
       templateStatus(e.message || t('Unable to load map templates.'));
@@ -429,14 +433,23 @@
     $('rules').innerHTML = (current.rules || []).map((r,i) => `<div class="map-theme-rule" data-rule="${i}"><div class="map-theme-rule-title"><label>${t('Rule name')}<input class="editor-input form-input" data-field="name" maxlength="80" value="${Page.esc(r.name||'')}" placeholder="${Page.esc(t('Rule {0}',[i+1]))}" /></label><div class="editor-page-actions"><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-move="up" ${i===0?'disabled':''} title="${t('Move up')}" aria-label="${t('Move up')}"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-move="down" ${i===current.rules.length-1?'disabled':''} title="${t('Move down')}" aria-label="${t('Move down')}"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-toggle aria-expanded="true">${t('Collapse')}</button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove>${t('Remove')}</button></div></div><div class="map-theme-rule-grid" data-rule-body><label>${t('Group')}<select class="editor-input form-input" data-field="group">${options(groupNames,r.group||'','Any group')}</select></label><label>${t('Layer')}<select class="editor-input form-input" data-field="layer">${ruleLayerOptions(r.group||'',r)}</select><small class="editor-muted-text">${t('Layer options are numbered in the map preview draw order.')}</small></label><label>${t('Layer type')}<select class="editor-input form-input" data-field="type"><option value="">${t('Any')}</option><option value="tiles" ${r.type==='tiles'?'selected':''}>tiles</option><option value="quads" ${r.type==='quads'?'selected':''}>quads</option></select></label><label>${t('Replace texture')}<select class="editor-input form-input" data-field="image">${options(imageNames,r.image||'','Keep current texture')}</select></label><label class="map-theme-check"><input type="checkbox" data-field="useColor" ${Array.isArray(r.color)||Array.isArray(r.quadColors)?'checked':''} />${t('Set colour tint')}</label><div class="map-theme-tile-color" data-tile-color ${r.type!=='quads'&&(Array.isArray(r.color)||Array.isArray(r.quadColors))?'':'hidden'}><label>${t('Tint color')}<input type="color" class="editor-input form-input" data-field="colorHex" value="${Core.rgbToHex(r.color || [255,255,255,255])}" /></label><label>${t('Tint opacity')}<input type="range" min="0" max="255" class="editor-input form-input" data-field="alpha" value="${Array.isArray(r.color)?r.color[3]:255}" /><output data-tile-alpha>${Array.isArray(r.color)?r.color[3]:255}</output></label></div><div class="map-theme-quad-settings" data-quad-settings ${r.type==='quads'?'':'hidden'}><p class="editor-muted-text">${t('Choose a color for each quad vertex.')}</p><div class="map-theme-quad-colors" data-quad-wrap ${Array.isArray(r.quadColors)||Array.isArray(r.color)?'':'hidden'}>${[['Top left','ul'],['Top right','ur'],['Bottom right','dr'],['Bottom left','dl']].map(([label,position],vertex)=>`<label class="quad-v-${position}">${t(label)}<input type="color" class="editor-input form-input" data-quad-color="${vertex}" value="${Core.rgbToHex(r.quadColors?.[vertex]||r.color||[255,255,255,255])}" /><span class="map-theme-alpha-row">${t('Alpha')}<input type="range" min="0" max="255" data-quad-alpha="${vertex}" value="${r.quadColors?.[vertex]?.[3]??r.color?.[3]??255}" /><output data-alpha-value="${vertex}">${r.quadColors?.[vertex]?.[3]??r.color?.[3]??255}</output></span></label>`).join('')}</div></div><label>${t('Parallax X')}<input type="number" class="editor-input form-input" data-field="parallaxX" value="${r.parallaxX ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Parallax Y')}<input type="number" class="editor-input form-input" data-field="parallaxY" value="${r.parallaxY ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Offset X')}<input type="number" class="editor-input form-input" data-field="offsetX" value="${r.offsetX ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Offset Y')}<input type="number" class="editor-input form-input" data-field="offsetY" value="${r.offsetY ?? ''}" placeholder="${t('No change')}" /></label></div></div>`).join('') || `<p class="editor-muted-text map-theme-empty">${t("No rules yet — add one to restyle the map's layers.")}</p>`;
   }
   // Full render for full-state refreshes (load / select theme): meta + textures + rules.
-  function render() { renderMeta(); renderImages(); renderExclusions(); renderRules(); }
+  function renderThemePlugins() {
+    const plugins = Array.isArray(current.plugins) ? current.plugins : [];
+    $('theme-plugins').innerHTML = plugins.map((plugin, index) => {
+      const template = templates.find(item => item.id === plugin.id);
+      const where = Templates.positionLabel(plugin.position, t);
+      const anchor = Number.isInteger(plugin.layerOrdinal) ? ` · ${Templates.layerLabel(mapInfo?.layers?.find(layer => Number(layer.ordinal) === plugin.layerOrdinal), plugin.layerOrdinal, t)}` : '';
+      return `<label class="map-theme-check"><span><strong>${Page.esc(template?.name || plugin.id)}</strong><small> · ${Page.esc(where + anchor)}</small></span><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove-plugin="${index}">${t('Remove')}</button></label>`;
+    }).join('') || `<p class="editor-muted-text map-theme-empty">${t('No template plugins added to this theme.')}</p>`;
+  }
+  function render() { renderMeta(); renderImages(); renderExclusions(); renderRules(); renderThemePlugins(); }
 
   function nextTextureName(images) { const used=new Set(images.map(image=>String(image.name).toLowerCase()));let name='texture',index=2;while(used.has(name.toLowerCase()))name=`texture_${index++}`;return name; }
   function hasMissingPng(theme) { const stored=new Set((themes.find(item=>item.id===theme.id)?.images||[]).map(image=>image.file));return theme.images.some(image=>!image.data&&!stored.has(image.file)); }
   function readTheme() {
     const images = [...$('images').querySelectorAll('[data-image]')].map(row => ({name: row.querySelector('[data-field=name]').value, file: row.dataset.fileName || Core.fileForName(row.querySelector('[data-field=name]').value), ...(row.dataset.data ? {data:row.dataset.data} : {})}));
     const rules = [...$('rules').querySelectorAll('[data-rule]')].map(row => { const out={}; for(const key of ['name','group','type','image','parallaxX','parallaxY','offsetX','offsetY']){const value=row.querySelector(`[data-field="${key}"]`)?.value?.trim();if(value)out[key]=['parallaxX','parallaxY','offsetX','offsetY'].includes(key)?Number(value):value;}const layerChoice=row.querySelector('[data-field="layer"]')?.value||'';if(/^@ordinal:\d+$/.test(layerChoice))out.layerOrdinal=Number(layerChoice.slice(9));else if(layerChoice.startsWith('@name:'))out.layer=layerChoice.slice(6);else if(layerChoice)out.layer=layerChoice;if(row.querySelector('[data-field="useColor"]')?.checked){if(row.querySelector('[data-field="type"]')?.value==='quads'){out.quadColors=[...row.querySelectorAll('[data-quad-color]')].map((input,index)=>[...(Core.hexToRgb(input.value)||[255,255,255]),Number(row.querySelector(`[data-quad-alpha="${index}"]`)?.value??255)]);}else{const hex=row.querySelector('[data-field="colorHex"]')?.value||'#ffffff';out.color=[...(Core.hexToRgb(hex)||[255,255,255]),Math.max(0,Math.min(255,Number(row.querySelector('[data-field="alpha"]')?.value)||0))];}} return out; });
-    return Core.normalizeTheme({id:$('theme-id').value,name:$('theme-name').value,description:$('theme-description').value,images,rules});
+    return Core.normalizeTheme({id:$('theme-id').value,name:$('theme-name').value,description:$('theme-description').value,images,rules,plugins:current.plugins||[]});
   }
   async function loadMap() {
     const id = $('world').value;
@@ -556,6 +569,21 @@
     renderTemplateButtons();
   });
   $('template-layer').addEventListener('change', () => { saveTemplatePlacement(); renderInsertDesc(); renderTemplateButtons(); });
+  $('template-add-plugin').addEventListener('click', () => {
+    if (!currentTemplate?.id) { templateStatus(t('Select a template first.')); return; }
+    const position = $('template-position').value;
+    const layerOrdinal = $('template-layer').value === '' ? null : Number($('template-layer').value);
+    if (Templates.needsLayer(position) && (!Number.isInteger(layerOrdinal) || layerOrdinal < 0)) { templateStatus(t('Select a layer for the insertion point.')); return; }
+    current = readTheme();
+    current.plugins = [...(current.plugins || []), {id: currentTemplate.id, position, layerOrdinal: Templates.needsLayer(position) ? layerOrdinal : null}];
+    render();
+    templateStatus(t('Template added to the theme. Save the theme to keep this plugin.'));
+  });
+  $('theme-plugins').addEventListener('click', event => {
+    const button = event.target.closest('[data-remove-plugin]');
+    if (!button) return;
+    current = readTheme(); current.plugins.splice(Number(button.dataset.removePlugin), 1); renderThemePlugins();
+  });
   $('template-preview').addEventListener('click', () => applyTemplate(true));
   $('template-apply').addEventListener('click', () => applyTemplate(false));
   EditorCore.bootstrapEditor(); load().catch(e=>say(e.message||t('Unable to load map themes.')));
