@@ -1377,6 +1377,9 @@
     if (data.type === 'editor-map:embedded-preview') {
       if (data.embedded === true) document.documentElement.setAttribute('data-embedded-preview', '');
       else document.documentElement.removeAttribute('data-embedded-preview');
+    } else if (data.type === 'editor-map:view-command') {
+      if (data.command === 'center') el.center.click();
+      else if (data.command === 'fit') el.fit.click();
     } else if (data.type === 'editor-map:world-name') {
       worldName = String(data.name || '').trim();
       el.title.textContent = worldName ? `${STR.mapOf}: ${worldName}` : STR.mapOf;

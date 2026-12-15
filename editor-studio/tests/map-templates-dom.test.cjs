@@ -309,3 +309,20 @@ test('map preview expands into a responsive dialog and returns inline when close
   assert.equal(dialog.hasAttribute('open'), false);
   assert.equal(frame.parentElement.id, 'map-preview-inline');
 });
+
+test('compact preview uses accessible icon controls for center, fit and expand', { skip: needsJsdom }, async () => {
+  const { document } = createHarness();
+  const frame = document.getElementById('map-preview');
+  const sent = [];
+  Object.defineProperty(frame.contentWindow, 'postMessage', { configurable: true, value: (message) => sent.push(message) });
+  for (const [id, command] of [['map-preview-center', 'center'], ['map-preview-fit', 'fit']]) {
+    const button = document.getElementById(id);
+    assert.ok(button.querySelector('svg'), `${id} should use an icon`);
+    assert.ok(button.getAttribute('aria-label'));
+    button.click();
+    assert.equal(sent.at(-1).command, command);
+  }
+  const expand = document.getElementById('map-preview-expand');
+  assert.ok(expand.querySelector('svg'));
+  assert.ok(expand.getAttribute('aria-label'));
+});

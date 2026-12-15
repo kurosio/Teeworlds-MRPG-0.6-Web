@@ -18,7 +18,7 @@
         <label for="world" data-i18n="World">World<select id="world" class="editor-input form-input"></select></label>
         <label for="theme-select" data-i18n="Theme">Theme<select id="theme-select" class="editor-input form-input"></select></label>
       </div><div class="editor-page-actions"><button id="preview" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview changes">Preview changes</button><button id="apply" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply theme">Apply theme</button><button id="revert" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Revert to baseline">Revert to baseline</button></div>
-      <div class="map-theme-preview-heading"><strong id="map-preview-title" data-i18n="Map preview">Map preview</strong><button type="button" id="map-preview-expand" class="editor-btn editor-btn-secondary editor-btn--sm" aria-haspopup="dialog" data-i18n="Expand preview">Expand preview</button></div><div id="map-preview-inline" class="map-theme-preview-frame"><iframe id="map-preview" class="map-theme-preview" title="Map preview" loading="lazy"></iframe></div><dialog id="map-preview-dialog" class="map-theme-preview-dialog" aria-labelledby="map-preview-dialog-title"><div class="map-theme-preview-dialog-head"><strong id="map-preview-dialog-title" data-i18n="Map preview">Map preview</strong><button type="button" id="map-preview-close" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Close preview">Close preview</button></div><div id="map-preview-dialog-body" class="map-theme-preview-dialog-body"></div></dialog><ul id="changes" aria-live="polite"></ul></div>
+      <div class="map-theme-preview-heading"><div id="map-preview-tools" class="map-theme-preview-tools" role="group" aria-label="Map preview controls"><button type="button" id="map-preview-center" class="map-preview-icon-btn" title="Center on point" aria-label="Center on point"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg></button><button type="button" id="map-preview-fit" class="map-preview-icon-btn" title="Show full map" aria-label="Show full map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button><button type="button" id="map-preview-expand" class="map-preview-icon-btn" aria-haspopup="dialog" title="Expand preview" aria-label="Expand preview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><path d="M8 8 3 3m13 5 5-5M8 16l-5 5m13-5 5 5"/></svg></button></div><strong id="map-preview-title" data-i18n="Map preview">Map preview</strong></div><div id="map-preview-inline" class="map-theme-preview-frame"><iframe id="map-preview" class="map-theme-preview" title="Map preview" loading="lazy"></iframe></div><dialog id="map-preview-dialog" class="map-theme-preview-dialog" aria-labelledby="map-preview-dialog-title"><div class="map-theme-preview-dialog-head"><strong id="map-preview-dialog-title" data-i18n="Map preview">Map preview</strong><button type="button" id="map-preview-close" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Close preview">Close preview</button></div><div id="map-preview-dialog-body" class="map-theme-preview-dialog-body"></div></dialog><ul id="changes" aria-live="polite"></ul></div>
       <div class="editor-panel-card map-theme-form-card"><div class="map-theme-card-heading"><div><h2 data-i18n="Theme details">Theme details</h2><p class="editor-muted-text" data-i18n="A theme is reusable: save it once, then preview it on different worlds.">A theme is reusable: save it once, then preview it on different worlds.</p></div><span class="map-theme-badge" data-i18n="Reusable preset">Reusable preset</span></div><form id="theme-form">
         <div class="editor-form-grid">
           <label for="theme-id" data-i18n="ID">ID<input id="theme-id" class="editor-input form-input" maxlength="41" required></label>
@@ -446,6 +446,17 @@
     previewDialog.close();
     $('map-preview-expand').focus();
   }
+  $('map-preview-tools').setAttribute('aria-label', t('Map preview controls'));
+  const previewActionLabels = {
+    center: t('Center on point'), fit: t('Show full map'), expand: t('Expand preview'),
+  };
+  for (const [action, label] of Object.entries(previewActionLabels)) {
+    const button = $(`map-preview-${action}`);
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }
+  $('map-preview-center').addEventListener('click', () => previewFrame.contentWindow?.postMessage({type:'editor-map:view-command', command:'center'}, window.location.origin));
+  $('map-preview-fit').addEventListener('click', () => previewFrame.contentWindow?.postMessage({type:'editor-map:view-command', command:'fit'}, window.location.origin));
   $('map-preview-expand').addEventListener('click', () => {
     if (typeof previewDialog.showModal === 'function') {
       previewDialogBody.appendChild(previewFrame);

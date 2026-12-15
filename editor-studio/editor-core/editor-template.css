@@ -36,8 +36,14 @@ body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
 
 /* Map preview stays compact inline; the dialog provides a true viewport-sized
    workspace without letting the embedded picker escape its own frame. */
-.map-theme-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;min-width:0;}
-.map-theme-preview-heading strong,.map-theme-preview-dialog-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.map-theme-preview-heading{display:flex;align-items:center;gap:10px;margin-top:14px;min-width:0;}
+.map-theme-preview-heading strong,.map-theme-preview-dialog-head strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+.map-theme-preview-tools{display:flex;flex:0 0 auto;align-items:center;gap:5px;}
+.map-preview-icon-btn{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;padding:0;border:1px solid var(--editor-border,rgba(148,163,184,.26));border-radius:9px;background:var(--editor-panel,rgba(15,23,42,.72));color:var(--editor-text,#e5e7eb);cursor:pointer;transition:background-color .15s ease,border-color .15s ease,transform .15s ease;}
+.map-preview-icon-btn:hover{background:color-mix(in srgb,var(--editor-accent,#8b5cf6) 16%,var(--editor-panel,#111827));border-color:var(--editor-accent,#8b5cf6);}
+.map-preview-icon-btn:active{transform:scale(.94);}
+.map-preview-icon-btn:focus-visible{outline:2px solid var(--editor-accent,#8b5cf6);outline-offset:2px;}
+.map-preview-icon-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
 .map-theme-preview-frame{width:100%;height:clamp(300px,48vh,560px);min-height:0;overflow:hidden;border:1px solid var(--editor-border,rgba(148,163,184,.22));border-radius:12px;background:var(--editor-panel,#111827);}
 .map-theme-preview{display:block;width:100%;height:100%;min-height:0;border:0;background:var(--editor-panel,#111827);}
 .map-theme-preview-dialog{width:min(96vw,1600px);height:min(94dvh,1100px);max-width:none;max-height:none;padding:0;overflow:hidden;color:inherit;border:1px solid var(--editor-border,rgba(148,163,184,.3));border-radius:16px;background:var(--editor-panel,#111827);box-shadow:0 24px 80px rgba(0,0,0,.55);}
