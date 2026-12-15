@@ -2938,6 +2938,8 @@ window.EditorCoreLocalization.register({
     "Hide all layers": "Скрыть все слои",
     "Showing {0} of {1}; {2} visible": "Показано {0} из {1}; видно: {2}",
     "Ungrouped": "Без группы",
+    "Match layer name: {0}": "Совпадение по имени слоя: {0}",
+    "Rule layer order must be a non-negative integer.": "Порядок слоя в правиле должен быть неотрицательным целым числом.",
     "Layer options are numbered in the map preview draw order.": "Номер слоя соответствует порядку отрисовки в предпросмотре карты.",
     "Close preview": "Закрыть предпросмотр",
     "Center on point": "К точке",

@@ -5,8 +5,9 @@
  *   { id, name, description, images: [{ name, file, data? }], rules: [ ... ] }
  *
  * A rule touches visual layers only:
- *   { type?: 'tiles' | 'quads', group?: string, layer?: string,
- *     image?: string, color?: [r,g,b,a],
+   *   { type?: 'tiles' | 'quads', group?: string, layer?: string,
+   *     layerOrdinal?: number (exact visual layer item ordinal),
+   *     image?: string, color?: [r,g,b,a],
  *     parallaxX?, parallaxY?, offsetX?, offsetY?: integer }
  *
  * The module holds the data helpers (normalization, validation, colour
@@ -23,7 +24,7 @@
   const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
   const MAX_IMAGES = 32;
   const MAX_RULES = 64;
-  const RULE_KEYS = ['name', 'type', 'group', 'layer', 'image', 'color', 'quadColors', 'parallaxX', 'parallaxY', 'offsetX', 'offsetY'];
+  const RULE_KEYS = ['name', 'type', 'group', 'layer', 'layerOrdinal', 'image', 'color', 'quadColors', 'parallaxX', 'parallaxY', 'offsetX', 'offsetY'];
 
   const str = (value) => String(value ?? '').trim();
 
@@ -55,7 +56,7 @@
 
   /** Empty rule form state: wildcards are stored as empty strings. */
   const emptyRule = () => ({
-    name: '', type: '', group: '', layer: '', image: '',
+    name: '', type: '', group: '', layer: '', layerOrdinal: null, image: '',
     useColor: false, color: '#ffffff', alpha: 255,
     useQuadColors: false, quadColors: ['#ffffff', '#ffffff', '#ffffff', '#ffffff'],
     parallaxX: '', parallaxY: '', offsetX: '', offsetY: '',
@@ -69,6 +70,8 @@
     if (rule.type === 'tiles' || rule.type === 'quads') out.type = rule.type;
     if (typeof rule.group === 'string' && rule.group !== '*') out.group = rule.group;
     if (typeof rule.layer === 'string' && rule.layer !== '*') out.layer = rule.layer;
+    const layerOrdinal = intOrNull(rule.layerOrdinal);
+    if (layerOrdinal !== null && layerOrdinal >= 0) out.layerOrdinal = layerOrdinal;
     if (typeof rule.image === 'string') out.image = rule.image;
     if (Array.isArray(rule.quadColors) && rule.quadColors.length === 4) {
       out.useQuadColors = true;
@@ -96,6 +99,8 @@
     if (group && group !== '*') out.group = group;
     const layer = str(form?.layer);
     if (layer && layer !== '*') out.layer = layer;
+    const layerOrdinal = intOrNull(form?.layerOrdinal);
+    if (layerOrdinal !== null && layerOrdinal >= 0) out.layerOrdinal = layerOrdinal;
     const image = str(form?.image);
     if (image) out.image = image;
     if (form?.useQuadColors && Array.isArray(form.quadColors) && form.quadColors.length === 4) {
@@ -170,6 +175,7 @@
       if ((rule.name || '').length > 80) return 'Rule names must be 80 characters or fewer.';
       if (ruleIsEmpty(rule)) return 'Each rule needs at least one visual setting.';
       if (rule.type !== undefined && rule.type !== 'tiles' && rule.type !== 'quads') return 'Rule layer type must be tiles or quads.';
+      if (rule.layerOrdinal !== undefined && (!Number.isSafeInteger(Number(rule.layerOrdinal)) || Number(rule.layerOrdinal) < 0)) return 'Rule layer order must be a non-negative integer.';
       if (rule.image !== undefined && !NAMES_FOR_RULES(rule.image)) return 'Rule references an invalid texture name.';
       if (rule.quadColors !== undefined && (!Array.isArray(rule.quadColors) || rule.quadColors.length !== 4
         || rule.quadColors.some((color) => !Array.isArray(color) || color.length !== 4

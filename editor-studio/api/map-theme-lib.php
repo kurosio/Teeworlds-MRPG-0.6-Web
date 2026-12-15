@@ -192,7 +192,7 @@ function map_theme_normalize_rule(mixed $rule): array
     if (!is_array($rule)) {
         map_theme_fail('Правило темы должно быть объектом.');
     }
-    $allowed = ['name', 'group', 'layer', 'type', 'image', 'color', 'quadColors', 'parallaxX', 'parallaxY', 'offsetX', 'offsetY'];
+    $allowed = ['name', 'group', 'layer', 'layerOrdinal', 'type', 'image', 'color', 'quadColors', 'parallaxX', 'parallaxY', 'offsetX', 'offsetY'];
     foreach (array_keys($rule) as $key) {
         if (!in_array((string)$key, $allowed, true)) {
             map_theme_fail('Неизвестное поле правила темы: «' . (string)$key . '».');
@@ -209,6 +209,9 @@ function map_theme_normalize_rule(mixed $rule): array
         if (array_key_exists($key, $rule) && $rule[$key] !== null) {
             $out[$key] = map_theme_pattern_value($rule[$key], $label);
         }
+    }
+    if (array_key_exists('layerOrdinal', $rule) && $rule['layerOrdinal'] !== null && $rule['layerOrdinal'] !== '') {
+        $out['layerOrdinal'] = map_theme_int_value($rule['layerOrdinal'], 0, 1000000, 'номер слоя');
     }
     if (array_key_exists('type', $rule) && $rule['type'] !== null && $rule['type'] !== '') {
         $type = map_theme_lower(trim((string)$rule['type']));
@@ -1781,6 +1784,9 @@ function map_theme_rule_matches_layer(array $rule, array $layer): bool
         }
     }
     if (array_key_exists('group', $rule) && !map_theme_pattern_matches((string)$rule['group'], (string)$layer['groupName'])) {
+        return false;
+    }
+    if (array_key_exists('layerOrdinal', $rule) && (int)$rule['layerOrdinal'] !== (int)$layer['ordinal']) {
         return false;
     }
     if (array_key_exists('layer', $rule) && !map_theme_pattern_matches((string)$rule['layer'], (string)$layer['name'])) {
