@@ -1,0 +1,138 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const root = path.join(__dirname, '..');
+const page = fs.readFileSync(path.join(root, 'map-themes-editor.html'), 'utf8');
+const endpoint = fs.readFileSync(path.join(root, 'api/map-template.php'), 'utf8');
+const modelSource = fs.readFileSync(path.join(root, 'editor-core/map-templates.js'), 'utf8');
+
+function loadModel() {
+  const context = vm.createContext({ window: {} });
+  vm.runInContext(modelSource, context);
+  return context.window.EditorCore.MapTemplates;
+}
+
+// ── Model ──────────────────────────────────────────────────────────────────
+
+test('model: normalizeTemplate clamps strings and stats, keeps source info', () => {
+  const T = loadModel();
+  const t = T.normalizeTemplate({
+    id: 'rain_alley',
+    name: 'Rainy alley',
+    description: 'x'.repeat(600),
+    sourceWorldId: 3,
+    sourceMap: 'ctf1.map',
+    createdAt: '2026-12-14T00:00:00+00:00',
+    updatedAt: '2026-12-14T01:00:00+00:00',
+    thumbnail: true,
+    stats: { layers: 4, visualLayers: 2, groups: 1, embeddedImages: 1, envelopes: 1, points: 3, sounds: 2, extendedItems: 0, rawBlocks: 8 },
+  });
+  assert.equal(t.id, 'rain_alley');
+  assert.equal(t.name, 'Rainy alley');
+  assert.equal(t.description.length, 500);
+  assert.equal(t.sourceWorldId, 3);
+  assert.equal(t.sourceMap, 'ctf1.map');
+  assert.equal(t.thumbnail, true);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(t.stats)), {
+    images: 0, embeddedImages: 1, layers: 4, visualLayers: 2,
+    groups: 1, envelopes: 1, envpointsItems: 0, points: 3, sounds: 2,
+    extendedItems: 0, rawBlocks: 8,
+  });
+});
+
+test('model: normalizeTemplate tolerates garbage input', () => {
+  const T = loadModel();
+  const t = T.normalizeTemplate(null);
+  assert.equal(t.id, ''); assert.equal(t.name, ''); assert.equal(t.description, '');
+  assert.equal(t.stats, null); assert.equal(t.thumbnail, false);
+  const t2 = T.normalizeTemplate({ id: 'x', name: 'n', stats: { visualLayers: 'NaN' } });
+  assert.equal(t2.stats.visualLayers, 0);
+});
+
+test('model: positions and anchors', () => {
+  const T = loadModel();
+  assert.deepStrictEqual(Array.from(T.POSITIONS), ['top', 'bottom', 'above', 'below']);
+  assert.equal(T.needsLayer('top'), false);
+  assert.equal(T.needsLayer('bottom'), false);
+  assert.equal(T.needsLayer('above'), true);
+  assert.equal(T.needsLayer('below'), true);
+  assert.equal(T.positionLabel('above', (v) => v), 'Above a selected layer');
+  assert.equal(T.positionLabel('bottom', (v) => v), 'Bottom of the layer stack');
+});
+
+test('model: layerLabel marks kind and ordinal, flags non-visual', () => {
+  const T = loadModel();
+  const visual = T.layerLabel({ ordinal: 0, kind: 'tiles', name: 'game', isVisual: true }, 0, (v) => v);
+  assert.equal(visual, 'L1 · tiles — game');
+  const hidden = T.layerLabel({ ordinal: 2, kind: 'quads', name: '', isVisual: false }, 2, (v) => v);
+  assert.match(hidden, /L3 · quads/);
+  assert.match(hidden, /not visual/);
+});
+
+test('model: insertionDescription and statsText', () => {
+  const T = loadModel();
+  assert.equal(T.insertionDescription('top', null, (v) => v), 'New layers on top of the stack');
+  assert.equal(T.insertionDescription('bottom', null, (v) => v), 'New layers below the stack');
+  assert.equal(T.insertionDescription('above', { ordinal: 1, kind: 'tiles', name: '', isVisual: true }, (v) => v), 'Above L2 · tiles');
+  assert.equal(T.insertionDescription('below', { ordinal: 0, kind: 'quads', name: 'bg', isVisual: true }, (v) => v), 'Below L1 · quads — bg');
+  const stats = T.statsText({ visualLayers: 2, groups: 1, embeddedImages: 3, envelopes: 1, points: 4, sounds: 0, extendedItems: 0 }, (v, args) => (args ? `${v.replace(/\{0\}/g, args[0])}` : v));
+  assert.match(stats, /2 visual layers/);
+  assert.match(stats, /1 groups/);
+  assert.match(stats, /3 textures/);
+  assert.match(stats, /1 animations/);
+  assert.match(stats, /4 points/);
+});
+
+test('model: isViewable requires id and name', () => {
+  const T = loadModel();
+  assert.equal(T.isViewable({ id: 'a', name: 'n' }), true);
+  assert.equal(T.isViewable({ id: '', name: 'n' }), false);
+  assert.equal(T.isViewable({ id: 'a', name: '' }), false);
+  assert.equal(T.isViewable(null), false);
+});
+
+// ── Page wiring ────────────────────────────────────────────────────────────
+
+test('template card is wired into the themes page', () => {
+  assert.match(page, /id="map-template-card"/);
+  assert.match(page, /id="template-select"/);
+  assert.match(page, /id="template-position"/);
+  assert.match(page, /id="template-layer"/);
+  assert.match(page, /id="template-preview"/);
+  assert.match(page, /id="template-apply"/);
+  assert.match(page, /id="template-create-form"/);
+  assert.match(page, /id="template-update-form"/);
+  assert.match(page, /id="template-delete"/);
+  assert.match(page, /editor-core\/map-templates\.js/);
+  assert.match(page, /EditorCore\.MapTemplates/);
+});
+
+test('templates are loaded from the server and inserted relative to layers', () => {
+  assert.match(page, /action=list&world=\$\{id\}/);
+  assert.match(page, /action=map&world=\$\{id\}/);
+  assert.match(page, /action: dryRun \? 'preview' : 'apply'/);
+  assert.match(page, /body\.layerOrdinal = ordinal/);
+  assert.match(page, /action=thumb&id=/);
+});
+
+test('apply reloads the map and the template section', () => {
+  assert.match(page, /await Promise\.all\(\[loadMap\(\), loadTemplateSection\(currentTemplate\.id\)\]\)/);
+  assert.match(page, /\$\('template-apply'\)\.addEventListener\('click', \(\) => applyTemplate\(false\)\)/);
+});
+
+test('create/update flow uses the template endpoint', () => {
+  assert.match(page, /action: 'create'/);
+  assert.match(page, /action: 'update'/);
+  assert.match(page, /action: 'delete'/);
+  assert.match(page, /thumbData/);
+  assert.match(page, /base_sha256/);
+});
+
+test('endpoint serves list, thumb, map, create/update/delete/preview/apply', () => {
+  for (const act of ['list', 'thumb', 'map', 'create', 'update', 'delete', 'preview', 'apply', 'save-placement']) {
+    assert.ok(endpoint.includes(`action === '${act}'`), `endpoint must handle ${act}`);
+  }
+  assert.match(endpoint, /map-template\.php \(administrator only\)/);
+});

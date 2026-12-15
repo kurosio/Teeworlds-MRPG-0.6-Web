@@ -5,49 +5,45 @@
 // The browser studio is checked by node:test; the server keeps its value rules
 // (NULL / '' / 0 comparison) and the DB-password config rules in plain PHP
 // functions, so they are exercised here instead of being reviewed by eye.
-// Requires the optional `php-wasm` package:
-//   npm install --no-save php-wasm
+// Uses the optional `@php-wasm/node` + `@php-wasm/universal` packages:
+//   npm install --no-save @php-wasm/node @php-wasm/universal
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-let PhpNode;
+let loadNodeRuntime = null;
+let PHP = null;
 try {
-  ({ PhpNode } = await import('php-wasm/PhpNode.mjs'));
+  ({ loadNodeRuntime } = await import('@php-wasm/node'));
+  ({ PHP } = await import('@php-wasm/universal'));
 } catch {
-  console.log('skip: php-wasm is not installed (npm install --no-save php-wasm)');
+  console.log('skip: @php-wasm/node is not installed (npm install --no-save @php-wasm/node @php-wasm/universal)');
   process.exit(0);
 }
 
-const php = new PhpNode();
+const phpRuntime = await loadNodeRuntime('8.3', { emscriptenOptions: { processId: 1 } });
+const php = new PHP(phpRuntime);
 const errors = [];
 
 /** Runs PHP code and returns everything it printed. */
 async function run(code) {
-  let output = '';
-  const listener = (event) => { output += event.detail.join(''); };
-  php.addEventListener('output', listener);
-  const exitCode = await php.run(code);
-  php.removeEventListener('output', listener);
-  return { output, exitCode };
+  const response = await php.run({ code });
+  return { output: response.text, exitCode: response.exitCode };
 }
 
-// php-wasm has its own virtual file system: copy the sources into it once.
+// The wasm PHP has its own virtual file system: copy the sources into it once.
 const VFS_ROOT = '/studio';
-await php.mkdir('/studio');
-for (const dir of ['api']) {
-  const target = `${VFS_ROOT}/${dir}`;
-  await php.mkdir(target);
-  for (const name of fs.readdirSync(path.join(ROOT, dir))) {
-    if (!name.endsWith('.php')) continue;
-    await php.writeFile(`${target}/${name}`, fs.readFileSync(path.join(ROOT, dir, name), 'utf8'), { encoding: 'utf8' });
-  }
+php.mkdir('/studio');
+php.mkdir(`${VFS_ROOT}/api`);
+for (const name of fs.readdirSync(path.join(ROOT, 'api'))) {
+  if (!name.endsWith('.php')) continue;
+  php.writeFile(`${VFS_ROOT}/api/${name}`, fs.readFileSync(path.join(ROOT, 'api', name), 'utf8'));
 }
 
-await php.mkdir(`${VFS_ROOT}/editor-core`);
-await php.writeFile(`${VFS_ROOT}/editor-core/reference-schema.json`, fs.readFileSync(path.join(ROOT, 'editor-core/reference-schema.json'), 'utf8'), { encoding: 'utf8' });
+php.mkdir(`${VFS_ROOT}/editor-core`);
+php.writeFile(`${VFS_ROOT}/editor-core/reference-schema.json`, fs.readFileSync(path.join(ROOT, 'editor-core/reference-schema.json'), 'utf8'));
 
 async function syntaxCheck(file) {
   // token_get_all() compiles the source: a parse error shows up here.
@@ -68,9 +64,13 @@ console.log(`php syntax: ${checked}/${phpFiles.length} files`);
 
 // Check the live PHP resource map against the bundled shared game schema.
 {
+  const sqlPath = path.resolve(ROOT, '../../mrpg_shared.sql');
+  if (!fs.existsSync(sqlPath)) {
+    console.log('game schema: skipped (mrpg_shared.sql not found at ' + sqlPath + ')');
+  } else {
   const { output } = await run(`<?php require '${VFS_ROOT}/api/db-resources.php'; echo json_encode(['resources' => editor_resources(), 'reverse' => array_map(fn($r) => editor_reverse_refs($r['table']), editor_resources())]);`);
   const { resources, reverse } = JSON.parse(output);
-  const sql = fs.readFileSync(path.resolve(ROOT, '../../mrpg_shared.sql'), 'utf8');
+  const sql = fs.readFileSync(sqlPath, 'utf8');
   const tables = new Map();
   for (const match of sql.matchAll(/CREATE TABLE(?: IF NOT EXISTS)? `([^`]+)` \(([\s\S]*?)\) ENGINE=/g)) {
     tables.set(match[1], new Set(Array.from(match[2].matchAll(/^\s*`([^`]+)`\s+/gm), col => col[1])));
@@ -108,6 +108,7 @@ console.log(`php syntax: ${checked}/${phpFiles.length} files`);
     if (!Array.isArray(referenceSchema[key])) errors.push(`schema: ${key} is missing from reference-schema.json`);
   }
   console.log(`game schema: ${Object.keys(resources).length} resource maps checked`);
+  }
 }
 
 // ── Value comparison (NULL / '' / 0) ────────────────────────────────────────
@@ -460,13 +461,10 @@ echo $failures ? ('password: ' . implode(', ', $failures)) : 'password: ok';
 `;
   // Отдельный рантайм: в общем уже подключены db-core.php со своими load_cfg(),
   // read_json_body(), respond() — заглушки теста не должны с ними конфликтовать.
-  const configPhp = new PhpNode();
-  let pwdOutput = '';
-  const onOutput = (event) => { pwdOutput += event.detail.join(''); };
-  configPhp.addEventListener('output', onOutput);
-  await configPhp.writeFile('/config-password-test.php', testPhp, { encoding: 'utf8' });
-  await configPhp.run(`<?php require '/config-password-test.php';`);
-  configPhp.removeEventListener('output', onOutput);
+  const configRuntime = await loadNodeRuntime('8.3', { emscriptenOptions: { processId: 1 } });
+  const configPhp = new PHP(configRuntime);
+  configPhp.writeFile('/config-password-test.php', testPhp);
+  const pwdOutput = (await configPhp.run({ scriptPath: '/config-password-test.php' })).text;
   if (!pwdOutput.includes('password: ok')) errors.push(pwdOutput.trim() || 'password: нет вывода');
   process.stdout.write(`${pwdOutput}\n`);
 }
@@ -720,3 +718,6 @@ if (errors.length) {
   process.exit(1);
 }
 console.log('php checks passed');
+// The wasm runtime keeps async handles alive; exit explicitly so CI can tell
+// this is done and not hung.
+process.exit(0);

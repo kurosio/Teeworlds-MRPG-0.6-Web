@@ -5,10 +5,38 @@
 
   // Иконки — локальные (vendor/), шрифты — системные: редактор работает
   // офлайн и не ходит на CDN за стилями и шрифтами.
+  //
+  // Карточные модули мира (миров, окна карты, пикер позиции) требуются не
+  // всем страницам: страницы, которые пользуются редактором мирового
+  // размещения, объявляют их на самом теге loader'а, например:
+  //   <script src="editor-core/page-loader.js" data-map-modules="map-worlds.js point-map.js position-picker.js"></script>
+  // Остальным страницам они не нужны — мы не грузим ~150 КБ лишнего JS и
+  // лишний CSS позиции. Сами теги остаются строковыми константами, чтобы их
+  // можно было сопоставить статически.
+  const MAP_MODULE_TAGS = {
+    'map-worlds.js': '<script src="editor-core/map-worlds.js"></script>',
+    'point-map.js': '<script src="editor-core/point-map.js"></script>',
+    'position-picker.js': '<script src="editor-core/position-picker.js"></script>',
+  };
+  const MAP_POSITION_PICKER_LINK = '<link rel="stylesheet" href="editor-core/position-picker.css">';
+
+  const requestedMapModules = () => {
+    // document.currentScript — только во время синхронного исполнения loader'а;
+    // fallback нужен для случаев, когда loader выполняется позже (iframe-сценарии).
+    const tag = (typeof document !== 'undefined' && document.currentScript)
+      || (typeof document !== 'undefined' && document.querySelector?.('script[src*="page-loader.js"]'));
+    const raw = tag && typeof tag.getAttribute === 'function' ? tag.getAttribute('data-map-modules') : null;
+    if (typeof raw !== 'string' || !raw.trim()) return [];
+    return raw.split(/\s+/).filter((name) => MAP_MODULE_TAGS[name]);
+  };
+  const mapModules = requestedMapModules();
+  const mapScripts = mapModules.map((name) => MAP_MODULE_TAGS[name]);
+  const mapLinks = mapModules.includes('position-picker.js') ? [MAP_POSITION_PICKER_LINK] : [];
+
   const linkTags = [
     '<link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">',
     '<link rel="stylesheet" href="editor-core/editor-theme.css">',
-    '<link rel="stylesheet" href="editor-core/position-picker.css">',
+    ...mapLinks,
     '<link rel="stylesheet" href="editor-core/editor-template.css">',
     '<link rel="stylesheet" href="editor-core/tailwind.css">'
   ];
@@ -86,10 +114,10 @@
     '<script src="editor-core/bootstrap.js"></script>',
     '<script src="editor-core/db-editor-runtime.js"></script>',
     // Выбор позиции: общие данные о мирах, окно карты и единый UI-элемент.
-    '<script src="editor-core/map-worlds.js"></script>',
-    '<script src="editor-core/map-themes.js"></script>',
-    '<script src="editor-core/point-map.js"></script>',
-    '<script src="editor-core/position-picker.js"></script>',
+    // Загружаются только на страницах с data-map-modules (см. linkTags выше);
+    // map-themes.js / map-templates.js подключает сама страница темы —
+    // loader подключает их сюда не должен (сейчас они встроены в саму страницу).
+    ...mapScripts,
     '<script src="editor-core/db-sync.js"></script>',
     // История изменений БД: модель вкладки «История» (подписи, различия, отмена).
     '<script src="editor-core/db-history.js"></script>',

@@ -214,11 +214,15 @@
   // подключении. Адреса приходят из редактора, поэтому карта и её текстуры
   // грузятся с нашего же сервера (без интернета).
   (function () {
+    // Единая точка загрузки mapres: picker сам вычисляет адрес серверного
+    // endpoint'а текстур карты, поэтому страница/окно не должны передавать
+    // mapres параметром — единый источник истины лежит здесь.
     var qs = new URLSearchParams(window.location.search);
+    var defaultMapAssets = new URL('../../api/map.php?action=asset&name=', window.location.href).href;
     window.twConfig = {
       enableExternalMapLoading: false,
       autoRender: false,
-      localImageUrl: qs.get('mapres') || 'mapres/',
+      localImageUrl: qs.get('mapres') || defaultMapAssets,
       defaultMapUrl: '',
       zoomMin: 0.005,
       zoomMax: 12.0,
