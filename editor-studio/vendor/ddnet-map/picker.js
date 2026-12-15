@@ -258,6 +258,7 @@
   const OPTIONS = {
     preview: qs.get('preview') === '1',
     embedded: qs.get('embedded') === '1',
+    previewSession: (qs.get('previewSession') || '').slice(0, 96),
     // Слой правки: пусто — значит редактор не сказал (панель делит ID по
     // каталогу), 'game'/'switch' — доверяем безоговорочно. Трёхзначность
     // важна: 199/200/201 есть и в игровом слое, и как типы switch-слоя.
@@ -498,7 +499,9 @@
   const post = (type, data) => {
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage(Object.assign({ type }, data || {}), window.location.origin);
+        const payload = Object.assign({ type }, data || {});
+        if (OPTIONS.previewSession && type.startsWith('map-preview:')) payload.session = OPTIONS.previewSession;
+        window.parent.postMessage(payload, window.location.origin);
       }
     } catch (err) { /* родитель мог закрыться */ }
   };
@@ -1374,10 +1377,10 @@
   window.addEventListener('message', (evt) => {
     if (evt.source !== window.parent || evt.origin !== window.location.origin) return;
     const data = evt.data || {};
-    if (data.type === 'editor-map:embedded-preview') {
+    if (data.type === 'editor-map:embedded-preview' && OPTIONS.previewSession && data.session === OPTIONS.previewSession) {
       if (data.embedded === true) document.documentElement.setAttribute('data-embedded-preview', '');
       else document.documentElement.removeAttribute('data-embedded-preview');
-    } else if (data.type === 'editor-map:view-command') {
+    } else if (data.type === 'editor-map:view-command' && OPTIONS.previewSession && data.session === OPTIONS.previewSession) {
       if (data.command === 'center') el.center.click();
       else if (data.command === 'fit') el.fit.click();
     } else if (data.type === 'editor-map:world-name') {

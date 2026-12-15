@@ -41,13 +41,9 @@
     if (window.EditorCore?.UI?.toast) window.EditorCore.UI.toast(message, type);
     else console.warn('[editor-studio][position-picker]', message);
   };
-  const worlds = () => window.EditorCore?.MapWorlds;
-  const parseWorldId = (value) => {
-    if (worlds()?.parseWorldId) return worlds().parseWorldId(value);
-    if (value === null || value === undefined || String(value).trim() === '') return null;
-    const n = Number(value);
-    return Number.isSafeInteger(n) && n >= 0 ? n : null;
-  };
+  const mapWorlds = namespace.MapWorlds;
+  if (!mapWorlds) throw new Error('position-picker.js requires map-worlds.js; declare position-picker.js in page-loader.js.');
+  const parseWorldId = mapWorlds.parseWorldId;
   const worldCallbacks = new WeakMap();
   const changeCallbacks = new WeakMap();
 
@@ -355,7 +351,7 @@
     select.value = current === null ? '' : String(current);
   };
 
-  const loadWorldOptions = () => (worlds()?.list ? worlds().list() : Promise.resolve([]));
+  const loadWorldOptions = () => mapWorlds.list();
 
   const readValue = (root) => {
     const xInput = root.querySelector('[data-position-axis="x"]');
@@ -513,7 +509,7 @@
       root.removeAttribute('data-world-id');
     } else {
       root.setAttribute('data-world-id', String(id));
-      if (options.source === 'select' || options.source === 'map') worlds()?.rememberWorld?.(id);
+      if (options.source === 'select' || options.source === 'map') mapWorlds.rememberWorld(id);
     }
     let saved = false;
     if (options.save !== false && id !== null) {

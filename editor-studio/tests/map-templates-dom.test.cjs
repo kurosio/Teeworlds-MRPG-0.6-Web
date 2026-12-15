@@ -145,6 +145,7 @@ function createHarness() {
       bootstrapEditor: () => {},
       MapThemes: null,
       MapTemplates: null,
+      MapPreview: null,
     },
   });
   // Bare globals resolve against the context global object.
@@ -153,6 +154,7 @@ function createHarness() {
   // Load the real model modules (only window.EditorCore is required).
   vm.runInContext(read('editor-core/map-themes.js'), context);
   vm.runInContext(read('editor-core/map-templates.js'), context);
+  vm.runInContext(read('editor-core/map-preview.js'), context);
 
   // Read & run the page script (kept out of the HTML so the harness controls the env).
   const pageScript = extractPageScript(HTML);
@@ -178,6 +180,10 @@ test('template card renders the server-stored template', { skip: needsJsdom }, a
   });
   assert.ok(ready, 'template dropdown populated');
   assert.equal(document.getElementById('template-name').textContent, 'Rainy alley');
+  const frame = document.querySelector('[data-map-preview-widget] .map-preview-iframe');
+  await waitFor(() => frame?.src.includes('picker.html'));
+  const previewUrl = new URL(frame.src);
+  assert.equal(previewUrl.searchParams.get('embedded'), '1', 'inline preview requests compact picker mode');
   assert.equal(document.getElementById('template-description').textContent, 'an animated rain overlay');
   assert.equal(document.getElementById('template-apply').disabled, false, 'apply enabled once the map is loaded');
   assert.match(document.getElementById('template-thumb').getAttribute('src') || '', /action=thumb&id=rain/);
@@ -295,34 +301,42 @@ test('adding a texture does not rebuild rules', { skip: needsJsdom }, async () =
     'rule node preserved across texture addition');
 });
 
-test('map preview expands into a responsive dialog and returns inline when closed', { skip: needsJsdom }, async () => {
-  const { window, document } = createHarness();
-  const frame = document.getElementById('map-preview');
-  const dialog = document.getElementById('map-preview-dialog');
-  const body = document.getElementById('map-preview-dialog-body');
+test('reusable map preview expands into a responsive dialog and returns inline', { skip: needsJsdom }, async () => {
+  const { document } = createHarness();
+  const root = document.querySelector('[data-map-preview-widget]');
+  const frame = root.querySelector('.map-preview-iframe');
+  const dialog = root.querySelector('.map-preview-dialog');
+  const body = root.querySelector('.map-preview-dialog-body');
   dialog.showModal = () => { dialog.setAttribute('open', ''); };
   dialog.close = () => { dialog.removeAttribute('open'); };
-  document.getElementById('map-preview-expand').click();
+  root.querySelector('[data-map-preview-action="expand"]').click();
   assert.equal(dialog.hasAttribute('open'), true);
-  assert.equal(frame.parentElement, body, 'the same iframe is moved, so the loaded map state is preserved');
-  document.getElementById('map-preview-close').click();
+  assert.equal(frame.parentElement, body, 'moves the live iframe so loaded camera state is preserved');
+  root.querySelector('.map-preview-close').click();
   assert.equal(dialog.hasAttribute('open'), false);
-  assert.equal(frame.parentElement.id, 'map-preview-inline');
+  assert.equal(frame.parentElement.className, 'map-preview-frame');
 });
 
-test('compact preview uses accessible icon controls for center, fit and expand', { skip: needsJsdom }, async () => {
-  const { document } = createHarness();
-  const frame = document.getElementById('map-preview');
+test('MapPreview has accessible icon controls and queues commands until the matching map is ready', { skip: needsJsdom }, async () => {
+  const { window, document } = createHarness();
+  const root = document.querySelector('[data-map-preview-widget]');
+  const frame = root.querySelector('.map-preview-iframe');
+  await new Promise(resolve => setTimeout(resolve, 10));
   const sent = [];
   Object.defineProperty(frame.contentWindow, 'postMessage', { configurable: true, value: (message) => sent.push(message) });
-  for (const [id, command] of [['map-preview-center', 'center'], ['map-preview-fit', 'fit']]) {
-    const button = document.getElementById(id);
-    assert.ok(button.querySelector('svg'), `${id} should use an icon`);
+  const session = new URL(frame.src).searchParams.get('previewSession');
+  for (const [action, command] of [['center', 'center'], ['fit', 'fit']]) {
+    const button = root.querySelector(`[data-map-preview-action="${action}"]`);
+    assert.ok(button.querySelector('svg'), `${action} should use an icon`);
     assert.ok(button.getAttribute('aria-label'));
     button.click();
-    assert.equal(sent.at(-1).command, command);
   }
-  const expand = document.getElementById('map-preview-expand');
+  assert.equal(sent.length, 0, 'commands wait until the picker reports ready');
+  window.dispatchEvent(new window.MessageEvent('message', {
+    data: { type: 'editor-map:ready', session }, origin: window.location.origin, source: frame.contentWindow,
+  }));
+  assert.deepEqual(sent.map(message => message.type === 'editor-map:view-command' ? message.command : message.embedded), [true, 'center', 'fit']);
+  const expand = root.querySelector('[data-map-preview-action="expand"]');
   assert.ok(expand.querySelector('svg'));
   assert.ok(expand.getAttribute('aria-label'));
 });
