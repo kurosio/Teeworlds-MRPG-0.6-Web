@@ -257,6 +257,7 @@
   };
   const OPTIONS = {
     preview: qs.get('preview') === '1',
+    embedded: qs.get('embedded') === '1',
     // Слой правки: пусто — значит редактор не сказал (панель делит ID по
     // каталогу), 'game'/'switch' — доверяем безоговорочно. Трёхзначность
     // важна: 199/200/201 есть и в игровом слое, и как типы switch-слоя.
@@ -331,6 +332,7 @@
   // Редактор держит тему в data-editor-theme; data-theme оставлен для совместимости.
   document.documentElement.setAttribute('data-editor-theme', THEME);
   document.documentElement.setAttribute('data-theme', THEME);
+  if (OPTIONS.embedded) document.documentElement.setAttribute('data-embedded-preview', '');
 
   // ── тексты ────────────────────────────────────────────────────────────────
   el.title.textContent = worldName ? `${STR.mapOf}: ${worldName}` : STR.mapOf;
@@ -1372,7 +1374,10 @@
   window.addEventListener('message', (evt) => {
     if (evt.source !== window.parent || evt.origin !== window.location.origin) return;
     const data = evt.data || {};
-    if (data.type === 'editor-map:world-name') {
+    if (data.type === 'editor-map:embedded-preview') {
+      if (data.embedded === true) document.documentElement.setAttribute('data-embedded-preview', '');
+      else document.documentElement.removeAttribute('data-embedded-preview');
+    } else if (data.type === 'editor-map:world-name') {
       worldName = String(data.name || '').trim();
       el.title.textContent = worldName ? `${STR.mapOf}: ${worldName}` : STR.mapOf;
     } else if (data.type === 'editor-map:point') {

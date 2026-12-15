@@ -399,7 +399,7 @@
     const rules = [...$('rules').querySelectorAll('[data-rule]')].map(row => { const out={}; for(const key of ['name','group','layer','type','image','parallaxX','parallaxY','offsetX','offsetY']){const value=row.querySelector(`[data-field="${key}"]`)?.value?.trim();if(value)out[key]=['parallaxX','parallaxY','offsetX','offsetY'].includes(key)?Number(value):value;} if(row.querySelector('[data-field="useColor"]')?.checked){if(row.querySelector('[data-field="type"]')?.value==='quads'){out.quadColors=[...row.querySelectorAll('[data-quad-color]')].map((input,index)=>[...(Core.hexToRgb(input.value)||[255,255,255]),Number(row.querySelector(`[data-quad-alpha="${index}"]`)?.value??255)]);}else{const hex=row.querySelector('[data-field="colorHex"]')?.value||'#ffffff';out.color=[...(Core.hexToRgb(hex)||[255,255,255]),Math.max(0,Math.min(255,Number(row.querySelector('[data-field="alpha"]')?.value)||0))];}} return out; });
     return Core.normalizeTheme({id:$('theme-id').value,name:$('theme-name').value,description:$('theme-description').value,images,rules});
   }
-  async function loadMap() { const id=$('world').value; if(!id)return; const r=await Page.api(`${Core.API}?action=map&world=${encodeURIComponent(id)}`,null); if(!r.ok){say(r.error?.message||t('Unable to load map.'));return;} mapInfo=r.data;baseHash=r.data.sha256||'';updatePreviewTitle();const saved=mapInfo.state?.exclusions;if(saved&&typeof saved==='object'){exclusions={groups:Array.isArray(saved.groups)?saved.groups.map(Number):[],layers:Array.isArray(saved.layers)?saved.layers.map(Number):[]};}render(); $('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../api/map.php?action=file&world=${id}`)}&world=${encodeURIComponent(worlds.find(w=>String(w.id)===String(id))?.name||id)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}`; }
+  async function loadMap() { const id=$('world').value; if(!id)return; const r=await Page.api(`${Core.API}?action=map&world=${encodeURIComponent(id)}`,null); if(!r.ok){say(r.error?.message||t('Unable to load map.'));return;} mapInfo=r.data;baseHash=r.data.sha256||'';updatePreviewTitle();const saved=mapInfo.state?.exclusions;if(saved&&typeof saved==='object'){exclusions={groups:Array.isArray(saved.groups)?saved.groups.map(Number):[],layers:Array.isArray(saved.layers)?saved.layers.map(Number):[]};}render(); $('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../api/map.php?action=file&world=${id}`)}&world=${encodeURIComponent(worlds.find(w=>String(w.id)===String(id))?.name||id)}&preview=1&embedded=1&lang=${encodeURIComponent(Page.locale?.()||'en')}`; }
   async function operate(action) { try { await exclusionSaveQueue; say(t('Working…')); const body={action,world:Number($('world').value),base_sha256:baseHash,exclude_groups:exclusions.groups,exclude_layers:exclusions.layers}; if(action==='preview'||action==='apply'){const theme=readTheme();const invalid=Core.validateTheme(theme);if(invalid)throw new Error(t(invalid));if(hasMissingPng(theme))throw new Error(t('Upload a PNG for each new or replaced texture before saving.'));const saved=await api('save-theme',{method:'POST',body:{action:'save-theme',world:Number($('world').value),theme}});if(!saved.ok)throw new Error(saved.error||t('Unable to save theme.'));current=saved.data.theme;await refreshThemes(current.id);body.theme=current.id;} const r=await api(action,{method:'POST',body}); if(!r.ok) throw new Error(r.error?.message||r.error||t('Operation failed.')); const d=r.data; $('changes').innerHTML=(d.changes||[]).map(c=>`<li>${Page.esc(Core.changeText(c,t))}</li>`).join(''); if(action==='preview'&&d.preview_url){const worldName=worlds.find(w=>String(w.id)===String($('world').value))?.name||$('world').value;$('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../${d.preview_url}`)}&world=${encodeURIComponent(worldName)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}&v=${Date.now()}`;} if(action==='apply'||action==='revert') await loadMap(); say(t(d.changed?'Map updated.':'No map changes.')); } catch(e){say(e.message||t('Operation failed.'));} }
   $('btn-new').addEventListener('click',()=>{current=Core.emptyTheme();render();say('');});
   $('theme-select').addEventListener('change',e=>selectTheme(e.target.value)); $('world').addEventListener('change',()=>loadWorldContext().catch(error=>say(error.message||t('Unable to load map themes.'))));
@@ -436,8 +436,12 @@
     $('map-preview-title').textContent = title;
     $('map-preview-dialog-title').textContent = title;
   };
+  function setPickerEmbeddedMode(embedded) {
+    previewFrame.contentWindow?.postMessage({ type: 'editor-map:embedded-preview', embedded }, window.location.origin);
+  }
   function closeMapPreview() {
     if (!previewDialog.open) return;
+    setPickerEmbeddedMode(true);
     previewInline.appendChild(previewFrame);
     previewDialog.close();
     $('map-preview-expand').focus();
@@ -446,6 +450,7 @@
     if (typeof previewDialog.showModal === 'function') {
       previewDialogBody.appendChild(previewFrame);
       previewDialog.showModal();
+      setPickerEmbeddedMode(false);
       $('map-preview-close').focus();
     }
   });
