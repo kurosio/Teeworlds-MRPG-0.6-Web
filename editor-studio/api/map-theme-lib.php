@@ -1317,12 +1317,19 @@ function map_theme_rgba_text(array $rgba): string
  * @param callable(string):array{width:int,height:int,rgba:string} $pngLoader
  * @return array{changes:list<array<string,mixed>>,warnings:list<string>,allowed_raw:array<int,bool>}
  */
-function map_theme_apply_model(array &$model, array $theme, callable $pngLoader): array
+function map_theme_apply_model(array &$model, array $theme, callable $pngLoader, array $excludeGroups = [], array $excludeLayers = []): array
 {
     $changes = [];
     $warnings = [];
     $allowedRaw = [];
     $desc = map_theme_describe_map($model);
+    $excludedGroups = [];
+    foreach (array_map('intval', $excludeGroups) as $groupOrdinal) {
+        if (!isset($desc['gameplay_groups'][$groupOrdinal])) $excludedGroups[$groupOrdinal] = true;
+    }
+    $excludedGroups = array_fill_keys(array_keys($excludedGroups), true);
+    $excludedLayers = array_fill_keys(array_map('intval', $excludeLayers), true);
+    $isExcluded = static fn(array $layer): bool => $layer['isVisual'] && (isset($excludedLayers[(int)$layer['ordinal']]) || ($layer['groupOrdinal'] !== null && isset($excludedGroups[(int)$layer['groupOrdinal']])));
 
     // Image names → image entries, by ordinal.
     $imagesByName = [];
@@ -1372,7 +1379,7 @@ function map_theme_apply_model(array &$model, array $theme, callable $pngLoader)
         }
     }
     foreach ($desc['layers'] as $layer) {
-        if (!$layer['isVisual']) {
+        if (!$layer['isVisual'] || $isExcluded($layer)) {
             continue;
         }
         foreach ($theme['rules'] as $rule) {
@@ -1527,8 +1534,8 @@ function map_theme_apply_model(array &$model, array $theme, callable $pngLoader)
             $payload = $item['payload'];
             $payload = map_theme_payload_put_u32($payload, 4, $width);
             $payload = map_theme_payload_put_u32($payload, 8, $height);
-            // A PNG uploaded into a theme is stored in the map's data section.
-            // Therefore replacing a mapres/external image must clear External;
+            // A PNG uploaded into a theme is stored in the map's data section,
+            // so Replacing a mapres/external image must clear External —
             // otherwise renderers ignore this embedded RGBA payload and keep
             // showing the old mapres file.
             $payload = map_theme_payload_put_u32($payload, 12, 0);
@@ -1559,7 +1566,7 @@ function map_theme_apply_model(array &$model, array $theme, callable $pngLoader)
     foreach ($theme['rules'] as $ruleIndex => $rule) {
         $matched = [];
         foreach ($desc['layers'] as $layer) {
-            if (!$layer['isVisual']) {
+            if (!$layer['isVisual'] || $isExcluded($layer)) {
                 continue;
             }
             if (!map_theme_rule_matches_layer($rule, $layer)) {
@@ -1961,7 +1968,61 @@ function map_theme_layer_allowed_ranges(string $payload): array
  * @param callable(string):array{width:int,height:int,rgba:string} $pngLoader
  * @return array{bytes:string,changes:list<array<string,mixed>>,warnings:list<string>,baseline_bytes:string,baseline_reset:bool,gameplay_preserved:bool,gameplay_changed:bool}
  */
-function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $theme, callable $pngLoader): array
+/** Remove selected visual layers/groups after appearance edits, preserving all gameplay layers. */
+function map_theme_remove_visual_exclusions(array &$model, array $excludeGroups, array $excludeLayers): int
+{
+    $desc = map_theme_describe_map($model);
+    $requestedGroups = array_fill_keys(array_map('intval', $excludeGroups), true);
+    $excludeGroups = [];
+    foreach ($requestedGroups as $ordinal => $_) {
+        if (isset($desc['groups'][$ordinal]) && !isset($desc['gameplay_groups'][$ordinal])) $excludeGroups[$ordinal] = true;
+    }
+    $excludeLayers = array_fill_keys(array_map('intval', $excludeLayers), true);
+    if (!$excludeGroups && !$excludeLayers) return 0;
+    $removed = [];
+    foreach ($desc['layers'] as $ordinal => $layer) {
+        if (!$layer['isVisual']) continue;
+        if (isset($excludeLayers[$ordinal]) || ($layer['groupOrdinal'] !== null && isset($excludeGroups[(int)$layer['groupOrdinal']]))) {
+            $removed[$ordinal] = true;
+        }
+    }
+    if (!$removed) return 0;
+    $layerTypeIdx = map_theme_type_index($model, 5);
+    if ($layerTypeIdx === null) return 0;
+    $oldLayers = $model['types'][$layerTypeIdx]['items'];
+    $oldToNew = [];
+    $newLayers = [];
+    foreach ($oldLayers as $ordinal => $item) {
+        if (isset($removed[$ordinal])) continue;
+        $oldToNew[$ordinal] = count($newLayers);
+        $newLayers[] = ['id' => count($newLayers), 'payload' => (string)$item['payload']];
+    }
+    $model['types'][$layerTypeIdx]['items'] = $newLayers;
+    $groupTypeIdx = map_theme_type_index($model, 4);
+    if ($groupTypeIdx !== null) {
+        $newGroups = [];
+        foreach ($model['types'][$groupTypeIdx]['items'] as $groupOrdinal => $item) {
+            $group = $desc['groups'][$groupOrdinal] ?? null;
+            if ($group === null || isset($excludeGroups[$groupOrdinal])) continue;
+            $start = (int)$group['startLayer']; $count = (int)$group['numLayers'];
+            $kept = [];
+            for ($i = 0; $i < $count; $i++) if (isset($oldToNew[$start + $i])) $kept[] = $oldToNew[$start + $i];
+            if ($count > 0 && !$kept) continue;
+            $payload = (string)$item['payload'];
+            if ($count > 0) {
+                // Group ranges remain contiguous under layer deletion. Guard malformed ranges conservatively.
+                if ($kept && $kept !== range($kept[0], $kept[0] + count($kept) - 1)) continue;
+                $payload = map_theme_payload_put_u32($payload, 20, $kept[0]);
+                $payload = map_theme_payload_put_u32($payload, 24, count($kept));
+            }
+            $newGroups[] = ['id' => count($newGroups), 'payload' => $payload];
+        }
+        $model['types'][$groupTypeIdx]['items'] = $newGroups;
+    }
+    return count($removed);
+}
+
+function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $theme, callable $pngLoader, array $excludeGroups = [], array $excludeLayers = []): array
 {
     $currentModel = map_theme_model_read($currentBytes);
     $baselineReset = false;
@@ -1995,7 +2056,7 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
     /** @var array<string,mixed> $target */
     $target = $baselineModel;
     if ($theme !== null) {
-        $result = map_theme_apply_model($target, $theme, $pngLoader);
+        $result = map_theme_apply_model($target, $theme, $pngLoader, $excludeGroups, $excludeLayers);
         $changes = $result['changes'];
         $warnings = $result['warnings'];
         $allowedRaw = $result['allowed_raw'];
@@ -2032,6 +2093,9 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
         }
     }
 
+    $excludedLayersRemoved = $theme !== null ? map_theme_remove_visual_exclusions($target, $excludeGroups, $excludeLayers) : 0;
+    if ($excludedLayersRemoved) $changes[] = ['kind' => 'layers.excluded', 'count' => $excludedLayersRemoved];
+
     $bytes = map_theme_model_write($target);
     ddnet_parse_header($bytes, MAP_THEME_MAX_BYTES);
     return [
@@ -2042,61 +2106,11 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
         'baseline_reset' => $baselineReset,
         'gameplay_preserved' => $gameplayPreserved,
         'gameplay_changed' => $gameplayChanged,
+        'excluded_layers_removed' => $excludedLayersRemoved,
     ];
 }
 
 // ── State, locks, backups, atomic writes ─────────────────────────────────────
-
-/** @return array{worlds:array<string,array<string,mixed>>} */
-function map_theme_state_read(string $path): array
-{
-    if (!is_file($path)) {
-        return ['worlds' => []];
-    }
-    $raw = @file_get_contents($path);
-    if (!is_string($raw)) {
-        return ['worlds' => []];
-    }
-    $data = json_decode($raw, true);
-    if (!is_array($data) || !isset($data['worlds']) || !is_array($data['worlds'])) {
-        return ['worlds' => []];
-    }
-    return ['worlds' => $data['worlds']];
-}
-
-function map_theme_state_write(string $path, array $state): void
-{
-    $dir = dirname($path);
-    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
-        throw new EditorUserError('Не удалось создать каталог состояния тем.');
-    }
-    $lockPath = $path . '.lock';
-    $lock = @fopen($lockPath, 'c');
-    if (!is_resource($lock) || !flock($lock, LOCK_EX)) {
-        throw new EditorUserError('Не удалось заблокировать состояние тем.');
-    }
-    try {
-        $json = json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
-        if (!is_string($json)) {
-            throw new EditorUserError('Не удалось сохранить состояние тем.');
-        }
-        $temp = @tempnam($dir, '.state-');
-        if (!is_string($temp) || !@file_put_contents($temp, $json, LOCK_EX)) {
-            if (is_string($temp)) {
-                @unlink($temp);
-            }
-            throw new EditorUserError('Не удалось записать состояние тем.');
-        }
-        @chmod($temp, 0600);
-        if (!@rename($temp, $path)) {
-            @unlink($temp);
-            throw new EditorUserError('Не удалось сохранить состояние тем.');
-        }
-    } finally {
-        @flock($lock, LOCK_UN);
-        @fclose($lock);
-    }
-}
 
 /** Acquire the per-map advisory lock shared with api/map-edit.php. */
 function map_theme_lock(string $lockDir, string $file)

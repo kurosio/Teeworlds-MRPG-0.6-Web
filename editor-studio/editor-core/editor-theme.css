@@ -1366,16 +1366,6 @@
   box-shadow:var(--editor-toolbar-shadow);
 }
 
-.editor-search{position:relative;}
-.editor-search i{
-  position:absolute;
-  left:12px;
-  top:50%;
-  transform:translateY(-50%);
-  opacity:.78;
-}
-.editor-search input{padding-left:2.35rem;}
-
 .editor-details{
   border:1px solid var(--editor-soft-border);
   border-radius:14px;

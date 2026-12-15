@@ -130,7 +130,6 @@
   const pickerUrl = ({ worldId, worldName, x, y, hasPoint, mapOptions = {} }) => {
     const params = new URLSearchParams();
     if (parseWorldId(worldId) !== null) params.set('map', apiUrl(`action=file&world=${worldId}`));
-    params.set('mapres', apiUrl('action=asset&name='));
     params.set('x', String(Math.round(x)));
     params.set('y', String(Math.round(y)));
     params.set('point', hasPoint ? '1' : '0');

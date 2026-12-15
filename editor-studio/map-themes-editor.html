@@ -15,31 +15,348 @@
     <section class="editor-page-body map-theme-layout">
       <div class="map-theme-steps" aria-label="Theme workflow"><div><b>1</b><strong data-i18n="Build a theme">Build a theme</strong><span data-i18n="Name it, add textures and choose where they appear.">Name it, add textures and choose where they appear.</span></div><div><b>2</b><strong data-i18n="Preview safely">Preview safely</strong><span data-i18n="Review the visual changes before writing the map.">Review the visual changes before writing the map.</span></div><div><b>3</b><strong data-i18n="Apply or revert">Apply or revert</strong><span data-i18n="The editor keeps a baseline so you can restore the original.">The editor keeps a baseline so you can restore the original.</span></div></div>
       <div class="editor-panel-card map-theme-map-card"><div class="map-theme-card-heading"><div><h2 data-i18n="World map">World map</h2><p class="editor-muted-text" data-i18n="Choose a world, inspect its map, then preview and apply the selected theme.">Choose a world, inspect its map, then preview and apply the selected theme.</p></div><span id="map-state" class="map-theme-state" data-i18n="Ready">Ready</span></div><div class="editor-form-grid">
-        <label class="editor-label" for="world" data-i18n="World">World</label><select id="world" class="editor-input form-input"></select>
-        <label class="editor-label" for="theme-select" data-i18n="Theme">Theme</label><select id="theme-select" class="editor-input form-input"></select>
+        <label for="world" data-i18n="World">World<select id="world" class="editor-input form-input"></select></label>
+        <label for="theme-select" data-i18n="Theme">Theme<select id="theme-select" class="editor-input form-input"></select></label>
       </div><div class="editor-page-actions"><button id="preview" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview changes">Preview changes</button><button id="apply" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply theme">Apply theme</button><button id="revert" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Revert to baseline">Revert to baseline</button></div>
       <iframe id="map-preview" class="map-theme-preview" title="Map preview" loading="lazy"></iframe><ul id="changes" aria-live="polite"></ul></div>
       <div class="editor-panel-card map-theme-form-card"><div class="map-theme-card-heading"><div><h2 data-i18n="Theme details">Theme details</h2><p class="editor-muted-text" data-i18n="A theme is reusable: save it once, then preview it on different worlds.">A theme is reusable: save it once, then preview it on different worlds.</p></div><span class="map-theme-badge" data-i18n="Reusable preset">Reusable preset</span></div><form id="theme-form">
-        <div class="editor-form-grid"><label class="editor-label" for="theme-id" data-i18n="ID">ID</label><input id="theme-id" class="editor-input form-input" maxlength="41" required>
-        <label class="editor-label" for="theme-name" data-i18n="Name">Name</label><input id="theme-name" class="editor-input form-input" maxlength="80" required>
-        <label class="editor-label" for="theme-description" data-i18n="Description">Description</label><textarea id="theme-description" class="editor-input form-input" maxlength="500"></textarea></div>
+        <div class="editor-form-grid">
+          <label for="theme-id" data-i18n="ID">ID<input id="theme-id" class="editor-input form-input" maxlength="41" required></label>
+          <label for="theme-name" data-i18n="Name">Name<input id="theme-name" class="editor-input form-input" maxlength="80" required></label>
+          <label for="theme-description" class="map-theme-full" data-i18n="Description">Description<textarea id="theme-description" class="editor-input form-input" maxlength="500"></textarea></label>
+        </div>
         <h3 data-i18n="Textures">Textures</h3><div class="editor-page-actions"><button type="button" id="add-image" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Add texture">Add texture</button></div><div id="images"></div>
+        <h3 data-i18n="Excluded layers">Excluded layers</h3><p class="editor-muted-text" data-i18n="Mark groups or layers with X to remove them when applying this theme. Gameplay layers are never removed.">Mark groups or layers with X to remove them when applying this theme. Gameplay layers are never removed.</p><div id="layer-exclusions" class="map-theme-exclusions" aria-label="Excluded layers"></div>
         <h3 data-i18n="Rules">Rules</h3><div class="editor-page-actions"><button type="button" id="add-rule" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Add rule">Add rule</button></div><div id="rules"></div>
         <div class="editor-page-actions"><button class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Save theme">Save theme</button><button type="button" id="delete-theme" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Delete theme">Delete theme</button></div><p id="status" role="status"></p>
       </form></div>
+      <div class="editor-panel-card map-template-card" id="map-template-card" aria-labelledby="map-template-title">
+        <div class="map-theme-card-heading">
+          <div><h2 id="map-template-title" data-i18n="Map templates">Map templates</h2><p class="editor-muted-text" data-i18n="Apply a server-stored template to this map: its visual layers, textures, animations and data are inserted among the existing layers.">Apply a server-stored template to this map: its visual layers, textures, animations and data are inserted among the existing layers.</p></div>
+          <span class="map-theme-badge" data-i18n="Server templates">Server templates</span>
+        </div>
+        <div class="map-template-grid">
+          <div class="map-template-picker">
+            <label class="editor-label" for="template-select" data-i18n="Template">Template</label>
+            <select id="template-select" class="editor-input form-input"></select>
+            <label class="editor-label" for="template-position" data-i18n="Insert the layers">Insert the layers</label>
+            <select id="template-position" class="editor-input form-input">
+              <option value="bottom">Bottom of the layer stack</option>
+              <option value="top">Top of the layer stack</option>
+              <option value="above">Above a selected layer</option>
+              <option value="below">Below a selected layer</option>
+            </select>
+            <label class="editor-label" for="template-layer" data-i18n="Relative to layer">Relative to layer</label>
+            <select id="template-layer" class="editor-input form-input" disabled></select>
+            <p id="template-insert-desc" class="editor-muted-text" aria-live="polite"></p>
+            <div class="editor-page-actions">
+              <button id="template-preview" type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview template">Preview template</button>
+              <button id="template-apply" type="button" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply to map">Apply to map</button>
+            </div>
+            <ul id="template-changes" aria-live="polite"></ul>
+            <p id="template-status" role="status"></p>
+          </div>
+          <div class="map-template-pane">
+            <div class="map-template-thumb-wrap" id="template-thumb-wrap"><img id="template-thumb" class="map-template-thumb" alt="" hidden><div id="template-thumb-empty" class="map-theme-texture-empty"><i class="fa-regular fa-image" aria-hidden="true"></i><span data-i18n="No thumbnail">No thumbnail</span></div></div>
+            <h3 id="template-name" data-i18n="No template selected">No template selected</h3>
+            <p id="template-description" class="editor-muted-text"></p>
+            <dl id="template-meta" class="map-template-meta"></dl>
+            <span id="template-applied" class="map-theme-badge" hidden></span>
+          </div>
+        </div>
+        <hr class="map-template-divider">
+        <div class="map-template-admin">
+          <div class="map-theme-card-heading"><div><h3 data-i18n="Add a template from this world">Add a template from this world</h3><p class="editor-muted-text" data-i18n="Snapshot the current world's map as a template. Gameplay and sound layers are not imported; rendering, animation and texture data are.">Snapshot the current world's map as a template. Gameplay and sound layers are not imported; rendering, animation and texture data are.</p></div></div>
+          <form id="template-create-form">
+            <div class="editor-form-grid">
+              <label class="editor-label" for="template-new-name" data-i18n="Name">Name<input id="template-new-name" class="editor-input form-input" maxlength="80" placeholder="Rainy alley" required></label>
+              <label class="editor-label" for="template-id" data-i18n="ID">ID<input id="template-id" class="editor-input form-input" maxlength="41" pattern="[a-z0-9][a-z0-9_-]{0,40}" placeholder="auto" inputmode="latin" spellcheck="false"></label>
+              <label class="editor-label map-template-full" for="template-new-description" data-i18n="Description">Description<textarea id="template-new-description" class="editor-input form-input" maxlength="500" placeholder=""></textarea></label>
+              <label class="editor-label map-template-full" for="template-thumb-file" data-i18n="Thumbnail (PNG)">Thumbnail (PNG)<span class="map-template-file-row"><input type="file" id="template-thumb-file" accept="image/png" data-create-thumb><span id="template-thumb-label" class="editor-muted-text" data-i18n="Choose a PNG snapshot — optional">Choose a PNG snapshot — optional</span></span></label>
+            </div>
+            <div class="editor-page-actions"><button type="submit" id="template-create" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Create template">Create template</button></div>
+          </form>
+          <div class="map-theme-card-heading"><div><h3 data-i18n="Manage selected template">Manage selected template</h3></div></div>
+          <form id="template-update-form" novalidate>
+            <div class="editor-form-grid">
+              <label class="editor-label" for="template-update-name" data-i18n="Name">Name<input id="template-update-name" class="editor-input form-input" maxlength="80" required></label>
+              <label class="editor-label map-template-full" for="template-update-description" data-i18n="Description">Description<textarea id="template-update-description" class="editor-input form-input" maxlength="500"></textarea></label>
+              <label class="editor-label map-template-full" for="template-update-thumb-file" data-i18n="New thumbnail (PNG)">New thumbnail (PNG)<span class="map-template-file-row"><input type="file" id="template-update-thumb-file" accept="image/png" data-update-thumb><span id="template-update-thumb-label" class="editor-muted-text" data-i18n="No change — choose a PNG to replace">No change — choose a PNG to replace</span></span></label>
+            </div>
+            <div class="editor-page-actions">
+              <button type="submit" id="template-update" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Save changes">Save changes</button>
+              <button type="button" id="template-clear-thumb" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Clear thumbnail">Clear thumbnail</button>
+              <button type="button" id="template-delete" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Delete template">Delete template</button>
+            </div>
+          </form>
+        </div>
+      </div>
     </section>
   </main>
 <script src="editor-core/map-themes.js"></script>
+<script src="editor-core/map-templates.js"></script>
 <script>
 (() => {
   const Page = EditorCore.Page;
   const $ = Page.byId;
   const Core = EditorCore.MapThemes;
-  if (!Core) throw new Error('Map themes module failed to load; check editor-core/map-themes.js and page-loader configuration.');
+  if (!Core) throw new Error('Map themes module failed to load; check editor-core/map-themes.js and its <script> tag.');
   let worlds = [], themes = [], current = Core.emptyTheme(), baseHash = '', mapInfo = null;
+  let exclusions = {groups: [], layers: []};
+  let exclusionSaveQueue = Promise.resolve();
+  const exclusionKey = id => `map-theme-exclusions:${id}`;
+  const templatePrefsKey = id => `map-template-placements:${$('world')?.value || ''}`;
+  let templatePlacements = {};
   const t = (s, args) => Page.t(s, args);
   const api = (action, opts = {}) => Page.api(Core.API, action, opts);
   const say = (message) => { $('status').textContent = message || ''; };
+
+  // ── Map templates (server-stored; admin adds them; user applies) ─────────
+  const Templates = EditorCore.MapTemplates;
+  const templateApi = (action, opts = {}) => Page.api(Templates.API, action, opts);
+  const templateStatus = (message) => { $('template-status').textContent = message || ''; };
+  let templates = [];
+  let templateMap = null;
+  let appliedState = null;
+  let currentTemplate = null;
+  let createThumbData = '';
+  let updateThumbData = '';
+
+  const templateWorldId = () => {
+    const id = Number($('world').value);
+    return Number.isInteger(id) && id >= 0 ? id : null;
+  };
+
+  function renderTemplateSelect(preferredId = '') {
+    const select = $('template-select');
+    const previous = preferredId || currentTemplate?.id || '';
+    if (!templates.length) {
+      select.innerHTML = `<option value="">${Page.esc(t('No templates stored yet'))}</option>`;
+      currentTemplate = null;
+      return;
+    }
+    select.innerHTML = templates.map(item => `<option value="${Page.esc(item.id)}">${Page.esc(item.name || item.id)}</option>`).join('');
+    currentTemplate = templates.find(item => item.id === previous) || templates[0];
+    select.value = currentTemplate ? currentTemplate.id : '';
+  }
+
+  function layerOrdinalFromRaw(raw) {
+    // '' and null are NOT the ordinal 0 — they mean "no preference".
+    if (raw === null || raw === undefined || raw === '') return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  }
+
+  function renderLayerOptions(preferredOrdinal) {
+    const select = $('template-layer');
+    const position = $('template-position').value;
+    const layers = (Array.isArray(templateMap?.layers) ? templateMap.layers : []).filter(layer => !excludedLayer(layer));
+    const enabled = Templates.needsLayer(position) && layers.length > 0;
+    select.disabled = !enabled;
+    if (!enabled) {
+      select.innerHTML = `<option value="">${Page.esc(t('Not needed here'))}</option>`;
+      return;
+    }
+    const wanted = layerOrdinalFromRaw(preferredOrdinal);
+    select.innerHTML = layers.map((layer, idx) => `<option value="${Number(layer.ordinal ?? idx)}">${Page.esc(Templates.layerLabel(layer, idx, t))}</option>`).join('');
+    if (wanted !== null && layers.some((layer, idx) => Number(layer.ordinal ?? idx) === wanted)) {
+      select.value = String(wanted);
+    } else if (layers.length) {
+      // Sensible default: insert right above the highest layer.
+      select.value = String(Number(layers[layers.length - 1].ordinal ?? layers.length - 1));
+    }
+  }
+
+  function renderTemplatePane() {
+    const thumb = $('template-thumb');
+    const empty = $('template-thumb-empty');
+    const applied = $('template-applied');
+    const has = currentTemplate !== null;
+    if (!has) {
+      thumb.hidden = true; empty.hidden = false; thumb.removeAttribute('src');
+      $('template-name').textContent = t('No template selected');
+      $('template-description').textContent = '';
+      $('template-meta').innerHTML = '';
+    } else {
+      if (currentTemplate.thumbnail) {
+        thumb.hidden = false; empty.hidden = true;
+        thumb.onerror = () => { thumb.hidden = true; empty.hidden = false; };
+        thumb.src = `${Templates.API}?action=thumb&id=${encodeURIComponent(currentTemplate.id)}`;
+        thumb.alt = currentTemplate.name;
+      } else {
+        thumb.hidden = true; empty.hidden = false; thumb.removeAttribute('src');
+      }
+      $('template-name').textContent = currentTemplate.name;
+      $('template-description').textContent = currentTemplate.description || '';
+      const lines = [];
+      const stats = Templates.statsText(currentTemplate.stats, t);
+      if (stats) lines.push(stats);
+      if (currentTemplate.sourceMap) lines.push(`${t('Source')}: ${currentTemplate.sourceMap}`);
+      if (currentTemplate.updatedAt) lines.push(`${t('Updated')}: ${currentTemplate.updatedAt}`);
+      $('template-meta').innerHTML = lines.map(line => `<div class="map-template-meta-line">${Page.esc(line)}</div>`).join('');
+    }
+    if (appliedState) {
+      applied.hidden = false;
+      applied.textContent = t('Last applied: {0}', [appliedState.templateName || appliedState.template || '']);
+      applied.title = appliedState.template ? t('Last applied on {0}', [appliedState.appliedAt || '']) : '';
+    } else {
+      applied.hidden = true;
+    }
+  }
+
+  function renderTemplateButtons() {
+    const needsLayer = Templates.needsLayer($('template-position').value);
+    const layerOk = !needsLayer || $('template-layer').value !== '';
+    const ready = currentTemplate !== null && Boolean(templateMap?.sha256) && layerOk;
+    $('template-preview').disabled = !ready;
+    $('template-apply').disabled = !ready;
+    $('template-update').disabled = !ready;
+    $('template-delete').disabled = !ready;
+    $('template-clear-thumb').disabled = !ready;
+    $('template-create').disabled = templateWorldId() === null;
+  }
+
+  function renderInsertDesc() {
+    const position = $('template-position').value;
+    const layers = Array.isArray(templateMap?.layers) ? templateMap.layers : [];
+    let layer = null;
+    if (Templates.needsLayer(position)) {
+      const wanted = Number($('template-layer').value);
+      layer = layers.find(l => Number(l.ordinal) === wanted) || null;
+    }
+    $('template-insert-desc').textContent = Templates.insertionDescription(position, layer, t);
+  }
+
+  function renderTemplateChanges(lines) {
+    $('template-changes').innerHTML = (lines || []).filter(Boolean).map(line => `<li>${Page.esc(line)}</li>`).join('');
+  }
+
+  function syncUpdateForm() {
+    if (!currentTemplate) {
+      $('template-update-name').value = ''; $('template-update-description').value = '';
+      $('template-update-thumb-label').textContent = t('No change — choose a PNG to replace');
+      $('template-update-thumb-file').value = '';
+      updateThumbData = '';
+      return;
+    }
+    $('template-update-name').value = currentTemplate.name || '';
+    $('template-update-description').value = currentTemplate.description || '';
+    $('template-update-thumb-label').textContent = currentTemplate.thumbnail ? t('Thumbnail on file — choose a PNG to replace') : t('No PNG on file — choose one to add');
+  }
+
+  async function loadTemplateSection(preferredId = '') {
+    const worldId = templateWorldId();
+    if (worldId === null) {
+      templates = []; templateMap = null; appliedState = null; currentTemplate = null;
+      renderTemplateSelect(); renderLayerOptions(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
+      renderTemplateChanges([]);
+      syncUpdateForm();
+      return;
+    }
+    try {
+      const id = encodeURIComponent(worldId);
+      const [list, map] = await Promise.all([
+        Page.api(`${Templates.API}?action=list&world=${id}`, null),
+        Page.api(`${Templates.API}?action=map&world=${id}`, null),
+      ]);
+      if (!list.ok) throw new Error(list.error?.message || list.error || t('Unable to load map templates.'));
+      templates = (Array.isArray(list.data?.templates) ? list.data.templates : [])
+        .filter(item => Templates.isViewable(item)).map(item => Templates.normalizeTemplate(item));
+      if (map.ok) {
+        templatePlacements = map.data?.state?.placements && typeof map.data.state.placements === 'object' ? map.data.state.placements : templatePlacements;
+        templateMap = {
+          layers: Array.isArray(map.data?.layers) ? map.data.layers : [],
+          groups: Array.isArray(map.data?.groups) ? map.data.groups : [],
+          sha256: String(map.data?.sha256 || ''),
+        };
+        appliedState = map.data?.state && typeof map.data.state === 'object' ? map.data.state : null;
+      } else {
+        templateMap = null; appliedState = null;
+        throw new Error(map.error?.message || map.error || t('Unable to load map structure.'));
+      }
+      renderTemplateSelect(preferredId);
+      restoreTemplatePlacement();
+      renderTemplatePane();
+      renderTemplateButtons();
+      renderInsertDesc();
+      syncUpdateForm();
+    } catch (e) {
+      templates = []; templateMap = null; appliedState = null; currentTemplate = null;
+      templateStatus(e.message || t('Unable to load map templates.'));
+      renderTemplateSelect(); renderLayerOptions(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
+      syncUpdateForm(); renderTemplateChanges([]);
+    }
+  }
+
+  function templateInsertionBody(dryRun, baseSha) {
+    const position = $('template-position').value;
+    const body = { action: dryRun ? 'preview' : 'apply', world: templateWorldId(), template: currentTemplate?.id || '', position, base_sha256: baseSha };
+    if (Templates.needsLayer(position)) {
+      const raw = $('template-layer').value;
+      const ordinal = raw === '' ? null : Number(raw);
+      if (!Number.isInteger(ordinal) || ordinal < 0) return null;
+      body.layerOrdinal = ordinal;
+    }
+    return body;
+  }
+
+  async function applyTemplate(dryRun) {
+    if (!currentTemplate) { templateStatus(t('Select a template first.')); return; }
+    const baseSha = templateMap?.sha256 || '';
+    if (!baseSha) { templateStatus(t('Map data is not loaded yet.')); return; }
+    const position = $('template-position').value;
+    const body = templateInsertionBody(dryRun, baseSha);
+    if (!body) { templateStatus(t('Select a layer for the insertion point.')); return; }
+    const button = dryRun ? $('template-preview') : $('template-apply');
+    await Page.withBusy(button, async () => {
+      try {
+        const r = await templateApi(dryRun ? 'preview' : 'apply', { method: 'POST', body });
+        if (!r.ok) throw new Error(r.error?.message || r.error || t('Operation failed.'));
+        const info = r.data?.info || {};
+        const lines = [];
+        if (info.layers_inserted) lines.push(t('Inserted {0} visual layers at position {1}.', [info.layers_inserted, info.insert_at]));
+        if (info.groups_inserted) lines.push(t('Added {0} groups.', [info.groups_inserted]));
+        if (info.images_inserted) lines.push(t('Added {0} textures.', [info.images_inserted]));
+        if (info.envelopes_inserted) lines.push(t('Added {0} animations.', [info.envelopes_inserted]));
+        if (info.points_copied) lines.push(t('Copied {0} envelope points.', [info.points_copied]));
+        if (info.extended_items_copied) lines.push(t('Copied {0} extended items.', [info.extended_items_copied]));
+        if (info.sounds_skipped) lines.push(t('Sound layers skipped: {0}.', [info.sounds_skipped]));
+        if (info.images_skipped_missing || info.layers_skipped) lines.push(t('Skipped: {0} layers, {1} textures.', [info.layers_skipped || 0, info.images_skipped_missing || 0]));
+        renderTemplateChanges(lines);
+        if (dryRun) {
+          templateStatus(r.data?.changed ? t('Preview ok — no map changes are written.') : t('No map changes.'));
+        } else if (r.data?.changed) {
+          templateStatus(t('Template applied to the map.'));
+          await Promise.all([loadMap(), loadTemplateSection(currentTemplate.id)]);
+        } else {
+          templateStatus(t('No map changes.'));
+        }
+      } catch (e) {
+        renderTemplateChanges([]);
+        templateStatus(e.message || t('Operation failed.'));
+      }
+    });
+  }
+
+  function fileToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function readThumb(input, state) {
+    const file = input?.files?.[0];
+    if (!file) return false;
+    if (file.type !== 'image/png') { templateStatus(t('Choose a PNG snapshot.')); return false; }
+    if (file.size > 4 * 1024 * 1024) { templateStatus(t('PNG snapshot is too large (max 4 MB).')); return false; }
+    const data = await fileToDataUrl(file);
+    if (state === 'create') { createThumbData = data; $('template-thumb-label').textContent = `${file.name} · ${Math.ceil(file.size / 1024)} KB`; }
+    else { updateThumbData = data; $('template-update-thumb-label').textContent = `${file.name} · ${Math.ceil(file.size / 1024)} KB`; }
+    return true;
+  }
   async function refreshThemes(preferredId = '') {
     const id=$('world').value;
     if(!id){themes=[];$('theme-select').innerHTML=`<option value="">${t('Choose a world first')}</option>`;current=Core.emptyTheme();render();return;}
@@ -58,29 +375,92 @@
     if(worlds.length){$('world').value=String(worlds[0].id);await loadWorldContext();}else{mapInfo=null;themes=[];current=Core.emptyTheme();$('theme-select').innerHTML=`<option value="">${t('Choose a world first')}</option>`;render();}
   };
   async function loadWorldContext(){
+    loadExclusions(); loadTemplatePlacements();
     mapInfo=null;baseHash='';themes=[];current=Core.emptyTheme();$('changes').replaceChildren();
-    $('theme-select').innerHTML=`<option value="">${t('Loading themes…')}</option>`;render();
-    await refreshThemes();
-    await loadMap();
+    $('theme-select').innerHTML=`<option value="">${t('Loading themes…')}</option>`;
+    $('template-select').innerHTML=`<option value="">${t('Loading templates…')}</option>`;
+    render();
+    // The three loaders touch disjoint state (themes / preview map / template
+    // card) — load them in parallel, then re-render the form once.
+    await Promise.all([refreshThemes(),loadMap(),loadTemplateSection()]);
   }
   function selectTheme(id) { current = structuredClone(themes.find(x => x.id === id) || Core.emptyTheme()); render(); }
-  function render() {
+  /**
+   * Normalize a persisted or in-progress rule into the shape the form expects:
+   * string name, known type, array color/quadColors only when they are valid.
+   */
+  function map_theme_normalize_rule(rule) {
+    if (!rule || typeof rule !== 'object') return { type: '', group: '', layer: '', image: '', name: '' };
+    const out = { ...rule };
+    out.name = String(rule.name ?? '').slice(0, 80);
+    out.type = rule.type === 'quads' || rule.type === 'tiles' ? rule.type : '';
+    const byte = (value) => Math.max(0, Math.min(255, Math.round(Number(value) || 0)));
+    const color = Array.isArray(rule.color) && rule.color.length >= 4
+      ? [0, 1, 2, 3].map((i) => byte(rule.color[i])) : null;
+    out.color = color;
+    const quadColors = Array.isArray(rule.quadColors)
+      ? rule.quadColors.slice(0, 4).map((entry) => Array.isArray(entry) && entry.length >= 4
+        ? [0, 1, 2, 3].map((i) => byte(entry[i])) : null).filter(Boolean) : null;
+    out.quadColors = quadColors && quadColors.length === 4 ? quadColors : null;
+    for (const key of ['parallaxX', 'parallaxY', 'offsetX', 'offsetY']) {
+      const value = Number(rule[key]);
+      out[key] = Number.isFinite(value) && rule[key] !== '' && rule[key] !== null && rule[key] !== undefined ? Math.round(value) : null;
+    }
+    return out;
+  }
+  function normalizeCurrent() {
     // Treat persisted themes and in-progress form state as untrusted input.
     // Older drafts may contain null/partial rule entries; normalize them before
     // a template reads fields such as `rule.name` or vertex colors.
     current = Core.normalizeTheme(current || Core.emptyTheme());
+    current.rules = (Array.isArray(current.rules) ? current.rules : []).map(map_theme_normalize_rule);
+  }
+  function renderMeta() {
+    normalizeCurrent();
     if (mapInfo && typeof mapInfo === 'object') {
       mapInfo.images = (Array.isArray(mapInfo.images) ? mapInfo.images : []).filter(image => image && typeof image === 'object' && typeof image.name === 'string');
       mapInfo.groups = (Array.isArray(mapInfo.groups) ? mapInfo.groups : []).filter(group => group && typeof group === 'object' && typeof group.name === 'string');
       mapInfo.layers = (Array.isArray(mapInfo.layers) ? mapInfo.layers : []).filter(layer => layer && typeof layer === 'object' && typeof layer.name === 'string');
     }
     $('theme-id').value = current.id || ''; $('theme-name').value = current.name || ''; $('theme-description').value = current.description || '';
-    $('images').innerHTML = (current.images || []).map((im,i) => `<div class="map-theme-texture-row" data-image="${i}"><div class="map-theme-texture-controls"><label>${t('Texture name')}<input class="editor-input form-input" data-field="name" value="${Page.esc(im.name)}" /></label><label>${t('Select existing map texture')}<select class="editor-input form-input" data-existing-texture><option value="">${t('Choose a map texture')}</option>${(mapInfo?.images||[]).map(source=>`<option value="${Page.esc(source.name)}" ${source.name===im.name?'selected':''}>${Page.esc(source.name)}${source.external?' · external':''}</option>`).join('')}</select></label><label>${t('Upload replacement PNG')}<input type="file" accept="image/png" data-file><small class="editor-muted-text" data-file-label>${Page.esc(im.file || '')}</small></label><span class="map-theme-image-mode" data-image-mode>${t('PNG replacement will be embedded')}</span><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove>${t('Remove')}</button></div><div class="map-theme-texture-preview-wrap" data-thumb-wrap><img class="map-theme-texture-preview" data-thumb alt="${t('Texture preview')}" /><div class="map-theme-texture-empty" data-thumb-empty><i class="fa-regular fa-image" aria-hidden="true"></i><span>${t('No texture preview')}</span></div></div></div>`).join('');
-    [...$('images').querySelectorAll('[data-image]')].forEach((row,i)=>{const image=current.images[i]||{};row.dataset.fileName=image.file||'';const source=mapInfo?.images?.find(item=>item.name===image.name);row.dataset.sourceExternal=source?.external?'1':'0';row.querySelector('[data-image-mode]').textContent=source?.external?(image.data?t('External mapres image will be embedded on save'):t('Choose a replacement PNG to embed')):t('PNG replacement will be embedded on save');if(image.data)row.dataset.data=image.data;const src=image.data||((current.id&&image.file)?`${Core.API}?action=image&world=${encodeURIComponent($('world').value)}&theme=${encodeURIComponent(current.id)}&file=${encodeURIComponent(image.file)}`:'');const thumb=row.querySelector('[data-thumb]');const empty=row.querySelector('[data-thumb-empty]');thumb.onerror=()=>{thumb.hidden=true;empty.hidden=false;};thumb.onload=()=>{thumb.hidden=false;empty.hidden=true;};if(src){thumb.hidden=false;thumb.src=src;}else{thumb.hidden=true;empty.hidden=false;}});
-    const options=(items,selected,placeholder)=>`<option value="">${t(placeholder)}</option>${[...new Set(items)].map(v=>`<option value="${Page.esc(v)}" ${v===selected?'selected':''}>${Page.esc(v)}</option>`).join('')}`;
-    const groupNames=(mapInfo?.groups||[]).map(g=>g.name); const imageNames=[...(mapInfo?.images||[]).map(im=>im.name),...(current.images||[]).map(im=>im.name)];
-    $('rules').innerHTML = (current.rules || []).map((r,i) => `<div class="map-theme-rule" data-rule="${i}"><div class="map-theme-rule-title"><label>${t('Rule name')}<input class="editor-input form-input" data-field="name" maxlength="80" value="${Page.esc(r.name||'')}" placeholder="${Page.esc(t('Rule {0}',[i+1]))}" /></label><div class="editor-page-actions"><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-move="up" ${i===0?'disabled':''} title="${t('Move up')}" aria-label="${t('Move up')}"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-move="down" ${i===current.rules.length-1?'disabled':''} title="${t('Move down')}" aria-label="${t('Move down')}"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-toggle aria-expanded="true">${t('Collapse')}</button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove>${t('Remove')}</button></div></div><div class="map-theme-rule-grid" data-rule-body><label>${t('Group')}<select class="editor-input form-input" data-field="group">${options(groupNames,r.group||'','Any group')}</select></label><label>${t('Layer')}<select class="editor-input form-input" data-field="layer">${options([...new Set((mapInfo?.layers||[]).filter(layer=>!r.group||layer.group===r.group).map(layer=>layer.name))],r.layer||'','Any layer')}</select></label><label>${t('Layer type')}<select class="editor-input form-input" data-field="type"><option value="">${t('Any')}</option><option value="tiles" ${r.type==='tiles'?'selected':''}>tiles</option><option value="quads" ${r.type==='quads'?'selected':''}>quads</option></select></label><label>${t('Replace texture')}<select class="editor-input form-input" data-field="image">${options(imageNames,r.image||'','Keep current texture')}</select></label><label class="map-theme-check"><input type="checkbox" data-field="useColor" ${Array.isArray(r.color)||Array.isArray(r.quadColors)?'checked':''} />${t('Set colour tint')}</label><div class="map-theme-tile-color" data-tile-color ${r.type!=='quads'&&(Array.isArray(r.color)||Array.isArray(r.quadColors))?'':'hidden'}><label>${t('Tint color')}<input type="color" class="editor-input form-input" data-field="colorHex" value="${Core.rgbToHex(r.color || [255,255,255,255])}" /></label><label>${t('Tint opacity')}<input type="range" min="0" max="255" class="editor-input form-input" data-field="alpha" value="${Array.isArray(r.color)?r.color[3]:255}" /><output data-tile-alpha>${Array.isArray(r.color)?r.color[3]:255}</output></label></div><div class="map-theme-quad-settings" data-quad-settings ${r.type==='quads'?'':'hidden'}><p class="editor-muted-text">${t('Choose a color for each quad vertex.')}</p><div class="map-theme-quad-colors" data-quad-wrap ${Array.isArray(r.quadColors)||Array.isArray(r.color)?'':'hidden'}>${[['Top left','ul'],['Top right','ur'],['Bottom right','dr'],['Bottom left','dl']].map(([label,position],vertex)=>`<label class="quad-v-${position}">${t(label)}<input type="color" class="editor-input form-input" data-quad-color="${vertex}" value="${Core.rgbToHex(r.quadColors?.[vertex]||r.color||[255,255,255,255])}" /><span class="map-theme-alpha-row">${t('Alpha')}<input type="range" min="0" max="255" data-quad-alpha="${vertex}" value="${r.quadColors?.[vertex]?.[3]??r.color?.[3]??255}" /><output data-alpha-value="${vertex}">${r.quadColors?.[vertex]?.[3]??r.color?.[3]??255}</output></span></label>`).join('')}</div></div><label>${t('Parallax X')}<input type="number" class="editor-input form-input" data-field="parallaxX" value="${r.parallaxX ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Parallax Y')}<input type="number" class="editor-input form-input" data-field="parallaxY" value="${r.parallaxY ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Offset X')}<input type="number" class="editor-input form-input" data-field="offsetX" value="${r.offsetX ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Offset Y')}<input type="number" class="editor-input form-input" data-field="offsetY" value="${r.offsetY ?? ''}" placeholder="${t('No change')}" /></label></div></div>`).join('');
   }
+  function renderImages() {
+    $('images').innerHTML = (current.images || []).map((im,i) => `<div class="map-theme-texture-row" data-image="${i}"><div class="map-theme-texture-controls"><label>${t('Texture name')}<input class="editor-input form-input" data-field="name" value="${Page.esc(im.name)}" /></label><label>${t('Select existing map texture')}<select class="editor-input form-input" data-existing-texture><option value="">${t('Choose a map texture')}</option>${(mapInfo?.images||[]).map(source=>`<option value="${Page.esc(source.name)}" ${source.name===im.name?'selected':''}>${Page.esc(source.name)}${source.external?' · external':''}</option>`).join('')}</select></label><label>${t('Upload replacement PNG')}<input type="file" accept="image/png" data-file><small class="editor-muted-text" data-file-label>${Page.esc(im.file || '')}</small></label><span class="map-theme-image-mode" data-image-mode>${t('PNG replacement will be embedded')}</span><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove>${t('Remove')}</button></div><div class="map-theme-texture-preview-wrap" data-thumb-wrap><img class="map-theme-texture-preview" data-thumb alt="${t('Texture preview')}" /><div class="map-theme-texture-empty" data-thumb-empty><i class="fa-regular fa-image" aria-hidden="true"></i><span>${t('No texture preview')}</span></div></div></div>`).join('') || `<p class="editor-muted-text map-theme-empty">${t("No textures yet — add one to replace a map texture.")}</p>`;
+    [...$('images').querySelectorAll('[data-image]')].forEach((row,i)=>{const image=current.images[i]||{};row.dataset.fileName=image.file||'';const source=mapInfo?.images?.find(item=>item.name===image.name);row.dataset.sourceExternal=source?.external?'1':'0';row.querySelector('[data-image-mode]').textContent=source?.external?(image.data?t('External mapres image will be embedded on save'):t('Choose a replacement PNG to embed')):t('PNG replacement will be embedded on save');if(image.data)row.dataset.data=image.data;const src=image.data||((current.id&&image.file)?`${Core.API}?action=image&world=${encodeURIComponent($('world').value)}&theme=${encodeURIComponent(current.id)}&file=${encodeURIComponent(image.file)}`:'');const thumb=row.querySelector('[data-thumb]');const empty=row.querySelector('[data-thumb-empty]');thumb.onerror=()=>{thumb.hidden=true;empty.hidden=false;};thumb.onload=()=>{thumb.hidden=false;empty.hidden=true;};if(src){thumb.hidden=false;thumb.src=src;}else{thumb.hidden=true;empty.hidden=false;}});
+  }
+  function loadTemplatePlacements() { try { templatePlacements = JSON.parse(localStorage.getItem(templatePrefsKey()) || '{}') || {}; } catch { templatePlacements = {}; } }
+  function saveTemplatePlacement() { if (currentTemplate?.id) { templatePlacements[currentTemplate.id] = {position: $('template-position').value, layer: $('template-layer').value === '' ? null : Number($('template-layer').value)}; try { localStorage.setItem(templatePrefsKey(), JSON.stringify(templatePlacements)); } catch {} templateApi('save-placement', {method:'POST', body:{action:'save-placement', world:templateWorldId(), template:currentTemplate.id, ...templatePlacements[currentTemplate.id]}}).catch(() => {}); } }
+  function restoreTemplatePlacement() { const pref = currentTemplate ? templatePlacements[currentTemplate.id] : null; $('template-position').value = ['top','bottom','above','below'].includes(pref?.position) ? pref.position : 'bottom'; renderLayerOptions(pref?.layer ?? null); }
+  function loadExclusions() { exclusions = {groups: [], layers: []}; }
+  function saveExclusions() {
+    const snapshot = {world:Number($('world').value), groups:[...exclusions.groups], layers:[...exclusions.layers]};
+    exclusionSaveQueue = exclusionSaveQueue.catch(() => {}).then(async () => {
+      const r = await api('save-exclusions', {method:'POST', body:{action:'save-exclusions', world:snapshot.world, exclude_groups:snapshot.groups, exclude_layers:snapshot.layers}});
+      if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to save layer exclusions.'));
+    });
+    return exclusionSaveQueue;
+  }
+  function excludedLayer(layer) {
+    return exclusions.groups.includes(Number(layer.groupOrdinal)) || exclusions.layers.includes(Number(layer.ordinal));
+  }
+  function renderExclusions() {
+    const groups = mapInfo?.groups || [], layers = mapInfo?.layers || [];
+    $('layer-exclusions').innerHTML = groups.map(group => {
+      const ordinal = Number(group.ordinal);
+      const members = layers.filter(layer => Number(layer.groupOrdinal) === ordinal);
+      return `<section class="map-theme-exclusion-group"><label class="map-theme-check"><input type="checkbox" data-exclude-group="${ordinal}" ${exclusions.groups.includes(ordinal) ? 'checked' : ''} ${group.gameplay ? 'disabled title="'+Page.esc(t('Contains gameplay layers; group exclusion is disabled.'))+'"' : ''}><strong>${Page.esc(group.name || t('Unnamed group'))}</strong> <span class="map-theme-exclusion-x" aria-hidden="true">X</span></label>${members.map(layer => `<label class="map-theme-check map-theme-exclusion-layer"><input type="checkbox" data-exclude-layer="${Number(layer.ordinal)}" ${exclusions.layers.includes(Number(layer.ordinal)) || exclusions.groups.includes(ordinal) ? 'checked' : ''} ${exclusions.groups.includes(ordinal) ? 'disabled' : ''}><span>${Page.esc(layer.name || t('Unnamed layer'))}</span><small>${Page.esc(layer.kind || '')}</small></label>`).join('')}</section>`;
+    }).join('') + layers.filter(layer => layer.groupOrdinal === null || layer.groupOrdinal === undefined).map(layer => `<label class="map-theme-check map-theme-exclusion-layer"><input type="checkbox" data-exclude-layer="${Number(layer.ordinal)}" ${exclusions.layers.includes(Number(layer.ordinal)) ? 'checked' : ''}><span>${Page.esc(layer.name || t('Unnamed layer'))}</span><small>${Page.esc(layer.kind || '')}</small></label>`).join('') || `<p class="editor-muted-text">${t('No visual groups or layers.')}</p>`;
+  }
+
+  function renderRules() {
+    normalizeCurrent();
+    const options=(items,selected,placeholder)=>`<option value="">${t(placeholder)}</option>${[...new Set(items)].map(v=>`<option value="${Page.esc(v)}" ${v===selected?'selected':''}>${Page.esc(v)}</option>`).join('')}`;
+    const groupNames=(mapInfo?.groups||[]).filter(g=>!g.gameplay&&!exclusions.groups.includes(Number(g.ordinal))).map(g=>g.name); const imageNames=[...(mapInfo?.images||[]).map(im=>im.name),...(current.images||[]).map(im=>im.name)];
+    $('rules').innerHTML = (current.rules || []).map((r,i) => `<div class="map-theme-rule" data-rule="${i}"><div class="map-theme-rule-title"><label>${t('Rule name')}<input class="editor-input form-input" data-field="name" maxlength="80" value="${Page.esc(r.name||'')}" placeholder="${Page.esc(t('Rule {0}',[i+1]))}" /></label><div class="editor-page-actions"><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-move="up" ${i===0?'disabled':''} title="${t('Move up')}" aria-label="${t('Move up')}"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-move="down" ${i===current.rules.length-1?'disabled':''} title="${t('Move down')}" aria-label="${t('Move down')}"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-toggle aria-expanded="true">${t('Collapse')}</button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove>${t('Remove')}</button></div></div><div class="map-theme-rule-grid" data-rule-body><label>${t('Group')}<select class="editor-input form-input" data-field="group">${options(groupNames,r.group||'','Any group')}</select></label><label>${t('Layer')}<select class="editor-input form-input" data-field="layer">${options([...new Set((mapInfo?.layers||[]).filter(layer=>!excludedLayer(layer)&&(!r.group||layer.group===r.group)).map(layer=>layer.name))],r.layer||'','Any layer')}</select></label><label>${t('Layer type')}<select class="editor-input form-input" data-field="type"><option value="">${t('Any')}</option><option value="tiles" ${r.type==='tiles'?'selected':''}>tiles</option><option value="quads" ${r.type==='quads'?'selected':''}>quads</option></select></label><label>${t('Replace texture')}<select class="editor-input form-input" data-field="image">${options(imageNames,r.image||'','Keep current texture')}</select></label><label class="map-theme-check"><input type="checkbox" data-field="useColor" ${Array.isArray(r.color)||Array.isArray(r.quadColors)?'checked':''} />${t('Set colour tint')}</label><div class="map-theme-tile-color" data-tile-color ${r.type!=='quads'&&(Array.isArray(r.color)||Array.isArray(r.quadColors))?'':'hidden'}><label>${t('Tint color')}<input type="color" class="editor-input form-input" data-field="colorHex" value="${Core.rgbToHex(r.color || [255,255,255,255])}" /></label><label>${t('Tint opacity')}<input type="range" min="0" max="255" class="editor-input form-input" data-field="alpha" value="${Array.isArray(r.color)?r.color[3]:255}" /><output data-tile-alpha>${Array.isArray(r.color)?r.color[3]:255}</output></label></div><div class="map-theme-quad-settings" data-quad-settings ${r.type==='quads'?'':'hidden'}><p class="editor-muted-text">${t('Choose a color for each quad vertex.')}</p><div class="map-theme-quad-colors" data-quad-wrap ${Array.isArray(r.quadColors)||Array.isArray(r.color)?'':'hidden'}>${[['Top left','ul'],['Top right','ur'],['Bottom right','dr'],['Bottom left','dl']].map(([label,position],vertex)=>`<label class="quad-v-${position}">${t(label)}<input type="color" class="editor-input form-input" data-quad-color="${vertex}" value="${Core.rgbToHex(r.quadColors?.[vertex]||r.color||[255,255,255,255])}" /><span class="map-theme-alpha-row">${t('Alpha')}<input type="range" min="0" max="255" data-quad-alpha="${vertex}" value="${r.quadColors?.[vertex]?.[3]??r.color?.[3]??255}" /><output data-alpha-value="${vertex}">${r.quadColors?.[vertex]?.[3]??r.color?.[3]??255}</output></span></label>`).join('')}</div></div><label>${t('Parallax X')}<input type="number" class="editor-input form-input" data-field="parallaxX" value="${r.parallaxX ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Parallax Y')}<input type="number" class="editor-input form-input" data-field="parallaxY" value="${r.parallaxY ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Offset X')}<input type="number" class="editor-input form-input" data-field="offsetX" value="${r.offsetX ?? ''}" placeholder="${t('No change')}" /></label><label>${t('Offset Y')}<input type="number" class="editor-input form-input" data-field="offsetY" value="${r.offsetY ?? ''}" placeholder="${t('No change')}" /></label></div></div>`).join('') || `<p class="editor-muted-text map-theme-empty">${t("No rules yet — add one to restyle the map's layers.")}</p>`;
+  }
+  // Full render for full-state refreshes (load / select theme): meta + textures + rules.
+  function render() { renderMeta(); renderImages(); renderExclusions(); renderRules(); }
+
   function nextTextureName(images) { const used=new Set(images.map(image=>String(image.name).toLowerCase()));let name='texture',index=2;while(used.has(name.toLowerCase()))name=`texture_${index++}`;return name; }
   function hasMissingPng(theme) { const stored=new Set((themes.find(item=>item.id===theme.id)?.images||[]).map(image=>image.file));return theme.images.some(image=>!image.data&&!stored.has(image.file)); }
   function readTheme() {
@@ -88,18 +468,128 @@
     const rules = [...$('rules').querySelectorAll('[data-rule]')].map(row => { const out={}; for(const key of ['name','group','layer','type','image','parallaxX','parallaxY','offsetX','offsetY']){const value=row.querySelector(`[data-field="${key}"]`)?.value?.trim();if(value)out[key]=['parallaxX','parallaxY','offsetX','offsetY'].includes(key)?Number(value):value;} if(row.querySelector('[data-field="useColor"]')?.checked){if(row.querySelector('[data-field="type"]')?.value==='quads'){out.quadColors=[...row.querySelectorAll('[data-quad-color]')].map((input,index)=>[...(Core.hexToRgb(input.value)||[255,255,255]),Number(row.querySelector(`[data-quad-alpha="${index}"]`)?.value??255)]);}else{const hex=row.querySelector('[data-field="colorHex"]')?.value||'#ffffff';out.color=[...(Core.hexToRgb(hex)||[255,255,255]),Math.max(0,Math.min(255,Number(row.querySelector('[data-field="alpha"]')?.value)||0))];}} return out; });
     return Core.normalizeTheme({id:$('theme-id').value,name:$('theme-name').value,description:$('theme-description').value,images,rules});
   }
-  async function loadMap() { const id=$('world').value; if(!id)return; const r=await Page.api(`${Core.API}?action=map&world=${encodeURIComponent(id)}`,null); if(!r.ok){say(r.error?.message||t('Unable to load map.'));return;} mapInfo=r.data;baseHash=r.data.sha256||'';render(); $('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../api/map.php?action=file&world=${id}`)}&world=${encodeURIComponent(worlds.find(w=>String(w.id)===String(id))?.name||id)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}`; }
-  async function operate(action) { try { say(t('Working…')); const body={action,world:Number($('world').value),base_sha256:baseHash}; if(action==='preview'||action==='apply'){const theme=readTheme();const invalid=Core.validateTheme(theme);if(invalid)throw new Error(t(invalid));if(hasMissingPng(theme))throw new Error(t('Upload a PNG for each new or replaced texture before saving.'));const saved=await api('save-theme',{method:'POST',body:{action:'save-theme',world:Number($('world').value),theme}});if(!saved.ok)throw new Error(saved.error||t('Unable to save theme.'));current=saved.data.theme;await refreshThemes(current.id);body.theme=current.id;} const r=await api(action,{method:'POST',body}); if(!r.ok) throw new Error(r.error?.message||r.error||t('Operation failed.')); const d=r.data; $('changes').innerHTML=(d.changes||[]).map(c=>`<li>${Page.esc(Core.changeText(c,t))}</li>`).join(''); if(action==='preview'&&d.preview_url){const worldName=worlds.find(w=>String(w.id)===String($('world').value))?.name||$('world').value;$('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../${d.preview_url}`)}&world=${encodeURIComponent(worldName)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}&v=${Date.now()}`;} if(action==='apply'||action==='revert') await loadMap(); say(t(d.changed?'Map updated.':'No map changes.')); } catch(e){say(e.message||t('Operation failed.'));} }
+  async function loadMap() { const id=$('world').value; if(!id)return; const r=await Page.api(`${Core.API}?action=map&world=${encodeURIComponent(id)}`,null); if(!r.ok){say(r.error?.message||t('Unable to load map.'));return;} mapInfo=r.data;baseHash=r.data.sha256||'';const saved=mapInfo.state?.exclusions;if(saved&&typeof saved==='object'){exclusions={groups:Array.isArray(saved.groups)?saved.groups.map(Number):[],layers:Array.isArray(saved.layers)?saved.layers.map(Number):[]};}render(); $('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../api/map.php?action=file&world=${id}`)}&world=${encodeURIComponent(worlds.find(w=>String(w.id)===String(id))?.name||id)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}`; }
+  async function operate(action) { try { await exclusionSaveQueue; say(t('Working…')); const body={action,world:Number($('world').value),base_sha256:baseHash,exclude_groups:exclusions.groups,exclude_layers:exclusions.layers}; if(action==='preview'||action==='apply'){const theme=readTheme();const invalid=Core.validateTheme(theme);if(invalid)throw new Error(t(invalid));if(hasMissingPng(theme))throw new Error(t('Upload a PNG for each new or replaced texture before saving.'));const saved=await api('save-theme',{method:'POST',body:{action:'save-theme',world:Number($('world').value),theme}});if(!saved.ok)throw new Error(saved.error||t('Unable to save theme.'));current=saved.data.theme;await refreshThemes(current.id);body.theme=current.id;} const r=await api(action,{method:'POST',body}); if(!r.ok) throw new Error(r.error?.message||r.error||t('Operation failed.')); const d=r.data; $('changes').innerHTML=(d.changes||[]).map(c=>`<li>${Page.esc(Core.changeText(c,t))}</li>`).join(''); if(action==='preview'&&d.preview_url){const worldName=worlds.find(w=>String(w.id)===String($('world').value))?.name||$('world').value;$('map-preview').src=`vendor/ddnet-map/picker.html?map=${encodeURIComponent(`../../${d.preview_url}`)}&world=${encodeURIComponent(worldName)}&preview=1&lang=${encodeURIComponent(Page.locale?.()||'en')}&v=${Date.now()}`;} if(action==='apply'||action==='revert') await loadMap(); say(t(d.changed?'Map updated.':'No map changes.')); } catch(e){say(e.message||t('Operation failed.'));} }
   $('btn-new').addEventListener('click',()=>{current=Core.emptyTheme();render();say('');});
   $('theme-select').addEventListener('change',e=>selectTheme(e.target.value)); $('world').addEventListener('change',()=>loadWorldContext().catch(error=>say(error.message||t('Unable to load map themes.'))));
-  $('add-image').addEventListener('click',()=>{current=readTheme();const name=nextTextureName(current.images);current.images.push({name,file:Core.fileForName(name)});render();}); $('add-rule').addEventListener('click',()=>{current=readTheme();current.rules.push({type:'tiles'});render();const rows=$('rules').querySelectorAll('[data-rule]');rows[rows.length-1]?.scrollIntoView({block:'nearest',behavior:'smooth'});rows[rows.length-1]?.querySelector('[data-field="name"]')?.focus();});
-  document.addEventListener('click',e=>{const toggle=e.target.closest('[data-toggle]');if(toggle){const row=toggle.closest('[data-rule]');const body=row?.querySelector('[data-rule-body]');if(body){body.hidden=!body.hidden;toggle.setAttribute('aria-expanded',String(!body.hidden));toggle.textContent=t(body.hidden?'Expand':'Collapse');}return;}const move=e.target.closest('[data-move]');if(move){const row=move.closest('[data-rule]');current=readTheme();const index=Number(row?.dataset.rule),next=index+(move.dataset.move==='up'?-1:1);if(index>=0&&next>=0&&next<current.rules.length){[current.rules[index],current.rules[next]]=[current.rules[next],current.rules[index]];render();}return;}const button=e.target.closest('[data-remove]');const row=button?.closest('[data-image],[data-rule]');if(button&&row){current=readTheme();if(row.dataset.image!==undefined)current.images.splice(Number(row.dataset.image),1);else current.rules.splice(Number(row.dataset.rule),1);render();}});
-  $('rules').addEventListener('change',e=>{const row=e.target.closest('[data-rule]');if(!row)return;if(e.target.matches('[data-field="group"]')){const select=row.querySelector('[data-field="layer"]');const prior=select.value;const group=e.target.value;const names=[...new Set((mapInfo?.layers||[]).filter(layer=>!group||layer.group===group).map(layer=>layer.name))];select.innerHTML=`<option value="">${Page.esc(t('Any layer'))}</option>${names.map(name=>`<option value="${Page.esc(name)}">${Page.esc(name)}</option>`).join('')}`;select.value=names.includes(prior)?prior:'';}const type=row.querySelector('[data-field="type"]').value,enabled=row.querySelector('[data-field="useColor"]').checked;row.querySelector('[data-quad-settings]').hidden=type!=='quads';row.querySelector('[data-tile-color]').hidden=type==='quads'||!enabled;row.querySelector('[data-quad-wrap]').hidden=type!=='quads'||!enabled;});
+  $('add-image').addEventListener('click',()=>{current=readTheme();const name=nextTextureName(current.images);current.images.push({name,file:Core.fileForName(name)});renderImages();const rows=[...$('images').querySelectorAll('[data-image]')];rows[rows.length-1]?.querySelector('[data-field="name"]')?.focus();}); $('add-rule').addEventListener('click',()=>{current=readTheme();current.rules.push({type:'tiles'});renderRules();const rows=$('rules').querySelectorAll('[data-rule]');rows[rows.length-1]?.scrollIntoView?.({block:'nearest',behavior:'smooth'});rows[rows.length-1]?.querySelector('[data-field="name"]')?.focus?.();});
+  document.addEventListener('click',e=>{const toggle=e.target.closest('[data-toggle]');if(toggle){const row=toggle.closest('[data-rule]');const body=row?.querySelector('[data-rule-body]');if(body){body.hidden=!body.hidden;toggle.setAttribute('aria-expanded',String(!body.hidden));toggle.textContent=t(body.hidden?'Expand':'Collapse');}return;}const move=e.target.closest('[data-move]');if(move){const row=move.closest('[data-rule]');current=readTheme();const index=Number(row?.dataset.rule),next=index+(move.dataset.move==='up'?-1:1);if(index>=0&&next>=0&&next<current.rules.length){[current.rules[index],current.rules[next]]=[current.rules[next],current.rules[index]];renderRules();}return;}const button=e.target.closest('[data-remove]');const row=button?.closest('[data-image],[data-rule]');if(button&&row){current=readTheme();if(row.dataset.image!==undefined){current.images.splice(Number(row.dataset.image),1);renderImages();}else{current.rules.splice(Number(row.dataset.rule),1);renderRules();}}});
+  $('rules').addEventListener('change',e=>{const row=e.target.closest('[data-rule]');if(!row)return;if(e.target.matches('[data-field="group"]')){const select=row.querySelector('[data-field="layer"]');const prior=select.value;const group=e.target.value;const names=[...new Set((mapInfo?.layers||[]).filter(layer=>!excludedLayer(layer)&&(!group||layer.group===group)).map(layer=>layer.name))];select.innerHTML=`<option value="">${Page.esc(t('Any layer'))}</option>${names.map(name=>`<option value="${Page.esc(name)}">${Page.esc(name)}</option>`).join('')}`;select.value=names.includes(prior)?prior:'';}const type=row.querySelector('[data-field="type"]').value,enabled=row.querySelector('[data-field="useColor"]').checked;row.querySelector('[data-quad-settings]').hidden=type!=='quads';row.querySelector('[data-tile-color]').hidden=type==='quads'||!enabled;row.querySelector('[data-quad-wrap]').hidden=type!=='quads'||!enabled;});
   $('rules').addEventListener('input',e=>{if(e.target.matches('[data-quad-alpha]')){const output=e.target.closest('label')?.querySelector(`[data-alpha-value="${e.target.dataset.quadAlpha}"]`);if(output)output.value=e.target.value;}if(e.target.matches('[data-field="alpha"]')){const output=e.target.closest('label')?.querySelector('[data-tile-alpha]');if(output)output.value=e.target.value;}});
-  $('images').addEventListener('change',async e=>{const row=e.target.closest('[data-image]');if(!row)return;if(e.target.matches('[data-existing-texture]')){const name=e.target.value;if(!name)return;row.querySelector('[data-field=name]').value=name;row.dataset.fileName=Core.fileForName(name)||'texture.png';const source=mapInfo?.images?.find(image=>image.name===name);row.dataset.sourceExternal=source?.external?'1':'0';row.querySelector('[data-file-label]').textContent=t('Upload a PNG to replace this map texture');row.querySelector('[data-image-mode]').textContent=source?.external?t('Mapres external image → replacement will be embedded'):t('Embedded map image → replacement stays embedded');return;}if(!e.target.matches('[data-file]'))return;const file=e.target.files[0];if(!file)return;if(file.type!=='image/png'){say(t('Choose a PNG image.'));return;}const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});row.dataset.data=data;row.dataset.fileName=Core.fileForName(row.querySelector('[data-field=name]').value)||'texture.png';row.querySelector('[data-file-label]').textContent=row.dataset.fileName+' · '+Math.ceil(file.size/1024)+' KB';row.querySelector('[data-thumb]').src=data;row.querySelector('[data-thumb]').hidden=false;row.querySelector('[data-image-mode]').textContent=row.dataset.sourceExternal==='1'?t('External mapres image will be embedded on save'):t('PNG replacement will be embedded on save');});
+  $('layer-exclusions').addEventListener('change', e => {
+    const groupInput = e.target.closest('[data-exclude-group]');
+    const layerInput = e.target.closest('[data-exclude-layer]');
+    if (groupInput) {
+      const ordinal = Number(groupInput.dataset.excludeGroup);
+      exclusions.groups = groupInput.checked ? [...new Set([...exclusions.groups, ordinal])] : exclusions.groups.filter(value => value !== ordinal);
+      exclusions.layers = exclusions.layers.filter(value => !(mapInfo?.layers||[]).some(layer => Number(layer.groupOrdinal) === ordinal && Number(layer.ordinal) === value));
+    } else if (layerInput) {
+      const ordinal = Number(layerInput.dataset.excludeLayer);
+      exclusions.layers = layerInput.checked ? [...new Set([...exclusions.layers, ordinal])] : exclusions.layers.filter(value => value !== ordinal);
+    } else return;
+    renderExclusions(); renderRules();
+    renderLayerOptions($('template-layer').value === '' ? null : $('template-layer').value);
+    renderInsertDesc(); renderTemplateButtons();
+    saveExclusions().catch(error => say(error.message || t('Unable to save layer exclusions.')));
+  });
+  $('images').addEventListener('change',async e=>{const row=e.target.closest('[data-image]');if(!row)return;if(e.target.matches('[data-existing-texture]')){const name=e.target.value;if(!name)return;row.querySelector('[data-field=name]').value=name;row.dataset.fileName=Core.fileForName(name)||'texture.png';const source=mapInfo?.images?.find(image=>image.name===name);row.dataset.sourceExternal=source?.external?'1':'0';row.querySelector('[data-file-label]').textContent=t('Upload a PNG to replace this map texture');row.querySelector('[data-image-mode]').textContent=source?.external?t('Mapres external image → replacement will be embedded'):t('Embedded map image → replacement stays embedded');return;}if(!e.target.matches('[data-file]'))return;const file=e.target.files[0];if(!file)return;if(file.type!=='image/png'){say(t('Choose a PNG image.'));return;}if(file.size>4*1024*1024){say(t('PNG image is too large (max 4 MB).'));e.target.value='';return;}const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file);});row.dataset.data=data;row.dataset.fileName=Core.fileForName(row.querySelector('[data-field=name]').value)||'texture.png';row.querySelector('[data-file-label]').textContent=row.dataset.fileName+' · '+Math.ceil(file.size/1024)+' KB';row.querySelector('[data-thumb]').src=data;row.querySelector('[data-thumb]').hidden=false;row.querySelector('[data-image-mode]').textContent=row.dataset.sourceExternal==='1'?t('External mapres image will be embedded on save'):t('PNG replacement will be embedded on save');});
   $('theme-form').addEventListener('submit',async e=>{e.preventDefault();const theme=readTheme();const error=Core.validateTheme(theme);if(error){say(t(error));return;}if(hasMissingPng(theme)){say(t('Upload a PNG for each new or replaced texture before saving.'));return;}try{const r=await api('save-theme',{method:'POST',body:{action:'save-theme',world:Number($('world').value),theme}});if(!r.ok)throw new Error(r.error?.message||r.error||t('Unable to save theme.'));await refreshThemes(theme.id);say(t('Theme saved.')); }catch(err){say(err.message||t('Unable to save theme.'));}});
   $('delete-theme').addEventListener('click',async()=>{if(!current.id)return;try{const r=await api('delete-theme',{method:'POST',body:{action:'delete-theme',world:Number($('world').value),theme:current.id}});if(!r.ok)throw new Error(r.error?.message||r.error||t('Unable to delete theme.'));await refreshThemes();say(t('Theme deleted.'));}catch(e){say(e.message||t('Unable to delete theme.'));}});
   $('preview').addEventListener('click',()=>operate('preview')); $('apply').addEventListener('click',()=>operate('apply')); $('revert').addEventListener('click',()=>operate('revert'));
+  // ── Map templates: events ────────────────────────────────────────────────
+  $('template-select').addEventListener('change', e => {
+    saveTemplatePlacement();
+    const found = templates.find(item => item.id === e.target.value) || null;
+    currentTemplate = found;
+    syncUpdateForm();
+    restoreTemplatePlacement(); renderTemplatePane(); renderTemplateButtons(); renderInsertDesc();
+  });
+  $('template-position').addEventListener('change', () => {
+    saveTemplatePlacement();
+    // '' (disabled picker) means "no preference" — do NOT coerce it to 0.
+    renderLayerOptions($('template-layer').value === '' ? null : $('template-layer').value);
+    saveTemplatePlacement();
+    renderInsertDesc();
+    renderTemplateButtons();
+  });
+  $('template-layer').addEventListener('change', () => { saveTemplatePlacement(); renderInsertDesc(); renderTemplateButtons(); });
+  $('template-preview').addEventListener('click', () => applyTemplate(true));
+  $('template-apply').addEventListener('click', () => applyTemplate(false));
+  $('template-thumb-file').addEventListener('change', async e => { await readThumb(e.target, 'create'); });
+  $('template-update-thumb-file').addEventListener('change', async e => { await readThumb(e.target, 'update'); });
+  $('template-create-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const worldId = templateWorldId();
+    if (worldId === null) { templateStatus(t('Choose a world first.')); return; }
+    const name = $('template-new-name').value.trim();
+    const id = $('template-id').value.trim();
+    const description = $('template-new-description').value.trim();
+    if (!name) { templateStatus(t('Enter a name for the template.')); return; }
+    if (id && !/^[a-z0-9][a-z0-9_-]{0,40}$/.test(id)) { templateStatus(t('Template ID: lowercase Latin letters, digits, "_" and "-".')); return; }
+    await Page.withBusy($('template-create'), async () => {
+      try {
+        const body = { action: 'create', world: worldId, name, description };
+        if (id) body.id = id;
+        if (createThumbData) body.thumbData = createThumbData;
+        const r = await templateApi('create', { method: 'POST', body });
+        if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to create template.'));
+        createThumbData = ''; $('template-thumb-file').value = '';
+        $('template-thumb-label').textContent = t('Choose a PNG snapshot — optional');
+        $('template-new-name').value = ''; $('template-id').value = ''; $('template-new-description').value = '';
+        await loadTemplateSection(r.data?.template?.id || '');
+        templateStatus(t('Template saved.'));
+      } catch (err) {
+        templateStatus(err.message || t('Unable to create template.'));
+      }
+    });
+  });
+  $('template-update-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!currentTemplate) { templateStatus(t('Select a template first.')); return; }
+    const name = $('template-update-name').value.trim();
+    const description = $('template-update-description').value.trim();
+    if (!name) { templateStatus(t('Enter a name for the template.')); return; }
+    await Page.withBusy($('template-update'), async () => {
+      try {
+        const body = { action: 'update', id: currentTemplate.id, name, description };
+        if (updateThumbData) body.image = updateThumbData;
+        const r = await templateApi('update', { method: 'POST', body });
+        if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to update template.'));
+        updateThumbData = ''; $('template-update-thumb-file').value = '';
+        await loadTemplateSection(currentTemplate.id);
+        templateStatus(t('Template updated.'));
+      } catch (err) {
+        templateStatus(err.message || t('Unable to update template.'));
+      }
+    });
+  });
+  $('template-clear-thumb').addEventListener('click', async () => {
+    if (!currentTemplate) return;
+    await Page.withBusy($('template-clear-thumb'), async () => {
+      try {
+        const r = await templateApi('update', { method: 'POST', body: { action: 'update', id: currentTemplate.id, image: '' } });
+        if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to update template.'));
+        updateThumbData = ''; $('template-update-thumb-file').value = '';
+        await loadTemplateSection(currentTemplate.id);
+        templateStatus(t('Thumbnail cleared.'));
+      } catch (err) { templateStatus(err.message || t('Unable to update template.')); }
+    });
+  });
+  $('template-delete').addEventListener('click', async () => {
+    if (!currentTemplate) return;
+    const ok = await Page.confirm(t('Delete template "{0}"?', [currentTemplate.name]), { danger: true, confirmText: t('Delete') });
+    if (!ok) return;
+    await Page.withBusy($('template-delete'), async () => {
+      try {
+        const r = await templateApi('delete', { method: 'POST', body: { action: 'delete', id: currentTemplate.id } });
+        if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to delete template.'));
+        currentTemplate = null;
+        await loadTemplateSection();
+        templateStatus(t('Template deleted.'));
+      } catch (err) { templateStatus(err.message || t('Unable to delete template.')); }
+    });
+  });
+
   EditorCore.bootstrapEditor(); load().catch(e=>say(e.message||t('Unable to load map themes.')));
 })();
 </script>

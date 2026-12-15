@@ -364,7 +364,14 @@ test('DB combo portals and global listeners exist only while open', async () => 
 
 test('dynamic page loader awaits every dependency and runs inline bootstrap last', async () => {
   const loaderSource = source('page-loader.js');
-  const expected = [...loaderSource.matchAll(/'<script src="([^"]+)"><\/script>'/g)].map(match => match[1]);
+  // The map modules are plain literals defined above the script list (kept for
+  // static checks) but execute after db-editor-runtime.js — splice them into
+  // their real position so the expected sequence matches the loader contract.
+  const mapRequested = ['editor-core/map-worlds.js', 'editor-core/point-map.js', 'editor-core/position-picker.js'];
+  const expectedAll = [...loaderSource.matchAll(/'<script src="([^"]+)"><\/script>'/g)].map(match => match[1]);
+  const expectedStatic = expectedAll.filter(src => !mapRequested.includes(src));
+  const splitAt = expectedStatic.indexOf('editor-core/db-editor-runtime.js') + 1;
+  const expected = [...expectedStatic.slice(0, splitAt), ...mapRequested, ...expectedStatic.slice(splitAt)];
   const executions = [];
   let bootstrapDone;
   let timeout;
@@ -392,6 +399,10 @@ test('dynamic page loader awaits every dependency and runs inline bootstrap last
   };
   const document = {
     readyState: 'interactive', head, body,
+    // The loader reads data-map-modules off its own <script> tag — the test
+    // models that tag so the map bundle (as loaded on the map-aware pages) is
+    // included in the expected sequence.
+    currentScript: { getAttribute: () => 'map-worlds.js point-map.js position-picker.js' },
     createElement(tag) {
       if (tag === 'template') {
         return {
@@ -445,4 +456,35 @@ test('compiled utilities follow component styles in both page entry points', () 
   const css = source('editor-theme.css');
   assert.match(css, /\.editor-modal-backdrop\.hidden,\s*#editor-sync-modal\.hidden\s*\{\s*display:\s*none\s*!important;/);
   assert.match(source('tailwind.css'), /\.hidden\{display:none\}/);
+});
+
+test('map-aware pages opt into the map bundle via data-map-modules; other pages skip it', () => {
+  const root = path.join(__dirname, '..');
+  const failures = [];
+  const mapPages = {
+    'aethers-editor.html': ['map-worlds.js'],
+    'dungeons-editor.html': ['map-worlds.js'],
+    'nodes-collecting-editor.html': ['map-worlds.js', 'point-map.js'],
+    'quest-boards-editor.html': ['map-worlds.js', 'point-map.js', 'position-picker.js'],
+    'quests-editor.html': ['map-worlds.js', 'point-map.js', 'position-picker.js'],
+    'scenario-editor.html': ['map-worlds.js', 'point-map.js', 'position-picker.js'],
+  };
+  for (const [file, modules] of Object.entries(mapPages)) {
+    const html = fs.readFileSync(path.join(root, file), 'utf8');
+    const tag = html.match(/<script[^>]*page-loader\.js[^>]*>/i)?.[0] || '';
+    const declared = [...tag.matchAll(/data-map-modules="([^"]*)"/g)].map(m => m[1]).join(' ').split(/\s+/).filter(Boolean);
+    assert.deepEqual(declared.sort(), [...modules].sort(), `${file} must opt into ${modules.join(' ')}`);
+  }
+  // Every HTML page using the loader must be either in mapPages or opt out;
+  // ordinary pages should not download the map modules at all.
+  const loaderTags = fs.readdirSync(root).filter(f => f.endsWith('.html'))
+    .map(f => ({ f, html: fs.readFileSync(path.join(root, f), 'utf8') }))
+    .filter(({ html }) => /<script[^>]*page-loader\.js/i.test(html));
+  assert.ok(loaderTags.length >= 20, 'loader tag present on all editor pages');
+  for (const { f, html } of loaderTags) {
+    if (mapPages[f]) continue;
+    const tag = html.match(/<script[^>]*page-loader\.js[^>]*>/i)[0];
+    if (/data-map-modules/.test(tag)) failures.push(`${f} unexpectedly declares data-map-modules`);
+  }
+  assert.deepEqual(failures, []);
 });

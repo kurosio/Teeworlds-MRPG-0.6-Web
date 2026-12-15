@@ -1,0 +1,603 @@
+'use strict';
+
+/**
+ * tests/map-template-merge.test.cjs — end-to-end verification of the map
+ * template merge (api/map-template-lib.php) running in the PHP wasm harness:
+ *   - images, visual tiles/quads layers, groups, envelopes and points are
+ *     merged into a target map,
+ *   - the gameplay layer and its raw data block are preserved byte-for-byte,
+ *   - groups are shifted / split at the insertion point,
+ *   - the merged file parses (every raw block decompresses).
+ */
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.join(__dirname, '..');
+
+let loadNodeRuntime = null;
+let PHP = null;
+try {
+  ({ loadNodeRuntime } = require('@php-wasm/node'));
+  ({ PHP } = require('@php-wasm/universal'));
+} catch {
+  // Optional dependencies; the merge test skips without them.
+}
+
+// ── Fixtures: hand-built DDNet v4 .map files (mirror of map_theme_model_write)
+
+function loadZlib() {
+  const context = vm.createContext({ console });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'vendor/ddnet-map/zlib.min.js'), 'utf8'), context);
+  return context.Zlib;
+}
+const Zlib = loadZlib();
+function gzCompress(buf) {
+  return Buffer.from(Zlib.Deflate.compress(Buffer.from(buf)));
+}
+
+function u32(n) {
+  const b = Buffer.alloc(4);
+  b.writeUInt32LE(n >>> 0, 0);
+  return b;
+}
+
+/**
+ * Build a DDNet v4 .map file.
+ * @param {{types:Array<{type:number, items:Array<{id:number, payload:Buffer}>}>, raw:Array<{c:Buffer|null, usize:number, p:Buffer|null, dirty:boolean}>}>}} spec
+ */
+function buildMap(spec) {
+  const types = spec.types;
+  const raw = spec.raw;
+  const numTypes = types.length;
+  let numItems = 0, itemSize = 0;
+  for (const t of types) {
+    for (const item of t.items) { numItems++; itemSize += 8 + item.payload.length; }
+  }
+  const numData = raw.length;
+  const blobs = raw.map((e) => (e.dirty ? gzCompress(e.p) : e.c));
+  const offsets = [], sizes = [];
+  let dataOffset = 0;
+  for (let i = 0; i < raw.length; i++) {
+    offsets.push(dataOffset); sizes.push(raw[i].usize); dataOffset += blobs[i].length;
+  }
+  const dataSize = dataOffset;
+  const tablesSize = numTypes * 12 + numItems * 4 + numData * 8;
+  const swapSize = 36 + tablesSize + itemSize;
+  const fileSize = swapSize + dataSize;
+
+  const header = Buffer.alloc(36);
+  header.write('DATA', 0, 'ascii');
+  header.writeUInt32LE(4, 4);
+  header.writeUInt32LE(fileSize - 16, 8);
+  header.writeUInt32LE(swapSize - 16, 12);
+  header.writeUInt32LE(numTypes, 16);
+  header.writeUInt32LE(numItems, 20);
+  header.writeUInt32LE(numData, 24);
+  header.writeUInt32LE(itemSize, 28);
+  header.writeUInt32LE(dataSize, 32);
+
+  const out = [header];
+  // types
+  let itemCursor = 0;
+  for (const t of types) {
+    const block = Buffer.alloc(12);
+    block.writeUInt32LE(t.type, 0);
+    block.writeUInt32LE(itemCursor, 4);
+    block.writeUInt32LE(t.items.length, 8);
+    out.push(block);
+    itemCursor += t.items.length;
+  }
+  // item offsets
+  const itemOffsets = [];
+  let itemOffset = 0;
+  for (const t of types) {
+    for (const item of t.items) {
+      itemOffsets.push(itemOffset);
+      itemOffset += 8 + item.payload.length;
+    }
+  }
+  for (const off of itemOffsets) out.push(u32(off));
+  for (const off of offsets) out.push(u32(off));
+  for (const size of sizes) out.push(u32(size));
+  // items
+  for (const t of types) {
+    for (const item of t.items) {
+      const block = Buffer.alloc(8);
+      block.writeUInt32LE((t.type << 16) | (item.id & 0xffff), 0);
+      block.writeUInt32LE(item.payload.length, 4);
+      out.push(block, item.payload);
+    }
+  }
+  for (const blob of blobs) out.push(blob);
+  return Buffer.concat(out);
+}
+
+function tilesLayerPayload({ itemVersion = 2, type = 2, tileVersion = 2, width = 2, height = 2,
+  tileFlags = 0, color = [255, 255, 255, 255], colorEnv = -1, colorEnvOffset = 0,
+  image = -1, data = -1, ext = [-1, -1, -1, -1, -1] }) {
+  const payload = Buffer.alloc(80);
+  payload.writeUInt32LE(itemVersion, 0);
+  payload.writeUInt32LE(type, 4);
+  payload.writeUInt32LE(0, 8);
+  payload.writeUInt32LE(tileVersion, 12);
+  payload.writeInt32LE(width, 16);
+  payload.writeInt32LE(height, 20);
+  payload.writeUInt32LE(tileFlags >>> 0, 24);
+  for (let i = 0; i < 4; i++) payload.writeUInt32LE(color[i] >>> 0, 28 + i * 4);
+  payload.writeInt32LE(colorEnv, 44);
+  payload.writeInt32LE(colorEnvOffset, 48);
+  payload.writeInt32LE(image, 52);
+  payload.writeInt32LE(data, 56);
+  for (let i = 0; i < 5; i++) payload.writeInt32LE(ext[i], 60 + i * 4);
+  return payload;
+}
+
+function quadsLayerPayload({ itemVersion = 2, type = 3, quadVersion = 2, numQuads = 1, data = -1, image = -1 }) {
+  const payload = Buffer.alloc(40);
+  payload.writeUInt32LE(itemVersion, 0);
+  payload.writeUInt32LE(type, 4);
+  payload.writeUInt32LE(0, 8);
+  payload.writeUInt32LE(quadVersion, 12);
+  payload.writeUInt32LE(numQuads, 16);
+  payload.writeInt32LE(data, 20);
+  payload.writeInt32LE(image, 24);
+  // name [3] left as zeros (0-length name is valid)
+  return payload;
+}
+
+function groupPayload({ version = 2, offsetX = 0, offsetY = 0, parallaxX = 100, parallaxY = 100, start = 0, num = 1 }) {
+  const payload = Buffer.alloc(28);
+  payload.writeUInt32LE(version, 0);
+  payload.writeInt32LE(offsetX, 4);
+  payload.writeInt32LE(offsetY, 8);
+  payload.writeInt32LE(parallaxX, 12);
+  payload.writeInt32LE(parallaxY, 16);
+  payload.writeInt32LE(start, 20);
+  payload.writeInt32LE(num, 24);
+  return payload;
+}
+
+function imagePayload({ version = 1, width = 16, height = 16, external = 0, nameIdx = -1, dataIdx = -1 }) {
+  const payload = Buffer.alloc(24);
+  payload.writeUInt32LE(version, 0);
+  payload.writeInt32LE(width, 4);
+  payload.writeInt32LE(height, 8);
+  payload.writeUInt32LE(external >>> 0, 12);
+  payload.writeInt32LE(nameIdx, 16);
+  payload.writeInt32LE(dataIdx, 20);
+  return payload;
+}
+
+function envelopePayload({ version = 2, channels = 4, start = 0, num = 2 }) {
+  const payload = Buffer.alloc(52);
+  payload.writeUInt32LE(version, 0);
+  payload.writeInt32LE(channels, 4);
+  payload.writeInt32LE(start, 8);
+  payload.writeInt32LE(num, 12);
+  payload.writeInt32LE(0, 16); // synchronized
+  return payload; // name left as zeros
+}
+
+function pointPayload(time, curve, values = [0, 0, 0, 0]) {
+  const payload = Buffer.alloc(24);
+  payload.writeInt32LE(time, 0);
+  payload.writeInt32LE(curve, 4);
+  for (let i = 0; i < 4; i++) payload.writeInt32LE(values[i] | 0, 8 + i * 4);
+  return payload;
+}
+
+function makeTarget({ groups = 'two', withEnvelopes = false, noGroups = false } = {}) {
+  const gameData = Buffer.alloc(16, 0x01);
+  const visualData = Buffer.alloc(16, 0x02);
+  const rgba = Buffer.alloc(16 * 16 * 4, 0x03);
+  const name = Buffer.from('target.png\x00');
+  const layers = [
+    { id: 0, payload: tilesLayerPayload({ tileFlags: 1, image: -1, data: 2 }) },
+    { id: 1, payload: tilesLayerPayload({ tileFlags: 0, image: 0, data: 3 }) },
+  ];
+  const groupItems = groups === 'one'
+    ? [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }]
+    : [{ id: 0, payload: groupPayload({ start: 0, num: 1 }) },
+       { id: 1, payload: groupPayload({ start: 1, num: 1 }) }];
+  const types = [
+    { type: 0, items: [{ id: 0, payload: u32(2) }] },
+    { type: 2, items: [{ id: 0, payload: imagePayload({ width: 16, height: 16, nameIdx: 0, dataIdx: 1 }) }] },
+  ];
+  if (withEnvelopes) {
+    types.push({ type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2 }) }] });
+  }
+  if (!noGroups) {
+    types.push({ type: 4, items: groupItems });
+  }
+  types.push({ type: 5, items: layers });
+  return buildMap({
+    types,
+    raw: [
+      { c: gzCompress(name), usize: name.length, dirty: false },
+      { c: gzCompress(rgba), usize: rgba.length, dirty: false },
+      { c: gzCompress(gameData), usize: gameData.length, dirty: false },
+      { c: gzCompress(visualData), usize: visualData.length, dirty: false },
+    ],
+  });
+}
+
+function makeGameTemplate() {
+  const gameData = Buffer.alloc(16, 0x06);
+  return buildMap({
+    types: [
+      { type: 0, items: [{ id: 0, payload: u32(2) }] },
+      { type: 5, items: [{ id: 0, payload: tilesLayerPayload({ tileFlags: 1, image: -1, data: 0 }) }] },
+    ],
+    raw: [
+      { c: gzCompress(gameData), usize: gameData.length, dirty: false },
+    ],
+  });
+}
+
+function makeTargetOneGroup() { return makeTarget({ groups: 'one' }); }
+
+function makeTemplate() {
+  const rgba = Buffer.alloc(32 * 32 * 4, 0x07);
+  const name = Buffer.from('template.png\x00');
+  const tilesData = Buffer.alloc(16, 0x04);
+  const quadsData = Buffer.alloc(152, 0x05);
+  const envpoints = Buffer.concat([
+    pointPayload(0, 0, [0, 0, 0, 0]),
+    pointPayload(500, 0, [1024, 2048, 4096, 8192]),
+  ]);
+  return buildMap({
+    types: [
+      { type: 0, items: [{ id: 0, payload: u32(2) }] },
+      { type: 2, items: [{ id: 0, payload: imagePayload({ width: 32, height: 32, nameIdx: 0, dataIdx: 1 }) }] },
+      { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }] },
+      { type: 5, items: [
+        { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, image: 0, data: 2 }) },
+        { id: 1, payload: quadsLayerPayload({ numQuads: 1, data: 3, image: 0 }) },
+      ] },
+      { type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2 }) }] },
+      { type: 6, items: [{ id: 0, payload: envpoints }] },
+    ],
+    raw: [
+      { c: gzCompress(name), usize: name.length, dirty: false },
+      { c: gzCompress(rgba), usize: rgba.length, dirty: false },
+      { c: gzCompress(tilesData), usize: tilesData.length, dirty: false },
+      { c: gzCompress(quadsData), usize: quadsData.length, dirty: false },
+    ],
+  });
+}
+
+// ── Parse a merged .map through the repo's own reader (Zlib in vm) ─────────────
+
+function loadReader() {
+  const context = vm.createContext({
+    console, DataView, Uint8Array, Uint16Array, Uint32Array, Int32Array,
+    TwDataFile: null,
+  });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'vendor/ddnet-map/zlib.min.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'vendor/ddnet-map/dataviewext.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'vendor/ddnet-map/twdatafile.js'), 'utf8'), context);
+  return { context, TwDataFile: context.TwDataFile };
+}
+
+function parseMap(buf) {
+  const { context, TwDataFile } = loadReader();
+  const data = new Uint8Array(buf).buffer;
+  const file = new TwDataFile('test', data);
+  if (!file.parse()) throw new Error('merged map did not parse');
+  return { file, context };
+}
+
+function readRawPlain(file, index) {
+  const plain = file.getData(index);
+  if (plain == null) throw new Error('raw block ' + index + ' missing');
+  return Buffer.from(plain instanceof ArrayBuffer ? new Uint8Array(plain) : plain);
+}
+
+// ── PHP wasm harness ───────────────────────────────────────────────────────────
+
+test('fixture invariants: hand-built DDNet fixtures parse with the repo reader', () => {
+  const cases = [
+    ['target', makeTarget()],
+    ['target one-group', makeTargetOneGroup()],
+    ['target no groups', makeTarget({ noGroups: true })],
+    ['target with envelopes', makeTarget({ withEnvelopes: true })],
+    ['template', makeTemplate()],
+    ['game-only template', makeGameTemplate()],
+  ];
+  for (const [label, bytes] of cases) {
+    const { file } = parseMap(bytes);
+    const layers = file.getType(5);
+    assert.ok(layers && layers.num === 2 || (label === 'game-only template' && layers.num === 1), `${label}: layer table present`);
+    const images = file.getType(2);
+    if (label !== 'game-only template') {
+      assert.ok(images && images.num === 1, `${label}: one image`);
+    }
+    const rawCount = file.numRawData;
+    assert.ok(rawCount > 0, `${label}: raw table non-empty`);
+    // Every raw block decompresses to the buffer it was built from.
+    for (let i = 0; i < rawCount; i++) {
+      assert.ok(readRawPlain(file, i).length > 0, `${label}: raw block ${i} decompresses`);
+    }
+  }
+  const { file: tpl } = parseMap(makeTemplate());
+  // Template: image width/height 32, 2 layers (tiles + quads), 1 group, 1 envelope + 1 points item.
+  const tplImage = tpl.getItem(tpl.getType(2).start + 0);
+  assert.equal(Buffer.from(tplImage.data instanceof ArrayBuffer ? new Uint8Array(tplImage.data) : tplImage.data).readInt32LE(4), 32);
+  const tplGroups = tpl.getType(4);
+  const tplGroup = tpl.getItem(tplGroups.start + 0);
+  const tplGroupPayload = Buffer.from(tplGroup.data instanceof ArrayBuffer ? new Uint8Array(tplGroup.data) : tplGroup.data);
+  assert.equal(tplGroupPayload.readInt32LE(20), 0, 'template group starts at layer 0');
+  assert.equal(tplGroupPayload.readInt32LE(24), 2, 'template group covers two layers');
+  const tplEnvelopes = tpl.getType(3);
+  assert.ok(tplEnvelopes && tplEnvelopes.num === 1, 'template has one envelope');
+  const tplPoints = tpl.getType(6);
+  assert.ok(tplPoints && tplPoints.num === 1, 'template has one points item');
+});
+
+test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async (t) => {
+  const target = makeTarget();
+  const targetOneGroup = makeTargetOneGroup();
+  const template = makeTemplate();
+  const noGroups = makeTarget({ noGroups: true });
+  const envelopeTarget = makeTarget({ withEnvelopes: true });
+  const gameTemplate = makeGameTemplate();
+
+  const runtime = await loadNodeRuntime('8.3', { emscriptenOptions: { processId: 1 } });
+  const php = new PHP(runtime);
+  t.after(() => { try { php.exit(); } catch {} });
+  php.mkdir('/studio');
+  php.mkdir('/studio/api');
+  php.mkdir('/studio/fixtures');
+  for (const file of ['map-datafile.php', 'map-theme-lib.php', 'map-template-lib.php']) {
+    php.writeFile(`/studio/api/${file}`, fs.readFileSync(path.join(ROOT, 'api', file), 'utf8'));
+  }
+  php.writeFile('/studio/fixtures/target.map', target);
+  php.writeFile('/studio/fixtures/one.map', targetOneGroup);
+  php.writeFile('/studio/fixtures/template.map', template);
+  php.writeFile('/studio/fixtures/no_groups.map', noGroups);
+  php.writeFile('/studio/fixtures/envelope_target.map', envelopeTarget);
+  php.writeFile('/studio/fixtures/game_template.map', gameTemplate);
+
+  const { text } = await php.run({
+    code: `<?php
+      class EditorUserError extends RuntimeException {}
+      require_once '/studio/api/map-template-lib.php';
+      $target = file_get_contents('/studio/fixtures/target.map');
+      $one = file_get_contents('/studio/fixtures/one.map');
+      $template = file_get_contents('/studio/fixtures/template.map');
+      $noGroups = file_get_contents('/studio/fixtures/no_groups.map');
+      $envelopeTarget = file_get_contents('/studio/fixtures/envelope_target.map');
+      $gameTemplate = file_get_contents('/studio/fixtures/game_template.map');
+      $cases = [];
+      $errors = [];
+      function try_case($name, callable $fn) {
+          global $cases, $errors;
+          try {
+              $cases[$name] = $fn();
+          } catch (Throwable $e) {
+              $errors[$name] = $e->getMessage();
+          }
+      }
+      try_case('bottom', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('top', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'top', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('above', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'above', 0); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('below0', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'below', 1); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('straddle', function () use ($one, $template) { $r = map_template_apply_bytes($one, $template, 'above', 0); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('no_groups', function () use ($noGroups, $template) { $r = map_template_apply_bytes($noGroups, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('err_ordinal_range', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'above', 5); return $r; });
+      try_case('err_ordinal_negative', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'below', -1); return $r; });
+      try_case('err_position', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'anywhere', null); return $r; });
+      try_case('err_envelope_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return $r; });
+      try_case('err_no_visual', function () use ($target, $gameTemplate) { $r = map_template_apply_bytes($target, $gameTemplate, 'bottom', null); return $r; });
+      echo json_encode(['cases' => $cases, 'errors' => $errors], JSON_UNESCAPED_UNICODE);
+      `,
+  });
+
+  assert.ok(text.trim() !== '', 'PHP harness produced no output');
+  const { cases, errors } = JSON.parse(text);
+  for (const name of ['bottom', 'top', 'above', 'below0', 'straddle', 'no_groups']) {
+    assert.equal(errors[name] ?? null, null, `case ${name}: ${errors[name] ?? ''}`);
+    assert.ok(cases[name] && cases[name].bytes, `case ${name}: missing result`);
+  }
+
+  // ── Bottom: layers inserted at position 0 ─────────────────────────────────
+  {
+    const { file } = parseMap(Buffer.from(cases.bottom.bytes, 'base64'));
+    const layers = file.getType(5);
+    const images = file.getType(2);
+    const groups = file.getType(4);
+    const envelopes = file.getType(3);
+    const points = file.getType(6);
+    assert.equal(layers.num, 4, 'bottom: 2 target + 2 template layers');
+    assert.equal(images.num, 2, 'bottom: target + template image');
+    assert.equal(groups.num, 3, 'bottom: 2 target groups (shifted) + 1 template group');
+    assert.equal(envelopes.num, 1, 'bottom: template envelope copied');
+    assert.equal(points.num, 1, 'bottom: template points item copied');
+    assert.equal(cases.bottom.info.layers_inserted, 2);
+    assert.equal(cases.bottom.info.groups_inserted, 1);
+    assert.equal(cases.bottom.info.envelopes_inserted, 1);
+    assert.equal(cases.bottom.info.insert_at, 0);
+    // The merged file keeps the target's game raw block at index 2.
+    assert.equal(readRawPlain(file, 2).equals(Buffer.alloc(16, 0x01)), true, 'game tiles raw block preserved');
+    // New layers reference image ordinal 1 (target image is 0, template is 1).
+    const newPayload = firstLayerPayload(file, 5, 0);
+    assert.equal(newPayload.readInt32LE(52), 1, 'bottom: first new layer uses the appended template image');
+    // Target groups shifted below the insertion: start=2 and start=3.
+    const g0 = groupPayloadFromItem(file, groups, 0);
+    const g1 = groupPayloadFromItem(file, groups, 1);
+    const gT = groupPayloadFromItem(file, groups, 2);
+    assert.equal(g0.start, 2, 'bottom: game group shifted');
+    assert.equal(g1.start, 3, 'bottom: visual group shifted');
+    assert.equal(gT.start, 0, 'bottom: template group covers new layers');
+    assert.equal(gT.num, 2);
+  }
+
+  // ── Top: template appended at the end ─────────────────────────────────────
+  {
+    const { file } = parseMap(Buffer.from(cases.top.bytes, 'base64'));
+    const layers = file.getType(5);
+    const groups = file.getType(4);
+    assert.equal(layers.num, 4, 'top: 2 target + 2 template layers');
+    assert.equal(groups.num, 3, 'top: 2 target groups + 1 template group');
+    // Target groups unchanged positions.
+    const g0 = groupPayloadFromItem(file, groups, 0);
+    const g1 = groupPayloadFromItem(file, groups, 1);
+    assert.equal(g0.start, 0);
+    assert.equal(g1.start, 1);
+    // Template group inserted at position 2.
+    const gT = groupPayloadFromItem(file, groups, 2);
+    assert.equal(gT.start, 2, 'top: template group at the end');
+    assert.equal(gT.num, 2);
+    assert.equal(cases.top.info.insert_at, 2);
+  }
+
+  // ── Above the game layer (anchor 0): insert at 1 ──────────────────────────
+  {
+    const { file } = parseMap(Buffer.from(cases.above.bytes, 'base64'));
+    const layers = file.getType(5);
+    const groups = file.getType(4);
+    assert.equal(layers.num, 4);
+    assert.equal(groups.num, 3, 'above: 2 target groups + 1 template group');
+    const g0 = groupPayloadFromItem(file, groups, 0);
+    const g1 = groupPayloadFromItem(file, groups, 1);
+    const gT = groupPayloadFromItem(file, groups, 2);
+    assert.equal(g0.start, 0, 'above: game group kept');
+    assert.equal(g1.start, 3, 'above: visual group shifted past insertion');
+    assert.equal(gT.start, 1, 'above: template group inserted right after the game layer');
+    assert.equal(gT.num, 2);
+    assert.equal(cases.above.info.insert_at, 1);
+    assert.equal(cases.above.info.layerOrdinal, 0);
+  }
+
+  // ── Below the visual layer (anchor 1): insert before it ────────────────────
+  {
+    const { file } = parseMap(Buffer.from(cases.below0.bytes, 'base64'));
+    const layers = file.getType(5);
+    const groups = file.getType(4);
+    assert.equal(layers.num, 4);
+    assert.equal(groups.num, 3, 'below0: 2 target groups + 1 template group');
+    const g0 = groupPayloadFromItem(file, groups, 0);
+    const g1 = groupPayloadFromItem(file, groups, 1);
+    const gT = groupPayloadFromItem(file, groups, 2);
+    assert.equal(g0.start, 0, 'below0: game group kept');
+    assert.equal(g1.start, 3, 'below0: visual group shifted');
+    assert.equal(gT.start, 1, 'below0: template group inserted before the visual layer');
+    assert.equal(cases.below0.info.position, 'below');
+    assert.equal(cases.below0.info.layerOrdinal, 1);
+    assert.equal(cases.below0.info.insert_at, 1);
+  }
+
+  // ── Straddle: one group spanning both target layers is split at 1 ─────────
+  {
+    const { file } = parseMap(Buffer.from(cases.straddle.bytes, 'base64'));
+    const layers = file.getType(5);
+    const groups = file.getType(4);
+    assert.equal(layers.num, 4, 'straddle: 2 target + 2 template layers');
+    // groups: left (game), right (visual), template group = 3 groups.
+    assert.equal(groups.num, 3, 'straddle: original group split + 1 template group');
+    const left = groupPayloadFromItem(file, groups, 0);
+    const right = groupPayloadFromItem(file, groups, 1);
+    const tpl = groupPayloadFromItem(file, groups, 2);
+    assert.equal(left.start, 0);
+    assert.equal(left.num, 1, 'straddle: left piece is game layer');
+    assert.equal(right.start, 3);
+    assert.equal(right.num, 1, 'straddle: right piece is visual layer');
+    assert.equal(tpl.start, 1);
+    assert.equal(tpl.num, 2);
+  }
+
+  // ── No-groups target: template's groups insert cleanly ────────────────────
+  {
+    const { file } = parseMap(Buffer.from(cases.no_groups.bytes, 'base64'));
+    const layers = file.getType(5);
+    const groups = file.getType(4);
+    const images = file.getType(2);
+    assert.equal(layers.num, 4, 'no_groups: 2 target + 2 template layers');
+    assert.equal(groups.num, 1, 'no_groups: template group (no target groups to shift)');
+    const gT = groupPayloadFromItem(file, groups, 0);
+    assert.equal(gT.start, 0, 'no_groups: template group covers new layers');
+    assert.equal(gT.num, 2);
+    assert.equal(images.num, 2, 'no_groups: target + template image');
+    assert.equal(cases.no_groups.info.insert_at, 0);
+    assert.equal(cases.no_groups.info.layers_inserted, 2);
+  }
+
+  // ── Bytes-level invariant: target gameplay raw block content preserved ─────
+  // Every merged case must keep the target's game (0x01) and visual (0x02)
+  // tiles raw blocks and the target's image bytes unchanged.
+  // Target layer slots in the merged file: bottom/no_groups insert at the
+  // very start (game at 2, visual at 3), top inserts at the very end (game at
+  // 0, visual at 1), other insertion cases land the template in the middle
+  // (game at 0, visual at 3).
+  const targetGameOffset = { bottom: 2, no_groups: 2, top: 0, above: 0, below0: 0, straddle: 0 };
+  const targetVisualOffset = { bottom: 3, no_groups: 3, top: 1, above: 3, below0: 3, straddle: 3 };
+  for (const name of ['bottom', 'top', 'above', 'below0', 'straddle', 'no_groups']) {
+    const { file } = parseMap(Buffer.from(cases[name].bytes, 'base64'));
+    const raw = readRawPlain(file, 2);
+    assert.equal(raw.equals(Buffer.alloc(16, 0x01)), true, `${name}: game raw block byte-identical`);
+    const raw3 = readRawPlain(file, 3);
+    assert.equal(raw3.equals(Buffer.alloc(16, 0x02)), true, `${name}: visual raw block byte-identical`);
+    // target image data unchanged at raw index 1
+    const imgRaw = readRawPlain(file, 1);
+    assert.equal(imgRaw.equals(Buffer.alloc(16 * 16 * 4, 0x03)), true, `${name}: target image raw byte-identical`);
+    // The target's game layer keeps whatever image it had (no image) and the
+    // visual layer keeps referencing the target image (ordinal 0).
+    const gamePayload = firstLayerPayload(file, 5, targetGameOffset[name]);
+    assert.equal(gamePayload.readInt32LE(52), -1, `${name}: game layer keeps no image`);
+    const visualPayload = firstLayerPayload(file, 5, targetVisualOffset[name]);
+    assert.equal(visualPayload.readInt32LE(52), 0, `${name}: visual layer references target image`);
+  }
+
+  // ── Template raw blocks appended verbatim (byte-identical to template fixture) ──
+  for (const name of ['bottom', 'top', 'above', 'below0', 'straddle', 'no_groups']) {
+    const { file } = parseMap(Buffer.from(cases[name].bytes, 'base64'));
+    // target raw: 0 name, 1 rgba, 2 game, 3 visual → template raw appended at 4..7
+    const tplName = readRawPlain(file, 4);
+    assert.equal(tplName.equals(Buffer.from('template.png\x00')), true, `${name}: template name raw block appended verbatim`);
+    const tplImagesRgba = readRawPlain(file, 5);
+    assert.equal(tplImagesRgba.equals(Buffer.alloc(32 * 32 * 4, 0x07)), true, `${name}: template image raw byte-identical`);
+    const tplTiles = readRawPlain(file, 6);
+    assert.equal(tplTiles.equals(Buffer.alloc(16, 0x04)), true, `${name}: template tiles data raw block appended verbatim`);
+    const tplQuads = readRawPlain(file, 7);
+    assert.equal(tplQuads.equals(Buffer.alloc(152, 0x05)), true, `${name}: template quads data raw block appended verbatim`);
+  }
+
+  // ── Insertion-point + raw-block invariant: template image raw stays ordinal 1 ──
+  for (const name of ['bottom', 'top', 'above', 'below0', 'straddle', 'no_groups']) {
+    const { file } = parseMap(Buffer.from(cases[name].bytes, 'base64'));
+    const images = file.getType(2);
+    const newImage = file.getItem(images.start + 1);
+    const newImageData = Buffer.from(newImage.data instanceof ArrayBuffer ? new Uint8Array(newImage.data) : newImage.data);
+    // imagePayload: version@0, width@4, height@8, external@12, nameIdx@16, dataIdx@20
+    assert.equal(newImageData.readInt32LE(4), 32, `${name}: template image width preserved`);
+    assert.equal(newImageData.readInt32LE(8), 32, `${name}: template image height preserved`);
+  }
+
+  // ── Error-path errors ──────────────────────────────────────────────────────
+  assert.equal(errors.err_ordinal_range ?? null, 'Слой для позиционирования не найден.', 'above with ordinal 5 must be rejected');
+  assert.equal(errors.err_ordinal_negative ?? null, 'Слой для позиционирования не найден.', 'below with ordinal -1 must be rejected');
+  assert.equal(errors.err_position ?? null, 'Некорректная позиция слоёв.', 'unknown position must be rejected');
+  assert.ok((errors.err_envelope_target ?? '').toLowerCase().includes('envelope') || (errors.err_envelope_target ?? '').includes('конверт') || (errors.err_envelope_target ?? '').toLowerCase().includes('анимаци'), 'target with envelopes must be rejected');
+  assert.ok((errors.err_no_visual ?? '').toLowerCase().includes('visual') || (errors.err_no_visual ?? '').toLowerCase().includes('визуальных'), 'template with no visual layers must be rejected');
+  assert.equal(cases.err_ordinal_range ?? null, null, 'error cases must not produce bytes');
+  assert.equal(cases.err_ordinal_negative ?? null, null, 'error cases must not produce bytes');
+  assert.equal(cases.err_position ?? null, null, 'error cases must not produce bytes');
+  assert.equal(cases.err_envelope_target ?? null, null, 'error cases must not produce bytes');
+  assert.equal(cases.err_no_visual ?? null, null, 'error cases must not produce bytes');
+});
+
+function firstLayerPayload(file, type, offset) {
+  const t = file.getType(type);
+  const item = file.getItem(t.start + offset);
+  return Buffer.from(item.data instanceof ArrayBuffer ? new Uint8Array(item.data) : item.data);
+}
+
+function groupPayloadFromItem(file, groupsType, ordinal) {
+  const item = file.getItem(groupsType.start + ordinal);
+  const payload = Buffer.from(item.data instanceof ArrayBuffer ? new Uint8Array(item.data) : item.data);
+  return { start: payload.readInt32LE(20), num: payload.readInt32LE(24) };
+}

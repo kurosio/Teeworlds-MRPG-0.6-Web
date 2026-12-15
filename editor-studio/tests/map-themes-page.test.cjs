@@ -16,7 +16,21 @@ test('new rules survive normalization and quad vertex color alpha controls seria
 
 test('layer choices are filtered by the selected rule group', () => {
   assert.match(page, /layer\.group===r\.group/);
-  assert.match(page, /filter\(layer=>!group\|\|layer\.group===group\)/);
+  assert.match(page, /filter\(layer=>!excludedLayer\(layer\)&&\(!group\|\|layer\.group===group\)\)/);
+  assert.match(page, /filter\(layer=>!excludedLayer\(layer\)&&\(!r\.group\|\|layer\.group===r\.group\)\)/);
+});
+
+
+test('group and layer exclusions are saved per world, removed on apply, and template positions are per template', () => {
+  assert.match(page, /id="layer-exclusions"/);
+  assert.match(page, /save-exclusions/);
+  assert.match(page, /templatePlacements\[currentTemplate\.id\]/);
+  assert.match(page, /save-placement/);
+  assert.match(api, /if \(\$action === 'save-exclusions'\)/);
+  assert.match(api, /exclude_groups/);
+  assert.match(lib, /map_theme_remove_visual_exclusions/);
+  assert.match(lib, /\$isExcluded\(\$layer\)/);
+  assert.match(page, /exclude_layers:exclusions\.layers/);
 });
 
 test('render sanitizes persisted theme and map rows before reading names', () => {
@@ -33,7 +47,7 @@ test('themes are listed, saved, and loaded in the selected world scope', () => {
 
 test('map themes page loads the shared editor model and theme', () => {
   assert.match(page, /<body class="editor-theme" data-editor="map-themes">/);
-  assert.match(page, /<script src="editor-core\/map-themes\.js"><\/script>\s*<script>/);
+  assert.match(page, /<script src="editor-core\/map-themes\.js"><\/script>(?:\s*<script src="editor-core\/map-templates\.js"><\/script>)?\s*<script>/);
   assert.match(page, /EditorCore\.MapThemes/);
 });
 
@@ -58,6 +72,14 @@ test('texture rows select map textures and upload PNG replacements', () => {
   assert.match(page, /data-existing-texture/);
   assert.match(page, /Upload replacement PNG/);
   assert.doesNotMatch(page, /data-image-pick/);
+});
+
+test('texture replacement and thumbnail uploads both enforce the 4 MB PNG cap', () => {
+  // Server caps uploads at MAP_THEME_MAX_IMAGE_BYTES (4 MiB); the client cap
+  // rejects oversized files before reading them into memory, in each of the
+  // two upload paths (thumbnails and texture replacement).
+  assert.match(page, /if\(file\.size>4\*1024\*1024\)\{say\(t\('PNG image is too large \(max 4 MB\)\.'\)\)/);
+  assert.match(page, /if \(file\.size > 4 \* 1024 \* 1024\) \{ templateStatus\(t\('PNG snapshot is too large \(max 4 MB\)\.'\)\); return false; \}/);
 });
 
 test('replacing an external mapres image embeds its replacement texture', () => {

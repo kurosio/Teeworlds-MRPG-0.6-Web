@@ -229,6 +229,7 @@
     if (change.kind === 'layer.color') return t('Layer {0}: colour {1} → {2}', [where, from(change.from), from(change.to)]);
     if (change.kind === 'layer.tint') return t('Layer {0}: tint {1}', [where, from(change.to)]);
     if (change.kind === 'layer.quad_colors') return t('Layer {0}: four quad vertex colors updated', [where]);
+    if (change.kind === 'layers.excluded') return t('Removed {0} excluded visual layers.', [change.count]);
     return String(change.kind || '');
   };
 
