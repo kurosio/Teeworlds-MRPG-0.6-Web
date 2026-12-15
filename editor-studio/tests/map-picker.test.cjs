@@ -831,3 +831,10 @@ test('map save failure: draft is kept, Apply is re-enabled, server error is show
   assert.equal(p.node('apply').textContent, 'Применить');
   assert.match(p.node('edit-status').textContent, /Карта изменилась/);
 });
+
+test('embedded preview picker returns its session on ready so preview controls activate', () => {
+  const session = 'preview-session-test';
+  const app = picker(`?map=/map&preview=1&previewSession=${session}`, { groups: [] });
+  const ready = app.messages.find(message => message.type === 'editor-map:ready');
+  assert.equal(ready?.session, session);
+});

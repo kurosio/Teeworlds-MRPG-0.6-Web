@@ -500,7 +500,9 @@
     try {
       if (window.parent && window.parent !== window) {
         const payload = Object.assign({ type }, data || {});
-        if (OPTIONS.previewSession && type.startsWith('map-preview:')) payload.session = OPTIONS.previewSession;
+        if (OPTIONS.previewSession && (type.startsWith('map-preview:') || type.startsWith('editor-map:'))) {
+          payload.session = OPTIONS.previewSession;
+        }
         window.parent.postMessage(payload, window.location.origin);
       }
     } catch (err) { /* родитель мог закрыться */ }
