@@ -25,7 +25,7 @@ test('group and layer exclusions are saved per world, removed on apply, and temp
   assert.match(page, /id="layer-exclusions"/);
   assert.match(page, /save-exclusions/);
   assert.match(page, /templatePlacements\[currentTemplate\.id\]/);
-  assert.match(page, /save-placement/);
+  assert.match(page, /templatePlacements\[currentTemplate\.id\].*localStorage\.setItem/);
   assert.match(api, /if \(\$action === 'save-exclusions'\)/);
   assert.match(api, /exclude_groups/);
   assert.match(lib, /map_theme_remove_visual_exclusions/);
@@ -76,10 +76,9 @@ test('texture rows select map textures and upload PNG replacements', () => {
 
 test('texture replacement and thumbnail uploads both enforce the 4 MB PNG cap', () => {
   // Server caps uploads at MAP_THEME_MAX_IMAGE_BYTES (4 MiB); the client cap
-  // rejects oversized files before reading them into memory, in each of the
-  // two upload paths (thumbnails and texture replacement).
+  // rejects oversized files before reading them into memory.
   assert.match(page, /if\(file\.size>4\*1024\*1024\)\{say\(t\('PNG image is too large \(max 4 MB\)\.'\)\)/);
-  assert.match(page, /if \(file\.size > 4 \* 1024 \* 1024\) \{ templateStatus\(t\('PNG snapshot is too large \(max 4 MB\)\.'\)\); return false; \}/);
+  assert.doesNotMatch(page, /PNG snapshot is too large/);
 });
 
 test('replacing an external mapres image embeds its replacement texture', () => {

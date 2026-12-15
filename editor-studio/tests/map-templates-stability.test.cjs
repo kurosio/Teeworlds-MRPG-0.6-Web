@@ -178,18 +178,16 @@ test('map load failure → card cleared and apply disabled', { skip: needsJsdom 
   assert.equal(document.getElementById('template-insert-desc').textContent, 'New layers below the stack');
 });
 
-test('stale selection: deleting the selected template falls back to the remaining one', { skip: needsJsdom }, async () => {
+test('selecting templates remains supported while management controls are absent', { skip: needsJsdom }, async () => {
   const { window, document } = createHarness({ templates: [TEMPLATE_A, TEMPLATE_B] });
   await waitFor(() => document.getElementById('template-select')?.options?.length === 2);
-  // Ensure the delete button is armed (template A is selected).
-  assert.equal(document.getElementById('template-select').value, 'rain');
-  document.getElementById('template-delete').click();
-  const deleted = await waitFor(() => document.getElementById('template-status').textContent.includes('Template deleted'));
-  assert.ok(deleted, 'delete confirmed');
   const select = document.getElementById('template-select');
-  assert.equal(select.options.length, 1);
-  assert.equal(select.value, 'snow', 'falls back to the remaining template');
-  assert.equal(document.getElementById('template-apply').disabled, false, 'apply enabled after refresh');
+  assert.equal(select.value, 'rain');
+  select.value = 'snow';
+  select.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.equal(document.getElementById('template-name').textContent, 'Snowy forest');
+  assert.equal(document.getElementById('template-apply').disabled, false);
+  assert.equal(document.getElementById('template-delete'), null);
 });
 
 test('position change defaults to the highest layer, not layer 0', { skip: needsJsdom }, async () => {

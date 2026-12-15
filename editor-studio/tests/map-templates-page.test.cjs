@@ -102,9 +102,8 @@ test('template card is wired into the themes page', () => {
   assert.match(page, /id="template-layer"/);
   assert.match(page, /id="template-preview"/);
   assert.match(page, /id="template-apply"/);
-  assert.match(page, /id="template-create-form"/);
-  assert.match(page, /id="template-update-form"/);
-  assert.match(page, /id="template-delete"/);
+  assert.doesNotMatch(page, /template-create-form|template-update-form|id="template-delete"/);
+  assert.match(page, /data\/templates/);
   assert.match(page, /editor-core\/map-templates\.js/);
   assert.match(page, /EditorCore\.MapTemplates/);
 });
@@ -122,17 +121,20 @@ test('apply reloads the map and the template section', () => {
   assert.match(page, /\$\('template-apply'\)\.addEventListener\('click', \(\) => applyTemplate\(false\)\)/);
 });
 
-test('create/update flow uses the template endpoint', () => {
-  assert.match(page, /action: 'create'/);
-  assert.match(page, /action: 'update'/);
-  assert.match(page, /action: 'delete'/);
-  assert.match(page, /thumbData/);
+test('editor is read-only for template management and retains local placement preferences', () => {
+  assert.doesNotMatch(page, /action: '(?:create|update|delete)'/);
+  assert.doesNotMatch(page, /thumbData|template-create-form|template-update-form|id="template-delete"/);
   assert.match(page, /base_sha256/);
+  assert.match(page, /data\/templates/);
 });
 
-test('endpoint serves list, thumb, map, create/update/delete/preview/apply', () => {
-  for (const act of ['list', 'thumb', 'map', 'create', 'update', 'delete', 'preview', 'apply', 'save-placement']) {
+test('endpoint serves only template read/preview/apply actions and uses the unified catalog', () => {
+  for (const act of ['list', 'thumb', 'map', 'preview', 'apply']) {
     assert.ok(endpoint.includes(`action === '${act}'`), `endpoint must handle ${act}`);
   }
+  for (const act of ['create', 'update', 'delete', 'save-placement']) {
+    assert.ok(!endpoint.includes(`action === '${act}'`), `endpoint must not handle ${act}`);
+  }
+  assert.match(endpoint, /dataDir \. '\/templates'/);
   assert.match(endpoint, /map-template\.php \(administrator only\)/);
 });
