@@ -1932,3 +1932,4 @@ body.editor-focus .editor-sidebar-meta{
 .map-theme-plugin-copy p,.map-theme-plugin-copy small{font-size:.72rem;line-height:1.35;color:var(--editor-muted,#94a3b8);}
 .map-template-select-hidden{display:none!important;}
 @media(max-width:700px){.map-theme-exclusions{max-height:420px}.map-template-catalog{grid-template-columns:1fr;max-height:340px}.map-template-pane{grid-template-columns:78px minmax(0,1fr)}.map-template-pane .map-template-thumb-wrap{width:78px;height:78px}.map-theme-plugin-card{grid-template-columns:54px minmax(0,1fr) auto}.map-theme-plugin-card>img,.map-theme-plugin-placeholder{width:54px;height:48px}}
+.map-theme-active-indicator{display:block;margin-top:5px;color:var(--editor-accent,#8b5cf6);font-size:.74rem;font-weight:700;line-height:1.35;}

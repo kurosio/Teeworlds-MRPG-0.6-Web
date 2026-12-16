@@ -43,7 +43,7 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(page, /if \(previewDraft\) \{[\s\S]*?body\.theme = payload;[\s\S]*?\} else \{[\s\S]*?api\('save-theme'/);
   assert.match(api, /if \(is_array\(\$themeInput\)\)[\s\S]*?map_theme_preview_png_loader/);
   assert.match(lib, /function map_theme_preview_png_loader/);
-  assert.match(page, /if \(action === 'preview' && result\.preview_url\)[\s\S]*?mapPreview\.setMap/);
+  assert.match(page, /if \(requestAction === 'preview' && result\.preview_url\)[\s\S]*?mapPreview\.setMap/);
   assert.match(api, /map_theme_resolve_plugins\(\$theme\['plugins'\] \?\? \[\]\)/);
   assert.match(api, /map_theme_build\([\s\S]*?\$resolvedPlugins\)/);
   assert.match(lib, /map_template_apply_bytes\(\$pluginBaseline/);
@@ -51,8 +51,29 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(lib, /'plugins' => \$theme\['plugins'\]/);
 });
 
+test('world controls have apply, preview, and reset in order and mark the applied theme', () => {
+  const applyButton = page.indexOf('id="apply"');
+  const previewButton = page.indexOf('id="preview"');
+  const resetButton = page.indexOf('id="revert"');
+  assert.ok(applyButton >= 0 && previewButton > applyButton && resetButton > previewButton);
+  assert.match(page.slice(applyButton, previewButton), /data-i18n="Apply theme"/);
+  assert.match(page.slice(previewButton, resetButton), /data-i18n="Preview changes"/);
+  assert.match(page.slice(resetButton), /data-i18n="Reset preview"/);
+  assert.match(page, /id="theme-active-indicator"/);
+  assert.match(page, /Currently applied: \{0\}/);
+  assert.match(page, /theme\.id === activeThemeId \? activeSuffix/);
+});
+
+test('Base is always listed, defaults for unthemed maps, previews baseline, and apply routes to revert', () => {
+  assert.match(page, /option value="\$\{BASE_THEME_ID\}"\>\$\{t\('Base — original map'\)\}/);
+  assert.match(page, /r\.data\.state\?\.\[String\(id\)\]\?\.theme/);
+  assert.match(page, /baseSelected = selected === null/);
+  assert.match(page, /action === 'apply' && baseSelected \? 'revert' : action/);
+  assert.match(page, /if \(requestAction === 'preview' && result\.preview_url\)/);
+});
+
 test('reverting the applied map theme restores baseline without deleting its saved preset', () => {
-  assert.match(page, /id="revert"[^>]*data-i18n="Reset map, keep preset"/);
+  assert.match(page, /id="revert"[^>]*data-i18n="Reset preview"/);
   assert.match(page, /\$\('revert'\)\.addEventListener\('click',\(\)=>operate\('revert'\)\)/);
   assert.match(api, /if \(\$isRevert\) \{[\s\S]*?unset\(\$state\['worlds'\]\[\(string\)\$worldId\]\)/);
   assert.match(api, /\$result = map_theme_build\(\$currentBytes, \$baseline, \$theme/);
