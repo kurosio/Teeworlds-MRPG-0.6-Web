@@ -40,13 +40,23 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(page, /id="theme-plugins"/);
   assert.match(page, /current\.plugins = \[\.\.\.\(current\.plugins \|\| \[\]\), \{id: currentTemplate\.id, position, layerOrdinal:/);
   assert.match(page, /plugins:current\.plugins\|\|\[\]/);
-  assert.match(page, /const saved = await api\('save-theme'[\s\S]*?body\.theme = current\.id/);
+  assert.match(page, /if \(previewDraft\) \{[\s\S]*?body\.theme = payload;[\s\S]*?\} else \{[\s\S]*?api\('save-theme'/);
+  assert.match(api, /if \(is_array\(\$themeInput\)\)[\s\S]*?map_theme_preview_png_loader/);
+  assert.match(lib, /function map_theme_preview_png_loader/);
   assert.match(page, /if \(action === 'preview' && result\.preview_url\)[\s\S]*?mapPreview\.setMap/);
   assert.match(api, /map_theme_resolve_plugins\(\$theme\['plugins'\] \?\? \[\]\)/);
   assert.match(api, /map_theme_build\([\s\S]*?\$resolvedPlugins\)/);
   assert.match(lib, /map_template_apply_bytes\(\$pluginBaseline/);
   assert.match(lib, /map_theme_apply_model\(\$target, \$theme/);
   assert.match(lib, /'plugins' => \$theme\['plugins'\]/);
+});
+
+test('reverting the applied map theme restores baseline without deleting its saved preset', () => {
+  assert.match(page, /id="revert"[^>]*data-i18n="Reset map, keep preset"/);
+  assert.match(page, /\$\('revert'\)\.addEventListener\('click',\(\)=>operate\('revert'\)\)/);
+  assert.match(api, /if \(\$isRevert\) \{[\s\S]*?unset\(\$state\['worlds'\]\[\(string\)\$worldId\]\)/);
+  assert.match(api, /\$result = map_theme_build\(\$currentBytes, \$baseline, \$theme/);
+  assert.match(page, /api\('delete-theme'/);
 });
 
 test('group and layer exclusions are saved per world, removed on apply, and template positions are per template', () => {

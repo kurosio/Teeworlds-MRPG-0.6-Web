@@ -17,7 +17,7 @@
       <div class="editor-panel-card map-theme-map-card"><div class="map-theme-card-heading"><div><h2 data-i18n="World map">World map</h2><p class="editor-muted-text" data-i18n="Choose a world, inspect its map, then preview and apply the selected theme.">Choose a world, inspect its map, then preview and apply the selected theme.</p></div><span id="map-state" class="map-theme-state" data-i18n="Ready">Ready</span></div><div class="editor-form-grid">
         <label for="world" data-i18n="World">World<select id="world" class="editor-input form-input"></select></label>
         <label for="theme-select" data-i18n="Theme">Theme<select id="theme-select" class="editor-input form-input"></select></label>
-      </div><div class="editor-page-actions"><button id="preview" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview changes">Preview changes</button><button id="apply" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply theme">Apply theme</button><button id="revert" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Revert to baseline">Revert to baseline</button></div>
+      </div><div class="editor-page-actions"><button id="preview" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview changes">Preview changes</button><button id="apply" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply theme">Apply theme</button><button id="revert" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Reset map, keep preset">Reset map, keep preset</button></div>
       <div id="map-preview-host" class="map-preview-host"></div><ul id="changes" aria-live="polite"></ul></div>
       <div class="editor-panel-card map-theme-form-card"><div class="map-theme-card-heading"><div><h2 data-i18n="Theme details">Theme details</h2><p class="editor-muted-text" data-i18n="A theme is reusable: save it once, then preview it on different worlds.">A theme is reusable: save it once, then preview it on different worlds.</p></div><span class="map-theme-badge" data-i18n="Reusable preset">Reusable preset</span></div><form id="theme-form">
         <div class="editor-form-grid">
@@ -77,8 +77,7 @@
   let worlds = [], themes = [], current = Core.emptyTheme(), baseHash = '', mapInfo = null;
   let exclusions = {groups: [], layers: []};
   let exclusionSaveQueue = Promise.resolve();
-  const exclusionKey = id => `map-theme-exclusions:${id}`;
-  const templatePrefsKey = id => `map-template-placements:${$('world')?.value || ''}`;
+  const templatePrefsKey = () => `map-template-placements:${$('world')?.value || ''}`;
   let templatePlacements = {};
   const t = (s, args) => Page.t(s, args);
   if (!EditorCore.MapPreview?.mount) throw new Error('Map preview module is missing; declare map-preview.js on page-loader.js.');
@@ -97,13 +96,14 @@
   let templates = [];
   let templateMap = null;
   let currentTemplate = null;
+  const templateThumbUrl = id => `${Templates.API}?action=thumb&id=${encodeURIComponent(id)}`;
 
   function renderTemplateCatalog(preferredId = '') {
     const previous = preferredId || currentTemplate?.id || '';
     currentTemplate = templates.find(item => item.id === previous) || templates[0] || null;
     $('template-catalog').innerHTML = templates.map(item => {
       const selected = item.id === currentTemplate?.id;
-      const thumb = item.thumbnail ? `<img src="${Templates.API}?action=thumb&id=${encodeURIComponent(item.id)}" alt="" loading="lazy">` : `<span class="map-template-card-placeholder"><i class="fa-regular fa-image" aria-hidden="true"></i></span>`;
+      const thumb = item.thumbnail ? `<img src="${templateThumbUrl(item.id)}" alt="" loading="lazy">` : `<span class="map-template-card-placeholder"><i class="fa-regular fa-image" aria-hidden="true"></i></span>`;
       return `<button type="button" class="map-template-choice ${selected ? 'is-selected' : ''}" role="option" aria-selected="${selected}" data-template-id="${Page.esc(item.id)}">${thumb}<span class="map-template-choice-copy"><strong>${Page.esc(item.name)}</strong><small>${Page.esc(item.description || t('No description'))}</small></span><i class="fa-solid fa-circle-check" aria-hidden="true"></i></button>`;
     }).join('') || `<p class="editor-muted-text">${t('No templates stored yet')}</p>`;
   }
@@ -148,7 +148,7 @@
       if (currentTemplate.thumbnail) {
         thumb.hidden = false; empty.hidden = true;
         thumb.onerror = () => { thumb.hidden = true; empty.hidden = false; };
-        thumb.src = `${Templates.API}?action=thumb&id=${encodeURIComponent(currentTemplate.id)}`;
+        thumb.src = templateThumbUrl(currentTemplate.id);
         thumb.alt = currentTemplate.name;
       } else {
         thumb.hidden = true; empty.hidden = false; thumb.removeAttribute('src');
@@ -199,10 +199,7 @@
         .filter(item => Templates.isViewable(item)).map(item => Templates.normalizeTemplate(item));
       if (map.ok) {
         templatePlacements = map.data?.state?.placements && typeof map.data.state.placements === 'object' ? map.data.state.placements : templatePlacements;
-        templateMap = {
-          layers: Array.isArray(map.data?.layers) ? map.data.layers : [],
-          groups: Array.isArray(map.data?.groups) ? map.data.groups : [],
-        };
+        templateMap = {layers: Array.isArray(map.data?.layers) ? map.data.layers : []};
       } else {
         templateMap = null;
         throw new Error(map.error?.message || map.error || t('Unable to load map structure.'));
@@ -362,7 +359,7 @@
       const template = templates.find(item => item.id === plugin.id);
       const where = Templates.positionLabel(plugin.position, t);
       const anchor = Number.isInteger(plugin.layerOrdinal) ? ` · ${Templates.layerLabel(mapInfo?.layers?.find(layer => Number(layer.ordinal) === plugin.layerOrdinal), plugin.layerOrdinal, t)}` : '';
-      const image = template?.thumbnail ? `<img src="${Templates.API}?action=thumb&id=${encodeURIComponent(plugin.id)}" alt="" loading="lazy">` : `<span class="map-theme-plugin-placeholder"><i class="fa-regular fa-image" aria-hidden="true"></i></span>`;
+      const image = template?.thumbnail ? `<img src="${templateThumbUrl(plugin.id)}" alt="" loading="lazy">` : `<span class="map-theme-plugin-placeholder"><i class="fa-regular fa-image" aria-hidden="true"></i></span>`;
       return `<article class="map-theme-plugin-card">${image}<div class="map-theme-plugin-copy"><strong>${Page.esc(template?.name || plugin.id)}</strong><p>${Page.esc(template?.description || t('No description'))}</p><small>${Page.esc(where + anchor)}</small></div><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove-plugin="${index}" aria-label="${Page.esc(t('Remove {0}', [template?.name || plugin.id]))}">${t('Remove')}</button></article>`;
     }).join('') || `<p class="editor-muted-text map-theme-empty">${t('No template plugins added to this theme.')}</p>`;
   }
@@ -416,14 +413,26 @@
       };
       if (action === 'preview' || action === 'apply') {
         const theme = readTheme();
-        const invalid = Core.validateTheme(theme);
+        const previewDraft = action === 'preview';
+        const payload = previewDraft ? {
+          ...theme,
+          id: theme.id || 'preview_draft',
+          name: theme.name || t('Preview draft'),
+        } : theme;
+        const invalid = Core.validateTheme(payload);
         if (invalid) throw new Error(t(invalid));
-        if (hasMissingPng(theme)) throw new Error(t('Upload a PNG for each new or replaced texture before saving.'));
-        const saved = await api('save-theme', { method: 'POST', body: { action: 'save-theme', world: worldId, theme } });
-        if (!saved.ok) throw new Error(saved.error?.message || saved.error || t('Unable to save theme.'));
-        current = saved.data.theme;
-        await refreshThemes(current.id);
-        body.theme = current.id;
+        if (hasMissingPng(theme)) throw new Error(t('Upload a PNG for each new or replaced texture before previewing or saving.'));
+        if (previewDraft) {
+          // Preview sends the live draft (including in-memory PNG uploads) to a
+          // dry-run endpoint. It deliberately does not save or mutate the preset.
+          body.theme = payload;
+        } else {
+          const saved = await api('save-theme', { method: 'POST', body: { action: 'save-theme', world: worldId, theme } });
+          if (!saved.ok) throw new Error(saved.error?.message || saved.error || t('Unable to save theme.'));
+          current = saved.data.theme;
+          await refreshThemes(current.id);
+          body.theme = current.id;
+        }
       }
 
       const response = await api(action, { method: 'POST', body });
