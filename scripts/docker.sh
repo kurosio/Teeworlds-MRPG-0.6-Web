@@ -367,8 +367,11 @@ tools_chown_tree() {
         warn "$dir is a symlink; its target ownership is left unchanged."
         return 0
     fi
-    [[ "$(stat -c %u "$dir" 2>/dev/null)" == "$uid" ]] &&
-        [[ "$(stat -c %g "$dir" 2>/dev/null)" == "$gid" ]] && return 0
+    if [[ "$(stat -c %u "$dir" 2>/dev/null)" == "$uid" ]] &&
+        [[ "$(stat -c %g "$dir" 2>/dev/null)" == "$gid" ]] &&
+        ! find "$dir" -xdev \( ! -uid "$uid" -o ! -gid "$gid" \) -print -quit 2>/dev/null | grep -q .; then
+        return 0
+    fi
     if ! run_sudo chown -R "$uid:$gid" -- "$dir"; then
         warn "Cannot change the owner of $dir to $uid:$gid. Existing data was not removed; run 'sudo chown -R $uid:$gid -- '$dir'' only after checking the path."
         return 1
