@@ -821,7 +821,40 @@ function map_theme_decode_base64_png(string $data): string
     return $bytes;
 }
 
-/** Load a PNG file from a theme folder as raw RGBA (used as the apply-time loader). */
+/** Validate PNG bytes once for both uploaded previews and persisted theme files. */
+function map_theme_png_bytes_to_rgba(string $bytes, string $file): array
+{
+    if (strlen($bytes) > MAP_THEME_MAX_IMAGE_BYTES) map_theme_fail('Файл изображения «' . $file . '» превышает лимит 4 МиБ.');
+    $decoded = map_theme_png_rgba($bytes);
+    if (strlen($decoded['rgba']) !== $decoded['width'] * $decoded['height'] * 4) {
+        map_theme_fail('Повреждённые данные изображения «' . $file . '».');
+    }
+    return $decoded;
+}
+
+/** Load theme images from inline uploads first, then fall back to saved files. */
+function map_theme_preview_png_loader(string $dataDir, array $theme, array $input): callable
+{
+    $inline = [];
+    foreach (is_array($input['images'] ?? null) ? $input['images'] : [] as $image) {
+        if (!is_array($image) || !is_string($image['data'] ?? null) || trim($image['data']) === '') continue;
+        $file = trim((string)($image['file'] ?? ''));
+        if (!map_theme_valid_file($file)) map_theme_fail('Некорректное имя файла изображения «' . $file . '».');
+        $bytes = map_theme_decode_base64_png($image['data']);
+        $inline[map_theme_lower($file)] = map_theme_png_bytes_to_rgba($bytes, $file);
+    }
+    $storedLoader = null;
+    if (map_theme_valid_id((string)($theme['id'] ?? '')) && is_dir(map_theme_dir($dataDir, (string)$theme['id']))) {
+        $storedLoader = map_theme_png_loader($dataDir, (string)$theme['id']);
+    }
+    return static function (string $file) use ($inline, $storedLoader): array {
+        $key = map_theme_lower($file);
+        if (isset($inline[$key])) return $inline[$key];
+        if ($storedLoader !== null) return $storedLoader($file);
+        map_theme_fail('Для предпросмотра загрузите PNG для каждой новой или заменяемой текстуры.');
+    };
+}
+
 function map_theme_png_loader(string $dataDir, string $id): callable
 {
     $dir = map_theme_dir($dataDir, $id);
@@ -837,14 +870,7 @@ function map_theme_png_loader(string $dataDir, string $id): callable
         if (!is_string($bytes) || $bytes === '') {
             map_theme_fail('Не удалось прочитать файл изображения «' . $file . '».');
         }
-        if (strlen($bytes) > MAP_THEME_MAX_IMAGE_BYTES) {
-            map_theme_fail('Файл изображения «' . $file . '» превышает лимит 4 МиБ.');
-        }
-        $decoded = map_theme_png_rgba($bytes);
-        if (strlen($decoded['rgba']) !== $decoded['width'] * $decoded['height'] * 4) {
-            map_theme_fail('Повреждённые данные изображения «' . $file . '».');
-        }
-        return $decoded;
+        return map_theme_png_bytes_to_rgba($bytes, $file);
     };
 }
 

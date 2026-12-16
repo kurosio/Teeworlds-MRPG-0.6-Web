@@ -39,7 +39,7 @@ function map_theme_resolve_plugins(array $plugins): array
     foreach ($plugins as $plugin) {
         $loaded = map_template_load($root, (string)$plugin['id']);
         if ($loaded === null) map_theme_http_fail('template_missing', 'Сохранённый в теме template-плагин не найден или повреждён: ' . (string)$plugin['id'], 404);
-        $resolved[] = $plugin + ['sourceBytes' => $loaded['sourceBytes'], 'name' => $loaded['manifest']['name']];
+        $resolved[] = $plugin + ['sourceBytes' => $loaded['sourceBytes']];
     }
     return $resolved;
 }
@@ -551,14 +551,23 @@ try {
             map_theme_http_fail('map_too_large', 'Карта превышает лимит 48 МиБ.', 413);
         }
         $baseline = map_theme_read_baseline((int)$worldId);
-        $themeId = (string)($body['theme'] ?? '');
         $themeDir = map_theme_world_themes_dir((int)$worldId);
-        $theme = map_theme_load($themeDir, $themeId);
-        if ($theme === null) {
-            map_theme_http_fail('theme_missing', 'Тема оформления не найдена.', 404);
+        $themeInput = $body['theme'] ?? null;
+        if (is_array($themeInput)) {
+            $themeInput['id'] = (string)($themeInput['id'] ?? 'preview_draft');
+            $themeInput['name'] = trim((string)($themeInput['name'] ?? '')) ?: 'Preview draft';
+            $theme = map_theme_normalize_theme($themeInput);
+            $pngLoader = map_theme_preview_png_loader($themeDir, $theme, $themeInput);
+        } else {
+            $themeId = (string)$themeInput;
+            $theme = map_theme_load($themeDir, $themeId);
+            if ($theme === null) {
+                map_theme_http_fail('theme_missing', 'Тема оформления не найдена.', 404);
+            }
+            $pngLoader = map_theme_png_loader($themeDir, $themeId);
         }
         $resolvedPlugins = map_theme_resolve_plugins($theme['plugins'] ?? []);
-        $result = map_theme_build($bytes, $baseline, $theme, map_theme_png_loader($themeDir, $themeId), (array)($body['exclude_groups'] ?? []), (array)($body['exclude_layers'] ?? []), $resolvedPlugins);
+        $result = map_theme_build($bytes, $baseline, $theme, $pngLoader, (array)($body['exclude_groups'] ?? []), (array)($body['exclude_layers'] ?? []), $resolvedPlugins);
         try {
             ddnet_parse_datafile($result['bytes'], MAP_THEME_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, false);
         } catch (Throwable $e) {
