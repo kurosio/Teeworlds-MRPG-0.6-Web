@@ -125,7 +125,9 @@ test('templates are selectable as cards and only apply through the selected them
 });
 
 test('layer exclusion groups and long template catalogs scroll independently', () => {
-  assert.match(styles, /\.map-theme-exclusion-group\{max-height:340px;overflow:auto/);
+  assert.match(styles, /\.map-theme-exclusions\{max-height:520px;overflow:auto/);
+  assert.doesNotMatch(styles, /\.map-theme-exclusion-group\{[^}]*overflow:auto/);
+  assert.doesNotMatch(styles, /\.map-theme-exclusion-group\{[^}]*max-height/);
   assert.match(styles, /\.map-template-catalog\{display:grid;[\s\S]*?max-height:390px;overflow:auto/);
   assert.match(styles, /\.map-theme-plugin-card/);
 });
