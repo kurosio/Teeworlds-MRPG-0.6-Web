@@ -3,29 +3,9 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/map-datafile.php';
+require_once __DIR__ . '/map-optimizer-core.php';
 require_once __DIR__ . '/map-optimizer-zlib.php';
-
-const MAP_OPTIMIZER_MAX_BYTES = 50331648; // 48 MiB, shared with map-edit and map-theme
-const MAP_OPTIMIZER_MAX_UNCOMPRESSED = 536870912; // 512 MiB
-const MAP_OPTIMIZER_MAX_IMAGES = 512;
-
-class MapOptimizerException extends RuntimeException
-{
-    public string $codeName;
-    public int $httpStatus;
-
-    public function __construct(string $code, string $message, int $status = 400)
-    {
-        parent::__construct($message);
-        $this->codeName = $code;
-        $this->httpStatus = $status;
-    }
-}
-
-function map_optimizer_fail(string $code, string $message, int $status = 400): never
-{
-    throw new MapOptimizerException($code, $message, $status);
-}
+require_once __DIR__ . '/map-optimizer-colors.php';
 
 function map_optimizer_header(string $bytes): array
 {
@@ -64,26 +44,38 @@ function map_optimizer_raw_compressed(string $bytes, array $header, array $raw, 
     return substr($bytes, $header['data_start'] + $raw[$index]['offset'], $raw[$index]['compressed_size']);
 }
 
-/** Validate all blocks without keeping a large non-image block in memory. */
-function map_optimizer_validate_raw(string $bytes, array $header, array $raw): void
+/** Compare potentially large untouched blocks without copying both complete strings. */
+function map_optimizer_raw_equal(string $bytes, array $header, array $entry, string $out, array $next, array $new): bool
+{
+    if ($entry['compressed_size'] !== $new['compressed_size']) return false;
+    $length = $entry['compressed_size']; $a = $header['data_start'] + $entry['offset']; $b = $next['data_start'] + $new['offset'];
+    for ($offset = 0; $offset < $length; $offset += 65536) {
+        $size = min(65536, $length - $offset);
+        if (substr_compare($out, substr($bytes, $a + $offset, $size), $b + $offset, $size) !== 0) return false;
+    }
+    return true;
+}
+
+/** Validate all blocks; callers may skip indices they independently decode and validate. */
+function map_optimizer_validate_raw(string $bytes, array $header, array $raw, array $skip = []): void
 {
     foreach ($raw as $index => $entry) {
-        $compressed = map_optimizer_raw_compressed($bytes, $header, $raw, $index);
-        $expected = $entry['size'];
-        if ($compressed === '' && $expected === 0) continue;
-        if ($compressed === '') map_optimizer_fail('map_invalid', 'A compressed map data block is empty.');
+        if (isset($skip[$index])) continue;
+        $expected = $entry['size']; $length = $entry['compressed_size'];
+        if ($length === 0 && $expected === 0) continue;
+        if ($length === 0) map_optimizer_fail('map_invalid', 'A compressed map data block is empty.');
         if ($expected <= 16777216 || !function_exists('inflate_init')) {
+            $compressed = map_optimizer_raw_compressed($bytes, $header, $raw, $index);
             $plain = @gzuncompress($compressed, $expected + 1);
             if (!is_string($plain) || strlen($plain) !== $expected) map_optimizer_fail('map_invalid', 'A compressed map data block is corrupt.');
-            unset($plain);
+            unset($plain, $compressed);
             continue;
         }
         $context = @inflate_init(ZLIB_ENCODING_DEFLATE);
         if ($context === false) map_optimizer_fail('map_invalid', 'Could not validate compressed map data.');
-        $written = 0;
-        $length = strlen($compressed);
+        $written = 0; $start = $header['data_start'] + $entry['offset'];
         for ($offset = 0; $offset < $length; $offset += 65536) {
-            $chunk = @inflate_add($context, substr($compressed, $offset, 65536), $offset + 65536 >= $length ? ZLIB_FINISH : ZLIB_NO_FLUSH);
+            $chunk = @inflate_add($context, substr($bytes, $start + $offset, min(65536, $length - $offset)), $offset + 65536 >= $length ? ZLIB_FINISH : ZLIB_NO_FLUSH);
             if (!is_string($chunk)) map_optimizer_fail('map_invalid', 'A compressed map data block is corrupt.');
             $written += strlen($chunk);
             if ($written > $expected) map_optimizer_fail('map_invalid', 'A map data block exceeds its declared size.');
@@ -200,8 +192,9 @@ function map_optimizer_protected_raw(string $bytes, array $header, array $images
 }
 
 /** Group only embedded blocks; shared embedded references are processed once. */
-function map_optimizer_plan(array $inspection): array
+function map_optimizer_plan(array $inspection, string $mode = 'lossless'): array
 {
+    $mode = map_optimizer_mode($mode);
     $steps = [];
     $internal = [];
     foreach ($inspection['images'] as $image) {
@@ -214,73 +207,171 @@ function map_optimizer_plan(array $inspection): array
         if (!isset($internal[$index])) {
             $internal[$index] = count($steps);
             $raw = $inspection['raw'][$index];
-            $steps[] = ['kind' => 'embedded', 'name' => $image['name'], 'data_index' => $index, 'ordinals' => [], 'variants' => [], 'compressed_bytes' => $image['compressed_bytes'], 'compressed_before' => $image['compressed_bytes'], 'raw_bytes' => $image['raw_bytes'], 'data_start' => $inspection['header']['data_start'], 'raw_offset' => $raw['offset']];
+            $steps[] = ['kind' => 'embedded', 'mode' => $mode, 'name' => $image['name'], 'data_index' => $index, 'ordinals' => [], 'variants' => [], 'compressed_bytes' => $image['compressed_bytes'], 'compressed_before' => $image['compressed_bytes'], 'raw_bytes' => $image['raw_bytes'], 'data_start' => $inspection['header']['data_start'], 'raw_offset' => $raw['offset']];
         }
         $steps[$internal[$index]]['ordinals'][] = $image['ordinal'];
         $steps[$internal[$index]]['variants'][] = ['width' => $image['width'], 'height' => $image['height'], 'format' => $image['format']];
     }
-    return $steps;
+    return array_values(array_filter($steps, static fn(array $step): bool => map_optimizer_embedded_channels($step['raw_bytes'], $step['variants']) !== 0));
+}
+
+/** One interpretation rule for both tolerant planning and strict image validation. */
+function map_optimizer_embedded_variant(int $rawSize, mixed $variant): array
+{
+    if (!is_array($variant)) return ['channels' => null, 'code' => 'image_data', 'message' => 'An embedded image has no valid dimensions.'];
+    $w = $variant['width'] ?? 0; $h = $variant['height'] ?? 0; $format = $variant['format'] ?? -1;
+    if (!is_int($w) || !is_int($h) || $w < 1 || $h < 1 || $w > MAP_OPTIMIZER_IMAGE_MAX_SIDE || $h > MAP_OPTIMIZER_IMAGE_MAX_SIDE || $w * $h > MAP_OPTIMIZER_IMAGE_MAX_PIXELS) {
+        return ['channels' => null, 'code' => 'image_dimensions', 'message' => 'An embedded image has invalid or unsupported dimensions.'];
+    }
+    if ($format !== 0 && $format !== 1) return ['channels' => null, 'code' => 'image_format', 'message' => 'An embedded image uses an unsupported DDNet pixel format.'];
+    $channels = $rawSize === $w * $h * 3 ? 3 : ($rawSize === $w * $h * 4 && $format === 1 ? 4 : null);
+    return $channels === null ? ['channels' => null, 'code' => 'image_data', 'message' => 'An embedded image data block does not match its dimensions.'] : ['channels' => $channels];
+}
+
+/** 0 means valid shared variants disagree about RGB/RGBA; null means an invalid variant (validated separately). */
+function map_optimizer_embedded_channels(int $rawSize, array $variants): ?int
+{
+    $channels = null; $invalid = false; $conflict = false;
+    foreach ($variants as $variant) {
+        $current = map_optimizer_embedded_variant($rawSize, $variant)['channels'];
+        if ($current === null) { $invalid = true; continue; }
+        if ($channels !== null && $channels !== $current) $conflict = true;
+        $channels = $current;
+    }
+    return $conflict ? 0 : ($invalid ? null : $channels);
+}
+
+/** Resolve a single RGB/RGBA interpretation for every reference, with actionable validation errors. */
+function map_optimizer_embedded_require_channels(int $rawSize, array $variants): int
+{
+    if (!$variants) map_optimizer_fail('image_data', 'An embedded image has no valid dimensions.');
+    $channels = null;
+    foreach ($variants as $variant) {
+        $result = map_optimizer_embedded_variant($rawSize, $variant);
+        if ($result['channels'] === null) map_optimizer_fail($result['code'], $result['message']);
+        if ($channels !== null && $channels !== $result['channels']) map_optimizer_fail('image_data', 'Shared embedded images disagree about RGB and transparency.');
+        $channels = $result['channels'];
+    }
+    return $channels;
+}
+
+/** Strict single-pass inflate: exact size, end of stream and no trailing bytes; bounded input chunks. */
+function map_optimizer_embedded_inflate_source(string $source, int $start, int $length, int $expected): string
+{
+    if ($start < 0 || $length < 0 || $start + $length > strlen($source)) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
+    if (!function_exists('inflate_init') || !function_exists('inflate_get_read_len')) {
+        $plain = @gzuncompress(substr($source, $start, $length), $expected + 1);
+        if (!is_string($plain) || strlen($plain) !== $expected) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
+        return $plain;
+    }
+    $context = @inflate_init(ZLIB_ENCODING_DEFLATE);
+    if ($context === false) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
+    $plain = '';
+    for ($offset = 0; $offset < $length; $offset += 8192) {
+        $chunk = @inflate_add($context, substr($source, $start + $offset, min(8192, $length - $offset)), $offset + 8192 >= $length ? ZLIB_FINISH : ZLIB_NO_FLUSH);
+        if (!is_string($chunk) || strlen($plain) + strlen($chunk) > $expected) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
+        $plain .= $chunk;
+        unset($chunk);
+        if (function_exists('inflate_get_status') && inflate_get_status($context) === ZLIB_STREAM_END && $offset + 8192 < $length) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
+    }
+    if (strlen($plain) !== $expected || inflate_get_read_len($context) !== $length || (function_exists('inflate_get_status') && inflate_get_status($context) !== ZLIB_STREAM_END)) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
+    return $plain;
+}
+
+function map_optimizer_embedded_inflate(string $compressed, int $expected): string
+{
+    return map_optimizer_embedded_inflate_source($compressed, 0, strlen($compressed), $expected);
+}
+
+/** @return array{plain:string,channels:int} */
+function map_optimizer_embedded_decode(string $compressed, int $rawSize, array $step): array
+{
+    $channels = map_optimizer_embedded_require_channels($rawSize, $step['variants'] ?? []);
+    return ['plain' => map_optimizer_embedded_inflate($compressed, $rawSize), 'channels' => $channels];
 }
 
 function map_optimizer_embedded_validate(string $compressed, int $rawSize, array $step): string
 {
-    foreach ($step['variants'] as $variant) {
-        $w = $variant['width']; $h = $variant['height']; $format = $variant['format'];
-        if ($w < 1 || $h < 1 || $w > MAP_OPTIMIZER_IMAGE_MAX_SIDE || $h > MAP_OPTIMIZER_IMAGE_MAX_SIDE || $w * $h > MAP_OPTIMIZER_IMAGE_MAX_PIXELS) {
-            map_optimizer_fail('image_dimensions', 'An embedded image has invalid or unsupported dimensions.');
-        }
-        $expected = $w * $h * ($format === 0 ? 3 : 4);
-        if ($format !== 0 && $format !== 1) map_optimizer_fail('image_format', 'An embedded image uses an unsupported DDNet pixel format.');
-        if ($rawSize !== $expected && !($format === 1 && $rawSize === $w * $h * 3)) {
-            map_optimizer_fail('image_data', 'An embedded image data block does not match its dimensions.');
-        }
-    }
-    $plain = @gzuncompress($compressed, $rawSize + 1);
-    if (!is_string($plain) || strlen($plain) !== $rawSize) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
-    if (function_exists('inflate_init') && function_exists('inflate_get_read_len')) {
-        $context = @inflate_init(ZLIB_ENCODING_DEFLATE);
-        if ($context === false) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
-        $length = strlen($compressed);
-        for ($offset = 0; $offset < $length; $offset += 65536) {
-            $chunk = @inflate_add($context, substr($compressed, $offset, 65536), $offset + 65536 >= $length ? ZLIB_FINISH : ZLIB_NO_FLUSH);
-            if (!is_string($chunk)) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
-            unset($chunk);
-        }
-        if (inflate_get_read_len($context) !== $length || (function_exists('inflate_get_status') && inflate_get_status($context) !== ZLIB_STREAM_END)) map_optimizer_fail('image_data', 'An embedded image data block is corrupt.');
-    }
-    return $plain;
+    return map_optimizer_embedded_decode($compressed, $rawSize, $step)['plain'];
 }
 
-/** @return array{compressed:string,raw_size:int,raw_sha256:string,before:int,after:int,changed:bool} */
-function map_optimizer_embedded_compress(string $compressed, int $rawSize, array $step): array
+/** Decode a map block in place without copying its compressed bytes. */
+function map_optimizer_embedded_validate_raw(string $bytes, array $header, array $raw, int $index, array $step): string
 {
-    $plain = map_optimizer_embedded_validate($compressed, $rawSize, $step);
-    try { $best = map_optimizer_zlib_best($plain, $compressed); } catch (RuntimeException $e) { map_optimizer_fail('image_data', $e->getMessage()); }
-    return ['compressed' => $best, 'raw_size' => strlen($plain), 'raw_sha256' => hash('sha256', $plain), 'before' => strlen($compressed), 'after' => strlen($best), 'changed' => strlen($best) < strlen($compressed)];
+    if (!isset($raw[$index])) map_optimizer_fail('image_data', 'An embedded image has no valid data block.');
+    $entry = $raw[$index];
+    map_optimizer_embedded_require_channels($entry['size'], $step['variants'] ?? []);
+    return map_optimizer_embedded_inflate_source($bytes, $header['data_start'] + $entry['offset'], $entry['compressed_size'], $entry['size']);
 }
 
-function map_optimizer_embedded_step(string $bytes, array $inspection, array $step): array
+/** @return array{compressed:string,raw_size:int,raw_sha256:string,original_raw_sha256:string,before:int,after:int,changed:bool} */
+function map_optimizer_embedded_compress(string $compressed, int $rawSize, array $step, ?string $mode = null): array
 {
-    $index = $step['data_index'];
+    $mode = map_optimizer_step_mode($step, $mode);
+    $decoded = map_optimizer_embedded_decode($compressed, $rawSize, $step);
+    try {
+        $stage = map_optimizer_color_compress($decoded['plain'], $decoded['channels'], $compressed, $mode);
+        $stage['original_compressed_sha256'] = hash('sha256', $compressed);
+        $stage['output_compressed_sha256'] = $stage['changed'] ? hash('sha256', $stage['compressed']) : $stage['original_compressed_sha256'];
+        return $stage;
+    } catch (RuntimeException $e) { if ($e instanceof MapOptimizerException) throw $e; map_optimizer_fail('image_data', $e->getMessage()); }
+}
+
+function map_optimizer_embedded_step(string $bytes, array $inspection, array $step, ?string $mode = null): array
+{
+    $index = $step['data_index'] ?? -1;
     if (!isset($inspection['raw'][$index])) map_optimizer_fail('image_data', 'An embedded image has no valid data block.');
     $compressed = map_optimizer_raw_compressed($bytes, $inspection['header'], $inspection['raw'], $index);
-    return map_optimizer_embedded_compress($compressed, $inspection['raw'][$index]['size'], $step);
+    return map_optimizer_embedded_compress($compressed, $inspection['raw'][$index]['size'], $step, $mode);
 }
 
-/** Validate all embedded pixels and plan only blocks that strictly shrink. Never access external assets. */
-function map_optimizer_preflight(string $bytes, array $inspection): array
+/** Verify an on-disk preflight result without repeating compression; final map validation still decodes it. */
+function map_optimizer_embedded_cached(array $step, string $original, string $candidate): array
 {
-    map_optimizer_validate_raw($bytes, $inspection['header'], $inspection['raw']);
+    if (!isset($step['raw_size'], $step['preflight_compressed_sha256'], $step['preflight_output_compressed_sha256'], $step['preflight_raw_sha256'], $step['preflight_output_sha256']) || !is_int($step['raw_size']) || $step['raw_size'] < 1 || !is_array($step['preflight_metrics'] ?? null)) map_optimizer_fail('job_stage', 'A staged image is invalid. Restart the optimization.', 409);
+    if (array_diff(MAP_OPTIMIZER_STAGE_METRICS, array_keys($step['preflight_metrics'])) || (isset($step['raw_bytes']) && $step['raw_bytes'] !== $step['raw_size'])) map_optimizer_fail('job_stage', 'A staged image is invalid. Restart the optimization.', 409);
+    $metrics = $step['preflight_metrics'];
+    if (!is_string($metrics['method']) || !in_array($metrics['method'], ['zlib', 'transparent', 'palette', 'quantized'], true) || !is_bool($metrics['visualChanged']) || !is_bool($metrics['alphaPreserved']) || (!is_int($metrics['rmse']) && !is_float($metrics['rmse']))) map_optimizer_fail('job_stage', 'A staged image is invalid. Restart the optimization.', 409);
+    foreach (['changedPixels', 'hiddenPixelsChanged', 'maxError', 'visiblePixels'] as $key) if (!is_int($metrics[$key]) || $metrics[$key] < 0) map_optimizer_fail('job_stage', 'A staged image is invalid. Restart the optimization.', 409);
+    if ((!is_int($metrics['errorSquares']) && !is_float($metrics['errorSquares'])) || $metrics['errorSquares'] < 0) map_optimizer_fail('job_stage', 'A staged image is invalid. Restart the optimization.', 409);
+    foreach (['bits', 'colorsBefore', 'colorsAfter', 'paletteTarget'] as $key) if ($metrics[$key] !== null && !is_int($metrics[$key])) map_optimizer_fail('job_stage', 'A staged image is invalid. Restart the optimization.', 409);
+    foreach (['preflight_compressed_sha256', 'preflight_output_compressed_sha256', 'preflight_raw_sha256', 'preflight_output_sha256'] as $key) if (!is_string($step[$key]) || preg_match('/^[a-f0-9]{64}$/D', $step[$key]) !== 1) map_optimizer_fail('job_stage', 'A staged image is invalid. Restart the optimization.', 409);
+    if (!hash_equals($step['preflight_compressed_sha256'], hash('sha256', $original))) map_optimizer_fail('image_data', 'An image changed after preflight. Restart the optimization.');
+    if ($candidate === '' || strlen($candidate) >= strlen($original) || !hash_equals($step['preflight_output_compressed_sha256'], hash('sha256', $candidate))) map_optimizer_fail('job_stage', 'A staged image is invalid. Restart the optimization.', 409);
+    return ['compressed' => $candidate, 'raw_size' => $step['raw_size'], 'raw_sha256' => $step['preflight_output_sha256'], 'original_raw_sha256' => $step['preflight_raw_sha256'], 'before' => strlen($original), 'after' => strlen($candidate), 'changed' => true, 'mode' => map_optimizer_step_mode($step)] + $step['preflight_metrics'];
+}
+
+/** Keep private metrics separate so pending steps cannot expose candidate details in the public API. */
+function map_optimizer_embedded_preflight(array $step, array $stage): array
+{
+    $step['preflight_raw_sha256'] = $stage['original_raw_sha256'];
+    $step['preflight_output_sha256'] = $stage['raw_sha256'];
+    $step['preflight_compressed_sha256'] = $stage['original_compressed_sha256'];
+    $step['preflight_output_compressed_sha256'] = $stage['output_compressed_sha256'];
+    $step['preflight_metrics'] = array_intersect_key($stage, array_flip(MAP_OPTIMIZER_STAGE_METRICS));
+    $step['raw_size'] = $stage['raw_size'];
+    $step['width'] = $step['variants'][0]['width'];
+    $step['height'] = $step['variants'][0]['height'];
+    return $step;
+}
+
+/** Validate all embedded pixels and plan only blocks that strictly shrink. An optional disk spool avoids recompression. */
+function map_optimizer_preflight(string $bytes, array $inspection, string $mode = 'lossless', ?callable $store = null): array
+{
+    $mode = map_optimizer_mode($mode);
+    $plan = map_optimizer_plan($inspection, $mode);
+    $embedded = [];
+    foreach ($plan as $step) $embedded[$step['data_index']] = true;
+    // Planned images are decoded by embedded_compress below; avoid decompressing them twice.
+    map_optimizer_validate_raw($bytes, $inspection['header'], $inspection['raw'], $embedded);
     $steps = [];
-    foreach (map_optimizer_plan($inspection) as $step) {
-        $compressed = map_optimizer_raw_compressed($bytes, $inspection['header'], $inspection['raw'], $step['data_index']);
-        $stage = map_optimizer_embedded_compress($compressed, $inspection['raw'][$step['data_index']]['size'], $step);
+    foreach ($plan as $step) {
+        $stage = map_optimizer_embedded_step($bytes, $inspection, $step, $mode);
         if (!$stage['changed']) continue;
-        $step['preflight_raw_sha256'] = $stage['raw_sha256'];
-        $step['raw_size'] = $stage['raw_size'];
-        $step['width'] = $step['variants'][0]['width'];
-        $step['height'] = $step['variants'][0]['height'];
+        $step = map_optimizer_embedded_preflight($step, $stage);
+        if ($store !== null) $store(count($steps), $stage['compressed']);
         $steps[] = $step;
+        unset($stage);
     }
     if (!$steps) map_optimizer_fail('nothing_to_optimize', 'No images can be optimized safely. The map was not changed.');
     return $steps;
@@ -310,7 +401,7 @@ function map_optimizer_stage_blob(array $stage): string
 }
 
 /** Verify that a candidate differs only in the compression of explicitly allowed embedded blocks. */
-function map_optimizer_assert_candidate(string $bytes, array $inspection, string $out, array $steps): void
+function map_optimizer_assert_candidate(string $bytes, array $inspection, string $out, array $steps, array $stageHashes = []): void
 {
     $header = $inspection['header'];
     $after = map_optimizer_inspect($out);
@@ -330,26 +421,33 @@ function map_optimizer_assert_candidate(string $bytes, array $inspection, string
         $allowed[$index] = $step;
     }
     if (count($after['images']) !== count($inspection['images'])) map_optimizer_fail('map_invalid', 'The optimized map changed an image item.');
+    $changed = [];
     foreach ($inspection['raw'] as $index => $entry) {
         $new = $after['raw'][$index];
-        $original = map_optimizer_raw_compressed($bytes, $header, $inspection['raw'], $index);
-        $compressed = map_optimizer_raw_compressed($out, $next, $after['raw'], $index);
         if ($entry['size'] !== $new['size']) map_optimizer_fail('map_invalid', 'An untouched map data block changed size.');
+        $same = map_optimizer_raw_equal($bytes, $header, $entry, $out, $next, $new);
         if (!isset($allowed[$index])) {
-            if ($original !== $compressed) map_optimizer_fail('map_invalid', 'An untouched map data block changed during optimization.');
+            if (!$same) map_optimizer_fail('map_invalid', 'An untouched map data block changed during optimization.');
             continue;
         }
-        if ($original === $compressed) continue;
-        if (strlen($compressed) >= strlen($original)) map_optimizer_fail('image_data', 'An embedded image did not become smaller.');
+        if ($same) continue;
+        if ($new['compressed_size'] >= $entry['compressed_size']) map_optimizer_fail('image_data', 'An embedded image did not become smaller.');
+        $changed[$index] = true;
         $step = $allowed[$index];
-        $plain = map_optimizer_embedded_validate($compressed, $new['size'], $step);
-        $originalPlain = map_optimizer_embedded_validate($original, $entry['size'], $step);
-        $expected = $step['preflight_raw_sha256'] ?? $step['raw_sha256'] ?? hash('sha256', $originalPlain);
-        if (!hash_equals(hash('sha256', $originalPlain), hash('sha256', $plain)) || !hash_equals($expected, hash('sha256', $plain))) map_optimizer_fail('image_data', 'An optimized embedded image changed its pixels.');
-        unset($originalPlain);
-        unset($plain);
+        $plain = map_optimizer_embedded_validate_raw($out, $next, $after['raw'], $index, $step);
+        $originalPlain = map_optimizer_embedded_validate_raw($bytes, $header, $inspection['raw'], $index, $step);
+        $mode = map_optimizer_step_mode($step);
+        $originalHash = hash('sha256', $originalPlain); $outputHash = hash('sha256', $plain);
+        if (isset($step['preflight_raw_sha256']) && !hash_equals($step['preflight_raw_sha256'], $originalHash)) map_optimizer_fail('image_data', 'An image changed after preflight. Restart the optimization.');
+        if (isset($step['preflight_output_sha256']) && !hash_equals($step['preflight_output_sha256'], $outputHash)) map_optimizer_fail('image_data', 'An optimized embedded image changed its pixels.');
+        if (isset($stageHashes[$index]) && !hash_equals($stageHashes[$index], $outputHash)) map_optimizer_fail('image_data', 'An optimized embedded image changed its pixels.');
+        if (!isset($step['preflight_output_sha256']) && isset($step['raw_sha256']) && !hash_equals($step['raw_sha256'], $outputHash)) map_optimizer_fail('image_data', 'An optimized embedded image changed its pixels.');
+        $channels = map_optimizer_embedded_require_channels($entry['size'], $step['variants']);
+        map_optimizer_color_validate($originalPlain, $plain, $channels, $mode);
+        unset($originalPlain, $plain);
     }
-    map_optimizer_validate_raw($out, $next, $after['raw']);
+    // Changed images were already independently decoded above; unchanged blocks are verified by bytes and this pass.
+    map_optimizer_validate_raw($out, $next, $after['raw'], $changed);
 }
 
 /** Surgical rewrite: only compress embedded pixel blocks; never change any map item or append data. */
@@ -357,39 +455,34 @@ function map_optimizer_patch(string $bytes, array $inspection, array $steps, arr
 {
     $header = $inspection['header'];
     $raw = $inspection['raw'];
-    map_optimizer_validate_raw($bytes, $header, $raw);
-    $embedded = [];
+    $embedded = []; $seen = []; $stageHashes = [];
     foreach ($steps as $index => $step) {
         $stage = $stages[$index] ?? null;
         if (!is_array($stage) || empty($stage['done'])) map_optimizer_fail('job_incomplete', 'Not all images have been processed yet.', 409);
         if (($step['kind'] ?? '') !== 'embedded') map_optimizer_fail('image_data', 'Only embedded images can be optimized.');
         $dataIndex = $step['data_index'] ?? -1;
-        if (!is_int($dataIndex) || !isset($raw[$dataIndex]) || isset($embedded[$dataIndex]) || isset($inspection['protected'][$dataIndex])) map_optimizer_fail('image_data', 'An embedded image data block is shared or invalid.');
+        if (!is_int($dataIndex) || !isset($raw[$dataIndex]) || isset($seen[$dataIndex]) || isset($inspection['protected'][$dataIndex])) map_optimizer_fail('image_data', 'An embedded image data block is shared or invalid.');
+        $seen[$dataIndex] = true;
         if (empty($stage['changed'])) continue;
-        $length = map_optimizer_stage_size($stage);
-        if ($length >= $raw[$dataIndex]['compressed_size']) map_optimizer_fail('image_data', 'An embedded image did not become smaller.');
-        $blob = map_optimizer_stage_blob($stage);
-        $plain = map_optimizer_embedded_validate($blob, $raw[$dataIndex]['size'], $step);
-        $expected = $stage['raw_sha256'] ?? $step['preflight_raw_sha256'] ?? null;
-        if (!is_string($expected) || !hash_equals($expected, hash('sha256', $plain))) map_optimizer_fail('image_data', 'An optimized embedded image changed its pixels.');
-        if (isset($step['preflight_raw_sha256']) && !hash_equals($step['preflight_raw_sha256'], hash('sha256', $plain))) map_optimizer_fail('image_data', 'An image changed after preflight. Restart the optimization.');
-        $embedded[$dataIndex] = $blob;
-        unset($plain);
+        if (map_optimizer_stage_size($stage) >= $raw[$dataIndex]['compressed_size']) map_optimizer_fail('image_data', 'An embedded image did not become smaller.');
+        $expected = $stage['raw_sha256'] ?? $step['preflight_output_sha256'] ?? $step['preflight_raw_sha256'] ?? null;
+        if (!is_string($expected)) map_optimizer_fail('image_data', 'An optimized embedded image changed its pixels.');
+        if (isset($stage['raw_sha256'])) $stageHashes[$dataIndex] = $stage['raw_sha256'];
+        $embedded[$dataIndex] = $stage; // Keep loaders lazy: large jobs must not retain every candidate in RAM.
     }
+    map_optimizer_validate_raw($bytes, $header, $raw, $embedded);
     if (!$embedded) return $bytes;
-    $prefix = substr($bytes, 0, $header['item_offsets_end']);
-    $offsets = ''; $data = ''; $dataOffset = 0;
+    $out = substr($bytes, 0, $header['item_offsets_end']) . str_repeat("\0", $header['num_data'] * 4) . substr($bytes, $header['data_offsets_end'], $header['item_size'] + $header['num_data'] * 4);
+    $dataOffset = 0;
     foreach ($raw as $index => $entry) {
-        $offsets .= pack('V', $dataOffset);
-        $blob = $embedded[$index] ?? map_optimizer_raw_compressed($bytes, $header, $raw, $index);
-        $data .= $blob; $dataOffset += strlen($blob); unset($blob);
+        map_optimizer_put_u32($out, $header['item_offsets_end'] + $index * 4, $dataOffset);
+        $blob = isset($embedded[$index]) ? map_optimizer_stage_blob($embedded[$index]) : map_optimizer_raw_compressed($bytes, $header, $raw, $index);
+        $out .= $blob; $dataOffset += strlen($blob); unset($blob);
     }
-    $suffix = substr($bytes, $header['data_offsets_end'], $header['item_size'] + $header['num_data'] * 4);
-    $out = $prefix . $offsets . $suffix . $data;
     map_optimizer_put_u32($out, 8, strlen($out) - 16);
     map_optimizer_put_u32($out, 32, $dataOffset);
     if (strlen($out) >= strlen($bytes)) map_optimizer_fail('nothing_to_optimize', 'No images can be optimized safely. The map was not changed.');
-    map_optimizer_assert_candidate($bytes, $inspection, $out, $steps);
+    map_optimizer_assert_candidate($bytes, $inspection, $out, $steps, $stageHashes);
     return $out;
 }
 

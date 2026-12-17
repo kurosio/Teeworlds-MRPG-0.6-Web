@@ -3,6 +3,7 @@
   if (namespace.MapOptimizer) return;
   const Page = namespace.Page;
   const API = 'api/map-optimizer.php';
+  const THEME_API = 'api/map-theme.php';
   const $ = (id) => document.getElementById(id);
   const t = (key, args) => Page.t(key, args);
   const number = (value) => { if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null; const n = Number(value); return Number.isFinite(n) ? n : null; };
@@ -22,9 +23,19 @@
     return `${label} ${units[unit]}`;
   };
   const exactBytes = (value) => number(value) === null ? '—' : t('{0} bytes', [formatNumber(value)]);
+  const MODES = {
+    lossless: 'Exact pixels and alpha; only zlib compression is changed. Recommended for an untouched original.',
+    high: 'Target: 256 RGB colors. Minimal color change; a finer fallback preserves quality when a small palette is unsafe.',
+    balanced: 'Target: 128 RGB colors. Stronger compression with controlled color differences; alpha is never changed.',
+    maximum: 'Target: 64 RGB colors. Strongest compression; visible color changes are possible. Preview before applying.',
+  };
+  const validMode = (mode) => Object.hasOwn(MODES, mode) ? mode : 'lossless';
   const key = (id) => `map-optimizer:job:${id}`;
+  const modeKey = (id) => `map-optimizer:mode:${id}`;
   const stored = (id) => { try { return sessionStorage.getItem(key(id)) || ''; } catch { return ''; } };
   const remember = (id, token) => { try { if (token) sessionStorage.setItem(key(id), token); else sessionStorage.removeItem(key(id)); } catch { /* private mode */ } };
+  const storedMode = (id) => { try { return validMode(sessionStorage.getItem(modeKey(id))); } catch { return 'lossless'; } };
+  const rememberMode = (id, mode) => { try { sessionStorage.setItem(modeKey(id), validMode(mode)); } catch { /* private mode */ } };
   const storedWorld = () => { try { return sessionStorage.getItem('map-optimizer:world') || ''; } catch { return ''; } };
   const rememberWorld = (id) => { try { if (id !== '') sessionStorage.setItem('map-optimizer:world', id); } catch { /* private mode */ } };
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -32,13 +43,15 @@
   const post = (action, body) => request(action, { method: 'POST', body, timeout: 180000 });
   const node = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; };
 
-  const state = { worlds: [], selected: '', map: null, job: null, busy: false, loading: false, phase: '', message: '', messageKind: '', mapSequence: 0, controller: null, driveId: 0, cancelToken: '', resumeAfterCancelFailure: false, preview: null, previewMode: 'original', previewKey: '', previewStatus: '', previewStatusKind: '' };
+  const state = { worlds: [], selected: '', map: null, job: null, mode: 'lossless', busy: false, loading: false, phase: '', message: '', messageKind: '', mapSequence: 0, controller: null, driveId: 0, resumeAfterCancelFailure: false, preview: null, previewMode: 'original', previewKey: '', previewStatus: '', previewStatusKind: '' };
 
   function setMessage(message = '', kind = '') { state.message = message; state.messageKind = kind; }
   function selectedWorld() { return state.worlds.find((world) => String(world.id) === state.selected) || null; }
-  function isBusy() { return state.busy || ['starting', 'applying', 'cancelling'].includes(state.phase); }
+  function isBusy() { return state.busy || ['starting', 'applying', 'cancelling', 'refreshing'].includes(state.phase); }
   function hasOptimizedPreview() { return state.job?.status === 'ready' ? state.job.preview !== false && number(state.job.result?.saved) > 0 : state.job?.status === 'done' && !!state.job.result?.changed && number(state.job.result?.saved) > 0; }
   function notify(message, kind = 'error') { setMessage(message, kind); if (kind === 'error') Page.toast?.(message, 'error'); }
+  function themePending() { const theme = state.map?.theme ?? state.job?.theme; return !!(theme && (state.map?.themeRefreshRequired ?? (state.job?.status === 'done' && state.job.themeRefreshRequired))); }
+  function appliedMessage() { return themePending() ? t('Changes applied. The base map was updated; reload and update the installed theme.') : t('Changes applied. The base map was updated.'); }
 
   function renderWorlds() {
     const select = $('world');
@@ -64,10 +77,15 @@
     const jobReady = state.job?.status === 'ready';
     const map = state.map || selected;
     const writable = !!(map?.writable && state.map?.sha256 && !state.map?.themeError);
+    const pending = themePending();
     $('world').disabled = isBusy();
     $('refresh').disabled = isBusy() || state.loading;
     $('optimize').disabled = isBusy() || jobReady || !writable || state.loading;
     $('optimize').setAttribute('aria-busy', String(isBusy()));
+    const mode = $('compression-mode');
+    mode.value = state.mode; mode.disabled = isBusy() || jobReady || jobRunning || state.loading || !selected;
+    $('mode-help').textContent = t(MODES[state.mode]);
+    $('mode-warning').hidden = state.mode === 'lossless';
     const label = jobRunning ? 'Resume optimization' : state.job?.status === 'failed' ? 'Retry optimization' : 'Optimize';
     $('optimize-label').textContent = t(label);
     $('optimize-label').dataset.i18n = label;
@@ -90,7 +108,10 @@
     $('external-count').textContent = number(state.map?.external) === null ? '—' : formatNumber(state.map.external);
     $('embedded-count').textContent = number(state.map?.embedded) === null ? '—' : formatNumber(state.map.embedded);
     const theme = $('map-theme');
-    if (theme) { theme.hidden = !state.map?.theme; theme.textContent = state.map?.theme ? t('Applied theme: {0}', [state.map.themeName || t('Active')]) : ''; }
+    if (theme) { theme.hidden = !state.map?.theme; theme.textContent = state.map?.theme ? t('Applied theme: {0}', [state.map.themeName || state.map.themeId || t('Active')]) : ''; }
+    $('map-theme-help').hidden = !state.map?.theme;
+    $('theme-refresh-prompt').hidden = !pending;
+    $('refresh-theme').disabled = isBusy() || state.loading || !pending || !state.map?.themeId || !(state.map?.liveSha256 || state.map?.sha256) || !!state.map?.themeError || ['map_shared', 'map_remote_readonly', 'map_readonly'].includes(state.map?.code);
   }
 
   function renderProgress() {
@@ -111,6 +132,7 @@
     if (state.phase === 'starting') detail = t('Loading map and preparing optimization…');
     else if (state.phase === 'validating') detail = t('Validating optimized map…');
     else if (state.phase === 'applying') detail = t('Applying changes…');
+    else if (state.phase === 'refreshing') detail = t('Reloading and updating the theme…');
     else if (state.phase === 'cancelling') detail = t('Cancelling optimization…');
     else if (job?.status === 'done') detail = t('Changes applied.');
     else if (job?.status === 'ready') detail = t('Optimization complete. Ready to apply or cancel.');
@@ -142,6 +164,16 @@
     $('result-map').title = `${exactBytes(result.before)} → ${exactBytes(result.after)}`;
     const imagesKey = state.job?.status === 'ready' ? '{0} embedded textures to recompress.' : state.job?.status === 'cancelled' ? '{0} embedded textures were not applied.' : '{0} embedded textures recompressed.';
     $('result-images').textContent = t(imagesKey, [result.embedded]);
+    const quality = $('result-quality');
+    quality.hidden = !result.visualChanged && !result.hiddenPixelsChanged;
+    if (!quality.hidden) {
+      const error = number(result.maxError) ?? 0;
+      const average = number(result.rmse) ?? 0;
+      quality.textContent = result.visualChanged
+        ? t('Colors reduced in {0} textures. Maximum RGB difference: {1}/255; average: {2}. Alpha preserved.', [formatNumber(result.quantized || 0), formatNumber(error), formatNumber(Math.round(average * 100) / 100)])
+        : t('Only invisible RGB data was cleaned; visible pixels and alpha are unchanged.');
+      quality.dataset.kind = result.visualChanged ? 'warning' : 'success';
+    }
   }
 
   function renderImages() {
@@ -171,12 +203,19 @@
       let style = '';
       if (step?.status === 'done') {
         if (state.job?.status === 'cancelled') label = t('Discarded');
-        else if (state.job?.status === 'done') label = step.changed ? t('Recompressed') : t('Already optimal');
-        else label = t('Staged');
+        else if (state.job?.status === 'done') label = step.changed ? (step.visualChanged ? (step.method === 'palette' ? t('Palette reduced') : t('Colors reduced')) : step.method === 'transparent' ? t('Invisible RGB cleaned') : t('Recompressed')) : t('Already optimal');
+        else label = step.visualChanged ? (step.method === 'palette' ? t('Palette reduced') : t('Colors reduced')) : t('Staged');
         style = state.job?.status === 'cancelled' ? '' : 'is-done';
       } else if (step?.status === 'failed') { label = t('Failed'); style = 'is-failed'; }
       else if (step?.status === 'pending' && state.job?.status === 'running') label = t('Waiting');
-      const status = node('td', style, label); if (step?.error) status.title = t(step.error); row.appendChild(status);
+      const status = node('td', style, label);
+      if (step?.error) status.title = t(step.error);
+      if (step?.status === 'done' && step.changed && number(step.colorsBefore) !== null && number(step.colorsAfter) !== null && (step.visualChanged || step.method === 'transparent')) {
+        const detail = node('small', 'map-optimizer-color-detail', t('Colors: {0} → {1}', [formatNumber(step.colorsBefore), formatNumber(step.colorsAfter)]));
+        if (step.visualChanged) detail.title = t('Maximum RGB difference: {0}/255; alpha preserved.', [formatNumber(number(step.maxError) ?? 0)]);
+        status.appendChild(detail);
+      }
+      row.appendChild(status);
       body.appendChild(row);
     });
   }
@@ -201,9 +240,10 @@
     $('preview-original').setAttribute('aria-pressed', String(active === 'original'));
     $('preview-optimized').setAttribute('aria-pressed', String(active === 'optimized'));
     let url = '';
-    if (state.selected !== '' && selected?.path) {
+    if (state.selected !== '' && selected?.path && state.map?.sha256) {
       if (optimized && state.job.status === 'ready') url = `../../${API}?action=preview&token=${encodeURIComponent(state.job.token)}`;
-      else url = `../../api/map.php?action=file&world=${encodeURIComponent(state.selected)}${state.map?.sha256 ? `&v=${encodeURIComponent(state.map.sha256)}` : ''}`;
+      else if (state.map.baseTarget === 'baseline') url = `../../${API}?action=base&world=${encodeURIComponent(state.selected)}&v=${encodeURIComponent(state.map.sha256)}`;
+      else url = `../../api/map.php?action=file&world=${encodeURIComponent(state.selected)}&v=${encodeURIComponent(state.map.sha256)}`;
     }
     const language = Page.locale?.() || 'en';
     const theme = namespace.theme?.get?.() === 'light' ? 'light' : 'dark';
@@ -227,7 +267,7 @@
     state.controller?.abort();
     state.controller = typeof AbortController === 'function' ? new AbortController() : null;
     const controller = state.controller;
-    if (!keepJob) { state.job = null; state.phase = ''; state.map = null; state.previewMode = 'original'; }
+    if (!keepJob) { state.job = null; state.phase = ''; state.map = null; state.previewMode = 'original'; state.mode = storedMode(worldId); }
     state.loading = true; setMessage(''); render();
     const result = await request('map', { query: { world: worldId }, timeout: 30000, signal: controller?.signal });
     if (sequence !== state.mapSequence) return;
@@ -235,12 +275,13 @@
     if (result.ok && result.data) {
       state.map = result.data;
       const listed = state.worlds.find((world) => String(world.id) === String(worldId));
-      if (listed) { listed.size = state.map.size; listed.writable = state.map.writable; listed.source = state.map.source; }
+      if (listed) { listed.size = state.map.size; listed.writable = state.map.writable; listed.source = state.map.source; listed.baseTarget = state.map.baseTarget; }
       renderWorlds();
       if (state.map.code === 'map_remote_readonly') setMessage(t('This map is read-only. Connect a writable local maps directory to optimize it.'), 'error');
       else if (state.map.code === 'map_readonly') setMessage(t('The map folder is not writable.'), 'error');
       else if (state.map.code === 'map_shared') setMessage(t('This map file is shared by multiple worlds or aliases. Optimization is disabled to protect each world.'), 'error');
       else if (state.map.themeError) setMessage(t(state.map.themeMessage || 'The map theme state is unsafe or unreadable. The map was not changed.'), 'error');
+      else if (state.map.themeRefreshRequired) setMessage(t('The base map was optimized. Reload and update the installed theme to apply it to the updated base map; the live themed map has not changed.'), 'success');
     } else if (!result.cancelled) {
       state.map = { ...(selectedWorld() || {}), sha256: '', external: null, embedded: null, images: [] };
       setMessage(t(result.error || 'Could not load the map.'), 'error');
@@ -255,9 +296,9 @@
       accept(status.data.job);
       if (state.job.status === 'ready') {
         state.previewMode = 'optimized';
-        if (state.job.baseSha256 && state.map?.sha256 !== state.job.baseSha256) setMessage(t('The map changed after optimization. Refresh and start again; the live map was not changed.'), 'error');
-        else setMessage(t('Optimization complete. The live map has not changed; apply or cancel the result.'), 'success');
-      } else if (state.job.status === 'done') setMessage(t('Changes applied. The live map was updated.'), 'success');
+        if (state.job.baseSha256 && state.map?.sha256 !== state.job.baseSha256) setMessage(t('The base map changed after optimization. Refresh and start again; the base map was not changed by the optimizer.'), 'error');
+        else setMessage(t('Optimization complete. The base map has not changed; apply or cancel the result.'), 'success');
+      } else if (state.job.status === 'done') setMessage(appliedMessage(), 'success');
       else if (state.job.status === 'failed') setMessage(t(state.job.error || 'Optimization failed.'), 'error');
       render();
       if (state.job.status === 'running') await drive(state.job);
@@ -281,6 +322,7 @@
     if (!job?.token || (job.world !== undefined && String(job.world) !== state.selected)) return;
     if (state.job?.token === job.token && ['cancelled', 'done', 'failed'].includes(state.job.status) && ['running', 'ready'].includes(job.status)) return;
     state.job = job;
+    if (job.mode) { state.mode = validMode(job.mode); rememberMode(state.selected, state.mode); }
     remember(state.selected, job.status === 'cancelled' ? '' : job.token);
   }
 
@@ -329,8 +371,8 @@
         if (state.job?.status === 'failed') throw new Error(state.job.error || t('Optimization failed.'));
       }
       if (!active() || state.job?.status !== 'running') {
-        if (active() && state.job?.status === 'cancelled') setMessage(t('Optimization cancelled. The live map was not changed.'), 'success');
-        if (active() && state.job?.status === 'ready') { state.previewMode = 'optimized'; setMessage(t('Optimization complete. The live map has not changed; apply or cancel the result.'), 'success'); }
+        if (active() && state.job?.status === 'cancelled') setMessage(t('Optimization cancelled. The base map was not changed.'), 'success');
+        if (active() && state.job?.status === 'ready') { state.previewMode = 'optimized'; setMessage(t('Optimization complete. The base map has not changed; apply or cancel the result.'), 'success'); }
         return;
       }
       state.phase = 'validating'; render();
@@ -356,11 +398,11 @@
       state.phase = '';
       if (state.job?.status === 'ready') {
         state.previewMode = 'optimized';
-        setMessage(t('Optimization complete. The live map has not changed; apply or cancel the result.'), 'success');
+        setMessage(t('Optimization complete. The base map has not changed; apply or cancel the result.'), 'success');
       } else if (state.job?.status === 'done') {
-        setMessage(t('Changes applied. The live map was updated.'), 'success');
+        setMessage(t('Changes applied. The base map was updated.'), 'success');
       } else if (state.job?.status === 'cancelled') {
-        setMessage(state.job.code === 'nothing_to_optimize' ? t(state.job.error) : t('Optimization cancelled. The live map was not changed.'), 'success');
+        setMessage(state.job.code === 'nothing_to_optimize' ? t(state.job.error) : t('Optimization cancelled. The base map was not changed.'), 'success');
       }
       render();
     } catch (error) {
@@ -377,11 +419,11 @@
   }
 
   async function optimize() {
-    if (isBusy() || !state.map?.writable || !state.map?.sha256 || state.job?.status === 'ready') return;
+    if (isBusy() || !state.map?.writable || !state.map?.sha256 || state.map?.themeError || state.job?.status === 'ready') return;
     if (state.job?.status === 'running') { await drive(state.job); return; }
     remember(state.selected, '');
     state.driveId++; state.job = null; state.previewMode = 'original'; state.phase = 'starting'; setMessage(''); render();
-    const result = await post('start', { world: Number(state.selected), base_sha256: state.map.sha256 });
+    const result = await post('start', { world: Number(state.selected), base_sha256: state.map.sha256, mode: state.mode });
     if (!result.ok || !result.data?.job) {
       state.phase = '';
       if (result.cancelled && result.status > 0) {
@@ -398,6 +440,10 @@
   async function apply() {
     if (isBusy() || state.job?.status !== 'ready' || !state.job.token || state.loading) return;
     const token = state.job.token;
+    if (state.job.result?.visualChanged && typeof Page.confirm === 'function') {
+      const confirmed = await Page.confirm(t('Apply color reduction? Some visible colors may change. Alpha is preserved; compare the preview first.'), { title: t('Confirm color reduction'), confirmText: t('Apply changes'), cancelText: t('Cancel') });
+      if (!confirmed || state.job?.token !== token || state.job?.status !== 'ready') return;
+    }
     state.phase = 'applying'; setMessage(''); render();
     let response;
     try {
@@ -415,19 +461,25 @@
       if (state.job?.status !== 'done') return;
       if (state.map && state.job.result) {
         state.map.size = state.job.result.after; state.map.sha256 = state.job.result.sha256;
+        if (state.job.themeRefreshRequired) state.map.themeRefreshRequired = true;
       }
       state.previewMode = 'optimized';
-      setMessage(t('Changes applied. The live map was updated.'), 'success'); render();
+      setMessage(appliedMessage(), 'success'); render();
+      if (themePending()) Page.toast?.(t('Reload and update the installed theme to apply it to the optimized base map.'), 'info');
       await loadMap(state.selected, { keepJob: true, autoResume: false });
-      if (state.map && state.job?.result) { state.map.size = state.job.result.after; state.map.sha256 = state.job.result.sha256; }
-      setMessage(t('Changes applied. The live map was updated.'), 'success');
+      if (state.map && state.job?.result) {
+        if (state.map.sha256 !== state.job.result.sha256 && !state.map.themeError) state.map.sha256 = state.job.result.sha256;
+        if (state.map.themeRefreshRequired === undefined && state.job.themeRefreshRequired) state.map.themeRefreshRequired = true;
+        if (state.map.baseTarget !== 'baseline' || state.map.baseIsLive) state.map.size = state.job.result.after;
+      }
+      setMessage(appliedMessage(), 'success');
     } finally { state.phase = ''; render(); }
   }
 
   async function cancel() {
     if (!['running', 'ready'].includes(state.job?.status) || state.phase === 'cancelling' || state.phase === 'applying') return;
     const token = state.job.token;
-    state.phase = 'cancelling'; state.cancelToken = token; render();
+    state.phase = 'cancelling'; render();
     let response;
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -450,8 +502,30 @@
       accept(response.data.job);
       if (state.job?.status !== 'cancelled') return;
       state.driveId++; state.busy = false; state.previewMode = 'original';
-      setMessage(t('Optimization cancelled. The live map was not changed.'), 'success');
-    } finally { state.phase = ''; state.cancelToken = ''; render(); }
+      setMessage(t('Optimization cancelled. The base map was not changed.'), 'success');
+    } finally { state.phase = ''; render(); }
+  }
+
+  async function refreshTheme() {
+    if (isBusy() || state.loading || !themePending() || !state.map?.themeId || !(state.map?.liveSha256 || state.map?.sha256) || state.map?.themeError || ['map_shared', 'map_remote_readonly', 'map_readonly'].includes(state.map?.code)) return;
+    const world = state.selected, theme = state.map.themeId, live = state.map.liveSha256 || state.map.sha256;
+    state.phase = 'refreshing'; setMessage(''); render();
+    try {
+      const response = await Page.api(THEME_API, 'refresh', { method: 'POST', body: { action: 'refresh', world: Number(world), theme, base_sha256: live }, timeout: 180000 });
+      if (!response.ok || !response.data) {
+        if (response.status === 0 || response.code === 'map_conflict' || response.code === 'theme_conflict') {
+          await loadMap(world, { keepJob: true, autoResume: false });
+          if (state.selected === world && state.map?.themeId === theme && state.map?.themeRefreshRequired === false) { setMessage(t('Theme reloaded and updated from the optimized base map.'), 'success'); return; }
+        }
+        notify(t(response.error?.message || response.error || 'Could not reload and update the theme.')); return;
+      }
+      if (state.selected !== world) return;
+      if (state.map) { state.map.themeRefreshRequired = false; state.map.liveSha256 = response.data.sha256 || live; }
+      if (state.job) state.job.themeRefreshRequired = false;
+      await loadMap(world, { keepJob: true, autoResume: false });
+      if (state.map) state.map.themeRefreshRequired = false;
+      setMessage(t('Theme reloaded and updated from the optimized base map.'), 'success');
+    } finally { if (state.selected === world) state.phase = ''; render(); }
   }
 
   function init() {
@@ -460,8 +534,10 @@
     $('world').addEventListener('change', () => { state.driveId++; state.selected = $('world').value; rememberWorld(state.selected); if (state.selected !== '') loadMap(state.selected); else { state.map = null; state.job = null; state.phase = ''; state.previewMode = 'original'; setMessage(''); render(); } });
     $('refresh').addEventListener('click', () => loadList());
     $('optimize').addEventListener('click', optimize);
+    $('compression-mode').addEventListener('change', () => { if ($('compression-mode').disabled) return; state.mode = validMode($('compression-mode').value); rememberMode(state.selected, state.mode); if (state.job && !['running', 'ready'].includes(state.job.status)) { state.job = null; state.previewMode = 'original'; remember(state.selected, ''); setMessage(''); } render(); });
     $('apply').addEventListener('click', apply);
     $('cancel').addEventListener('click', cancel);
+    $('refresh-theme').addEventListener('click', refreshTheme);
     $('preview-original').addEventListener('click', () => { state.previewMode = 'original'; renderPreview(); renderControls(); });
     $('preview-optimized').addEventListener('click', () => { if (hasOptimizedPreview()) { state.previewMode = 'optimized'; renderPreview(); renderControls(); } });
     namespace.I18n?.onChange?.(() => { renderWorlds(); render(); });
