@@ -46,6 +46,7 @@ window.STUDIO_MANIFEST = [
     title: 'Map editors',
     items: [
       { key: 'map_themes', title: 'Map themes', icon: 'fa-palette', src: 'map-themes-editor.html', adminOnly: true, hint: 'Create and safely apply visual map themes', keywords: 'maps themes textures appearance apply revert' },
+      { key: 'map_optimizer', title: 'Map optimizer', icon: 'fa-compress', src: 'map-optimizer-editor.html', adminOnly: true, hint: 'Reduce map size using only embedded textures', keywords: 'maps optimizer optimize textures images size compression embedded themes baseline' },
     ]
   },
   {

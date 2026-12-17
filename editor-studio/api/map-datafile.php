@@ -87,6 +87,33 @@ function ddnet_map_resolve(string $dir, string $relative): ?string
     return ($real === $base || str_starts_with($real, $base . DIRECTORY_SEPARATOR)) ? $real : null;
 }
 
+/** Safe logical mapres name; allows nested assets and internal spaces, never traversal or URLs. */
+function ddnet_map_asset_name(string $name): ?string
+{
+    $name = str_replace('\\', '/', $name);
+    if ($name === '' || trim($name) !== $name || strlen($name) > 128 || str_contains($name, '..') || str_starts_with($name, '/') || str_ends_with($name, '/')) return null;
+    $segments = explode('/', $name);
+    if (count($segments) > 8) return null;
+    foreach ($segments as $segment) {
+        if ($segment === '' || $segment === '.' || strlen($segment) > 64 || preg_match('/^[\p{L}\p{N}_. ()@-]+$/uD', $segment) !== 1) return null;
+    }
+    return $name;
+}
+
+/** DDNet appends .png to the logical name; also tolerate maps that already include it. */
+function ddnet_map_asset_candidates(string $name): array
+{
+    $name = ddnet_map_asset_name($name);
+    if ($name === null) return [];
+    $candidates = [$name . '.png'];
+    if (strtolower(substr($name, -4)) === '.png') {
+        $candidates[] = $name;
+        $lower = substr($name, 0, -4) . '.png';
+        if ($lower !== $name) $candidates[] = $lower;
+    }
+    return array_values(array_unique($candidates));
+}
+
 function ddnet_u32(string $bytes, int $offset): int
 {
     if ($offset < 0 || $offset + 4 > strlen($bytes)) {

@@ -465,6 +465,7 @@ test('map-aware pages opt into the map bundle via data-map-modules; other pages 
     'aethers-editor.html': ['position-picker.js'],
     'bots-npc-editor.html': ['position-picker.js'],
     'dungeons-editor.html': ['position-picker.js'],
+    'map-optimizer-editor.html': ['map-preview.js'],
     'map-themes-editor.html': ['map-preview.js'],
     'mobs-editor.html': ['position-picker.js'],
     'nodes-collecting-editor.html': ['point-map.js'],

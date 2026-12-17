@@ -88,6 +88,10 @@ TwDataFile.prototype.parse = function () {
   // decompress data
   this.decData = []
   for (var i = 0; i < this.numRawData; i++) {
+    if (this.dataInfos[i].size === 0 && this.dataInfos[i].compSize === 0) {
+      this.decData.push(new ArrayBuffer(0));
+      continue;
+    }
     var startOffs = this.dataInfos[i].offset + this.dataStart;
     var endOffs = startOffs + this.dataInfos[i].compSize;
     var cData = new Uint8Array(this.fileData.slice(startOffs, endOffs));

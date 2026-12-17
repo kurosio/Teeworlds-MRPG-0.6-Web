@@ -13,5 +13,6 @@ ssh-keys/
 data/map-themes/
 data/map-backups/
 data/map-locks/
+data/map-optimizer/
 data/map-theme-state.json
 data/map-theme-state.json.lock
