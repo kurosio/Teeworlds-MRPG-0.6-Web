@@ -69,6 +69,9 @@ independent pages.
 - **bots-info-editor.html** — the bots editor (tw_bots_info).
 - **bots-npc-editor.html** — the NPC editor (tw_bots_npc).
 - **worlds-editor.html** — the worlds editor (tw_worlds).
+- **map-optimizer-editor.html** — administrator-only DDNet map size optimizer for embedded textures only, with
+  current/optimized previews, before/after sizes, theme/baseline protection and explicit apply/cancel.
+  The page, API and safety limits are documented in [MAP_OPTIMIZER.md](MAP_OPTIMIZER.md).
 - **aethers-editor.html** — the Aethers teleport editor (tw_aethers).
 - **change-requests.html** — change requests: for a guest — the draft + sending (idempotent,
   with a visible cooldown countdown) + export/import of the draft as a file + "My requests";

@@ -210,26 +210,34 @@ try {
     }
 
     if ($action === 'asset') {
-        // Имена текстур в картах DDNet — короткие латинские идентификаторы.
-        // Рендер карты сам дописывает «.png», поэтому принимаем и с ним, и без.
-        $name = preg_replace('/\.png$/i', '', (string)($_GET['name'] ?? ''));
-        if (preg_match('/^[A-Za-z0-9_-]{1,64}$/', (string)$name) !== 1) {
+        // The renderer appends .png; accept both a logical name and a filename.
+        $name = ddnet_map_asset_name((string)($_GET['name'] ?? ''));
+        if ($name === null) {
             map_error('bad_name', 'Некорректное имя текстуры', 400);
         }
+        // The picker sends logical-name + .png; remove exactly that suffix.
+        // A logical name that itself ends in .png still gets the same fallback
+        // order as the optimizer (name.png first, then name).
+        if (strtolower(substr($name, -4)) === '.png') $name = substr($name, 0, -4);
+        $name = ddnet_map_asset_name($name);
+        if ($name === null) map_error('bad_name', 'Некорректное имя текстуры', 400);
 
-        $dir = mapres_dir();
-        $file = $dir !== null ? map_resolve($dir, $name . '.png') : null;
-        if ($file !== null) {
-            map_send_file($file, 'image/png');
+        $dirs = ddnet_map_existing_dirs(map_config(), 'EDITOR_MAPRES_DIR', ['data/mapres', 'mapres'], 'mapres_dir');
+        foreach ($dirs as $dir) {
+            foreach (ddnet_map_asset_candidates($name) as $candidate) {
+                $file = map_resolve($dir, $candidate);
+                if ($file !== null) map_send_file($file, 'image/png');
+            }
         }
 
         if (map_api_url() !== '') {
-            // asset: 8 МБ более чем достаточно для текстуры 1024×1024.
-            $response = map_api_request(map_api_target(['action' => 'asset', 'name' => $name]), map_api_token(), 8388608);
-            map_send_remote($response, 'image/png', 8388608);
+            // Match the optimizer's 16 MiB ceiling for large DDNet textures.
+            $logical = preg_replace('/\.png$/i', '', $name);
+            $response = map_api_request(map_api_target(['action' => 'asset', 'name' => $logical]), map_api_token(), 16777216);
+            map_send_remote($response, 'image/png', 16777216);
         }
 
-        if ($dir === null) {
+        if ($dirs === []) {
             map_error('mapres_dir_missing', 'На сервере нет каталога с текстурами карт');
         }
         map_error('asset_missing', 'Текстура не найдена');

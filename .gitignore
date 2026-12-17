@@ -37,6 +37,7 @@ editor-studio/data/*.db
 editor-studio/data/map-themes/
 editor-studio/data/map-backups/
 editor-studio/data/map-locks/
+editor-studio/data/map-optimizer/
 
 # Editor Studio CSS build dependencies
 editor-studio/node_modules/

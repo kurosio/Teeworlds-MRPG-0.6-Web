@@ -25,10 +25,10 @@
   };
 
   const mountSyncButtonWhenReady = () => {
-    // Skip settings, database and history pages: they do not edit records, so
-    // a "Sync" button would have nothing to push.
+    // Skip settings, database, history and map optimizer: they do not edit DB
+    // records, so a "Sync" button would have nothing to push.
     const editorName = document.body?.dataset?.editor || '';
-    if (editorName === 'settings' || editorName === 'database' || editorName === 'db-history') return;
+    if (editorName === 'settings' || editorName === 'database' || editorName === 'db-history' || editorName === 'map-optimizer') return;
 
     // Find toolbar actions area
     const actionsArea = document.querySelector('.editor-page-actions');

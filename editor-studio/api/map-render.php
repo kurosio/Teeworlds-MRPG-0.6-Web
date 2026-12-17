@@ -31,12 +31,9 @@ function ai_map_screenshot_modes(): array
  */
 function ai_map_load_mapres_png(string $imageName): ?string
 {
-    $clean = trim(str_replace('\\', '/', $imageName));
-    if ($clean === '' || str_contains($clean, '..') || str_starts_with($clean, '/')) {
-        return null;
-    }
-    $clean = ltrim($clean, '/');
-    $candidates = str_ends_with(strtolower($clean), '.png') ? [$clean] : [$clean . '.png'];
+    $clean = ddnet_map_asset_name($imageName);
+    if ($clean === null) return null;
+    $candidates = ddnet_map_asset_candidates($clean);
 
     $cfg = function_exists('load_cfg') ? load_cfg() : [];
     $dirs = ddnet_map_existing_dirs($cfg, 'EDITOR_MAPRES_DIR', ['data/mapres', 'mapres'], 'mapres_dir');
