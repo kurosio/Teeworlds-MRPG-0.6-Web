@@ -150,3 +150,12 @@ test('replacing an external mapres image embeds its replacement texture', () => 
   assert.match(lib, /map_theme_payload_put_u32\(\$payload, 12, 0\)/);
   assert.match(lib, /Replacing a mapres\/external image must clear External/);
 });
+
+test('theme editor shows a persistent optimized-base prompt and refreshes only the installed preset', () => {
+  assert.match(page, /id="theme-refresh-notice"[^>]*hidden/);
+  assert.match(page, /id="theme-refresh"[^>]*data-i18n="Reload and update theme"/);
+  assert.match(page, /mapInfo\?\.themeRefreshRequired \?\? mapInfo\?\.state\?\.themeRefreshRequired/);
+  assert.match(page, /api\('refresh', \{ method: 'POST', body: \{ action: 'refresh', world, theme, base_sha256: hash \} \}\)/);
+  assert.match(api, /\$refreshOnly/);
+  assert.match(api, /\$saved = \$entryBefore\['exclusions'\]/);
+});

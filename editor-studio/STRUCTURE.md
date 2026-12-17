@@ -69,9 +69,14 @@ independent pages.
 - **bots-info-editor.html** — the bots editor (tw_bots_info).
 - **bots-npc-editor.html** — the NPC editor (tw_bots_npc).
 - **worlds-editor.html** — the worlds editor (tw_worlds).
-- **map-optimizer-editor.html** — administrator-only DDNet map size optimizer for embedded textures only, with
-  current/optimized previews, before/after sizes, theme/baseline protection and explicit apply/cancel.
+- **map-optimizer-editor.html** — administrator-only DDNet base-map size optimizer for embedded textures only, with
+  lossless and three opt-in color-reduction modes, base/optimized previews, quality metrics, explicit apply/cancel and a persistent prompt to reload an installed theme after its base changes.
   The page, API and safety limits are documented in [MAP_OPTIMIZER.md](MAP_OPTIMIZER.md).
+  The implementation separates shared limits/errors (`api/map-optimizer-core.php`),
+  DDNet inspection/patching (`api/map-optimizer-lib.php`), private jobs and disk
+  stages (`api/map-optimizer-jobs.php`), mode policy, palette
+  analysis and pixel/quality transforms (`api/map-optimizer-color-*.php`). The
+  standalone PNG engine/CLI remains separate and is not loaded by the map workflow.
 - **aethers-editor.html** — the Aethers teleport editor (tw_aethers).
 - **change-requests.html** — change requests: for a guest — the draft + sending (idempotent,
   with a visible cooldown countdown) + export/import of the draft as a file + "My requests";

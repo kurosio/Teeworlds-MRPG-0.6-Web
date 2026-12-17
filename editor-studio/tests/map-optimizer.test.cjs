@@ -74,14 +74,14 @@ function image({ version = 2, width = 0, height = 0, external = true, name = 0, 
 function tileLayer({ game = true, data = 5, image = -1 } = {}) {
   return Buffer.concat([i32(0), i32(2), i32(0), i32(2), i32(2), i32(1), i32(game ? 1 : 0), i32(255), i32(255), i32(255), i32(255), i32(-1), i32(0), i32(image), i32(data), i32(-1), i32(-1), i32(-1), i32(-1), i32(-1)]);
 }
-function mapFixture({ emptyCompressed = false, external = true, externalOnly = false, optimalEmbedded = false, sharedEmbedded = false, protectedRaw = false, properLayer = false, pixel = 0x51 } = {}) {
-  const raw = [Buffer.from('grass_main\0'), Buffer.from('nested/asset name\0'), Buffer.from('inside\0'), Buffer.from('legacy\0'), Buffer.alloc(4 * 8 * 6, pixel), Buffer.from([1, 0, 0, 0, 2, 0, 0, 0]), Buffer.alloc(0), Buffer.from([10, 20, 30, 255, 40, 50, 60, 128])];
+function mapFixture({ emptyCompressed = false, external = true, externalOnly = false, optimalEmbedded = false, sharedEmbedded = false, protectedRaw = false, properLayer = false, pixel = 0x51, texture = null, textureWidth = 8, textureHeight = 6, textureFormat = 1, textureLevel = null } = {}) {
+  const raw = [Buffer.from('grass_main\0'), Buffer.from('nested/asset name\0'), Buffer.from('inside\0'), Buffer.from('legacy\0'), texture || Buffer.alloc(4 * 8 * 6, pixel), Buffer.from([1, 0, 0, 0, 2, 0, 0, 0]), Buffer.alloc(0), Buffer.from([10, 20, 30, 255, 40, 50, 60, 128])];
   const types = [
     { type: 0, items: [{ id: 0, payload: i32(1) }] },
     { type: 2, items: [
       ...(external ? [{ id: 11, payload: image({ name: 0, data: protectedRaw ? 4 : -1, extra: 0x12345678 }) }, { id: 12, payload: image({ name: 0 }) }, { id: 13, payload: image({ version: 1, name: 1 }) }] : []),
-      ...(!externalOnly ? [{ id: 14, payload: image({ width: 8, height: 6, external: false, name: 2, data: 4 }) }, { id: 15, payload: image({ version: 1, width: 2, height: 1, external: false, name: 3, data: 7 }) }] : []),
-      ...(sharedEmbedded && !externalOnly ? [{ id: 16, payload: image({ width: 8, height: 6, external: false, name: 2, data: 4 }) }] : []),
+      ...(!externalOnly ? [{ id: 14, payload: image({ width: textureWidth, height: textureHeight, format: textureFormat, external: false, name: 2, data: 4 }) }, { id: 15, payload: image({ version: 1, width: 2, height: 1, external: false, name: 3, data: 7 }) }] : []),
+      ...(sharedEmbedded && !externalOnly ? [{ id: 16, payload: image({ width: textureWidth, height: textureHeight, format: textureFormat, external: false, name: 2, data: 4 }) }] : []),
     ] },
     { type: 5, items: properLayer ? [{ id: 77, payload: tileLayer() }, { id: 78, payload: tileLayer({ game: false, image: external ? 3 : 0 }) }] : [{ id: 77, payload: Buffer.concat([i32(3), i32(1), i32(2), i32(5)]) }] },
     { type: 0xffff, items: [{ id: 8, payload: Buffer.from([0xaa, 0xbb, 0xcc, 0xdd]) }] },
@@ -89,7 +89,7 @@ function mapFixture({ emptyCompressed = false, external = true, externalOnly = f
   const itemOffsets = [], items = []; let itemCursor = 0, itemIndex = 0;
   const typeTable = [];
   for (const type of types) { typeTable.push(Buffer.concat([u32(type.type), u32(itemIndex), u32(type.items.length)])); for (const item of type.items) { itemOffsets.push(u32(itemCursor)); items.push(Buffer.concat([u32((type.type << 16) | item.id), u32(item.payload.length), item.payload])); itemCursor += 8 + item.payload.length; itemIndex++; } }
-  const blobs = raw.map((plain, index) => emptyCompressed && index === 6 ? Buffer.alloc(0) : zlib.deflateSync(plain, { level: optimalEmbedded && (index === 4 || index === 7) ? 9 : index === 4 ? 0 : 6 }));
+  const blobs = raw.map((plain, index) => emptyCompressed && index === 6 ? Buffer.alloc(0) : zlib.deflateSync(plain, { level: index === 4 && textureLevel !== null ? textureLevel : optimalEmbedded && (index === 4 || index === 7) ? 9 : index === 4 ? 0 : 6 }));
   const offsets = []; let cursor = 0; for (const blob of blobs) { offsets.push(u32(cursor)); cursor += blob.length; }
   const tables = Buffer.concat([...typeTable, ...itemOffsets, ...offsets, ...raw.map((plain) => u32(plain.length))]);
   const itemSection = Buffer.concat(items); const data = Buffer.concat(blobs); const swap = 36 + tables.length + itemSection.length; const fileSize = swap + data.length;
@@ -102,7 +102,7 @@ async function phpRuntime() {
   const php = new PHP(runtime);
   runtimes.add(php);
   php.mkdir('/studio'); php.mkdir('/studio/api'); php.mkdir('/studio/data'); php.mkdir('/fixture');
-  for (const name of ['store.php', 'db-core.php', 'map-datafile.php', 'map-shared.php', 'map-optimizer-zlib.php', 'map-optimizer-png.php', 'map-optimizer-lib.php', 'map-optimizer-jobs.php', 'map-theme-lib.php', 'map-template-lib.php']) php.writeFile(`/studio/api/${name}`, read(`api/${name}`));
+  for (const name of ['store.php', 'db-core.php', 'map-datafile.php', 'map-shared.php', 'map-optimizer-core.php', 'map-optimizer-zlib.php', 'map-optimizer-color-modes.php', 'map-optimizer-color-palette.php', 'map-optimizer-colors.php', 'map-optimizer-png.php', 'map-optimizer-lib.php', 'map-optimizer-jobs.php', 'map-theme-lib.php', 'map-template-lib.php']) php.writeFile(`/studio/api/${name}`, read(`api/${name}`));
   return php;
 }
 function phpOutput(response) { assert.equal(response.exitCode, 0, `${response.text}\n${response.errors || ''}`); const marker = 'OPT_RESULT:'; const start = response.text.indexOf(marker); assert.ok(start >= 0, `${response.text}\n${response.errors || ''}`); return JSON.parse(response.text.slice(start + marker.length).trim()); }
@@ -130,11 +130,13 @@ test('Map optimizer is registered as an administrator-only map editor and expose
   const item = group.items.find((entry) => entry.key === 'map_optimizer');
   assert.equal(item.title, 'Map optimizer'); assert.equal(item.adminOnly, true); assert.equal(item.src, 'map-optimizer-editor.html');
   const page = read('map-optimizer-editor.html');
-  for (const id of ['world', 'map-size', 'optimize', 'progress', 'images', 'apply', 'cancel', 'result-before', 'result-after', 'map-preview-host', 'preview-original', 'preview-optimized']) assert.match(page, new RegExp(`id="${id}"`));
+  for (const id of ['world', 'map-size', 'optimize', 'progress', 'images', 'apply', 'cancel', 'refresh-theme', 'theme-refresh-prompt', 'result-before', 'result-after', 'map-preview-host', 'preview-original', 'preview-optimized']) assert.match(page, new RegExp(`id="${id}"`));
   assert.match(page, /<progress[^>]*id="progress"[^>]*max="100"[^>]*aria-labelledby/);
   assert.match(page, /data-i18n="Optimize"/);
   assert.match(page, /data-i18n="Apply changes"/);
   assert.match(page, /data-i18n="Cancel optimization"/);
+  assert.match(page, /data-i18n="Reload and update theme"/);
+  assert.match(page, /base map only/);
   assert.match(page, /data-map-modules="map-preview\.js"/);
   assert.match(page, /editor-table-wrap map-optimizer-table-wrap/);
   assert.match(read('editor-core/bootstrap.js'), /editorName === 'map-optimizer'/);
@@ -164,11 +166,16 @@ test('API and jobs use origin protection, shared locks, backups, hashes and sess
   assert.match(api, /map_theme_atomic_replace\(\$file, \$out\)/);
   assert.match(api, /hash_equals\(\$expected, hash\('sha256', \$bytes\)\)/);
   assert.match(api, /hash_equals\(\$job\['base_sha256'\], hash\('sha256', \$current\)\)/);
-  assert.match(api, /map_optimizer_preflight\(\$bytes, \$inspection\)/);
+  assert.match(api, /map_optimizer_preflight\(\$bytes, \$inspection, \$mode, static function/);
   assert.doesNotMatch(api, /map_optimizer_(?:external|api_asset)|mapres|action' => 'asset'/);
   assert.doesNotMatch(lib, /map_optimizer_(?:external|asset)|map-optimizer-png\.php/);
   assert.doesNotMatch(api, /map-optimizer-png\.php/);
   assert.match(api, /map_optimizer_api_theme_guard/);
+  assert.match(api, /base_target' => \$base\['base_target'\]/);
+  assert.match(api, /themeRefreshRequired.*true/);
+  assert.match(api, /\$action === 'base'/);
+  assert.match(read('api/map-theme.php'), /\$action === 'refresh'/);
+  assert.match(read('api/map-theme.php'), /unset\(\$state\['worlds'\]\[\(string\)\$worldId\]\['themeRefreshRequired'\]\)/);
   assert.match(api, /map_shared_file_world_conflicts/);
   assert.match(api, /map_shared_file_has_hardlinks/);
   assert.match(read('api/map-theme.php'), /map_shared_file_has_hardlinks/);
@@ -184,7 +191,7 @@ test('API and jobs use origin protection, shared locks, backups, hashes and sess
   assert.ok(api.indexOf('map_theme_atomic_replace($file, $out)') > api.indexOf('function map_optimizer_api_finish'));
   assert.match(jobs, /hash_equals\(\(string\)\(\$job\['owner'\]/);
   assert.match(jobs, /session_id\(\)/);
-  assert.match(lib, /map_optimizer_validate_raw\(\$bytes, \$header, \$raw\)/);
+  assert.match(lib, /map_optimizer_validate_raw\(\$bytes, \$header, \$raw, \$embedded\)/);
 });
 
 test('standalone lossless PNG filters, alpha, Adam7, palette and metadata are exact', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
@@ -273,7 +280,7 @@ test('preflight ignores external images and immediately rejects no safe embedded
 require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
 $checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
 $map=base64_decode(${phpString(fixture.bytes)}); $onlyExternal=base64_decode(${phpString(onlyExternal.bytes)}); $optimal=base64_decode(${phpString(optimal.bytes)}); $protected=base64_decode(${phpString(protectedFixture.bytes)}); $empty=base64_decode(${phpString(emptyType)});
-$inspection=map_optimizer_inspect($map); $steps=map_optimizer_preflight($map,$inspection); $plan=map_optimizer_plan($inspection); $stages=[]; foreach($plan as $i=>$step) { $stage=map_optimizer_embedded_step($map,$inspection,$step); $stage['done']=true; $stages[$i]=$stage; } $optimal=map_optimizer_patch($map,$inspection,$plan,$stages); $protected=$optimal; $p=map_optimizer_inspect($protected); map_optimizer_put_u32($protected,$p['images'][0]['payload_offset']+20,4); $check('embedded only',count($steps)===1 && $steps[0]['kind']==='embedded' && $steps[0]['data_index']===4); $check('pixel hash',strlen($steps[0]['preflight_raw_sha256'])===64 && $steps[0]['width']===8 && $steps[0]['height']===6);
+$inspection=map_optimizer_inspect($map); $steps=map_optimizer_preflight($map,$inspection); $plan=map_optimizer_plan($inspection); $stages=[]; foreach($plan as $i=>$step) { $stage=map_optimizer_embedded_step($map,$inspection,$step); $stage['done']=true; $stages[$i]=$stage; } $optimal=map_optimizer_patch($map,$inspection,$plan,$stages); $protected=$optimal; $p=map_optimizer_inspect($protected); map_optimizer_put_u32($protected,$p['images'][0]['payload_offset']+20,4); $check('embedded only',count($steps)===1 && $steps[0]['kind']==='embedded' && $steps[0]['data_index']===4); $check('pixel hash',strlen($steps[0]['preflight_raw_sha256'] ?? '')===64); $check('pixel dimensions',$steps[0]['width']===8 && $steps[0]['height']===6);
 foreach (['external only'=>$onlyExternal,'optimal'=>$optimal,'protected'=>$protected,'empty'=>$empty] as $label=>$bytes) { try { map_optimizer_preflight($bytes,map_optimizer_inspect($bytes)); $check($label,false); } catch (MapOptimizerException $e) { $check($label,$e->codeName==='nothing_to_optimize'); } }
 $bad=map_optimizer_inspect($map); $bad['images'][3]['width']=0; try { map_optimizer_preflight($map,$bad); $check('invalid dimensions refused',false); } catch (MapOptimizerException $e) { $check('invalid dimensions refused',$e->codeName==='image_dimensions'); }
 $bad=map_optimizer_inspect($map); $bad['images'][3]['format']=2; try { map_optimizer_preflight($map,$bad); $check('invalid format refused',false); } catch (MapOptimizerException $e) { $check('invalid format refused',$e->codeName==='image_format'); }
@@ -282,7 +289,7 @@ $bad=map_optimizer_inspect($map); $bad['images'][3]['data_index']=999; try { map
 echo 'OPT_RESULT:'.json_encode($checks);`;
   const checks = phpOutput(await php.run({ code }));
   for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
-  assert.equal(Object.keys(checks).length, 10);
+  assert.equal(Object.keys(checks).length, 11);
 });
 
 test('standalone PNG CLI parses flags after paths and never writes in check mode', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
@@ -358,33 +365,36 @@ test('shared map aliases, active theme metadata and baseline conflicts are fail-
   php.mkdir('/fixture/nested'); php.mkdir('/studio/data/map-themes'); php.mkdir('/studio/data/map-themes/baselines');
   php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
   const fixture = mapFixture({ properLayer: true });
-  php.writeFile('/fixture/main.map', fixture.bytes);
+  const live = mapFixture({ properLayer: true, optimalEmbedded: true, pixel: 0x72 });
+  php.writeFile('/fixture/main.map', live.bytes);
   php.writeFile('/fixture/nested/other.map', fixture.bytes);
   const code = `<?php
 require_once '/studio/api/map-optimizer-test.php';
 putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
 $checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
-$path='/fixture/main.map'; $base=hash_file('sha256',$path); $original=file_get_contents($path); $state='/studio/data/map-theme-state.json'; $baseline='/studio/data/map-themes/baselines/0.map';
+$path='/fixture/main.map'; $liveHash=hash_file('sha256',$path); $liveOriginal=file_get_contents($path); $original=base64_decode(${phpString(fixture.bytes)}); $base=hash('sha256',$original); $state='/studio/data/map-theme-state.json'; $baseline='/studio/data/map-themes/baselines/0.map';
 $GLOBALS['optimizer_test_worlds']=[['id'=>0,'name'=>'Main','path'=>'main.map'],['id'=>2,'name'=>'Alias','path'=>'nested/other.map']];
 $check('different file safe',map_shared_file_world_conflicts(0,$path,$GLOBALS['optimizer_test_worlds'])===[]);
 $GLOBALS['optimizer_test_worlds'][1]['path']='nested/main.map'; symlink('/fixture/main.map','/fixture/nested/main.map'); $check('alias detected',map_shared_file_world_conflicts(0,$path,$GLOBALS['optimizer_test_worlds'])===[2]); $summary=map_optimizer_api_summary($GLOBALS['optimizer_test_worlds'][0]); $check('summary disabled',$summary['writable']===false && $summary['code']==='map_shared');
-try { map_optimizer_api_start(0,$base); $check('alias blocks start',false); } catch (MapOptimizerException $e) { $check('alias blocks start',$e->codeName==='map_shared' && hash_file('sha256',$path)===$base); }
+try { map_optimizer_api_start(0,$base); $check('alias blocks start',false); } catch (MapOptimizerException $e) { $check('alias blocks start',$e->codeName==='map_shared' && hash_file('sha256',$path)===$liveHash); }
 unlink('/fixture/nested/main.map'); $GLOBALS['optimizer_test_worlds'][1]['path']='missing/main.map'; $check('basename fallback',map_shared_file_world_conflicts(0,$path,$GLOBALS['optimizer_test_worlds'])===[2]); $GLOBALS['optimizer_test_worlds'][1]['path']='nested/other.map';
 $linked=@link($path,'/fixture/nested/hard.map'); $check('hardlink detected',$linked ? map_shared_file_has_hardlinks($path) : !map_shared_file_has_hardlinks($path)); if ($linked) { try { map_optimizer_api_start(0,$base); $check('hardlink blocks start',false); } catch (MapOptimizerException $e) { $check('hardlink blocks start',$e->codeName==='map_shared'); } @unlink('/fixture/nested/hard.map'); } else $check('hardlink unavailable in PHP WASM',true);
-$entry=['theme'=>'forest','themeName'=>'Forest','baselineSha256'=>$base,'mapSha256'=>$base,'exclusions'=>['groups'=>[2],'layers'=>[]]]; file_put_contents($state,json_encode(['worlds'=>['0'=>$entry,'2'=>['theme'=>'other']],'extra'=>'preserved']));
-try { map_optimizer_api_start(0,$base); $check('missing baseline blocks',false); } catch (MapOptimizerException $e) { $check('missing baseline blocks',$e->codeName==='theme_baseline_missing' && hash_file('sha256',$path)===$base); }
-file_put_contents($baseline,$original); $start=map_optimizer_api_start(0,$base); $token=$start['token']; $check('active theme captured',$start['total']===1); $check('same owner resumes',map_optimizer_api_start(0,$base)['token']===$token);
+$entry=['theme'=>'forest','themeName'=>'Forest','baselineSha256'=>$base,'mapSha256'=>$liveHash,'exclusions'=>['groups'=>[2],'layers'=>[]]]; file_put_contents($state,json_encode(['worlds'=>['0'=>$entry,'2'=>['theme'=>'other']],'extra'=>'preserved']));
+try { map_optimizer_api_start(0,$base); $check('missing baseline blocks',false); } catch (MapOptimizerException $e) { $check('missing baseline blocks',$e->codeName==='theme_baseline_missing' && hash_file('sha256',$path)===$liveHash); }
+file_put_contents($baseline,$original); $map=map_optimizer_api_map(0); $check('base is inspected',$map['sha256']===$base && $map['liveSha256']===$liveHash && $map['baseTarget']==='baseline' && !$map['baseIsLive'] && $map['theme'] && $map['themeId']==='forest' && !$map['themeRefreshRequired'] && $map['size']===strlen($original));
+try { map_optimizer_api_start(0,$liveHash); $check('live hash cannot start',false); } catch (MapOptimizerException $e) { $check('live hash cannot start',$e->codeName==='map_conflict' && hash_file('sha256',$path)===$liveHash); }
+$start=map_optimizer_api_start(0,$base); $token=$start['token']; $check('active theme captured',$start['total']===1 && $start['baseTarget']==='baseline' && !$start['baseIsLive'] && $start['liveSha256']===$liveHash); $check('same owner resumes',map_optimizer_api_start(0,$base)['token']===$token);
 $_SESSION['editor_studio_user']='other'; try { map_optimizer_api_start(0,$base); $check('another owner blocked',false); } catch (MapOptimizerException $e) { $check('another owner blocked',$e->codeName==='map_busy'); } $_SESSION['editor_studio_user']='admin';
-foreach($start['steps'] as $i=>$step) map_optimizer_api_step($token,$i); $ready=map_optimizer_api_finish($token); $check('theme preview ready',$ready['preview'] && $ready['result']['after']<$ready['result']['before']);
-$entry['exclusions']['groups'][]=3; file_put_contents($state,json_encode(['worlds'=>['0'=>$entry,'2'=>['theme'=>'other']],'extra'=>'preserved'])); try { map_optimizer_api_apply($token); $check('theme change blocks',false); } catch (MapOptimizerException $e) { $check('theme change blocks',$e->codeName==='theme_conflict' && hash_file('sha256',$path)===$base && hash_file('sha256',$baseline)===$base); }
-$entry['exclusions']['groups']=[2]; file_put_contents($state,json_encode(['worlds'=>['0'=>$entry,'2'=>['theme'=>'other']],'extra'=>'preserved'])); $done=map_optimizer_api_apply($token); $stored=json_decode(file_get_contents($state),true); $check('state synchronized',$done['status']==='done' && $stored['worlds']['0']['mapSha256']===$ready['result']['sha256'] && $stored['worlds']['0']['baselineSha256']===$base && $stored['worlds']['2']['theme']==='other' && $stored['extra']==='preserved'); $check('baseline untouched',hash_file('sha256',$baseline)===$base && file_get_contents($baseline)===$original); $check('live strictly smaller',filesize($path)<strlen($original));
-$again=map_optimizer_api_apply($token); $check('theme apply retry',$again['status']==='done');
-$old=map_optimizer_job_read(map_optimizer_jobs_root(),$token,map_optimizer_job_owner()); $old['version']=1; map_optimizer_job_write(map_optimizer_job_dir(map_optimizer_jobs_root(),$token),$old); try { map_optimizer_api_apply($token); $check('old job refused',false); } catch (MapOptimizerException $e) { $check('old job refused',$e->codeName==='job_version' && $e->httpStatus===410); }
+foreach($start['steps'] as $i=>$step) map_optimizer_api_step($token,$i); $ready=map_optimizer_api_finish($token); $check('theme preview ready',$ready['preview'] && $ready['result']['after']<$ready['result']['before'] && hash('sha256',map_optimizer_api_preview($token)['bytes'])===$ready['result']['sha256'] && hash_file('sha256',$path)===$liveHash);
+$entry['exclusions']['groups'][]=3; file_put_contents($state,json_encode(['worlds'=>['0'=>$entry,'2'=>['theme'=>'other']],'extra'=>'preserved'])); try { map_optimizer_api_apply($token); $check('theme change blocks',false); } catch (MapOptimizerException $e) { $check('theme change blocks',$e->codeName==='theme_conflict' && hash_file('sha256',$path)===$liveHash && hash_file('sha256',$baseline)===$base); }
+$entry['exclusions']['groups']=[2]; file_put_contents($state,json_encode(['worlds'=>['0'=>$entry,'2'=>['theme'=>'other']],'extra'=>'preserved'])); $done=map_optimizer_api_apply($token); $stored=json_decode(file_get_contents($state),true); $check('state synchronized',$done['status']==='done' && $done['themeRefreshRequired'] && $stored['worlds']['0']['mapSha256']===$liveHash && $stored['worlds']['0']['baselineSha256']===$ready['result']['sha256'] && $stored['worlds']['0']['themeRefreshRequired']===true && $stored['worlds']['2']['theme']==='other' && $stored['extra']==='preserved'); $check('baseline optimized',hash_file('sha256',$baseline)===$ready['result']['sha256'] && filesize($baseline)<strlen($original)); $check('live untouched',file_get_contents($path)===$liveOriginal); $check('backup original baseline',count(glob('/studio/data/map-backups/*.bak') ?: [])===1 && file_get_contents(glob('/studio/data/map-backups/*.bak')[0])===$original);
+$again=map_optimizer_api_apply($token); $check('theme apply retry',$again['status']==='done' && $again['themeRefreshRequired']); $map=map_optimizer_api_map(0); $check('persistent refresh flag',$map['themeRefreshRequired'] && $map['liveSha256']===$liveHash && $map['sha256']===$ready['result']['sha256']);
+$old=map_optimizer_job_read(map_optimizer_jobs_root(),$token,map_optimizer_job_owner()); $old['version']=2; map_optimizer_job_write(map_optimizer_job_dir(map_optimizer_jobs_root(),$token),$old); try { map_optimizer_api_apply($token); $check('old job refused',false); } catch (MapOptimizerException $e) { $check('old job refused',$e->codeName==='job_version' && $e->httpStatus===410); }
 file_put_contents($state,'broken'); try { map_shared_state_update($state,static function(array &$value):void {$value['worlds']['0']=[];},'состояние тем'); $check('malformed state refused',false); } catch (EditorUserError $e) { $check('malformed state refused',file_get_contents($state)==='broken'); }
 echo 'OPT_RESULT:'.json_encode($checks);`;
   const checks = phpOutput(await php.run({ code }));
   for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
-  assert.equal(Object.keys(checks).length, 19);
+  assert.equal(Object.keys(checks).length, 23);
 });
 
 test('theme endpoint refuses aliases and baseline corruption, and revert preserves the pristine base', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
@@ -424,9 +434,9 @@ function uiHarness(responder) {
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const world = (id = 0, fileName = 'main.map', size = 2048) => ({ id, name: id === 0 ? 'Main' : 'Forest', path: fileName, fileName, size, writable: true, source: 'local', code: null });
-const map = (worldId = 0) => ({ ...world(worldId), worldId, sha256: 'a'.repeat(64), external: 1, embedded: 1, images: [{ ordinal: 0, name: 'grass', width: 0, height: 0, external: true, validName: true }, { ordinal: 1, name: 'inside', width: 8, height: 8, external: false, compressedBytes: 128 }] });
+const map = (worldId = 0) => ({ ...world(worldId), worldId, sha256: 'a'.repeat(64), liveSha256: 'a'.repeat(64), baseTarget: 'world', baseIsLive: true, theme: false, themeRefreshRequired: false, external: 1, embedded: 1, images: [{ ordinal: 0, name: 'grass', width: 0, height: 0, external: true, validName: true }, { ordinal: 1, name: 'inside', width: 8, height: 8, external: false, compressedBytes: 128 }] });
 const result = { changed: true, before: 2048, after: 1800, saved: 248, sha256: 'b'.repeat(64), embedded: 1 };
-const job = (status = 'running', completed = 0) => ({ token: 'a'.repeat(32), world: 0, baseSha256: 'a'.repeat(64), status, embedded: true, preview: status === 'ready', completed, total: 1, steps: [{ index: 0, kind: 'embedded', name: 'inside', ordinals: [1], status: completed ? 'done' : 'pending', compressedBefore: 128, compressedBytes: completed ? 80 : 128, changed: completed ? true : null }], ...(['ready', 'done', 'cancelled'].includes(status) ? { result } : {}) });
+const job = (status = 'running', completed = 0) => ({ token: 'a'.repeat(32), world: 0, baseSha256: 'a'.repeat(64), status, embedded: true, baseTarget: 'world', baseIsLive: true, theme: false, themeRefreshRequired: false, preview: status === 'ready', completed, total: 1, steps: [{ index: 0, kind: 'embedded', name: 'inside', ordinals: [1], status: completed ? 'done' : 'pending', compressedBefore: 128, compressedBytes: completed ? 80 : 128, changed: completed ? true : null }], ...(['ready', 'done', 'cancelled'].includes(status) ? { result } : {}) });
 
 test('UI selects world zero, previews the map and stages real progress before explicit apply', { skip: !JSDOM ? 'jsdom not installed' : false }, async () => {
   let releaseStep, applied = false; const pending = new Promise((resolve) => { releaseStep = resolve; });
@@ -450,7 +460,7 @@ test('UI selects world zero, previews the map and stages real progress before ex
     assert.equal(ui.w.document.getElementById('optimize').disabled, true);
     assert.equal(ui.w.document.getElementById('progress').getAttribute('data-busy'), 'true');
     assert.equal(ui.w.document.getElementById('progress').value, 5);
-    assert.deepEqual(JSON.parse(JSON.stringify(ui.calls.find((call) => call.action === 'start').options.body)), { world: 0, base_sha256: 'a'.repeat(64) });
+    assert.deepEqual(JSON.parse(JSON.stringify(ui.calls.find((call) => call.action === 'start').options.body)), { world: 0, base_sha256: 'a'.repeat(64), mode: 'lossless' });
     assert.equal(ui.calls.find((call) => call.action === 'step').options.body.index, 0);
     releaseStep({ ok: true, data: { job: job('running', 1) } }); await settle(); await settle(); await settle();
     assert.equal(ui.w.document.getElementById('progress').value, 100);
@@ -492,7 +502,7 @@ test('UI can cancel a staged result without applying it and restores the origina
     ui.w.document.getElementById('cancel').click(); await settle(); await settle();
     assert.equal(ui.calls.filter((call) => call.action === 'cancel').length, 1);
     assert.equal(ui.calls.some((call) => call.action === 'apply'), false);
-    assert.match(ui.w.document.getElementById('status').textContent, /Optimization cancelled\. The live map was not changed/);
+    assert.match(ui.w.document.getElementById('status').textContent, /Optimization cancelled\. The base map was not changed/);
     assert.equal(ui.w.document.getElementById('decision').hidden, true);
     assert.equal(new URL(ui.w.document.querySelector('#map-preview-host iframe').src).searchParams.get('map'), `../../api/map.php?action=file&world=0&v=${'a'.repeat(64)}`);
   } finally { ui.close(); }
@@ -560,4 +570,439 @@ test('UI reports a failed texture without calling finish or claiming success', {
     assert.equal(ui.w.document.getElementById('optimize').disabled, false);
     assert.equal(ui.w.document.getElementById('optimize-label').textContent, 'Retry optimization');
   } finally { ui.close(); }
+});
+
+test('installed theme refresh rebuilds from the optimized base, retains gameplay and clears the pending flag', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
+  php.writeFile('/studio/api/map-theme-test.php', themeTestSource());
+  const fixture = mapFixture({ properLayer: true });
+  const themePng = png({ width: 2, height: 2, rgba: rgbaPixels(2, 2) });
+  php.writeFile('/fixture/main.map', fixture.bytes);
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php'; require_once '/studio/api/map-theme-test.php';
+putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
+$GLOBALS['optimizer_test_worlds']=[['id'=>0,'name'=>'Main','path'=>'main.map']];
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$path='/fixture/main.map'; $baseline='/studio/data/map-themes/baselines/0.map'; $state='/studio/data/map-theme-state.json'; $original=file_get_contents($path); $base=hash('sha256',$original);
+$theme=['id'=>'forest','name'=>'Forest','images'=>[['name'=>'themeonly','file'=>'themeonly.png','data'=>'data:image/png;base64,${themePng.toString('base64')}']],'rules'=>[['type'=>'tiles','layerOrdinal'=>1,'color'=>[12,34,56,255]]]];
+map_theme_save(map_theme_world_themes_dir(0),$theme); $initial=map_theme_world_action(0,'forest',$base,false); $check('theme installed',$initial['changed'] && $initial['theme']==='forest' && hash_file('sha256',$baseline)===$base);
+$model=map_theme_model_read(file_get_contents($path)); $play=str_repeat(chr(7),8); map_theme_raw_set($model,5,$play); file_put_contents($path,map_theme_model_write($model)); $liveHash=hash_file('sha256',$path); $live=file_get_contents($path);
+$map=map_optimizer_api_map(0); $check('only base images',$map['sha256']===$base && $map['liveSha256']===$liveHash && $map['baseTarget']==='baseline' && !$map['baseIsLive'] && !$map['themeRefreshRequired'] && count($map['images'])===5 && !in_array('themeonly',array_column($map['images'],'name'),true));
+$start=map_optimizer_api_start(0,$base); $token=$start['token']; foreach($start['steps'] as $i=>$step) map_optimizer_api_step($token,$i); $ready=map_optimizer_api_finish($token); $candidate=map_optimizer_api_preview($token)['bytes']; $check('candidate base only',$ready['result']['after']<$ready['result']['before'] && !in_array('themeonly',array_column(map_optimizer_public_images(map_optimizer_inspect($candidate)),'name'),true) && file_get_contents($path)===$live);
+$done=map_optimizer_api_apply($token); $entry=json_decode(file_get_contents($state),true)['worlds']['0']; $check('pending without live write',$done['themeRefreshRequired'] && $entry['themeRefreshRequired']===true && $entry['baselineSha256']===$ready['result']['sha256'] && $entry['mapSha256']===$initial['sha256'] && file_get_contents($path)===$live && hash_file('sha256',$baseline)===$ready['result']['sha256']);
+try { map_theme_world_action(0,'other',$liveHash,false,[],[],true); $check('wrong theme refused',false); } catch (RuntimeException $e) { $check('wrong theme refused',str_starts_with($e->getMessage(),'theme_conflict:') && file_get_contents($path)===$live); }
+$refreshed=map_theme_world_action(0,'forest',$liveHash,false,[],[],true); $entry=json_decode(file_get_contents($state),true)['worlds']['0']; $model=map_theme_model_read(file_get_contents($path)); $desc=map_theme_describe_map($model); $check('refresh rebuilds theme',$refreshed['changed'] && $refreshed['theme']==='forest' && !$refreshed['themeRefreshRequired'] && $desc['layers'][1]['color']===[12,34,56,255] && in_array('themeonly',array_column($desc['images'],'name'),true)); $check('gameplay preserved',map_theme_raw_plain($model,5)===$play && $refreshed['gameplay_changed']); $check('flag cleared',$entry['mapSha256']===$refreshed['sha256'] && $entry['baselineSha256']===$ready['result']['sha256'] && !isset($entry['themeRefreshRequired']) && hash_file('sha256',$baseline)===$ready['result']['sha256']);
+$backups=count(glob('/studio/data/map-backups/*.bak') ?: []); $again=map_theme_world_action(0,'forest',$refreshed['sha256'],false,[],[],true); $check('refresh idempotent',!$again['changed'] && count(glob('/studio/data/map-backups/*.bak') ?: [])===$backups && !map_optimizer_api_map(0)['themeRefreshRequired'] && !map_optimizer_api_job($token)['themeRefreshRequired']);
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 9);
+});
+
+test('inactive stored baseline is authoritative and only synchronizes a byte-identical live base', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.mkdir('/studio/data/map-themes'); php.mkdir('/studio/data/map-themes/baselines');
+  php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
+  const fixture = mapFixture({ properLayer: true });
+  const distinct = mapFixture({ properLayer: true, optimalEmbedded: true, pixel: 0x72 });
+  php.writeFile('/fixture/main.map', fixture.bytes); php.writeFile('/studio/data/map-themes/baselines/0.map', fixture.bytes);
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php'; putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$path='/fixture/main.map'; $baseline='/studio/data/map-themes/baselines/0.map'; $state='/studio/data/map-theme-state.json'; $original=file_get_contents($baseline); $base=hash('sha256',$original); file_put_contents($state,json_encode(['worlds'=>['0'=>['exclusions'=>['groups'=>[],'layers'=>[]]]]]));
+$map=map_optimizer_api_map(0); $check('same base identified',$map['baseTarget']==='baseline' && $map['baseIsLive'] && !$map['theme']); $start=map_optimizer_api_start(0,$base); foreach($start['steps'] as $i=>$step) map_optimizer_api_step($start['token'],$i); $ready=map_optimizer_api_finish($start['token']); $done=map_optimizer_api_apply($start['token']); $check('identical copies synchronized',$done['status']==='done' && !$done['themeRefreshRequired'] && hash_file('sha256',$path)===$ready['result']['sha256'] && hash_file('sha256',$baseline)===$ready['result']['sha256']); $check('one backup for identical copies',count(glob('/studio/data/map-backups/*.bak') ?: [])===1 && file_get_contents(glob('/studio/data/map-backups/*.bak')[0])===$original);
+file_put_contents($baseline,$original); $distinct=base64_decode(${phpString(distinct.bytes)}); file_put_contents($path,$distinct); $liveHash=hash('sha256',$distinct); $map=map_optimizer_api_map(0); $check('distinct live not base',$map['sha256']===$base && $map['liveSha256']===$liveHash && !$map['baseIsLive']); $start=map_optimizer_api_start(0,$base); foreach($start['steps'] as $i=>$step) map_optimizer_api_step($start['token'],$i); $ready=map_optimizer_api_finish($start['token']); $done=map_optimizer_api_apply($start['token']); $check('distinct live untouched',$done['status']==='done' && !$done['themeRefreshRequired'] && file_get_contents($path)===$distinct && hash_file('sha256',$baseline)===$ready['result']['sha256']); $saved=json_decode(file_get_contents($state),true); $check('no theme prompt',$saved['worlds']['0']['exclusions']['groups']===[] && !isset($saved['worlds']['0']['themeRefreshRequired']));
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 6);
+});
+
+test('UI previews only the base and explicitly prompts to reload an installed theme after apply', { skip: !JSDOM ? 'jsdom not installed' : false }, async () => {
+  let applied = false, refreshed = false;
+  const activeMap = () => ({ ...map(), baseTarget: 'baseline', baseIsLive: false, theme: true, themeId: 'forest', themeName: 'Forest', liveSha256: 'c'.repeat(64), themeRefreshRequired: applied && !refreshed, ...(applied ? { sha256: result.sha256, size: result.after } : {}) });
+  const activeJob = (status = 'running', completed = 0) => ({ ...job(status, completed), baseTarget: 'baseline', baseIsLive: false, theme: true, themeId: 'forest', themeName: 'Forest', liveSha256: 'c'.repeat(64), themeRefreshRequired: status === 'done' && !refreshed });
+  const ui = uiHarness(({ endpoint, action }) => {
+    if (action === 'list') return { ok: true, data: { worlds: [world()] } };
+    if (action === 'map') return { ok: true, data: activeMap() };
+    if (action === 'start') return { ok: true, data: { job: activeJob() } };
+    if (action === 'step') return { ok: true, data: { job: activeJob('running', 1) } };
+    if (action === 'finish') return { ok: true, data: { job: activeJob('ready', 1) } };
+    if (action === 'apply') { applied = true; return { ok: true, data: { job: activeJob('done', 1) } }; }
+    if (endpoint === 'api/map-theme.php' && action === 'refresh') { refreshed = true; return { ok: true, data: { sha256: 'd'.repeat(64), theme: 'forest', themeRefreshRequired: false } }; }
+    return { ok: true, data: {} };
+  });
+  try {
+    await settle(); await settle();
+    const frame = () => ui.w.document.querySelector('#map-preview-host iframe');
+    const prompt = ui.w.document.getElementById('theme-refresh-prompt');
+    assert.equal(new URL(frame().src).searchParams.get('map'), `../../api/map-optimizer.php?action=base&world=0&v=${'a'.repeat(64)}`);
+    assert.equal(prompt.hidden, true);
+    ui.w.document.getElementById('optimize').click(); await settle(); await settle(); await settle();
+    assert.equal(new URL(frame().src).searchParams.get('map'), `../../api/map-optimizer.php?action=preview&token=${'a'.repeat(32)}`);
+    assert.equal(ui.calls.some((call) => call.action === 'refresh'), false);
+    ui.w.document.getElementById('apply').click(); await settle(); await settle(); await settle();
+    assert.equal(prompt.hidden, false);
+    assert.equal(ui.w.document.getElementById('refresh-theme').disabled, false);
+    assert.equal(ui.calls.some((call) => call.action === 'refresh'), false);
+    assert.match(ui.w.document.getElementById('status').textContent, /reload and update the installed theme/);
+    assert.equal(new URL(frame().src).searchParams.get('map'), `../../api/map-optimizer.php?action=base&world=0&v=${'b'.repeat(64)}`);
+    ui.w.document.getElementById('refresh-theme').click(); await settle(); await settle(); await settle();
+    const refresh = ui.calls.find((call) => call.action === 'refresh');
+    assert.equal(refresh.endpoint, 'api/map-theme.php');
+    assert.deepEqual(JSON.parse(JSON.stringify(refresh.options.body)), { action: 'refresh', world: 0, theme: 'forest', base_sha256: 'c'.repeat(64) });
+    assert.equal(prompt.hidden, true);
+    assert.match(ui.w.document.getElementById('status').textContent, /Theme reloaded and updated/);
+  } finally { ui.close(); }
+});
+
+test('UI restores the persistent installed-theme prompt after a page reload', { skip: !JSDOM ? 'jsdom not installed' : false }, async () => {
+  const ui = uiHarness(({ action }) => {
+    if (action === 'list') return { ok: true, data: { worlds: [world()] } };
+    if (action === 'map') return { ok: true, data: { ...map(), baseTarget: 'baseline', baseIsLive: false, theme: true, themeId: 'forest', themeName: 'Forest', liveSha256: 'c'.repeat(64), themeRefreshRequired: true } };
+    return { ok: true, data: {} };
+  });
+  try {
+    await settle(); await settle();
+    assert.equal(ui.w.document.getElementById('theme-refresh-prompt').hidden, false);
+    assert.equal(ui.w.document.getElementById('refresh-theme').disabled, false);
+    assert.equal(ui.calls.some((call) => call.action === 'refresh'), false);
+    assert.match(ui.w.document.getElementById('status').textContent, /Reload and update the installed theme/);
+  } finally { ui.close(); }
+});
+
+test('baseline and synchronized live copies roll back when theme-state persistence fails', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.mkdir('/studio/data/map-themes'); php.mkdir('/studio/data/map-themes/baselines');
+  const failingApi = apiTestSource().replace("            }, 'состояние тем');", "                throw new EditorUserError('simulated state failure');\n            }, 'состояние тем');");
+  assert.notEqual(failingApi, apiTestSource());
+  php.writeFile('/studio/api/map-optimizer-test.php', failingApi);
+  const fixture = mapFixture({ properLayer: true });
+  const distinct = mapFixture({ properLayer: true, optimalEmbedded: true, pixel: 0x72 });
+  php.writeFile('/fixture/main.map', fixture.bytes); php.writeFile('/studio/data/map-themes/baselines/0.map', fixture.bytes);
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php'; putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$path='/fixture/main.map'; $baseline='/studio/data/map-themes/baselines/0.map'; $state='/studio/data/map-theme-state.json'; $original=file_get_contents($baseline); $base=hash('sha256',$original); $start=map_optimizer_api_start(0,$base); foreach($start['steps'] as $i=>$step) map_optimizer_api_step($start['token'],$i); map_optimizer_api_finish($start['token']);
+try { map_optimizer_api_apply($start['token']); $check('state failure refused',false); } catch (EditorUserError $e) { $check('state failure refused',str_contains($e->getMessage(),'simulated')); } $check('identical copies rolled back',file_get_contents($path)===$original && file_get_contents($baseline)===$original && !is_file($state)); $check('candidate remains cancellable',map_optimizer_api_cancel($start['token'])['status']==='cancelled');
+$distinct=base64_decode(${phpString(distinct.bytes)}); file_put_contents($path,$distinct); $liveHash=hash('sha256',$distinct); $entry=['theme'=>'forest','baselineSha256'=>$base,'mapSha256'=>$liveHash]; $saved=['worlds'=>['0'=>$entry]]; file_put_contents($state,json_encode($saved)); $start=map_optimizer_api_start(0,$base); foreach($start['steps'] as $i=>$step) map_optimizer_api_step($start['token'],$i); map_optimizer_api_finish($start['token']);
+try { map_optimizer_api_apply($start['token']); $check('active state failure refused',false); } catch (EditorUserError $e) { $check('active state failure refused',str_contains($e->getMessage(),'simulated')); } $check('active baseline rolled back',file_get_contents($baseline)===$original && file_get_contents($path)===$distinct && json_decode(file_get_contents($state),true)===$saved); $check('active candidate remains',map_optimizer_api_job($start['token'])['status']==='ready');
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 6);
+});
+
+test('an optimizable themed live map cannot bypass a no-op base', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.mkdir('/studio/data/map-themes'); php.mkdir('/studio/data/map-themes/baselines');
+  php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
+  const baseline = mapFixture({ properLayer: true });
+  const live = mapFixture({ properLayer: true, pixel: 0x72 });
+  php.writeFile('/fixture/main.map', live.bytes); php.writeFile('/studio/data/map-themes/baselines/0.map', baseline.bytes);
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php'; putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$path='/fixture/main.map'; $baseline='/studio/data/map-themes/baselines/0.map'; $bytes=file_get_contents($baseline); $inspection=map_optimizer_inspect($bytes); $plan=map_optimizer_plan($inspection); $stages=[]; foreach($plan as $i=>$step) { $stage=map_optimizer_embedded_step($bytes,$inspection,$step); $stage['done']=true; $stages[$i]=$stage; } file_put_contents($baseline,map_optimizer_patch($bytes,$inspection,$plan,$stages)); $base=hash_file('sha256',$baseline); $live=hash_file('sha256',$path); $state='/studio/data/map-theme-state.json'; file_put_contents($state,json_encode(['worlds'=>['0'=>['theme'=>'forest','baselineSha256'=>$base,'mapSha256'=>$live]]]));
+$map=map_optimizer_api_map(0); $check('base reported',$map['sha256']===$base && $map['liveSha256']===$live && $map['embedded']===2); try { map_optimizer_api_start(0,$base); $check('no-op base refused',false); } catch (MapOptimizerException $e) { $check('no-op base refused',$e->codeName==='nothing_to_optimize' && hash_file('sha256',$path)===$live && hash_file('sha256',$baseline)===$base && count(glob(map_optimizer_jobs_root().'/*',GLOB_ONLYDIR) ?: [])===0); }
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 2);
+});
+
+test('a competing theme-state change rolls back a refresh before it changes the live map', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
+  const original = themeTestSource();
+  const competing = original.replace('            map_shared_state_update(map_theme_state_path(), static function', "            if ($refreshOnly) { $competing = $stateBefore; $competing['worlds'][(string)$worldId]['exclusions']['groups'] = [99]; file_put_contents(map_theme_state_path(), json_encode($competing)); }\n            map_shared_state_update(map_theme_state_path(), static function");
+  assert.notEqual(competing, original);
+  assert.match(read('api/map-theme.php'), /throw new MapThemeHttpException\(\$code, \$message, \$status\)/);
+  php.writeFile('/studio/api/map-theme-test.php', competing);
+  php.writeFile('/fixture/main.map', mapFixture({ properLayer: true }).bytes);
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php'; require_once '/studio/api/map-theme-test.php'; putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin'; $GLOBALS['optimizer_test_worlds']=[['id'=>0,'name'=>'Main','path'=>'main.map']];
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$path='/fixture/main.map'; $baseline='/studio/data/map-themes/baselines/0.map'; $state='/studio/data/map-theme-state.json'; $base=hash_file('sha256',$path); map_theme_save(map_theme_world_themes_dir(0),['id'=>'forest','name'=>'Forest','rules'=>[['type'=>'tiles','layerOrdinal'=>1,'color'=>[12,34,56,255]]]]); map_theme_world_action(0,'forest',$base,false); $live=file_get_contents($path); $liveHash=hash('sha256',$live); $start=map_optimizer_api_start(0,$base); foreach($start['steps'] as $i=>$step) map_optimizer_api_step($start['token'],$i); $ready=map_optimizer_api_finish($start['token']); map_optimizer_api_apply($start['token']);
+try { map_theme_world_action(0,'forest',$liveHash,false,[],[],true); $check('conflict refused',false); } catch (RuntimeException $e) { $check('conflict refused',str_starts_with($e->getMessage(),'theme_conflict:')); }
+$entry=json_decode(file_get_contents($state),true)['worlds']['0']; $check('live rollback',file_get_contents($path)===$live && hash_file('sha256',$baseline)===$ready['result']['sha256']); $check('competing settings retained',$entry['exclusions']['groups']===[99] && $entry['themeRefreshRequired']===true && $entry['mapSha256']===hash('sha256',$live));
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 3);
+});
+
+function artTexture(width = 64, height = 64, channels = 4, alphaPattern = false) {
+  const palette = [[36, 65, 91], [66, 108, 134], [102, 147, 159], [164, 182, 153], [211, 164, 99], [137, 85, 71], [79, 113, 74], [190, 128, 160]];
+  const raw = Buffer.alloc(width * height * channels);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = (y * width + x) * channels;
+    const base = palette[((x >> 3) + (y >> 3) * 3) % palette.length];
+    const noise = (salt) => ((Math.imul(x + 17, 1103515245) ^ Math.imul(y + salt, 12345) ^ Math.imul(x * y + salt, 2654435761)) >>> 0) % 7 - 3;
+    raw[at] = base[0] + noise(1); raw[at + 1] = base[1] + noise(7); raw[at + 2] = base[2] + noise(13);
+    if (channels === 4) raw[at + 3] = alphaPattern ? [0, 1, 64, 128, 254, 255][(x + y) % 6] : 255;
+    if (channels === 4 && alphaPattern && raw[at + 3] === 0) { raw[at] = (x * 11) & 255; raw[at + 1] = (y * 17) & 255; raw[at + 2] = (x + y * 13) & 255; }
+  }
+  return raw;
+}
+
+test('color modes preserve alpha, bound distortion and keep lossless pixels exact', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const texture = artTexture(64, 64, 4, true);
+  const rgb = artTexture(32, 32, 3);
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$raw=base64_decode(${phpString(texture)}); $rgb=base64_decode(${phpString(rgb)}); $step=['variants'=>[['width'=>64,'height'=>64,'format'=>1]]]; $original=gzcompress($raw,9);
+$lossless=map_optimizer_embedded_compress($original,strlen($raw),$step); $check('lossless exact',gzuncompress($lossless['compressed'])===$raw && $lossless['original_raw_sha256']===$lossless['raw_sha256'] && !$lossless['visualChanged'] && $lossless['method']==='zlib');
+foreach (['high'=>8,'balanced'=>14,'maximum'=>24] as $mode=>$limit) { $stage=map_optimizer_embedded_compress($original,strlen($raw),$step,$mode); $output=gzuncompress($stage['compressed']); $alpha=true; for($i=3;$i<strlen($raw);$i+=4) if($raw[$i]!==$output[$i]) $alpha=false; $check($mode.' alpha',$alpha && $stage['alphaPreserved'] && $stage['maxError']<=$limit); $check($mode.' bounded',map_optimizer_color_validate($raw,$output,4,$mode)['maxError']<=$limit && $stage['changed'] && $stage['visualChanged']); $check($mode.' colors',$stage['colorsAfter']<=$stage['paletteTarget'] && $stage['colorsBefore']>$stage['colorsAfter']); $again=map_optimizer_embedded_compress($stage['compressed'],strlen($raw),$step,$mode); $check($mode.' stable',!$again['changed'] && gzuncompress($again['compressed'])===$output); }
+$rgbStep=['variants'=>[['width'=>32,'height'=>32,'format'=>0]]]; $rgbStage=map_optimizer_embedded_compress(gzcompress($rgb,9),strlen($rgb),$rgbStep,'high'); $check('RGB format exact structure',strlen(gzuncompress($rgbStage['compressed']))===strlen($rgb) && map_optimizer_color_validate($rgb,gzuncompress($rgbStage['compressed']),3,'high')['alphaPreserved']);
+$legacy=['variants'=>[['width'=>32,'height'=>32,'format'=>1]]]; $legacyStage=map_optimizer_embedded_compress(gzcompress($rgb,9),strlen($rgb),$legacy,'high'); $check('legacy RGB supported',strlen(gzuncompress($legacyStage['compressed']))===strlen($rgb));
+$bad=$raw; $bad[3]=chr(42); try { map_optimizer_color_validate($raw,$bad,4,'high'); $check('alpha tamper refused',false); } catch (MapOptimizerException $e) { $check('alpha tamper refused',$e->codeName==='image_data'); }
+$bad=$raw; $bad[4]=chr((ord($raw[4])+80)%256); try { map_optimizer_color_validate($raw,$bad,4,'high'); $check('excessive error refused',false); } catch (MapOptimizerException $e) { $check('excessive error refused',$e->codeName==='image_data'); }
+try { map_optimizer_mode('invalid'); $check('invalid mode refused',false); } catch (MapOptimizerException $e) { $check('invalid mode refused',$e->codeName==='bad_options'); }
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 18);
+});
+
+test('adaptive palette beats lossless zlib by several times on textured pixel art', { skip: !PHP ? '@php-wasm/node not installed' : false }, async (t) => {
+  const php = await phpRuntime();
+  const texture = artTexture(128, 128, 4);
+  const fixture = mapFixture({ texture, textureWidth: 128, textureHeight: 128, textureLevel: 9, properLayer: true });
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
+$map=base64_decode(${phpString(fixture.bytes)}); $inspection=map_optimizer_inspect($map); $raw=map_optimizer_raw_compressed($map,$inspection['header'],$inspection['raw'],4); $out=[]; foreach(['lossless','high','balanced','maximum'] as $mode) { $modePlan=map_optimizer_plan($inspection,$mode); $step=$modePlan[0]; $stage=map_optimizer_embedded_compress($raw,$inspection['raw'][4]['size'],$step,$mode); $stages=[]; foreach($modePlan as $i=>$entry) { $stages[$i]=map_optimizer_embedded_step($map,$inspection,$entry,$mode); $stages[$i]['done']=true; } $patched=map_optimizer_patch($map,$inspection,$modePlan,$stages); $out[$mode]=['before'=>$stage['before'],'after'=>$stage['after'],'mapBefore'=>strlen($map),'mapAfter'=>strlen($patched),'colorsBefore'=>$stage['colorsBefore'],'colorsAfter'=>$stage['colorsAfter'],'method'=>$stage['method'],'visualChanged'=>$stage['visualChanged'],'maxError'=>$stage['maxError'],'rmse'=>$stage['rmse']]; }
+echo 'OPT_RESULT:'.json_encode($out);`;
+  const report = phpOutput(await php.run({ code }));
+  const ratio = report.lossless.after / report.high.after;
+  t.diagnostic(`128×128 pixel art: lossless texture ${report.lossless.after} B; high ${report.high.after} B (${ratio.toFixed(1)}×); map ${report.high.mapBefore} → ${report.high.mapAfter} B (${(report.high.mapBefore / report.high.mapAfter).toFixed(1)}×); balanced ${report.balanced.after} B; maximum ${report.maximum.after} B; colors ${report.high.colorsBefore} → ${report.high.colorsAfter}`);
+  assert.ok(ratio >= 3, `high mode should be at least 3× smaller than lossless, got ${ratio}`);
+  assert.ok(report.high.mapBefore / report.high.mapAfter >= 10, 'whole map should shrink by at least 10× on this fixture');
+  assert.equal(report.high.method, 'palette');
+  assert.ok(report.high.colorsAfter <= 256);
+  assert.ok(report.high.maxError <= 8);
+  assert.ok(report.maximum.after <= report.high.after);
+});
+
+test('lossy jobs validate staged pixels and preserve mode through preview and apply', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
+  const texture = artTexture(64, 64, 4, true);
+  const fixture = mapFixture({ texture, textureWidth: 64, textureHeight: 64, textureLevel: 9, properLayer: true });
+  php.writeFile('/fixture/main.map', fixture.bytes);
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php'; putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$path='/fixture/main.map'; $original=file_get_contents($path); $base=hash('sha256',$original); $job=map_optimizer_api_start(0,$base,true,'high'); $token=$job['token']; $check('mode stored',$job['mode']==='high'); try { map_optimizer_api_start(0,$base,true,'maximum'); $check('mode conflict refused',false); } catch (MapOptimizerException $e) { $check('mode conflict refused',$e->codeName==='job_mode_conflict'); } try { map_optimizer_api_start(0,$base,true,'lossless'); $check('lossless conflict refused',false); } catch (MapOptimizerException $e) { $check('lossless conflict refused',$e->codeName==='job_mode_conflict'); }
+foreach($job['steps'] as $i=>$step) $job=map_optimizer_api_step($token,$i); $check('step quality',$job['steps'][0]['visualChanged'] && $job['steps'][0]['colorsAfter']<=$job['steps'][0]['colorsBefore']); $ready=map_optimizer_api_finish($token); $candidate=map_optimizer_api_preview($token)['bytes']; $check('private candidate',$ready['mode']==='high' && $ready['result']['visualChanged'] && $ready['result']['maxError']<=8 && file_get_contents($path)===$original && strlen($candidate)<strlen($original));
+$before=map_optimizer_inspect($original); $after=map_optimizer_inspect($candidate); $check('structure preserved',substr($original,$before['header']['item_start'],$before['header']['item_size'])===substr($candidate,$after['header']['item_start'],$after['header']['item_size']) && map_optimizer_raw_compressed($original,$before['header'],$before['raw'],5)===map_optimizer_raw_compressed($candidate,$after['header'],$after['raw'],5));
+$done=map_optimizer_api_apply($token); $check('explicit apply',$done['status']==='done' && $done['mode']==='high' && file_get_contents($path)===$candidate && map_optimizer_api_apply($token)['status']==='done');
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 7);
+});
+
+test('UI exposes modes, reports color quality and confirms visible color reduction before apply', { skip: !JSDOM ? 'jsdom not installed' : false }, async () => {
+  let confirm = false, confirmations = 0;
+  const highJob = (status = 'running', completed = 0) => {
+    const base = job(status, completed);
+    return { ...base, mode: 'high', steps: [{ ...base.steps[0], method: 'palette', colorsBefore: 1000, colorsAfter: 8, visualChanged: !!completed, maxError: 6, rmse: 2.1 }], ...(base.result ? { result: { ...base.result, mode: 'high', visualChanged: true, quantized: 1, maxError: 6, rmse: 2.1 } } : {}) };
+  };
+  const ui = uiHarness(({ action }) => {
+    if (action === 'list') return { ok: true, data: { worlds: [world()] } };
+    if (action === 'map') return { ok: true, data: map() };
+    if (action === 'start') return { ok: true, data: { job: highJob() } };
+    if (action === 'step') return { ok: true, data: { job: highJob('running', 1) } };
+    if (action === 'finish') return { ok: true, data: { job: highJob('ready', 1) } };
+    if (action === 'apply') return { ok: true, data: { job: highJob('done', 1) } };
+    return { ok: true, data: {} };
+  });
+  ui.w.EditorCore.Page.confirm = async () => { confirmations++; return confirm; };
+  try {
+    await settle(); await settle();
+    const select = ui.w.document.getElementById('compression-mode');
+    assert.deepEqual([...select.options].map((option) => option.value), ['lossless', 'high', 'balanced', 'maximum']);
+    assert.equal(select.value, 'lossless');
+    assert.equal(ui.w.document.getElementById('mode-warning').hidden, true);
+    select.value = 'high'; select.dispatchEvent(new ui.w.Event('change'));
+    assert.equal(ui.w.document.getElementById('mode-warning').hidden, false);
+    assert.equal(ui.w.sessionStorage.getItem('map-optimizer:mode:0'), 'high');
+    ui.w.document.getElementById('optimize').click(); await settle(); await settle(); await settle();
+    assert.equal(ui.calls.find((call) => call.action === 'start').options.body.mode, 'high');
+    assert.equal(select.disabled, true);
+    assert.match(ui.w.document.getElementById('result-quality').textContent, /Maximum RGB difference: 6\/255/);
+    assert.match(ui.w.document.getElementById('images').textContent, /Palette reduced/);
+    ui.w.document.getElementById('apply').click(); await settle();
+    assert.equal(confirmations, 1);
+    assert.equal(ui.calls.some((call) => call.action === 'apply'), false);
+    confirm = true; ui.w.document.getElementById('apply').click(); await settle(); await settle(); await settle();
+    assert.equal(confirmations, 2);
+    assert.equal(ui.calls.filter((call) => call.action === 'apply').length, 1);
+  } finally { ui.close(); }
+});
+
+function noisyTexture(width = 64, height = 64) {
+  const raw = Buffer.alloc(width * height * 4); let seed = 0x12345678;
+  for (let i = 0; i < raw.length; i += 4) {
+    for (let c = 0; c < 3; c++) { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; raw[i + c] = seed & 255; }
+    raw[i + 3] = 255;
+  }
+  return raw;
+}
+
+test('noisy textures fall back to bounded bit-depth reduction when a small palette is unsafe', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const texture = noisyTexture();
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$raw=base64_decode(${phpString(texture)}); $step=['variants'=>[['width'=>64,'height'=>64,'format'=>1]]]; $original=gzcompress($raw,9); $lossless=map_optimizer_embedded_compress($original,strlen($raw),$step); $high=map_optimizer_embedded_compress($original,strlen($raw),$step,'high'); $maximum=map_optimizer_embedded_compress($original,strlen($raw),$step,'maximum');
+$check('high fallback',$high['method']==='quantized' && $high['bits']===6 && $high['changed'] && $high['after']<$lossless['after'] && $high['maxError']<=2 && $high['colorsAfter']<$high['colorsBefore']); $check('maximum stronger',$maximum['method']==='quantized' && $maximum['after']<=$high['after'] && $maximum['maxError']<=16); $check('alpha exact',gzuncompress($high['compressed'])[3]===chr(255) && gzuncompress($maximum['compressed'])[3]===chr(255)); $highAgain=map_optimizer_embedded_compress($high['compressed'],strlen($raw),$step,'high'); $maxAgain=map_optimizer_embedded_compress($maximum['compressed'],strlen($raw),$step,'maximum'); $check('fixed stable',!$highAgain['changed'] && !$maxAgain['changed'] && gzuncompress($highAgain['compressed'])===gzuncompress($high['compressed']) && gzuncompress($maxAgain['compressed'])===gzuncompress($maximum['compressed']));
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 4);
+});
+
+test('color modes never optimize a raw block referenced by an external image', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const texture = artTexture(64, 64, 4);
+  const fixture = mapFixture({ texture, textureWidth: 64, textureHeight: 64, textureLevel: 9, optimalEmbedded: true, protectedRaw: true });
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php'; $map=base64_decode(${phpString(fixture.bytes)}); $inspection=map_optimizer_inspect($map); $steps=map_optimizer_plan($inspection); $checks=['protected'=>isset($inspection['protected'][4]) && !in_array(4,array_column($steps,'data_index'),true)]; try { map_optimizer_preflight($map,$inspection,'maximum'); $checks['no-op']=false; } catch (MapOptimizerException $e) { $checks['no-op']=$e->codeName==='nothing_to_optimize'; } echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  assert.equal(checks.protected, true); assert.equal(checks['no-op'], true);
+});
+
+test('close colors are merged even below the target and shared RGB/RGBA interpretations are protected', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const width = 48, height = 48, raw = Buffer.alloc(width * height * 4);
+  const colors = [[35, 65, 95], [95, 130, 165], [155, 100, 70], [215, 180, 130]];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4, base = colors[((x >> 3) + (y >> 3)) % colors.length];
+    for (let c = 0; c < 3; c++) raw[i + c] = base[c] + ((x * (c + 3) + y * (c + 7)) % 5) - 2;
+    raw[i + 3] = 255;
+  }
+  const fixture = mapFixture({ texture: raw, textureWidth: width, textureHeight: height, textureLevel: 9, sharedEmbedded: true });
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php'; $checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$raw=base64_decode(${phpString(raw)}); $step=['variants'=>[['width'=>48,'height'=>48,'format'=>1]]]; $original=gzcompress($raw,9); $stage=map_optimizer_embedded_compress($original,strlen($raw),$step,'high'); $check('below target merged',$stage['colorsBefore']>4 && $stage['colorsBefore']<=256 && $stage['colorsAfter']===4 && $stage['method']==='palette' && $stage['changed'] && $stage['maxError']<=3);
+$map=base64_decode(${phpString(fixture.bytes)}); $inspection=map_optimizer_inspect($map); $steps=map_optimizer_plan($inspection,'high'); $check('compatible shared grouped',count($steps)===2 && count($steps[0]['variants'])===2); $bad=$inspection; $bad['images'][5]['width']=64; $bad['images'][5]['height']=48; $bad['images'][5]['format']=0; $check('conflicting shared skipped',!in_array(4,array_column(map_optimizer_plan($bad,'high'),'data_index'),true));
+$unsafe=['variants'=>[['width'=>4,'height'=>1,'format'=>0],['width'=>3,'height'=>1,'format'=>1]]]; try { map_optimizer_embedded_validate(gzcompress(str_repeat(chr(1),12)),12,$unsafe); $check('direct conflict refused',false); } catch (MapOptimizerException $e) { $check('direct conflict refused',$e->codeName==='image_data'); }
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 4);
+});
+
+function gradientTexture(width = 128, height = 128) {
+  const raw = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4;
+    raw[i] = Math.round(x * 255 / (width - 1)); raw[i + 1] = Math.round(y * 255 / (height - 1)); raw[i + 2] = Math.round((x + y) * 255 / (width + height - 2)); raw[i + 3] = 255;
+  }
+  return raw;
+}
+
+test('gradient modes trade bounded color error for smaller sizes without changing alpha', { skip: !PHP ? '@php-wasm/node not installed' : false }, async (t) => {
+  const php = await phpRuntime();
+  const raw = gradientTexture();
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php'; $raw=base64_decode(${phpString(raw)}); $step=['variants'=>[['width'=>128,'height'=>128,'format'=>1]]]; $original=gzcompress($raw,9); $out=[]; foreach(['lossless','high','balanced','maximum'] as $mode) { $stage=map_optimizer_embedded_compress($original,strlen($raw),$step,$mode); $plain=gzuncompress($stage['compressed']); $alpha=true; for($i=3;$i<strlen($raw);$i+=4) if($raw[$i]!==$plain[$i]) $alpha=false; $again=map_optimizer_embedded_compress($stage['compressed'],strlen($raw),$step,$mode); $out[$mode]=['after'=>$stage['after'],'before'=>$stage['before'],'method'=>$stage['method'],'colorsBefore'=>$stage['colorsBefore'],'colorsAfter'=>$stage['colorsAfter'],'maxError'=>$stage['maxError'],'rmse'=>$stage['rmse'],'alpha'=>$alpha,'stable'=>!$again['changed'] && gzuncompress($again['compressed'])===$plain]; } echo 'OPT_RESULT:'.json_encode($out);`;
+  const report = phpOutput(await php.run({ code }));
+  t.diagnostic(`128×128 gradient: lossless ${report.lossless.after} B; high ${report.high.after} B (max ${report.high.maxError}, RMS ${report.high.rmse}); balanced ${report.balanced.after} B (max ${report.balanced.maxError}, RMS ${report.balanced.rmse}); maximum ${report.maximum.after} B (max ${report.maximum.maxError}, RMS ${report.maximum.rmse})`);
+  assert.ok(report.high.after < report.lossless.after);
+  assert.ok(report.maximum.after <= report.high.after);
+  assert.ok(report.high.maxError <= 8 && report.high.rmse <= 2.5);
+  assert.ok(report.balanced.maxError <= 14 && report.balanced.rmse <= 5);
+  assert.ok(report.maximum.maxError <= 24 && report.maximum.rmse <= 9);
+  for (const mode of Object.values(report)) { assert.equal(mode.alpha, true); assert.equal(mode.stable, true); }
+});
+
+test('invisible RGB cleanup is opt-in, lossless visually and preserves every alpha byte', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const raw = Buffer.alloc(64 * 64 * 4);
+  for (let i = 0; i < raw.length; i += 4) { raw[i] = (i * 17 + 1) & 255; raw[i + 1] = (i * 31 + 2) & 255; raw[i + 2] = (i * 13 + 3) & 255; raw[i + 3] = 0; }
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php'; $checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$raw=base64_decode(${phpString(raw)}); $step=['variants'=>[['width'=>64,'height'=>64,'format'=>1]]]; $original=gzcompress($raw,9); $lossless=map_optimizer_embedded_compress($original,strlen($raw),$step); $high=map_optimizer_embedded_compress($original,strlen($raw),$step,'high'); $plain=gzuncompress($high['compressed']); $alpha=true; $zero=true; for($i=0;$i<strlen($raw);$i+=4) { if($raw[$i+3]!==$plain[$i+3]) $alpha=false; if($plain[$i]!=="\0" || $plain[$i+1]!=="\0" || $plain[$i+2]!=="\0") $zero=false; } $check('lossless hidden exact',gzuncompress($lossless['compressed'])===$raw); $check('cleanup method',$high['method']==='transparent'); $check('cleanup changed',$high['changed']); $check('visible loss zero',!$high['visualChanged'] && $high['maxError']===0); $check('hidden pixel count',$high['hiddenPixelsChanged']===4096); $check('alpha and cleanup',$alpha && $zero && $high['after']<$lossless['after']); echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 6);
+});
+
+test('preflight spools candidates once, step verifies hashes, and legacy jobs can still resume', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
+  const fixture = mapFixture();
+  const emptyType = Buffer.from(fixture.bytes); emptyType.writeUInt32LE(0, 56);
+  php.writeFile('/fixture/main.map', fixture.bytes);
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php';
+putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$path='/fixture/main.map'; $base=hash_file('sha256',$path); $root=map_optimizer_jobs_root(); $start=map_optimizer_api_start(0,$base); $token=$start['token']; $dir=map_optimizer_job_dir($root,$token); $private=map_optimizer_job_read($root,$token,map_optimizer_job_owner()); $step=$private['steps'][0]; $blob=map_optimizer_stage_read($dir,0);
+$check('spooled at start',$start['steps'][0]['status']==='pending' && !isset($start['steps'][0]['preflight_metrics']) && $start['steps'][0]['method']===null && $start['steps'][0]['changed']===null && is_file($dir.'/stage-0.zlib') && hash('sha256',$blob)===$step['preflight_output_compressed_sha256']);
+$check('workspace published',count(glob($root.'/.preflight-*') ?: [])===0);
+$done=map_optimizer_api_step($token,0); $check('step reuses exact blob',$done['steps'][0]['status']==='done' && hash('sha256',map_optimizer_stage_read($dir,0))===hash('sha256',$blob) && $done['steps'][0]['compressedBytes']===strlen($blob));
+$ready=map_optimizer_api_finish($token); $check('cached candidate ready',$ready['status']==='ready' && $ready['result']['after']<$ready['result']['before'] && hash_file('sha256',$path)===$base && !is_file($dir.'/stage-0.zlib')); map_optimizer_api_cancel($token);
+$start=map_optimizer_api_start(0,$base); $token=$start['token']; $dir=map_optimizer_job_dir($root,$token); $private=map_optimizer_job_read($root,$token,map_optimizer_job_owner()); unset($private['steps'][0]['preflight_output_compressed_sha256'],$private['steps'][0]['preflight_compressed_sha256'],$private['steps'][0]['preflight_metrics']); map_optimizer_job_write($dir,$private); unlink($dir.'/stage-0.zlib'); $legacy=map_optimizer_api_step($token,0); $check('legacy recomputes safely',$legacy['steps'][0]['status']==='done' && is_file($dir.'/stage-0.zlib') && hash_file('sha256',$path)===$base); map_optimizer_api_cancel($token);
+$start=map_optimizer_api_start(0,$base); $token=$start['token']; $dir=map_optimizer_job_dir($root,$token); $blob=map_optimizer_stage_read($dir,0); $blob[0]=chr(ord($blob[0])^1); file_put_contents($dir.'/stage-0.zlib',$blob); try { map_optimizer_api_step($token,0); $check('corrupt spool refused',false); } catch (MapOptimizerException $e) { $check('corrupt spool refused',$e->codeName==='job_stage' && hash_file('sha256',$path)===$base && !is_file($dir.'/stage-0.zlib')); }
+$start=map_optimizer_api_start(0,$base); $token=$start['token']; $dir=map_optimizer_job_dir($root,$token); $private=map_optimizer_job_read($root,$token,map_optimizer_job_owner()); $snapshot=file_get_contents($dir.'/source.map'); $at=$private['steps'][0]['data_start']+$private['steps'][0]['raw_offset']; $snapshot[$at]=chr(ord($snapshot[$at])^1); file_put_contents($dir.'/source.map',$snapshot); try { map_optimizer_api_step($token,0); $check('changed snapshot refused',false); } catch (MapOptimizerException $e) { $check('changed snapshot refused',$e->codeName==='image_data' && hash_file('sha256',$path)===$base); }
+$empty=base64_decode(${phpString(emptyType)}); file_put_contents($path,$empty); try { map_optimizer_api_start(0,hash('sha256',$empty)); $check('no-op cleanup',false); } catch (MapOptimizerException $e) { $check('no-op cleanup',$e->codeName==='nothing_to_optimize' && count(glob($root.'/.preflight-*') ?: [])===0); }
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 8);
+});
+
+test('embedded inflate validates multi-chunk zlib once and rejects trailing or truncated data', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const raw = noisyTexture(128, 128);
+  const fixture = mapFixture({ texture: raw, textureWidth: 128, textureHeight: 128, textureLevel: 0 });
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$raw=base64_decode(${phpString(raw)}); $map=base64_decode(${phpString(fixture.bytes)}); $step=['variants'=>[['width'=>128,'height'=>128,'format'=>1]]]; $blob=gzcompress($raw,0); $inspection=map_optimizer_inspect($map);
+$check('multi-chunk exact',strlen($blob)>8192 && map_optimizer_embedded_validate($blob,strlen($raw),$step)===$raw); $check('map slice exact',map_optimizer_embedded_validate_raw($map,$inspection['header'],$inspection['raw'],4,$step)===$raw);
+foreach (['trailing'=>$blob.'tail','early trailing'=>$blob.str_repeat('x',9000),'truncated'=>substr($blob,0,-1)] as $label=>$bad) { try { map_optimizer_embedded_validate($bad,strlen($raw),$step); $check($label,false); } catch (MapOptimizerException $e) { $check($label,$e->codeName==='image_data'); } }
+try { map_optimizer_embedded_validate($blob,strlen($raw),['variants'=>[]]); $check('empty variants',false); } catch (MapOptimizerException $e) { $check('empty variants',$e->codeName==='image_data'); }
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 6);
+});
+
+test('spatial palette merging matches deterministic global search and stale workspaces are pruned', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-jobs.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$palette=[]; $weights=[]; for($i=0;$i<80;$i++) { $color=[($i*37)%256,($i*61)%256,($i*97)%256]; $key=map_optimizer_color_key(...$color); $palette[$key]=$color; $weights[$key]=1+$i%7; if($i%4===0) { $near=[min(255,$color[0]+1),min(255,$color[1]+1),min(255,$color[2]+1)]; $key=map_optimizer_color_key(...$near); $palette[$key]=$near; $weights[$key]=2+$i%5; } } ksort($palette); $palette=array_values($palette);
+$naive=static function(array $palette,array $weights,int $range):array { $clusters=[]; foreach($palette as $color) $clusters[]=['color'=>$color,'weight'=>$weights[map_optimizer_color_key(...$color)],'min'=>$color,'max'=>$color]; while(count($clusters)>1) { $best=null; $score=PHP_INT_MAX; foreach($clusters as $i=>$a) for($j=$i+1;$j<count($clusters);$j++) { $b=$clusters[$j]; $distance=0; $allowed=true; for($c=0;$c<3;$c++) { $distance=max($distance,abs($a['color'][$c]-$b['color'][$c])); if(max($a['max'][$c],$b['max'][$c])-min($a['min'][$c],$b['min'][$c])>$range) {$allowed=false; break;} } if(!$allowed || $distance>$range) continue; $weighted=map_optimizer_color_distance($a['color'][0],$a['color'][1],$a['color'][2],$b['color']); if($weighted<$score) {$score=$weighted; $best=[$i,$j];} } if($best===null) break; [$i,$j]=$best; $a=$clusters[$i]; $b=$clusters[$j]; $weight=$a['weight']+$b['weight']; $color=[]; $min=[]; $max=[]; for($c=0;$c<3;$c++) { $color[]=intdiv($a['color'][$c]*$a['weight']+$b['color'][$c]*$b['weight']+intdiv($weight,2),$weight); $min[]=min($a['min'][$c],$b['min'][$c]); $max[]=max($a['max'][$c],$b['max'][$c]); } $clusters[$i]=['color'=>$color,'weight'=>$weight,'min'=>$min,'max'=>$max]; unset($clusters[$j]); $clusters=array_values($clusters); } $out=array_column($clusters,'color'); usort($out,static fn($a,$b)=>map_optimizer_color_key(...$a)<=>map_optimizer_color_key(...$b)); return $out; };
+foreach([6,10,16] as $range) { $actual=map_optimizer_color_merge_close($palette,$weights,$range); $check('same as global '.$range,$actual===$naive($palette,$weights,$range) && $actual===map_optimizer_color_merge_close($palette,$weights,$range)); }
+$root=map_optimizer_jobs_root(); $token=bin2hex(random_bytes(16)); $workspace=map_optimizer_job_workspace($root,$token); map_optimizer_stage_write($workspace,0,'stage'); $check('fresh spool retained',map_optimizer_jobs_prune($root)===0 && map_optimizer_jobs_workspace_count($root)===1 && is_file($workspace.'/stage-0.zlib')); $lock=map_optimizer_job_lock($workspace); touch($workspace,time()-MAP_OPTIMIZER_PREFLIGHT_TTL-10); clearstatcache(true,$workspace); $check('current spool protected',map_optimizer_jobs_prune($root,$workspace)===0 && is_dir($workspace)); $check('locked spool protected',is_file($workspace.'/job.lock') && is_file($workspace.'/stage-0.zlib')); map_optimizer_job_unlock($lock); $check('stale spool pruned',map_optimizer_jobs_prune($root)===0 && map_optimizer_jobs_workspace_count($root)===0 && !is_dir($workspace));
+$workspace=map_optimizer_job_workspace($root,bin2hex(random_bytes(16))); file_put_contents('/fixture/lock-target','safe'); symlink('/fixture/lock-target',$workspace.'/job.lock'); touch($workspace,time()-MAP_OPTIMIZER_PREFLIGHT_TTL-10); clearstatcache(true,$workspace); try { map_optimizer_job_lock($workspace); $check('symlink lock refused',false); } catch (MapOptimizerException $e) { $check('symlink lock refused',$e->codeName==='job_storage' && map_optimizer_jobs_prune($root)===0 && file_get_contents('/fixture/lock-target')==='safe' && is_link($workspace.'/job.lock')); } unlink($workspace.'/job.lock'); map_optimizer_job_cleanup($workspace,true);
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 8);
+});
+
+test('unsafe below-target palettes fall back safely without accepting negligible gains', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const raw = Buffer.alloc(128 * 128 * 4); let seed = 1234567;
+  for (let p = 0; p < 128 * 128; p++) {
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    const i = (seed >>> 8) % 64, pair = (seed >>> 16) & 1, at = p * 4;
+    raw[at] = (i % 8) * 32 + 1 + pair * 6; raw[at + 1] = Math.floor(i / 8) * 32 + 1 + pair * 6; raw[at + 2] = ((i * 5) % 8) * 32 + 1 + pair * 6; raw[at + 3] = 255;
+  }
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php'; $raw=base64_decode(${phpString(raw)}); $step=['variants'=>[['width'=>128,'height'=>128,'format'=>1]]]; $original=gzcompress($raw,9); $info=map_optimizer_color_info($raw,4); $palette=map_optimizer_color_palette($info['histogram'],256,6); $candidate=map_optimizer_color_transform($raw,4,$palette,null,8,2.5); $stage=map_optimizer_embedded_compress($original,strlen($raw),$step,'high'); $fixed=map_optimizer_color_transform($raw,4,null,6,8,2.5); $fixedBlob=map_optimizer_zlib_best($fixed['plain'],$original); echo 'OPT_RESULT:'.json_encode(['colors'=>$info['colors'],'paletteSafe'=>$candidate!==null,'method'=>$stage['method'],'changed'=>$stage['changed'],'before'=>$stage['before'],'after'=>$stage['after'],'fixed'=>strlen($fixedBlob),'fixedChanged'=>$fixed['changedPixels'],'fixedMax'=>$fixed['maxError'],'fixedRms'=>$fixed['rmse'],'visual'=>$stage['visualChanged'],'max'=>$stage['maxError'],'rms'=>$stage['rmse']]);`;
+  const report = phpOutput(await php.run({ code }));
+  assert.equal(report.colors, 128); assert.equal(report.paletteSafe, false); assert.ok(report.fixedChanged > 0 && report.fixedMax <= 8 && report.fixedRms <= 2.5); assert.equal(report.method, 'zlib'); assert.equal(report.visual, false); assert.ok(report.after < report.before && report.fixed <= report.after && report.after - report.fixed < 8);
 });

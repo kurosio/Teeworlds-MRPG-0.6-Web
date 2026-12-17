@@ -15,6 +15,14 @@ body[data-editor="map-optimizer"]{--editor-accent:#5cc6b0;}
 .map-optimizer-check{display:flex;gap:8px;align-items:center;margin:14px 0;font-size:.85rem;cursor:pointer;}
 .map-optimizer-check input{margin:0;accent-color:var(--editor-accent,#5cc6b0);}
 .map-optimizer-note{margin:12px 0 0;font-size:.78rem;}
+.map-optimizer-modes{display:grid;gap:6px;margin:14px 0;}
+.map-optimizer-modes .editor-label{margin:0;}
+.map-optimizer-modes p{margin:0;font-size:.78rem;}
+.map-optimizer-mode-warning{color:var(--editor-warning,#f0b464);}
+.map-optimizer-mode-warning[hidden],.map-optimizer-quality[hidden]{display:none;}
+.map-optimizer-quality{color:var(--editor-warning,#f0b464);}
+.map-optimizer-quality[data-kind="success"]{color:var(--editor-success,#4fbe8b);}
+.map-optimizer-color-detail{display:block;margin-top:4px;font-size:.72rem;color:var(--editor-text-muted,#9ba1ad);}
 .map-optimizer-progress{display:block;appearance:none;width:100%;height:14px;border:0;border-radius:999px;overflow:hidden;background:var(--editor-surface-2,#1a1a21);accent-color:var(--editor-accent,#5cc6b0);}
 .map-optimizer-progress::-webkit-progress-bar{background:var(--editor-surface-2,#1a1a21);border-radius:999px;}
 .map-optimizer-progress::-webkit-progress-value{background:var(--editor-accent,#5cc6b0);border-radius:999px;transition:width .2s ease;}
@@ -28,6 +36,9 @@ body[data-editor="map-optimizer"]{--editor-accent:#5cc6b0;}
 .map-optimizer-status{margin:8px 0 0;font-size:.82rem;color:var(--editor-text-muted,#9ba1ad);overflow-wrap:anywhere;}
 .map-optimizer-status[data-kind="error"]{color:var(--editor-danger,#f2727f);}
 .map-optimizer-status[data-kind="success"]{color:var(--editor-success,#4fbe8b);}
+.map-optimizer-theme-prompt{margin-top:14px;padding:12px;border:1px solid color-mix(in srgb,var(--editor-warning,#f0b464) 45%,transparent);border-radius:10px;background:color-mix(in srgb,var(--editor-warning,#f0b464) 9%,transparent);}
+.map-optimizer-theme-prompt[hidden]{display:none;}
+.map-optimizer-theme-prompt p{margin:0 0 10px;font-size:.83rem;color:var(--editor-text,#eceef2);}
 .map-optimizer-result{margin-top:16px;padding:12px;border:1px solid var(--editor-border,rgba(148,163,184,.22));border-radius:10px;background:var(--editor-panel,rgba(15,23,42,.5));}
 .map-optimizer-result[hidden]{display:none;}
 .map-optimizer-result h3{margin:0 0 6px;font-size:.9rem;}
