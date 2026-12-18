@@ -457,13 +457,13 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     const newPayload = firstLayerPayload(file, 5, 0);
     assert.equal(newPayload.readInt32LE(52), 1, 'bottom: first new layer uses the appended template image');
     // Target groups shifted below the insertion: start=2 and start=3.
-    const g0 = groupPayloadFromItem(file, groups, 0);
-    const g1 = groupPayloadFromItem(file, groups, 1);
-    const gT = groupPayloadFromItem(file, groups, 2);
-    assert.equal(g0.start, 2, 'bottom: game group shifted');
-    assert.equal(g1.start, 3, 'bottom: visual group shifted');
-    assert.equal(gT.start, 0, 'bottom: template group covers new layers');
+    const gT = groupPayloadFromItem(file, groups, 0);
+    const g0 = groupPayloadFromItem(file, groups, 1);
+    const g1 = groupPayloadFromItem(file, groups, 2);
+    assert.equal(gT.start, 0, 'bottom: template group is first in DDNet draw order');
     assert.equal(gT.num, 2);
+    assert.equal(g0.start, 2, 'bottom: game group shifted after template');
+    assert.equal(g1.start, 3, 'bottom: visual group shifted after template');
   }
 
   // ── Top: template appended at the end ─────────────────────────────────────
@@ -493,12 +493,12 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     assert.equal(layers.num, 4);
     assert.equal(groups.num, 3, 'above: 2 target groups + 1 template group');
     const g0 = groupPayloadFromItem(file, groups, 0);
-    const g1 = groupPayloadFromItem(file, groups, 1);
-    const gT = groupPayloadFromItem(file, groups, 2);
-    assert.equal(g0.start, 0, 'above: game group kept');
-    assert.equal(g1.start, 3, 'above: visual group shifted past insertion');
-    assert.equal(gT.start, 1, 'above: template group inserted right after the game layer');
+    const gT = groupPayloadFromItem(file, groups, 1);
+    const g1 = groupPayloadFromItem(file, groups, 2);
+    assert.equal(g0.start, 0, 'above: game group kept first');
+    assert.equal(gT.start, 1, 'above: template group follows the game layer');
     assert.equal(gT.num, 2);
+    assert.equal(g1.start, 3, 'above: visual group shifted past insertion');
     assert.equal(cases.above.info.insert_at, 1);
     assert.equal(cases.above.info.layerOrdinal, 0);
   }
@@ -511,11 +511,11 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     assert.equal(layers.num, 4);
     assert.equal(groups.num, 3, 'below0: 2 target groups + 1 template group');
     const g0 = groupPayloadFromItem(file, groups, 0);
-    const g1 = groupPayloadFromItem(file, groups, 1);
-    const gT = groupPayloadFromItem(file, groups, 2);
+    const gT = groupPayloadFromItem(file, groups, 1);
+    const g1 = groupPayloadFromItem(file, groups, 2);
     assert.equal(g0.start, 0, 'below0: game group kept');
-    assert.equal(g1.start, 3, 'below0: visual group shifted');
     assert.equal(gT.start, 1, 'below0: template group inserted before the visual layer');
+    assert.equal(g1.start, 3, 'below0: visual group shifted after inserted template');
     assert.equal(cases.below0.info.position, 'below');
     assert.equal(cases.below0.info.layerOrdinal, 1);
     assert.equal(cases.below0.info.insert_at, 1);
@@ -527,17 +527,17 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     const layers = file.getType(5);
     const groups = file.getType(4);
     assert.equal(layers.num, 4, 'straddle: 2 target + 2 template layers');
-    // groups: left (game), right (visual), template group = 3 groups.
+    // Groups follow their final layer ranges: left, template, right.
     assert.equal(groups.num, 3, 'straddle: original group split + 1 template group');
     const left = groupPayloadFromItem(file, groups, 0);
-    const right = groupPayloadFromItem(file, groups, 1);
-    const tpl = groupPayloadFromItem(file, groups, 2);
+    const tpl = groupPayloadFromItem(file, groups, 1);
+    const right = groupPayloadFromItem(file, groups, 2);
     assert.equal(left.start, 0);
     assert.equal(left.num, 1, 'straddle: left piece is game layer');
-    assert.equal(right.start, 3);
-    assert.equal(right.num, 1, 'straddle: right piece is visual layer');
     assert.equal(tpl.start, 1);
     assert.equal(tpl.num, 2);
+    assert.equal(right.start, 3);
+    assert.equal(right.num, 1, 'straddle: right piece is visual layer');
   }
 
   // ── No-groups target: template's groups insert cleanly ────────────────────
@@ -627,6 +627,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     assert.equal(animatedQuadData.readInt32LE(base + 144), 1, 'quad color animation reference is remapped at CQuad::m_ColorEnv');
     assert.equal(animatedQuadData.readInt32LE(base + 88), 0x05050505, 'quad texture coordinates are never overwritten by animation remapping');
     assert.equal(animatedQuadData.readInt32LE(base + 96), 0x05050505, 'quad texture coordinates are never overwritten by animation remapping');
+    assert.equal(animatedQuadData.subarray(base + 40, base + 104).equals(Buffer.alloc(64, 0x05)), true, 'quad RGBA colors are copied unchanged from the template');
   }
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
