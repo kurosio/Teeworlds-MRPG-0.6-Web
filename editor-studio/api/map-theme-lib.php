@@ -886,6 +886,34 @@ function map_theme_png_loader(string $dataDir, string $id): callable
 // ── Datafile model ───────────────────────────────────────────────────────────
 
 /**
+ * Split envelope-point (type 6) items into one item per 24-byte CEnvPoint.
+ *
+ * DDNet and the Teeworlds 0.6 client keep EVERY point of a map inside a single
+ * type-6 item (map_io.cpp: AddItem(MAPITEMTYPE_ENVPOINTS, 0, PointCount*24);
+ * CMapLayers::LoadEnvPoints reads GetItem(Start)), while the merge and
+ * exclusion code addresses points by index in a flat list. Normalizing to the
+ * flat layout here keeps index math (envelope start offsets, point counts)
+ * correct; map_theme_model_write packs the list back into one item, so a
+ * packed file round-trips byte-for-byte.
+ */
+function map_theme_split_envpoints(array $items): array
+{
+    $points = [];
+    foreach ($items as $item) {
+        $payload = (string)($item['payload'] ?? '');
+        $size = strlen($payload);
+        if ($size > 24 && $size % 24 === 0) {
+            for ($offset = 0; $offset < $size; $offset += 24) {
+                $points[] = ['id' => count($points), 'payload' => substr($payload, $offset, 24)];
+            }
+        } else {
+            $points[] = ['id' => (int)($item['id'] ?? count($points)), 'payload' => $payload];
+        }
+    }
+    return $points;
+}
+
+/**
  * Read a DDNet v4 datafile into an editable model. Raw blocks stay compressed
  * until something asks for their plain bytes; untouched blocks are written
  * back byte-for-byte.
@@ -960,6 +988,20 @@ function map_theme_model_write(array $model): string
     // Keep the original type order: a no-op theme pass must be byte-stable, and
     // the engine only requires cumulative item starts, not a sorted type table.
     $types = $model['types'];
+    // Envelope points must be emitted as ONE type-6 item: both DDNet and the
+    // game client read GetItem(Start) only, so a per-point item list would
+    // hide every point after the first from the renderer.
+    foreach ($types as $typeIndex => $typeEntry) {
+        if ((int)$typeEntry['type'] !== 6 || !$typeEntry['items']) continue;
+        $packed = '';
+        foreach ($typeEntry['items'] as $item) {
+            $packed .= (string)$item['payload'];
+        }
+        $types[$typeIndex]['items'] = [['id' => 0, 'payload' => $packed]];
+    }
+    // The reader rejects empty type tables (count < 1); code paths that strip
+    // every item of a type must not emit such a table.
+    $types = array_values(array_filter($types, static fn(array $t): bool => $t['items'] !== []));
     $numTypes = count($types);
     $numItems = 0;
     $itemSize = 0;
@@ -2190,7 +2232,10 @@ function map_theme_remove_resource_exclusions(array &$model, array $excludeImage
         $desc = map_theme_describe_map($model);
         if ($desc['has_extended_items']) map_theme_fail('Нельзя исключить отдельные анимации: карта использует расширенные элементы анимации.');
         $pointTypeIdx = map_theme_type_index($model, 6);
-        $oldPoints = $pointTypeIdx !== null ? $model['types'][$pointTypeIdx]['items'] : [];
+        // Real maps keep every point in one packed item; flatten it so envelope
+        // ranges (start/num are flat point indices) resolve against the true
+        // point count instead of the item count.
+        $oldPoints = $pointTypeIdx !== null ? map_theme_split_envpoints($model['types'][$pointTypeIdx]['items']) : [];
         $newPoints = [];
         $envelopeMap = [];
         $newEnvelopes = [];

@@ -3250,6 +3250,7 @@ window.EditorCoreLocalization.register({
     "Layer {0}: four quad vertex colors updated": "Слой {0}: обновлены цвета четырёх вершин quad",
     "Layer {0}: four quad vertex colors tinted": "Слой {0}: цвета четырёх вершин quad тонированы",
     "Quad vertex colors must contain four RGBA values.": "Цвета вершин quad должны содержать четыре значения RGBA.",
+    "Quad color mode must be tint or replace.": "Режим цвета quad должен быть tint или replace.",
     "Quad color mode": "Режим цвета вершин",
     "Tint (multiply existing colors)": "Тонирование (умножение на существующие цвета)",
     "Replace vertex colors": "Заменить цвета вершин",
