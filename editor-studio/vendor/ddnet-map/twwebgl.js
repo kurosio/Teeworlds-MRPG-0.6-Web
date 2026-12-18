@@ -51,6 +51,9 @@ tw.config = window.twConfig || {};
 // 0 — статичный кадр: карту можно рисовать только по запросу и не крутить
 // анимацию в фоне (см. tw.requestRender).
 tw.envelopeTime = typeof tw.config.envelopeTime === "number" ? tw.config.envelopeTime : 0;
+// Просмотрщик карты может проигрывать цветовые/позиционные конверты, не
+// включая непрерывную перерисовку остальных карт.
+tw.animateEnvelopes = tw.config.animateEnvelopes === true;
 // Рисовать сразу после изменения камеры. false — только по tw.requestRender().
 tw.autoRender = tw.config.autoRender !== false;
 tw.mat4 = window.glMatrix && window.glMatrix.mat4 ? window.glMatrix.mat4 : window.mat4;
@@ -1250,15 +1253,26 @@ tw.QuadLayer = function (texture, quads, flags) {
  * картах (сотни квадов) это была основная просадка FPS.
  */
 tw.QuadLayer.prototype.tick = function () {
-  if (this.built)
-    return;
-  this.built = true;
-
+  var firstBuild = !this.built;
   var quads = this.quads;
-  var color = [1, 1, 1, 1];
-  var pos = [0, 0, 0, 0];
   var map = this.map || tw.map;
   var hasEnvelopes = map && map.envelopes && map.envelopes.length > 0;
+  if (firstBuild) {
+    this.animated = false;
+    if (hasEnvelopes) {
+      for (var qi = 0; qi < quads.length; qi++) {
+        if (tw.isAnimatedEnvelope(map, quads[qi].posEnv) || tw.isAnimatedEnvelope(map, quads[qi].colorEnv)) {
+          this.animated = true;
+          break;
+        }
+      }
+    }
+  }
+  if (this.built && !this.animated) return;
+  this.built = true;
+
+  var color = [1, 1, 1, 1];
+  var pos = [0, 0, 0, 0];
 
   for (var i = 0; i < quads.length; i++) {
     var q = quads[i];
@@ -1337,24 +1351,32 @@ tw.QuadLayer.prototype.tick = function () {
     ? { x0: minX, y0: minY, x1: maxX, y1: maxY }
     : null;
 
-  // Indices
-  for (var k = 0; k < quads.length; k++) {
-    var base = k * 4;
-    this.iBuf.set([base, base + 1, base + 2, base, base + 2, base + 3], k * 6);
+  // Indices are immutable after construction; only calculate them once.
+  if (firstBuild) {
+    for (var k = 0; k < quads.length; k++) {
+      var base = k * 4;
+      this.iBuf.set([base, base + 1, base + 2, base, base + 2, base + 3], k * 6);
+    }
   }
 
-  // Build gl buffers
+  // Static maps allocate/upload once. Animated layers reuse their GPU buffers
+  // and update only the dynamic vertex/color streams on later ticks.
+  var drawUsage = this.animated ? tw.gl.DYNAMIC_DRAW : tw.gl.STATIC_DRAW;
   tw.gl.bindBuffer(tw.gl.ARRAY_BUFFER, this.glVertexBuf);
-  tw.gl.bufferData(tw.gl.ARRAY_BUFFER, this.vBuf, tw.gl.STATIC_DRAW);
+  if (firstBuild || !this.animated) tw.gl.bufferData(tw.gl.ARRAY_BUFFER, this.vBuf, drawUsage);
+  else tw.gl.bufferSubData(tw.gl.ARRAY_BUFFER, 0, this.vBuf);
 
   tw.gl.bindBuffer(tw.gl.ARRAY_BUFFER, this.glColorBuf);
-  tw.gl.bufferData(tw.gl.ARRAY_BUFFER, this.cBuf, tw.gl.STATIC_DRAW);
+  if (firstBuild || !this.animated) tw.gl.bufferData(tw.gl.ARRAY_BUFFER, this.cBuf, drawUsage);
+  else tw.gl.bufferSubData(tw.gl.ARRAY_BUFFER, 0, this.cBuf);
 
-  tw.gl.bindBuffer(tw.gl.ARRAY_BUFFER, this.glTexBuf);
-  tw.gl.bufferData(tw.gl.ARRAY_BUFFER, this.tBuf, tw.gl.STATIC_DRAW);
+  if (firstBuild) {
+    tw.gl.bindBuffer(tw.gl.ARRAY_BUFFER, this.glTexBuf);
+    tw.gl.bufferData(tw.gl.ARRAY_BUFFER, this.tBuf, tw.gl.STATIC_DRAW);
 
-  tw.gl.bindBuffer(tw.gl.ELEMENT_ARRAY_BUFFER, this.glIndexBuf);
-  tw.gl.bufferData(tw.gl.ELEMENT_ARRAY_BUFFER, this.iBuf, tw.gl.STATIC_DRAW);
+    tw.gl.bindBuffer(tw.gl.ELEMENT_ARRAY_BUFFER, this.glIndexBuf);
+    tw.gl.bufferData(tw.gl.ELEMENT_ARRAY_BUFFER, this.iBuf, tw.gl.STATIC_DRAW);
+  }
 }
 
 tw.renderLine = function (x1, y1, x2, y2) {
@@ -1937,6 +1959,48 @@ tw.buildShader = function (str, type) {
 tw.loopStarted = false;
 tw.loopScheduled = false;
 
+tw.isAnimatedEnvelope = function (map, index) {
+  var env = map && map.envelopes && map.envelopes[index];
+  return !!(env && env.num > 1);
+};
+
+tw.hasAnimatedEnvelopes = function (map) {
+  if (!map || !map.groups) return false;
+  if (typeof map._hasAnimatedEnvelopes === "boolean") return map._hasAnimatedEnvelopes;
+  for (var g = 0; g < map.groups.length; g++) {
+    var layers = map.groups[g].layers || [];
+    for (var l = 0; l < layers.length; l++) {
+      var layer = layers[l];
+      if (layer.type === tw.LAYERTYPE_TILES && tw.isAnimatedEnvelope(map, layer.colorEnv)) {
+        map._hasAnimatedEnvelopes = true;
+        return true;
+      }
+      if (layer.type === tw.LAYERTYPE_QUADS) {
+        for (var q = 0; q < (layer.quads || []).length; q++) {
+          if (tw.isAnimatedEnvelope(map, layer.quads[q].colorEnv) ||
+              tw.isAnimatedEnvelope(map, layer.quads[q].posEnv)) {
+            map._hasAnimatedEnvelopes = true;
+            return true;
+          }
+        }
+      }
+    }
+  }
+  map._hasAnimatedEnvelopes = false;
+  return false;
+};
+
+tw.envelopeFrameAccumulator = 0;
+tw.envelopeFrameInterval = Math.max(16, Number(tw.config.envelopeFrameInterval) || 33);
+tw.advanceEnvelopeClock = function (dt) {
+  if (!tw.animateEnvelopes || !tw.hasAnimatedEnvelopes(tw.map)) return false;
+  tw.envelopeFrameAccumulator += Math.max(0, Math.min(Number(dt) || 0, 100));
+  if (tw.envelopeFrameAccumulator < tw.envelopeFrameInterval) return false;
+  tw.envelopeTime = (tw.envelopeTime || 0) + tw.envelopeFrameAccumulator;
+  tw.envelopeFrameAccumulator = 0;
+  return true;
+};
+
 tw.scheduleMainLoop = function () {
   if (!tw.loopStarted || tw.loopScheduled)
     return;
@@ -1954,6 +2018,13 @@ tw.mainLoop = function () {
   if (dt < 0 || dt > 250)
     dt = 16;
   tw.lastMainLoopTs = now;
+
+  // Animated map envelopes previously stayed at their initial time in the
+  // on-demand picker, making imported colors/transparency look map-dependent
+  // and frozen. Advance only when the viewer opted in and a map has a curve
+  // with at least two points; static maps keep the low-power on-demand path.
+  var animateMap = tw.animateEnvelopes && tw.hasAnimatedEnvelopes(tw.map);
+  if (animateMap && tw.advanceEnvelopeClock(dt)) tw.dirty = true;
 
   var prevZoom = tw.cameraZoom;
 
@@ -2043,7 +2114,7 @@ tw.mainLoop = function () {
 
 
   var keyMove = tw.getKeyboardMove();
-  if (tw.autoRender || moving || tw.renderFrames > 0 || tw.mousePressed || keyMove[0] !== 0 || keyMove[1] !== 0)
+  if (tw.autoRender || animateMap || moving || tw.renderFrames > 0 || tw.mousePressed || keyMove[0] !== 0 || keyMove[1] !== 0)
     tw.scheduleMainLoop();
 }
 
@@ -2190,6 +2261,8 @@ tw.TileLayer.prototype.tick = function () {
     // Re / initialise buffers
     this.group.initMapScreen();
     this.initBuffers();
+    this.updateColor();
+  } else if (tw.isAnimatedEnvelope(this.map || tw.map, this.colorEnv)) {
     this.updateColor();
   }
 }
