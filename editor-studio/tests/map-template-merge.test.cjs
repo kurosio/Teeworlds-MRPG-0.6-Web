@@ -107,7 +107,7 @@ function buildMap(spec) {
   for (const t of types) {
     for (const item of t.items) {
       const block = Buffer.alloc(8);
-      block.writeUInt32LE((t.type << 16) | (item.id & 0xffff), 0);
+      block.writeUInt32LE((((t.type & 0xffff) << 16) | (item.id & 0xffff)) >>> 0, 0);
       block.writeUInt32LE(item.payload.length, 4);
       out.push(block, item.payload);
     }
@@ -202,7 +202,17 @@ function pointPayload(time, curve, values = [0, 0, 0, 0]) {
   return payload;
 }
 
-function makeTarget({ groups = 'two', withEnvelopes = false, withBaseQuad = false, noGroups = false, imageName = 'target.png', imageExternal = 0, imageDataIdx = 1 } = {}) {
+function uuidRecordPayload(marker = 0x22222222) {
+  // CItemEx — the datafile's UUID registration for an extended item type.
+  const payload = Buffer.alloc(16);
+  payload.writeInt32LE(marker, 0);
+  payload.writeInt32LE(0x33333333, 4);
+  payload.writeInt32LE(0x44444444, 8);
+  payload.writeInt32LE(0x55555555, 12);
+  return payload;
+}
+
+function makeTarget({ groups = 'two', withEnvelopes = false, withBaseQuad = false, noGroups = false, imageName = 'target.png', imageExternal = 0, imageDataIdx = 1, bezierPoints = false, withBezier = false } = {}) {
   const gameData = Buffer.alloc(16, 0x01);
   const visualData = withBaseQuad ? Buffer.alloc(152, 0) : Buffer.alloc(16, 0x02);
   if (withBaseQuad) {
@@ -227,11 +237,21 @@ function makeTarget({ groups = 'two', withEnvelopes = false, withBaseQuad = fals
     { type: 2, items: [{ id: 0, payload: imagePayload({ width: 16, height: 16, external: imageExternal, nameIdx: 0, dataIdx: imageDataIdx }) }] },
   ];
   if (withEnvelopes) {
+    // Bezier fixtures mark one point CURVETYPE_BEZIER (5); `withBezier` also
+    // ships the tangent block DDNet would have saved alongside it.
+    const curve = (bezierPoints || withBezier) ? 5 : 0;
     types.push({ type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2, name: 'walk' }) }] });
     types.push({ type: 6, items: [
       { id: 0, payload: pointPayload(0, 0, [0, 0, 0, 0]) },
-      { id: 1, payload: pointPayload(500, 0, [1024, 2048, 4096, 8192]) },
+      { id: 1, payload: pointPayload(500, curve, [1024, 2048, 4096, 8192]) },
     ] });
+    if (withBezier) {
+      const block = Buffer.alloc(64 * 2);
+      block.fill(0x0a, 0, 64);
+      block.fill(0x0b, 64, 128);
+      types.push({ type: 0xfffe, items: [{ id: 0, payload: block }] });
+      types.push({ type: 0xffff, items: [{ id: 0xfffe, payload: uuidRecordPayload(0x11111111) }] });
+    }
   }
   if (!noGroups) {
     types.push({ type: 4, items: groupItems });
@@ -263,7 +283,7 @@ function makeGameTemplate() {
 
 function makeTargetOneGroup() { return makeTarget({ groups: 'one' }); }
 
-function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024, duplicateNamedImage = false, prefixEnvelope = false, invalidAnimationRange = false, nonOrdinalEnvelopeId = false } = {}) {
+function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024, duplicateNamedImage = false, brokenEnvelope = false, bezierPoints = false, bezier = false, prefixEnvelope = false, invalidAnimationRange = false, nonOrdinalEnvelopeId = false } = {}) {
   const rgba = Buffer.alloc(32 * 32 * 4, 0x07);
   const name = Buffer.from(`${imageName}\x00`);
   const tilesData = Buffer.alloc(16, 0x04);
@@ -274,6 +294,7 @@ function makeTemplate({ imageName = 'template.png', animationName = 'jump', anim
     quadsData.writeInt32LE(templateEnvelopeRef, base + 136); // m_PosEnv
     quadsData.writeInt32LE(templateEnvelopeRef, base + 144); // m_ColorEnv
   }
+  const curve = (bezier || bezierPoints) ? 5 : 0;
   const envpoints = prefixEnvelope ? [
     pointPayload(0, 0, [0, 0, 0, 0]),
     pointPayload(500, 0, [512, 0, 0, 0]),
@@ -281,25 +302,41 @@ function makeTemplate({ imageName = 'template.png', animationName = 'jump', anim
     pointPayload(500, 0, [animatedValue, 2048, 4096, 8192]),
   ] : [
     pointPayload(0, 0, [0, 0, 0, 0]),
-    pointPayload(500, 0, [animatedValue, 2048, 4096, 8192]),
+    pointPayload(500, curve, [animatedValue, 2048, 4096, 8192]),
   ];
+  // An invalid range or a broken envelope must still merge: DDNet keeps the
+  // source envelope and the quads that reference it (unusual start/num and
+  // all), so the merge appends it instead of rejecting the whole template.
+  const envelopeItem = brokenEnvelope
+    ? envelopePayload({ start: 0, num: 99, name: animationName })
+    : envelopePayload({ start: invalidAnimationRange ? 99 : 0, num: 2, name: animationName });
+  const types = [
+    { type: 0, items: [{ id: 0, payload: u32(2) }] },
+    { type: 2, items: [{ id: 0, payload: imagePayload({ width: 32, height: 32, nameIdx: 0, dataIdx: 1 }) }] },
+    { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }] },
+    { type: 5, items: [
+      { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, colorEnv: templateEnvelopeRef, image: 0, data: 2 }) },
+      { id: 1, payload: quadsLayerPayload({ numQuads: 2, data: 3, image: 0 }) },
+    ] },
+    { type: 3, items: prefixEnvelope
+      ? [
+          { id: 0, payload: envelopePayload({ start: 0, num: 2, name: 'walk' }) },
+          { id: 1, payload: envelopePayload({ start: 2, num: 2, name: animationName }) },
+        ]
+      : [{ id: nonOrdinalEnvelopeId ? 9 : 0, payload: envelopeItem }] },
+    { type: 6, items: envpoints.map((payload, id) => ({ id, payload })) },
+  ];
+  if (bezier) {
+    // Non-zero tangents: identical point bytes must NOT be shared with a
+    // baseline whose rendered curve differs (no block / other tangents).
+    const block = Buffer.alloc(64 * 2);
+    block.fill(0x7e, 0, 64);
+    block.fill(0x7f, 64, 128);
+    types.push({ type: 0xfffe, items: [{ id: 0, payload: block }] });
+    types.push({ type: 0xffff, items: [{ id: 0xfffe, payload: uuidRecordPayload(0x66666666) }] });
+  }
   return buildMap({
-    types: [
-      { type: 0, items: [{ id: 0, payload: u32(2) }] },
-      { type: 2, items: [{ id: 0, payload: imagePayload({ width: 32, height: 32, nameIdx: 0, dataIdx: 1 }) }] },
-      { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }] },
-      { type: 5, items: [
-        { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, colorEnv: templateEnvelopeRef, image: 0, data: 2 }) },
-        { id: 1, payload: quadsLayerPayload({ numQuads: 2, data: 3, image: 0 }) },
-      ] },
-      { type: 3, items: prefixEnvelope
-        ? [
-            { id: 0, payload: envelopePayload({ start: 0, num: 2, name: 'walk' }) },
-            { id: 1, payload: envelopePayload({ start: 2, num: 2, name: animationName }) },
-          ]
-        : [{ id: nonOrdinalEnvelopeId ? 9 : 0, payload: envelopePayload({ start: invalidAnimationRange ? 99 : 0, num: 2, name: animationName }) }] },
-      { type: 6, items: envpoints.map((payload, id) => ({ id, payload })) },
-    ],
+    types,
     raw: [
       { c: gzCompress(name), usize: name.length, dirty: false },
       { c: gzCompress(rgba), usize: rgba.length, dirty: false },
@@ -392,6 +429,12 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const envelopeTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true });
   const externalTarget = makeTarget({ imageName: 'template.png', imageExternal: 1, imageDataIdx: -1 });
   const gameTemplate = makeGameTemplate();
+  const sharedTemplate = makeTemplate({ animationName: 'walk' });
+  const brokenTemplate = makeTemplate({ brokenEnvelope: true });
+  const bezierTemplate = makeTemplate({ bezier: true });
+  const bezierPointsTemplate = makeTemplate({ bezierPoints: true });
+  const bezierTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true, withBezier: true });
+  const bezierPointsTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true, bezierPoints: true });
 
   const runtime = await loadNodeRuntime('8.3', { emscriptenOptions: { processId: 1 } });
   const php = new PHP(runtime);
@@ -416,6 +459,12 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/envelope_target.map', envelopeTarget);
   php.writeFile('/studio/fixtures/external_target.map', externalTarget);
   php.writeFile('/studio/fixtures/game_template.map', gameTemplate);
+  php.writeFile('/studio/fixtures/shared_template.map', sharedTemplate);
+  php.writeFile('/studio/fixtures/broken_template.map', brokenTemplate);
+  php.writeFile('/studio/fixtures/bezier_template.map', bezierTemplate);
+  php.writeFile('/studio/fixtures/bezier_points_template.map', bezierPointsTemplate);
+  php.writeFile('/studio/fixtures/bezier_target.map', bezierTarget);
+  php.writeFile('/studio/fixtures/bezier_points_target.map', bezierPointsTarget);
 
   const { text } = await php.run({
     code: `<?php
@@ -435,6 +484,12 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $envelopeTarget = file_get_contents('/studio/fixtures/envelope_target.map');
       $externalTarget = file_get_contents('/studio/fixtures/external_target.map');
       $gameTemplate = file_get_contents('/studio/fixtures/game_template.map');
+      $sharedTemplate = file_get_contents('/studio/fixtures/shared_template.map');
+      $brokenTemplate = file_get_contents('/studio/fixtures/broken_template.map');
+      $bezierTemplate = file_get_contents('/studio/fixtures/bezier_template.map');
+      $bezierPointsTemplate = file_get_contents('/studio/fixtures/bezier_points_template.map');
+      $bezierTarget = file_get_contents('/studio/fixtures/bezier_target.map');
+      $bezierPointsTarget = file_get_contents('/studio/fixtures/bezier_points_target.map');
       $cases = [];
       $errors = [];
       function try_case($name, callable $fn) {
@@ -483,6 +538,10 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
           $r = map_theme_build($envelopeTarget, $envelopeTarget, ['images' => [], 'rules' => []], static fn(string $file): array => ['width' => 1, 'height' => 1, 'rgba' => str_repeat("\\0", 4)], [], [], $plugins);
           return ['bytes' => base64_encode($r['bytes'])];
       });
+      try_case('shared_animation', function () use ($envelopeTarget, $sharedTemplate) { $r = map_template_apply_bytes($envelopeTarget, $sharedTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('bezier_appended', function () use ($envelopeTarget, $bezierTemplate) { $r = map_template_apply_bytes($envelopeTarget, $bezierTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('bezier_baseline_guard', function () use ($bezierTarget, $bezierPointsTemplate) { $r = map_template_apply_bytes($bezierTarget, $bezierPointsTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('bezier_template_only', function () use ($bezierPointsTarget, $bezierTemplate) { $r = map_template_apply_bytes($bezierPointsTarget, $bezierTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('image_collision', function () use ($target, $collidingImageTemplate) { $r = map_template_apply_bytes($target, $collidingImageTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_names', function () use ($template) { $model = map_theme_model_read($template); $desc = map_theme_describe_map($model); return array_column($desc['animations'], 'name'); });
       try_case('external_image_replaced', function () use ($externalTarget, $template) { $r = map_template_apply_bytes($externalTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
@@ -715,6 +774,99 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const collisionQuad = readRawPlain(collisionMap, 7);
   assert.equal(collisionQuad.readInt32LE(136), 1, 'template quad points to its isolated animation');
   assert.equal(firstLayerPayload(collisionMap, 5, cases.animation_collision.info.insert_at).readInt32LE(44), 1, 'template tile color animation also points to its isolated envelope');
+  assert.equal(cases.animation_collision.info.envelopes_added, 1, 'a differing curve is counted as added');
+  assert.equal(cases.animation_collision.info.envelopes_shared, 0, 'a differing curve is never counted as shared');
+  assert.equal(cases.animation_collision.info.envelopes_skipped, 0, 'a valid curve is never skipped');
+
+  // ── REPLACED: byte-identical curve is shared, nothing is appended ────────
+  {
+    assert.equal(errors.shared_animation ?? null, null, `shared animation merge must succeed: ${errors.shared_animation ?? ''}`);
+    const info = cases.shared_animation.info;
+    assert.equal(info.envelopes_shared, 1, 'identical animation counted as shared');
+    assert.equal(info.envelopes_added, 0, 'nothing appended for an identical animation');
+    assert.equal(info.envelopes_skipped, 0, 'nothing skipped');
+    assert.equal(info.envelopes_inserted, 0, 'inserted counts appends only');
+    assert.equal(info.points_copied, 2, 'append-all semantics copy the shared template points as an orphan block');
+    const sharedMap = parseMap(Buffer.from(cases.shared_animation.bytes, 'base64')).file;
+    assert.equal(sharedMap.getType(3).num, 1, 'baseline envelope list stays unchanged');
+    const sharedQuadData = readRawPlain(sharedMap, 7);
+    for (const base of [0, 152]) {
+      assert.equal(sharedQuadData.readInt32LE(base + 136), 0, `shared PosEnv stays on the baseline animation (${base})`);
+      assert.equal(sharedQuadData.readInt32LE(base + 144), 0, `shared ColorEnv stays on the baseline animation (${base})`);
+    }
+    const sharedBaseQuad = readRawPlain(sharedMap, 3);
+    assert.equal(sharedBaseQuad.readInt32LE(144), 0, 'baseline quad binding untouched by a shared animation');
+  }
+
+  // ── ADDED + Bezier: template tangents re-indexed to the new point slots ──
+  {
+    assert.equal(errors.bezier_appended ?? null, null, `bezier merge must succeed: ${errors.bezier_appended ?? ''}`);
+    const info = cases.bezier_appended.info;
+    assert.equal(info.envelopes_added, 1, 'bezier animation counted as added');
+    assert.equal(info.envelopes_shared, 0, 'bezier animation not shared');
+    const bezierMap = parseMap(Buffer.from(cases.bezier_appended.bytes, 'base64')).file;
+    assert.equal(bezierMap.getType(3).num, 2, 'baseline + template animation both present');
+    const block = firstLayerPayload(bezierMap, 0xfffe, 0);
+    assert.equal(block.length, 64 * 4, 'rebuilt block covers all four merged points');
+    const originalBlock = firstLayerPayload(parseMap(makeTemplate({ bezier: true })).file, 0xfffe, 0);
+    for (let i = 0; i < 128; i++) {
+      assert.equal(block[i], 0, `baseline point slots are zeroed (${i})`);
+    }
+    for (let i = 0; i < 128; i++) {
+      assert.equal(block[128 + i], originalBlock[i], `template tangent byte ${i} lands at its new point index`);
+    }
+    const ex = firstLayerPayload(bezierMap, 0xffff, 0);
+    assert.equal(ex.readInt32LE(0), 0x66666666, 'template UUID record still resolves the bezier block');
+    const bezierQuadData = readRawPlain(bezierMap, 7);
+    for (const base of [0, 152]) {
+      assert.equal(bezierQuadData.readInt32LE(base + 136), 1, `PosEnv binds the appended animation (${base})`);
+      assert.equal(bezierQuadData.readInt32LE(base + 144), 1, `ColorEnv binds the appended animation (${base})`);
+    }
+  }
+
+  // ── Tangent presence differs → no false share; baseline block grows ──────
+  {
+    assert.equal(errors.bezier_baseline_guard ?? null, null, `bezier baseline guard must succeed: ${errors.bezier_baseline_guard ?? ''}`);
+    const info = cases.bezier_baseline_guard.info;
+    assert.equal(info.envelopes_shared, 0, 'identical points without identical tangents are not shared');
+    assert.equal(info.envelopes_added, 1, 'template animation appended instead');
+    const guardMap = parseMap(Buffer.from(cases.bezier_baseline_guard.bytes, 'base64')).file;
+    assert.equal(guardMap.getType(3).num, 2, 'both animations preserved');
+    const targetBlock = firstLayerPayload(parseMap(makeTarget({ withEnvelopes: true, withBaseQuad: true, withBezier: true })).file, 0xfffe, 0);
+    const guardBlock = firstLayerPayload(guardMap, 0xfffe, 0);
+    assert.equal(guardBlock.length, 64 * 4, 'baseline block extended to cover appended points');
+    for (let i = 0; i < 128; i++) {
+      assert.equal(guardBlock[i], targetBlock[i], `baseline tangents preserved (${i})`);
+    }
+    for (let i = 128; i < 256; i++) {
+      assert.equal(guardBlock[i], 0, `appended points get zero tangents (${i})`);
+    }
+    const baseQuad = readRawPlain(guardMap, 3);
+    assert.equal(baseQuad.readInt32LE(144), 0, 'baseline quad keeps its animation');
+    const guardQuadData = readRawPlain(guardMap, 7);
+    for (const base of [0, 152]) {
+      assert.equal(guardQuadData.readInt32LE(base + 144), 1, `template quad binds its own animation (${base})`);
+    }
+  }
+
+  // ── Template-only tangents: rebuilt block on a tangent-less baseline ─────
+  {
+    assert.equal(errors.bezier_template_only ?? null, null, `bezier template merge must succeed: ${errors.bezier_template_only ?? ''}`);
+    assert.equal(cases.bezier_template_only.info.envelopes_added, 1, 'appended as a new animation');
+    const onlyMap = parseMap(Buffer.from(cases.bezier_template_only.bytes, 'base64')).file;
+    assert.equal(onlyMap.getType(3).num, 2, 'both animations present');
+    const block = firstLayerPayload(onlyMap, 0xfffe, 0);
+    const originalBlock = firstLayerPayload(parseMap(makeTemplate({ bezier: true })).file, 0xfffe, 0);
+    assert.equal(block.length, 64 * 4, 'rebuilt block covers every point');
+    for (let i = 0; i < 128; i++) assert.equal(block[i], 0, `baseline slots zeroed (${i})`);
+    for (let i = 0; i < 128; i++) {
+      assert.equal(block[128 + i], originalBlock[i], `template tangent byte ${i} preserved at its new index`);
+    }
+    const onlyQuadData = readRawPlain(onlyMap, 7);
+    for (const base of [0, 152]) {
+      assert.equal(onlyQuadData.readInt32LE(base + 144), 1, `template quad binds its appended animation (${base})`);
+    }
+  }
 
   assert.equal(errors.animation_identical ?? null, null, 'identical named animation curves may safely share the baseline envelope');
   const identicalAnimationMap = parseMap(Buffer.from(cases.animation_identical.bytes, 'base64')).file;
@@ -764,7 +916,6 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(themeAnimationMap.getType(3).num, 2, 'theme composition preserves baseline animation and one winning plugin animation');
   assert.equal(firstLayerPayload(themeAnimationMap, 6, 5).readInt32LE(8), 8192, 'theme composition selects the higher-priority plugin curve');
   assert.equal(readRawPlain(themeAnimationMap, 3).readInt32LE(144), 0, 'theme plugin replacement leaves the baseline quad animation unchanged');
-
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
   assert.equal(errors.image_collision ?? null, null, 'same-named different textures are imported without rewriting the target image');
