@@ -282,7 +282,7 @@ function makeTemplate({ imageName = 'template.png', animationName = 'jump', anim
       { type: 2, items: [{ id: 0, payload: imagePayload({ width: 32, height: 32, nameIdx: 0, dataIdx: 1 }) }] },
       { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }] },
       { type: 5, items: [
-        { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, image: 0, data: 2 }) },
+        { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, colorEnv: 0, image: 0, data: 2 }) },
         { id: 1, payload: quadsLayerPayload({ numQuads: 2, data: 3, image: 0 }) },
       ] },
       { type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2, name: animationName }) }] },
@@ -370,6 +370,8 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const targetOneGroup = makeTargetOneGroup();
   const template = makeTemplate();
   const collidingAnimationTemplate = makeTemplate({ animationName: 'walk', animatedValue: 8192 });
+  const lowerPriorityAnimationTemplate = makeTemplate({ animationName: 'walk', animatedValue: 4096 });
+  const identicalAnimationTemplate = makeTemplate({ animationName: 'walk', animatedValue: 1024 });
   const collidingImageTemplate = makeTemplate({ imageName: 'target.png' });
   const noGroups = makeTarget({ noGroups: true });
   const envelopeTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true });
@@ -389,6 +391,8 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/one.map', targetOneGroup);
   php.writeFile('/studio/fixtures/template.map', template);
   php.writeFile('/studio/fixtures/colliding_animation_template.map', collidingAnimationTemplate);
+  php.writeFile('/studio/fixtures/lower_priority_animation_template.map', lowerPriorityAnimationTemplate);
+  php.writeFile('/studio/fixtures/identical_animation_template.map', identicalAnimationTemplate);
   php.writeFile('/studio/fixtures/colliding_image_template.map', collidingImageTemplate);
   php.writeFile('/studio/fixtures/no_groups.map', noGroups);
   php.writeFile('/studio/fixtures/envelope_target.map', envelopeTarget);
@@ -403,6 +407,8 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $one = file_get_contents('/studio/fixtures/one.map');
       $template = file_get_contents('/studio/fixtures/template.map');
       $collidingAnimationTemplate = file_get_contents('/studio/fixtures/colliding_animation_template.map');
+      $lowerPriorityAnimationTemplate = file_get_contents('/studio/fixtures/lower_priority_animation_template.map');
+      $identicalAnimationTemplate = file_get_contents('/studio/fixtures/identical_animation_template.map');
       $collidingImageTemplate = file_get_contents('/studio/fixtures/colliding_image_template.map');
       $noGroups = file_get_contents('/studio/fixtures/no_groups.map');
       $envelopeTarget = file_get_contents('/studio/fixtures/envelope_target.map');
@@ -434,6 +440,25 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('err_position', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'anywhere', null); return $r; });
       try_case('animated_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_collision', function () use ($envelopeTarget, $collidingAnimationTemplate) { $r = map_template_apply_bytes($envelopeTarget, $collidingAnimationTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_identical', function () use ($envelopeTarget, $identicalAnimationTemplate) { $r = map_template_apply_bytes($envelopeTarget, $identicalAnimationTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_priority_replace', function () use ($envelopeTarget, $lowerPriorityAnimationTemplate, $collidingAnimationTemplate) {
+          $first = map_template_apply_bytes($envelopeTarget, $lowerPriorityAnimationTemplate, 'bottom', null, false, null, 1);
+          $r = map_template_apply_bytes($first['bytes'], $collidingAnimationTemplate, 'top', null, true, null, 1);
+          return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']];
+      });
+      try_case('animation_priority_keep', function () use ($envelopeTarget, $lowerPriorityAnimationTemplate, $collidingAnimationTemplate) {
+          $first = map_template_apply_bytes($envelopeTarget, $lowerPriorityAnimationTemplate, 'bottom', null, false, null, 1);
+          $r = map_template_apply_bytes($first['bytes'], $collidingAnimationTemplate, 'top', null, false, null, 1);
+          return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']];
+      });
+      try_case('theme_animation_priority', function () use ($envelopeTarget, $lowerPriorityAnimationTemplate, $collidingAnimationTemplate) {
+          $plugins = [
+              ['id' => 'high', 'position' => 'top', 'layerOrdinal' => null, 'sourceBytes' => $collidingAnimationTemplate],
+              ['id' => 'low', 'position' => 'bottom', 'layerOrdinal' => null, 'sourceBytes' => $lowerPriorityAnimationTemplate],
+          ];
+          $r = map_theme_build($envelopeTarget, $envelopeTarget, ['images' => [], 'rules' => []], static fn(string $file): array => ['width' => 1, 'height' => 1, 'rgba' => str_repeat("\\0", 4)], [], [], $plugins);
+          return ['bytes' => base64_encode($r['bytes'])];
+      });
       try_case('image_collision', function () use ($target, $collidingImageTemplate) { $r = map_template_apply_bytes($target, $collidingImageTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_names', function () use ($template) { $model = map_theme_model_read($template); $desc = map_theme_describe_map($model); return array_column($desc['animations'], 'name'); });
       try_case('external_image_replaced', function () use ($externalTarget, $template) { $r = map_template_apply_bytes($externalTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
@@ -636,6 +661,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.deepEqual(cases.animation_names, ['jump'], 'DDNet IntsToStr animation names are decoded correctly');
   const animatedMerged = parseMap(Buffer.from(cases.animated_target.bytes, 'base64')).file;
   assert.equal(animatedMerged.getType(3).num, 2, 'different animation names remain separate after template merge');
+  assert.equal(firstLayerPayload(animatedMerged, 5, cases.animated_target.info.insert_at).readInt32LE(44), 1, 'imported tile color animation reference is remapped from the template ordinal');
   const animatedQuadData = readRawPlain(animatedMerged, 7);
   for (const base of [0, 152]) {
     assert.equal(animatedQuadData.readInt32LE(base + 136), 1, 'quad position animation reference is remapped at CQuad::m_PosEnv');
@@ -658,6 +684,35 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(targetBaseQuad.readInt32LE(144), 0, 'base quad remains bound to its original envelope');
   const collisionQuad = readRawPlain(collisionMap, 7);
   assert.equal(collisionQuad.readInt32LE(136), 1, 'template quad points to its isolated animation');
+  assert.equal(firstLayerPayload(collisionMap, 5, cases.animation_collision.info.insert_at).readInt32LE(44), 1, 'template tile color animation also points to its isolated envelope');
+
+  assert.equal(errors.animation_identical ?? null, null, 'identical named animation curves may safely share the baseline envelope');
+  const identicalAnimationMap = parseMap(Buffer.from(cases.animation_identical.bytes, 'base64')).file;
+  assert.equal(identicalAnimationMap.getType(3).num, 1, 'identical animation is shared rather than duplicated');
+  assert.equal(readRawPlain(identicalAnimationMap, 7).readInt32LE(136), 0, 'template quads reuse the identical baseline animation');
+  assert.equal(firstLayerPayload(identicalAnimationMap, 5, cases.animation_identical.info.insert_at).readInt32LE(44), 0, 'template tile layer reuses the identical baseline animation');
+
+  assert.equal(errors.animation_priority_replace ?? null, null, 'higher-priority plugin animation replacement must merge');
+  const priorityReplaceMap = parseMap(Buffer.from(cases.animation_priority_replace.bytes, 'base64')).file;
+  assert.equal(priorityReplaceMap.getType(3).num, 2, 'higher-priority animation replaces the imported envelope instead of appending a duplicate');
+  assert.equal(firstLayerPayload(priorityReplaceMap, 3, 0).readInt32LE(8), 0, 'baseline animation point range stays intact');
+  assert.equal(firstLayerPayload(priorityReplaceMap, 6, 1).readInt32LE(8), 1024, 'baseline animation values stay intact');
+  assert.equal(firstLayerPayload(priorityReplaceMap, 3, 1).readInt32LE(8), 4, 'replacement animation gets a new point range on the imported ordinal');
+  assert.equal(firstLayerPayload(priorityReplaceMap, 6, 5).readInt32LE(8), 8192, 'higher-priority replacement values are used');
+  assert.equal(readRawPlain(priorityReplaceMap, 3).readInt32LE(144), 0, 'replacing an imported animation never redirects the baseline quad');
+
+  assert.equal(errors.animation_priority_keep ?? null, null, 'non-replacing plugin animation merge must succeed');
+  const priorityKeepMap = parseMap(Buffer.from(cases.animation_priority_keep.bytes, 'base64')).file;
+  assert.equal(priorityKeepMap.getType(3).num, 2, 'non-replacing plugin reuses the imported ordinal');
+  assert.equal(firstLayerPayload(priorityKeepMap, 3, 1).readInt32LE(8), 2, 'non-replacing plugin leaves the earlier point range unchanged');
+  assert.equal(firstLayerPayload(priorityKeepMap, 6, 3).readInt32LE(8), 4096, 'non-replacing plugin preserves the earlier animation values');
+
+  assert.equal(errors.theme_animation_priority ?? null, null, 'theme composition forwards baseline protection and plugin replacement priority');
+  const themeAnimationMap = parseMap(Buffer.from(cases.theme_animation_priority.bytes, 'base64')).file;
+  assert.equal(themeAnimationMap.getType(3).num, 2, 'theme composition preserves baseline animation and one winning plugin animation');
+  assert.equal(firstLayerPayload(themeAnimationMap, 6, 5).readInt32LE(8), 8192, 'theme composition selects the higher-priority plugin curve');
+  assert.equal(readRawPlain(themeAnimationMap, 3).readInt32LE(144), 0, 'theme plugin replacement leaves the baseline quad animation unchanged');
+
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
   assert.equal(errors.image_collision ?? null, null, 'same-named different textures are imported without rewriting the target image');

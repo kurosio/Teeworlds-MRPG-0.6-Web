@@ -705,6 +705,22 @@ tw.parseMapGroupEx = function (groupExData) {
  * BEZIER) и записывает только каналы конверта, сохраняя умолчания вызывающего
  * кода ([0,0,0,0] для позиции, [1,1,1,1] для цвета).
  */
+// Invert the Bezier time axis used by DDNet. Envelope tangents are
+// (delta-time, delta-value); interpolating value with normalized linear time
+// alone produces visibly incorrect color and alpha curves.
+tw.solveBezierParameter = function (x, x0, x1, x2, x3) {
+  var low = 0;
+  var high = 1;
+  for (var i = 0; i < 32; i++) {
+    var t = (low + high) * 0.5;
+    var u = 1 - t;
+    var current = u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3;
+    if (current < x) low = t;
+    else high = t;
+  }
+  return (low + high) * 0.5;
+};
+
 tw.evalEnvelope = function (map, index, offsetMs, result) {
   for (var initIdx = 0; initIdx < 4; initIdx++) {
     if (result[initIdx] === undefined)
@@ -785,10 +801,18 @@ tw.evalEnvelope = function (map, index, offsetMs, result) {
     var v0 = prev.values[c] / 1024;
     var v1 = next.values[c] / 1024;
     if (prev.curve === tw.CURVETYPE_BEZIER && delta > 0 && prev.outTangentdy && next.inTangentdy) {
-      var u = 1 - k;
-      var p1 = v0 + prev.outTangentdy[c] / 1024;
-      var p2 = v1 + next.inTangentdy[c] / 1024;
-      result[c] = u * u * u * v0 + 3 * u * u * k * p1 + 3 * u * k * k * p2 + k * k * k * v1;
+      var p0x = prev.time;
+      var p3x = next.time;
+      var p1x = Math.max(p0x, Math.min(p3x, p0x + ((prev.outTangentdx || [])[c] || 0)));
+      var p2x = Math.max(p0x, Math.min(p3x, p3x + ((next.inTangentdx || [])[c] || 0)));
+      var bezierT = tw.solveBezierParameter(t, p0x, p1x, p2x, p3x);
+      var bezierU = 1 - bezierT;
+      var p1y = v0 + prev.outTangentdy[c] / 1024;
+      var p2y = v1 + next.inTangentdy[c] / 1024;
+      result[c] = bezierU * bezierU * bezierU * v0 +
+        3 * bezierU * bezierU * bezierT * p1y +
+        3 * bezierU * bezierT * bezierT * p2y +
+        bezierT * bezierT * bezierT * v1;
     } else {
       result[c] = v0 + (v1 - v0) * k;
     }
