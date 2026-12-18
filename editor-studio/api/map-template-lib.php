@@ -687,6 +687,9 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         if ($name !== '') $targetEnvelopeByName[$name][] = $ordinal;
     }
     $templateEnvelopeMap = [];
+    $templateEnvelopeIdMap = [];
+    $nextTargetEnvelopeId = 0;
+    foreach ($targetEnvelopes as $existingEnvelope) $nextTargetEnvelopeId = max($nextTargetEnvelopeId, (int)($existingEnvelope['id'] ?? -1) + 1);
     $copiedPoints = 0;
     $insertedEnvelopeCount = 0;
     if ($templateEnvelopeTypeIdx !== null) {
@@ -720,9 +723,16 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         // Match DDNet's append semantics: preserve the entire source point
         // array as one contiguous block. Envelope point ranges remain intact;
         // only their start is shifted by the target's original point count.
-        $templatePointOffset = count($targetPoints);
-        foreach ($templatePoints as $point) {
-            $targetPoints[] = ['id' => count($targetPoints), 'payload' => (string)$point['payload']];
+        $nextTargetPointId = 0;
+        foreach ($targetPoints as $point) $nextTargetPointId = max($nextTargetPointId, (int)($point['id'] ?? -1) + 1);
+        $templatePointIdMap = [];
+        $templatePointOrdinalMap = [];
+        foreach ($templatePoints as $pointOrdinal => $point) {
+            $sourcePointId = (int)($point['id'] ?? $pointOrdinal);
+            $targetPointId = $nextTargetPointId++;
+            $templatePointIdMap[$sourcePointId] = $targetPointId;
+            $templatePointOrdinalMap[$pointOrdinal] = $targetPointId;
+            $targetPoints[] = ['id' => $targetPointId, 'payload' => (string)$point['payload']];
         }
         $copiedPoints += count($templatePoints);
 
@@ -732,6 +742,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             $payload = $plannedEnvelope['payload'];
             $start = $plannedEnvelope['start'];
             $num = $plannedEnvelope['num'];
+            $sourceEnvelopeId = (int)($item['id'] ?? $ordinal);
             // Keep every source envelope ordinal mappable, even when its
             // point range is unusual. DDNet's append keeps source items and
             // their references intact; rejecting one here leaves otherwise
@@ -751,9 +762,12 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                 // follow the replacement; baseline references never do.
                 $existingHash = $envelopeCurveHash($targetEnvelopes[$importedMatch], $targetPoints);
                 $incomingHash = $envelopeCurveHash($item, $templatePoints);
-                $templateEnvelopeMap[$ordinal] = $importedMatch;
+                $existingTargetId = (int)($targetEnvelopes[$importedMatch]['id'] ?? $importedMatch);
+                $templateEnvelopeMap[$ordinal] = $existingTargetId;
+                $templateEnvelopeIdMap[$sourceEnvelopeId] = $existingTargetId;
                 if (($existingHash !== null && $incomingHash !== null && hash_equals($existingHash, $incomingHash)) || !$replaceNamedAssets) continue;
                 $existingOrdinal = $importedMatch;
+                $existingTargetId = (int)($targetEnvelopes[$importedMatch]['id'] ?? $importedMatch);
             } else {
                 $baseMatch = null;
                 foreach ($matches as $candidateOrdinal) {
@@ -766,11 +780,14 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                     $baseHash = $envelopeCurveHash($targetEnvelopes[$baseMatch], $targetPoints);
                     $templateHash = $envelopeCurveHash($item, $templatePoints);
                     if ($baseHash !== null && $templateHash !== null && hash_equals($baseHash, $templateHash)) {
-                        $templateEnvelopeMap[$ordinal] = $baseMatch;
+                        $baseTargetId = (int)($targetEnvelopes[$baseMatch]['id'] ?? $baseMatch);
+                        $templateEnvelopeMap[$ordinal] = $baseTargetId;
+                        $templateEnvelopeIdMap[$sourceEnvelopeId] = $baseTargetId;
                         continue;
                     }
                 }
                 $existingOrdinal = count($targetEnvelopes);
+                $existingTargetId = $nextTargetEnvelopeId++;
                 // Pending items from this same template are deliberately not
                 // entered in the name lookup: duplicate source names must not
                 // alias each other within one merge operation.
@@ -778,24 +795,16 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                 $insertedEnvelopeCount++;
             }
             if (strlen($payload) >= 16 && $start >= 0) {
-                $newStart = $templatePointOffset + $start;
-                $payload = map_theme_payload_put_u32($payload, 8, $newStart);
+                $newStart = $templatePointIdMap[$start] ?? $templatePointOrdinalMap[$start] ?? null;
+                if ($newStart !== null) $payload = map_theme_payload_put_u32($payload, 8, $newStart);
             }
-            $targetEnvelopes[$existingOrdinal] = ['id' => $existingOrdinal, 'payload' => $payload];
-            $templateEnvelopeMap[$ordinal] = $existingOrdinal;
+            $targetEnvelopes[$existingOrdinal] = ['id' => $existingTargetId, 'payload' => $payload];
+            $templateEnvelopeMap[$ordinal] = $existingTargetId;
+            $templateEnvelopeIdMap[$sourceEnvelopeId] = $existingTargetId;
         }
     }
-    // Some DDNet-appended datafiles preserve non-ordinal item IDs. References
-    // are normally ordinals, but resolve an actual source item ID as a
-    // fallback rather than treating it as an unrelated target ordinal.
-    $templateEnvelopeIdMap = [];
-    foreach ($templateEnvelopePlan ?? [] as $plannedEnvelope) {
-        $sourceOrdinal = $plannedEnvelope['ordinal'];
-        $sourceId = (int)($plannedEnvelope['item']['id'] ?? $sourceOrdinal);
-        if (array_key_exists($sourceOrdinal, $templateEnvelopeMap)) {
-            $templateEnvelopeIdMap[$sourceId] = $templateEnvelopeMap[$sourceOrdinal];
-        }
-    }
+    // References are item IDs in the datafile, not PHP array offsets. Keep
+    // ordinal aliases for old/canonical files and prefer exact source item IDs.
     if ($targetEnvelopes) {
         if ($targetEnvelopeTypeIdx === null) $targetModel['types'][] = ['type' => 3, 'items' => $targetEnvelopes];
         else $targetModel['types'][$targetEnvelopeTypeIdx]['items'] = $targetEnvelopes;
@@ -819,8 +828,8 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             if (strlen($payload) >= 52) {
                 $sourceEnvelope = ddnet_i32($payload, 44);
                 if ($sourceEnvelope >= 0) {
-                    $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
-                        ?? $templateEnvelopeIdMap[$sourceEnvelope]
+                    $targetEnvelope = $templateEnvelopeIdMap[$sourceEnvelope]
+                        ?? $templateEnvelopeMap[$sourceEnvelope]
                         ?? null;
                     if ($targetEnvelope === null) {
                         map_template_fail('Тайловый слой шаблона ссылается на анимацию, которую не удалось перенести.');
@@ -852,11 +861,10 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             foreach ([136, 144] as $offset) {
                 $sourceEnvelope = ddnet_i32($plain, $base + $offset);
                 if ($sourceEnvelope >= 0) {
-                    // Never let an unresolved template ordinal alias an
-                    // unrelated target envelope (often a cloud animation),
-                    // and never silently drop a valid template animation.
-                    $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
-                        ?? $templateEnvelopeIdMap[$sourceEnvelope]
+                    // Prefer the exact source datafile item ID, then retain
+                    // ordinal lookup for maps with canonical sequential IDs.
+                    $targetEnvelope = $templateEnvelopeIdMap[$sourceEnvelope]
+                        ?? $templateEnvelopeMap[$sourceEnvelope]
                         ?? null;
                     if ($targetEnvelope === null) {
                         map_template_fail('Quad шаблона ссылается на анимацию, которую не удалось перенести.');

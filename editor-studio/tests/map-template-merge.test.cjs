@@ -263,13 +263,14 @@ function makeGameTemplate() {
 
 function makeTargetOneGroup() { return makeTarget({ groups: 'one' }); }
 
-function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024, duplicateNamedImage = false, prefixEnvelope = false, invalidAnimationRange = false, nonOrdinalEnvelopeId = false } = {}) {
+function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024, duplicateNamedImage = false, prefixEnvelope = false, invalidAnimationRange = false, nonOrdinalEnvelopeId = false, nonOrdinalPointIds = false } = {}) {
   const rgba = Buffer.alloc(32 * 32 * 4, 0x07);
   const name = Buffer.from(`${imageName}\x00`);
   const tilesData = Buffer.alloc(16, 0x04);
   const quadsData = Buffer.alloc(304, 0x05);
   const templateEnvelopeOrdinal = prefixEnvelope ? 1 : 0;
   const templateEnvelopeRef = nonOrdinalEnvelopeId ? 9 : templateEnvelopeOrdinal;
+  const templatePointIdBase = nonOrdinalPointIds ? 30 : 0;
   for (const base of [0, 152]) {
     quadsData.writeInt32LE(templateEnvelopeRef, base + 136); // m_PosEnv
     quadsData.writeInt32LE(templateEnvelopeRef, base + 144); // m_ColorEnv
@@ -297,8 +298,8 @@ function makeTemplate({ imageName = 'template.png', animationName = 'jump', anim
             { id: 0, payload: envelopePayload({ start: 0, num: 2, name: 'walk' }) },
             { id: 1, payload: envelopePayload({ start: 2, num: 2, name: animationName }) },
           ]
-        : [{ id: nonOrdinalEnvelopeId ? 9 : 0, payload: envelopePayload({ start: invalidAnimationRange ? 99 : 0, num: 2, name: animationName }) }] },
-      { type: 6, items: envpoints.map((payload, id) => ({ id, payload })) },
+        : [{ id: nonOrdinalEnvelopeId ? 9 : 0, payload: envelopePayload({ start: invalidAnimationRange ? 99 : templatePointIdBase, num: 2, name: animationName }) }] },
+      { type: 6, items: envpoints.map((payload, id) => ({ id: templatePointIdBase + id, payload })) },
     ],
     raw: [
       { c: gzCompress(name), usize: name.length, dirty: false },
@@ -387,6 +388,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const offsetAnimationTemplate = makeTemplate({ animationName: 'sleigh', animatedValue: 8192, prefixEnvelope: true });
   const unusualRangeTemplate = makeTemplate({ animationName: 'odd-range', invalidAnimationRange: true });
   const nonOrdinalIdTemplate = makeTemplate({ animationName: 'id-ref', nonOrdinalEnvelopeId: true });
+  const nonOrdinalPointTemplate = makeTemplate({ animationName: 'point-id-ref', nonOrdinalPointIds: true });
   const collidingImageTemplate = makeTemplate({ imageName: 'target.png' });
   const noGroups = makeTarget({ noGroups: true });
   const envelopeTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true });
@@ -411,6 +413,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/offset_animation_template.map', offsetAnimationTemplate);
   php.writeFile('/studio/fixtures/unusual_range_template.map', unusualRangeTemplate);
   php.writeFile('/studio/fixtures/non_ordinal_id_template.map', nonOrdinalIdTemplate);
+  php.writeFile('/studio/fixtures/non_ordinal_point_template.map', nonOrdinalPointTemplate);
   php.writeFile('/studio/fixtures/colliding_image_template.map', collidingImageTemplate);
   php.writeFile('/studio/fixtures/no_groups.map', noGroups);
   php.writeFile('/studio/fixtures/envelope_target.map', envelopeTarget);
@@ -430,6 +433,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $offsetAnimationTemplate = file_get_contents('/studio/fixtures/offset_animation_template.map');
       $unusualRangeTemplate = file_get_contents('/studio/fixtures/unusual_range_template.map');
       $nonOrdinalIdTemplate = file_get_contents('/studio/fixtures/non_ordinal_id_template.map');
+      $nonOrdinalPointTemplate = file_get_contents('/studio/fixtures/non_ordinal_point_template.map');
       $collidingImageTemplate = file_get_contents('/studio/fixtures/colliding_image_template.map');
       $noGroups = file_get_contents('/studio/fixtures/no_groups.map');
       $envelopeTarget = file_get_contents('/studio/fixtures/envelope_target.map');
@@ -465,6 +469,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('animation_nonzero_source_ordinal', function () use ($envelopeTarget, $offsetAnimationTemplate) { $r = map_template_apply_bytes($envelopeTarget, $offsetAnimationTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_unusual_range', function () use ($envelopeTarget, $unusualRangeTemplate) { $r = map_template_apply_bytes($envelopeTarget, $unusualRangeTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_non_ordinal_id', function () use ($envelopeTarget, $nonOrdinalIdTemplate) { $r = map_template_apply_bytes($envelopeTarget, $nonOrdinalIdTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_non_ordinal_point_id', function () use ($envelopeTarget, $nonOrdinalPointTemplate) { $r = map_template_apply_bytes($envelopeTarget, $nonOrdinalPointTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_priority_replace', function () use ($envelopeTarget, $lowerPriorityAnimationTemplate, $collidingAnimationTemplate) {
           $first = map_template_apply_bytes($envelopeTarget, $lowerPriorityAnimationTemplate, 'bottom', null, false, null, 1);
           $r = map_template_apply_bytes($first['bytes'], $collidingAnimationTemplate, 'top', null, true, null, 1);
@@ -737,12 +742,16 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(errors.animation_unusual_range ?? null, null, 'an unusual source point range must not prevent transferring the envelope ordinal');
   const unusualRangeMap = parseMap(Buffer.from(cases.animation_unusual_range.bytes, 'base64')).file;
   assert.equal(readRawPlain(unusualRangeMap, 7).readInt32LE(136), 1, 'quad still maps to its appended envelope when source range is unusual');
-  assert.equal(firstLayerPayload(unusualRangeMap, 3, 1).readInt32LE(8), 101, 'source point start is shifted by the target point count without rebuilding');
+  assert.equal(firstLayerPayload(unusualRangeMap, 3, 1).readInt32LE(8), 99, 'unresolvable source point IDs are preserved rather than shifted to an unrelated point');
 
   assert.equal(errors.animation_non_ordinal_id ?? null, null, 'DDNet item-id animation references are resolved when they differ from source ordinals');
   const nonOrdinalIdMap = parseMap(Buffer.from(cases.animation_non_ordinal_id.bytes, 'base64')).file;
   assert.equal(readRawPlain(nonOrdinalIdMap, 7).readInt32LE(136), 1, 'quad reference by source item ID maps to appended ordinal');
   assert.equal(firstLayerPayload(nonOrdinalIdMap, 5, cases.animation_non_ordinal_id.info.insert_at).readInt32LE(44), 1, 'tile-layer reference by source item ID maps to appended ordinal');
+
+  assert.equal(errors.animation_non_ordinal_point_id ?? null, null, 'point ranges are resolved by source point item ID');
+  const nonOrdinalPointMap = parseMap(Buffer.from(cases.animation_non_ordinal_point_id.bytes, 'base64')).file;
+  assert.equal(firstLayerPayload(nonOrdinalPointMap, 3, 1).readInt32LE(8), 2, 'envelope start points to the appended target point ID');
 
   assert.equal(errors.animation_priority_replace ?? null, null,  'higher-priority plugin animation replacement must merge');
   const priorityReplaceMap = parseMap(Buffer.from(cases.animation_priority_replace.bytes, 'base64')).file;
