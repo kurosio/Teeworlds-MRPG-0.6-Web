@@ -118,7 +118,7 @@ test('template append merges images, sounds and animations by name without dupli
   assert.match(mergeLib, /soundNameToOrdinal\[\$name\]/);
   // Animations: every same-named baseline candidate is considered, and each
   // template envelope resolves through the total templateEnvelopeMap.
-  assert.match(mergeLib, /envelopesByName\[\$name\]/);
+  assert.match(mergeLib, /targetEnvelopeByName\[\$name\]/);
   assert.match(mergeLib, /templateEnvelopeMap\[\$ordinal\]/);
   // CQuad::m_PosEnv@136 / m_ColorEnv@144 on 152-byte DDNet quads.
   assert.match(mergeLib, /foreach \(\[136, 144\] as \$offset\)/);

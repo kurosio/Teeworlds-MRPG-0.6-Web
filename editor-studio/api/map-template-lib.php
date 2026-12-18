@@ -283,7 +283,7 @@ function map_template_group_importable(array $group, array $importOrdinalByTempl
  *
  * @return array{model:array, info:array}
  */
-function map_template_merge(array $targetModel, array $targetDesc, array $templateModel, array $templateDesc, int $insertAt, bool $replaceNamedAssets = true, ?int $protectedImageCount = null): array
+function map_template_merge(array $targetModel, array $targetDesc, array $templateModel, array $templateDesc, int $insertAt, bool $replaceNamedAssets = true, ?int $protectedImageCount = null, ?int $protectedEnvelopeCount = null): array
 {
     // Existing envelope animations are merged by their names below.
     // ── Projected insert point ───────────────────────────────────────────────
@@ -663,7 +663,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
     }
 
-    // ── Envelopes and points: share identical curves, append the rest ────────
+    // ── Envelopes and points: preserve baseline, apply plugin priority ──────
     $templateEnvelopeTypeIdx = map_theme_type_index($templateModel, 3);
     $targetEnvelopeTypeIdx = map_theme_type_index($targetModel, 3);
     $templateEnvTypeIdx = map_theme_type_index($templateModel, 6);
@@ -672,10 +672,12 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     $targetPoints = $targetEnvTypeIdx !== null ? $targetModel['types'][$targetEnvTypeIdx]['items'] : [];
     $templatePoints = $templateEnvTypeIdx !== null ? $templateModel['types'][$templateEnvTypeIdx]['items'] : [];
     $originalTargetPointCount = count($targetPoints);
+    $targetEnvelopeCount = count($targetEnvelopes);
+    $protectedEnvelopeCount = $protectedEnvelopeCount === null
+        ? $targetEnvelopeCount
+        : max(0, min($targetEnvelopeCount, $protectedEnvelopeCount));
     $envelopeName = static function (array &$model, array $item): string {
         $payload = (string)($item['payload'] ?? '');
-        // CMapItemEnvelope stores m_aName[8] at byte offset 16. It is an
-        // IntsToStr-encoded DDNet string; v2 synchronized follows at offset 48.
         if (strlen($payload) < 48) return '';
         $name = ddnet_ints_to_str($payload, 16, 8);
         return $name !== '' ? mb_strtolower($name, 'UTF-8') : '';
@@ -713,30 +715,31 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
         return $match;
     };
+    // Detected on the pristine point arrays, before template points are
+    // appended: the baseline block still matches its own point count here.
     $targetBezier = $findBezierBlock($targetModel, $targetPoints);
     $templateBezier = $findBezierBlock($templateModel, $templatePoints);
 
-    // Every same-named baseline animation in file order: the share check must
-    // consider all of them, or a later duplicate with an identical curve would
-    // be appended as a pointless copy of an animation the map already has.
-    $envelopesByName = [];
+    // Keep all duplicates so a plugin can intentionally replace the imported
+    // asset, while the pristine baseline ordinal remains protected.
+    $targetEnvelopeByName = [];
     foreach ($targetEnvelopes as $ordinal => $item) {
         $name = $envelopeName($targetModel, $item);
-        if ($name !== '') $envelopesByName[$name][] = $ordinal;
+        if ($name !== '') $targetEnvelopeByName[$name][] = $ordinal;
     }
 
     // Total mapping: every template envelope ordinal resolves to the final
-    // baseline envelope index — either REPLACED (shared with an identical
-    // baseline animation) or ADDED (appended as a new animation) — or to -1
-    // when the animation cannot be imported at all. Imported quads are
+    // baseline envelope index — SHARED with an identical baseline animation,
+    // REUSED/REPLACED on an already-imported ordinal (plugin priority), or
+    // appended as a new animation. Imported quads and tile layers are
     // rewritten exclusively from this map: a template-local index must never
     // survive into the merged file, where it would name a different animation.
     $templateEnvelopeMap = [];
-    $envelopesShared = 0;   // replaced onto an existing baseline animation
-    $envelopesAdded = 0;    // appended as a new animation
-    $envelopesSkipped = 0;  // malformed → quads drop the reference (-1)
-    $templatePointMap = []; // template point index → merged point index
+    $envelopesShared = 0;   // resolved onto an existing identical animation
+    $envelopesSkipped = 0;  // append-all semantics never skip; info schema
     $copiedPoints = 0;
+    // Overridden by the envelope loop when template points are appended.
+    $templatePointOffset = $originalTargetPointCount;
     $envelopeCurveHash = static function (array $item, array $points, ?string $bezierBlock) use ($bezierBytesPerPoint): ?string {
         $payload = (string)($item['payload'] ?? '');
         if (strlen($payload) < 16) return null;
@@ -764,62 +767,103 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
         return hash('sha256', $curve);
     };
+    $insertedEnvelopeCount = 0;
     if ($templateEnvelopeTypeIdx !== null) {
+        // Build a stable source-ordinal plan before appending anything. DDNet
+        // references envelopes by their ordinal in type 3, while each envelope
+        // points into type 6; keeping those two index spaces separate avoids
+        // deriving quad links from the target's growing item count.
+        $templateEnvelopePlan = [];
         foreach ($templateModel['types'][$templateEnvelopeTypeIdx]['items'] as $ordinal => $item) {
             $payload = (string)$item['payload'];
-            $name = $envelopeName($templateModel, $item);
-            // Validate before anything is reserved: a malformed envelope must
-            // not claim its name or an index it never receives.
             $valid = strlen($payload) >= 16;
-            if ($valid) {
-                $start = ddnet_i32($payload, 8);
-                $num = ddnet_i32($payload, 12);
-                $valid = $start >= 0 && $num >= 0 && $start + $num <= count($templatePoints);
-            }
-            if (!$valid) {
-                $templateEnvelopeMap[$ordinal] = -1;
-                $envelopesSkipped++;
-                continue;
-            }
-            // REPLACED: share the first same-named baseline animation whose
-            // curve (points + Bezier tangents) is byte-identical. The baseline
-            // itself is never rewritten — every target quad keeps its binding.
-            $shared = null;
-            $templateCurveHash = $envelopeCurveHash($item, $templatePoints, $templateBezier['payload'] ?? null);
-            foreach (($envelopesByName[$name] ?? []) as $candidate) {
-                $existingCurveHash = $envelopeCurveHash($targetEnvelopes[$candidate], $targetPoints, $targetBezier['payload'] ?? null);
-                if ($existingCurveHash !== null && $templateCurveHash !== null && hash_equals($existingCurveHash, $templateCurveHash)) {
-                    $shared = $candidate;
+            $start = $valid ? ddnet_i32($payload, 8) : -1;
+            $num = $valid ? ddnet_i32($payload, 12) : -1;
+            $valid = $valid && $start >= 0 && $num >= 0 && $start + $num <= count($templatePoints);
+            $templateEnvelopePlan[] = ['ordinal' => $ordinal, 'item' => $item, 'payload' => $payload, 'start' => $start, 'num' => $num, 'valid' => $valid];
+        }
+        // Match DDNet's append semantics: preserve the entire source point
+        // array as one contiguous block. Envelope point ranges remain intact;
+        // only their start is shifted by the target's original point count.
+        $templatePointOffset = count($targetPoints);
+        foreach ($templatePoints as $point) {
+            $targetPoints[] = ['id' => count($targetPoints), 'payload' => (string)$point['payload']];
+        }
+        $copiedPoints += count($templatePoints);
+
+        foreach ($templateEnvelopePlan as $plannedEnvelope) {
+            $ordinal = $plannedEnvelope['ordinal'];
+            $item = $plannedEnvelope['item'];
+            $payload = $plannedEnvelope['payload'];
+            $start = $plannedEnvelope['start'];
+            $num = $plannedEnvelope['num'];
+            // Keep every source envelope ordinal mappable, even when its
+            // point range is unusual. DDNet's append keeps source items and
+            // their references intact; rejecting one here leaves otherwise
+            // valid quads pointing at an unmapped ordinal.
+            $name = $envelopeName($templateModel, $item);
+            $matches = $name !== '' ? ($targetEnvelopeByName[$name] ?? []) : [];
+            $importedMatch = null;
+            foreach (array_reverse($matches) as $candidateOrdinal) {
+                if ($candidateOrdinal >= $protectedEnvelopeCount) {
+                    $importedMatch = $candidateOrdinal;
                     break;
                 }
             }
-            if ($shared !== null) {
-                $templateEnvelopeMap[$ordinal] = $shared;
-                $envelopesShared++;
-                continue;
+            if ($importedMatch !== null) {
+                // Later/higher-priority plugins replace an earlier imported
+                // envelope at the same ordinal. Its already-imported quads
+                // follow the replacement; baseline references never do.
+                $existingHash = $envelopeCurveHash($targetEnvelopes[$importedMatch], $targetPoints, $targetBezier['payload'] ?? null);
+                $incomingHash = $envelopeCurveHash($item, $templatePoints, $templateBezier['payload'] ?? null);
+                $templateEnvelopeMap[$ordinal] = $importedMatch;
+                if (($existingHash !== null && $incomingHash !== null && hash_equals($existingHash, $incomingHash)) || !$replaceNamedAssets) {
+                    if ($existingHash !== null && $incomingHash !== null && hash_equals($existingHash, $incomingHash)) $envelopesShared++;
+                    continue;
+                }
+                $existingOrdinal = $importedMatch;
+            } else {
+                $baseMatch = null;
+                foreach ($matches as $candidateOrdinal) {
+                    if ($candidateOrdinal < $protectedEnvelopeCount) {
+                        $baseMatch = $candidateOrdinal;
+                        break;
+                    }
+                }
+                if ($baseMatch !== null) {
+                    $baseHash = $envelopeCurveHash($targetEnvelopes[$baseMatch], $targetPoints, $targetBezier['payload'] ?? null);
+                    $templateHash = $envelopeCurveHash($item, $templatePoints, $templateBezier['payload'] ?? null);
+                    if ($baseHash !== null && $templateHash !== null && hash_equals($baseHash, $templateHash)) {
+                        $templateEnvelopeMap[$ordinal] = $baseMatch;
+                        $envelopesShared++;
+                        continue;
+                    }
+                }
+                $existingOrdinal = count($targetEnvelopes);
+                // Pending items from this same template are deliberately not
+                // entered in the name lookup: duplicate source names must not
+                // alias each other within one merge operation.
+                $targetEnvelopes[] = null;
+                $insertedEnvelopeCount++;
             }
-            // ADDED: append a private copy — its points land after everything
-            // the baseline already has, and later same-named template
-            // animations may share this copy in turn.
-            $newOrdinal = count($targetEnvelopes);
-            $newStart = count($targetPoints);
-            for ($point = $start; $point < $start + $num; $point++) {
-                $templatePointMap[$point] = count($targetPoints);
-                $targetPoints[] = ['id' => count($targetPoints), 'payload' => (string)$templatePoints[$point]['payload']];
-                $copiedPoints++;
+            if (strlen($payload) >= 16 && $start >= 0) {
+                $newStart = $templatePointOffset + $start;
+                $payload = map_theme_payload_put_u32($payload, 8, $newStart);
             }
-            $payload = map_theme_payload_put_u32($payload, 8, $newStart);
-            $payload = map_theme_payload_put_u32($payload, 12, $num);
-            $targetEnvelopes[$newOrdinal] = ['id' => $newOrdinal, 'payload' => $payload];
-            if ($name !== '') $envelopesByName[$name][] = $newOrdinal;
-            $templateEnvelopeMap[$ordinal] = $newOrdinal;
-            $envelopesAdded++;
+            $targetEnvelopes[$existingOrdinal] = ['id' => $existingOrdinal, 'payload' => $payload];
+            $templateEnvelopeMap[$ordinal] = $existingOrdinal;        }
+    }
+    // Some DDNet-appended datafiles preserve non-ordinal item IDs. References
+    // are normally ordinals, but resolve an actual source item ID as a
+    // fallback rather than treating it as an unrelated target ordinal.
+    $templateEnvelopeIdMap = [];
+    foreach ($templateEnvelopePlan ?? [] as $plannedEnvelope) {
+        $sourceOrdinal = $plannedEnvelope['ordinal'];
+        $sourceId = (int)($plannedEnvelope['item']['id'] ?? $sourceOrdinal);
+        if (array_key_exists($sourceOrdinal, $templateEnvelopeMap)) {
+            $templateEnvelopeIdMap[$sourceId] = $templateEnvelopeMap[$sourceOrdinal];
         }
     }
-    foreach ($targetEnvelopes as $ordinal => &$item) $item['id'] = $ordinal;
-    unset($item);
-    foreach ($targetPoints as $ordinal => &$item) $item['id'] = $ordinal;
-    unset($item);
     if ($targetEnvelopes) {
         if ($targetEnvelopeTypeIdx === null) $targetModel['types'][] = ['type' => 3, 'items' => $targetEnvelopes];
         else $targetModel['types'][$targetEnvelopeTypeIdx]['items'] = $targetEnvelopes;
@@ -831,9 +875,35 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     // Remap animation references embedded in imported quad records. DDNet's
     // CQuad is 152 bytes: 5 points (40), 4 colors (64), 4 texcoords (32), then
     // m_PosEnv at 136 and m_ColorEnv at 144. Do not touch texcoords here.
-    foreach ($newLayerItems as $newLayer) {
+    foreach ($newLayerItems as &$newLayer) {
         $layerDesc = $layers[$newLayer['templateOrdinal']] ?? null;
-        if (!is_array($layerDesc) || ($layerDesc['kind'] ?? '') !== 'quads') continue;
+        if (!is_array($layerDesc)) continue;
+        if (($layerDesc['kind'] ?? '') === 'tiles') {
+            // Tilemap color envelopes live in the layer item itself (offsets
+            // 44/48), unlike quad envelopes embedded in CQuad records. Leaving
+            // this source ordinal unchanged can bind an imported tile layer to
+            // an unrelated baseline animation at the same index.
+            $payload = (string)$newLayer['payload'];
+            if (strlen($payload) >= 52) {
+                $sourceEnvelope = ddnet_i32($payload, 44);
+                if ($sourceEnvelope >= 0) {
+                    $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
+                        ?? $templateEnvelopeIdMap[$sourceEnvelope]
+                        ?? null;
+                    if ($targetEnvelope === null) {
+                        map_template_fail('Тайловый слой шаблона ссылается на анимацию, которую не удалось перенести.');
+                    }
+                    $payload = map_theme_payload_put_u32($payload, 44, $targetEnvelope);
+                    $newLayer['payload'] = $payload;
+                    $layerOrdinal = (int)($newLayer['id'] ?? -1);
+                    if ($layerOrdinal >= 0 && isset($targetModel['types'][$targetLayersTypeIndex]['items'][$layerOrdinal])) {
+                        $targetModel['types'][$targetLayersTypeIndex]['items'][$layerOrdinal]['payload'] = $payload;
+                    }
+                }
+            }
+            continue;
+        }
+        if (($layerDesc['kind'] ?? '') !== 'quads') continue;
         $sourceRaw = (int)($layerDesc['dataIndex'] ?? -1);
         if ($sourceRaw < 0 || !isset($newRawIndexByTemplateIndex[$sourceRaw])) continue;
         $newRawIndex = $newRawIndexByTemplateIndex[$sourceRaw] - count($targetModel['raw']);
@@ -855,19 +925,23 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             $base = $q * 152;
             foreach ([136, 144] as $offset) {
                 $sourceEnvelope = ddnet_i32($plain, $base + $offset);
-                if ($sourceEnvelope < 0) continue;
-                // Every non-negative reference is resolved through the total
-                // map; unresolved ones (skipped or absent animations) are
-                // cleared to -1. Keeping the template-local index would bind
-                // the quad to whatever animation now occupies that slot.
-                $mapped = $templateEnvelopeMap[$sourceEnvelope] ?? -1;
-                if ($mapped !== $sourceEnvelope) {
-                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $mapped);
+                if ($sourceEnvelope >= 0) {
+                    // Never let an unresolved template ordinal alias an
+                    // unrelated target envelope (often a cloud animation),
+                    // and never silently drop a valid template animation.
+                    $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
+                        ?? $templateEnvelopeIdMap[$sourceEnvelope]
+                        ?? null;
+                    if ($targetEnvelope === null) {
+                        map_template_fail('Quad шаблона ссылается на анимацию, которую не удалось перенести.');
+                    }
+                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $targetEnvelope);
                 }
             }
         }
         $newRaw[$newRawIndex] = ['c' => '', 'usize' => strlen($plain), 'p' => $plain, 'dirty' => true];
     }
+    unset($newLayer);
 
     $extendedTypes = [];
     foreach ($templateModel['types'] as $ti => $entry) {
@@ -900,11 +974,16 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                 // global point index. A verbatim copy would misalign the
                 // template curves — or, on a size mismatch, make DDNet drop
                 // the block and flatten the animation to linear interpolation.
-                $rebuilt = str_repeat("\0", $bezierBytesPerPoint * $originalTargetPointCount);
-                foreach ($templatePointMap as $templatePoint => $mergedPoint) {
-                    $slice = substr($templateBezier['payload'], $templatePoint * $bezierBytesPerPoint, $bezierBytesPerPoint);
-                    if ($slice !== '') {
-                        $rebuilt = substr_replace($rebuilt, $slice, $mergedPoint * $bezierBytesPerPoint, $bezierBytesPerPoint);
+                // Baseline slots stay zero; every copied template point takes
+                // its tangent at (original point count + its source index) —
+                // DDNet indexes the block by the global point number.
+                $rebuilt = str_repeat("\0", $bezierBytesPerPoint * ($originalTargetPointCount + $copiedPoints));
+                if ($copiedPoints > 0) {
+                    foreach ($templatePoints as $templatePoint => $_) {
+                        $slice = substr($templateBezier['payload'], $templatePoint * $bezierBytesPerPoint, $bezierBytesPerPoint);
+                        if ($slice !== '') {
+                            $rebuilt = substr_replace($rebuilt, $slice, ($templatePointOffset + $templatePoint) * $bezierBytesPerPoint, $bezierBytesPerPoint);
+                        }
                     }
                 }
                 $extItems[] = ['id' => $templateBezier['id'], 'payload' => $rebuilt];
@@ -991,9 +1070,9 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             'layers_inserted' => $k,
             'groups_inserted' => count($newGroupItems),
             'images_inserted' => count($images),
-            'envelopes_inserted' => $envelopesAdded,
             'envelopes_shared' => $envelopesShared,
-            'envelopes_added' => $envelopesAdded,
+            'envelopes_inserted' => $insertedEnvelopeCount,
+            'envelopes_added' => $insertedEnvelopeCount,
             'envelopes_skipped' => $envelopesSkipped,
             'points_copied' => $copiedPoints,
             'extended_items_copied' => $copiedExtended,
@@ -1014,7 +1093,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
  * @param array{position:string, layerOrdinal:int|null} $positionInfo
  * @return array{bytes:string, info:array}
  */
-function map_template_apply_bytes(string $targetBytes, string $templateBytes, string $position, ?int $layerOrdinal, bool $replaceNamedAssets = true, ?int $protectedImageCount = null): array
+function map_template_apply_bytes(string $targetBytes, string $templateBytes, string $position, ?int $layerOrdinal, bool $replaceNamedAssets = true, ?int $protectedImageCount = null, ?int $protectedEnvelopeCount = null): array
 {
     if (strlen($targetBytes) > MAP_TEMPLATE_MAX_BYTES || strlen($templateBytes) > MAP_TEMPLATE_MAX_BYTES) {
         map_template_fail('Файл карты превышает лимит.');
@@ -1043,7 +1122,7 @@ function map_template_apply_bytes(string $targetBytes, string $templateBytes, st
     $templateModel = map_theme_model_read($templateBytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED);
     $templateDesc = map_theme_describe_map($templateModel);
 
-    $merged = map_template_merge($targetModel, $targetDesc, $templateModel, $templateDesc, $insertAt, $replaceNamedAssets, $protectedImageCount);
+    $merged = map_template_merge($targetModel, $targetDesc, $templateModel, $templateDesc, $insertAt, $replaceNamedAssets, $protectedImageCount, $protectedEnvelopeCount);
     $bytes = map_theme_model_write($merged['model']);
     ddnet_parse_datafile($bytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, true);
 

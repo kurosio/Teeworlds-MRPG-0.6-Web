@@ -229,6 +229,16 @@ assert.equal(posOut[3], 0);
 const emptyEnvOut = [1, 1, 1, 1];
 tw.evalEnvelope(envMap, 1, 0, emptyEnvOut);
 assert.deepEqual(emptyEnvOut, [0, 0, 0, 0]);
+const bezierMap = {
+  envelopes: [{ version: 3, channels: 1, start: 0, num: 2 }],
+  envelopePoints: [
+    { time: 0, curve: tw.CURVETYPE_BEZIER, values: [0, 0, 0, 0], outTangentdx: [1000, 0, 0, 0], outTangentdy: [0, 0, 0, 0] },
+    { time: 1000, curve: tw.CURVETYPE_LINEAR, values: [1024, 0, 0, 0], inTangentdx: [0, 0, 0, 0], inTangentdy: [0, 0, 0, 0] },
+  ],
+};
+const bezierOut = [1, 1, 1, 1];
+tw.evalEnvelope(bezierMap, 0, 500, bezierOut);
+assert.ok(Math.abs(bezierOut[0] - 0.1101184) < 1e-4, `Bezier evaluation solves its time axis and both tangents (got ${bezierOut[0]})`);
 
 // Full integration check against real maps (when present in checkout):
 // 1. TwDataFile.getItem strips the 8-byte item header;

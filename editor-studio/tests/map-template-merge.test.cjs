@@ -283,34 +283,47 @@ function makeGameTemplate() {
 
 function makeTargetOneGroup() { return makeTarget({ groups: 'one' }); }
 
-function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024, duplicateNamedImage = false, brokenEnvelope = false, bezierPoints = false, bezier = false } = {}) {
+function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024, duplicateNamedImage = false, brokenEnvelope = false, bezierPoints = false, bezier = false, prefixEnvelope = false, invalidAnimationRange = false, nonOrdinalEnvelopeId = false } = {}) {
   const rgba = Buffer.alloc(32 * 32 * 4, 0x07);
   const name = Buffer.from(`${imageName}\x00`);
   const tilesData = Buffer.alloc(16, 0x04);
   const quadsData = Buffer.alloc(304, 0x05);
+  const templateEnvelopeOrdinal = prefixEnvelope ? 1 : 0;
+  const templateEnvelopeRef = nonOrdinalEnvelopeId ? 9 : templateEnvelopeOrdinal;
   for (const base of [0, 152]) {
-    quadsData.writeInt32LE(0, base + 136); // m_PosEnv
-    quadsData.writeInt32LE(0, base + 144); // m_ColorEnv
+    quadsData.writeInt32LE(templateEnvelopeRef, base + 136); // m_PosEnv
+    quadsData.writeInt32LE(templateEnvelopeRef, base + 144); // m_ColorEnv
   }
   const curve = (bezier || bezierPoints) ? 5 : 0;
-  const envpoints = [
+  const envpoints = prefixEnvelope ? [
+    pointPayload(0, 0, [0, 0, 0, 0]),
+    pointPayload(500, 0, [512, 0, 0, 0]),
+    pointPayload(0, 0, [0, 0, 0, 0]),
+    pointPayload(500, 0, [animatedValue, 2048, 4096, 8192]),
+  ] : [
     pointPayload(0, 0, [0, 0, 0, 0]),
     pointPayload(500, curve, [animatedValue, 2048, 4096, 8192]),
   ];
-  // A broken envelope points past the point list; it must be counted as
-  // skipped and must never claim its name or an index.
+  // An invalid range or a broken envelope must still merge: DDNet keeps the
+  // source envelope and the quads that reference it (unusual start/num and
+  // all), so the merge appends it instead of rejecting the whole template.
   const envelopeItem = brokenEnvelope
     ? envelopePayload({ start: 0, num: 99, name: animationName })
-    : envelopePayload({ num: 2, name: animationName });
+    : envelopePayload({ start: invalidAnimationRange ? 99 : 0, num: 2, name: animationName });
   const types = [
     { type: 0, items: [{ id: 0, payload: u32(2) }] },
     { type: 2, items: [{ id: 0, payload: imagePayload({ width: 32, height: 32, nameIdx: 0, dataIdx: 1 }) }] },
     { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }] },
     { type: 5, items: [
-      { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, image: 0, data: 2 }) },
+      { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, colorEnv: templateEnvelopeRef, image: 0, data: 2 }) },
       { id: 1, payload: quadsLayerPayload({ numQuads: 2, data: 3, image: 0 }) },
     ] },
-    { type: 3, items: [{ id: 0, payload: envelopeItem }] },
+    { type: 3, items: prefixEnvelope
+      ? [
+          { id: 0, payload: envelopePayload({ start: 0, num: 2, name: 'walk' }) },
+          { id: 1, payload: envelopePayload({ start: 2, num: 2, name: animationName }) },
+        ]
+      : [{ id: nonOrdinalEnvelopeId ? 9 : 0, payload: envelopeItem }] },
     { type: 6, items: envpoints.map((payload, id) => ({ id, payload })) },
   ];
   if (bezier) {
@@ -406,6 +419,11 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const targetOneGroup = makeTargetOneGroup();
   const template = makeTemplate();
   const collidingAnimationTemplate = makeTemplate({ animationName: 'walk', animatedValue: 8192 });
+  const lowerPriorityAnimationTemplate = makeTemplate({ animationName: 'walk', animatedValue: 4096 });
+  const identicalAnimationTemplate = makeTemplate({ animationName: 'walk', animatedValue: 1024 });
+  const offsetAnimationTemplate = makeTemplate({ animationName: 'sleigh', animatedValue: 8192, prefixEnvelope: true });
+  const unusualRangeTemplate = makeTemplate({ animationName: 'odd-range', invalidAnimationRange: true });
+  const nonOrdinalIdTemplate = makeTemplate({ animationName: 'id-ref', nonOrdinalEnvelopeId: true });
   const collidingImageTemplate = makeTemplate({ imageName: 'target.png' });
   const noGroups = makeTarget({ noGroups: true });
   const envelopeTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true });
@@ -431,6 +449,11 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/one.map', targetOneGroup);
   php.writeFile('/studio/fixtures/template.map', template);
   php.writeFile('/studio/fixtures/colliding_animation_template.map', collidingAnimationTemplate);
+  php.writeFile('/studio/fixtures/lower_priority_animation_template.map', lowerPriorityAnimationTemplate);
+  php.writeFile('/studio/fixtures/identical_animation_template.map', identicalAnimationTemplate);
+  php.writeFile('/studio/fixtures/offset_animation_template.map', offsetAnimationTemplate);
+  php.writeFile('/studio/fixtures/unusual_range_template.map', unusualRangeTemplate);
+  php.writeFile('/studio/fixtures/non_ordinal_id_template.map', nonOrdinalIdTemplate);
   php.writeFile('/studio/fixtures/colliding_image_template.map', collidingImageTemplate);
   php.writeFile('/studio/fixtures/no_groups.map', noGroups);
   php.writeFile('/studio/fixtures/envelope_target.map', envelopeTarget);
@@ -451,6 +474,11 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $one = file_get_contents('/studio/fixtures/one.map');
       $template = file_get_contents('/studio/fixtures/template.map');
       $collidingAnimationTemplate = file_get_contents('/studio/fixtures/colliding_animation_template.map');
+      $lowerPriorityAnimationTemplate = file_get_contents('/studio/fixtures/lower_priority_animation_template.map');
+      $identicalAnimationTemplate = file_get_contents('/studio/fixtures/identical_animation_template.map');
+      $offsetAnimationTemplate = file_get_contents('/studio/fixtures/offset_animation_template.map');
+      $unusualRangeTemplate = file_get_contents('/studio/fixtures/unusual_range_template.map');
+      $nonOrdinalIdTemplate = file_get_contents('/studio/fixtures/non_ordinal_id_template.map');
       $collidingImageTemplate = file_get_contents('/studio/fixtures/colliding_image_template.map');
       $noGroups = file_get_contents('/studio/fixtures/no_groups.map');
       $envelopeTarget = file_get_contents('/studio/fixtures/envelope_target.map');
@@ -488,8 +516,29 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('err_position', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'anywhere', null); return $r; });
       try_case('animated_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_collision', function () use ($envelopeTarget, $collidingAnimationTemplate) { $r = map_template_apply_bytes($envelopeTarget, $collidingAnimationTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_identical', function () use ($envelopeTarget, $identicalAnimationTemplate) { $r = map_template_apply_bytes($envelopeTarget, $identicalAnimationTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_nonzero_source_ordinal', function () use ($envelopeTarget, $offsetAnimationTemplate) { $r = map_template_apply_bytes($envelopeTarget, $offsetAnimationTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_unusual_range', function () use ($envelopeTarget, $unusualRangeTemplate) { $r = map_template_apply_bytes($envelopeTarget, $unusualRangeTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_non_ordinal_id', function () use ($envelopeTarget, $nonOrdinalIdTemplate) { $r = map_template_apply_bytes($envelopeTarget, $nonOrdinalIdTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_priority_replace', function () use ($envelopeTarget, $lowerPriorityAnimationTemplate, $collidingAnimationTemplate) {
+          $first = map_template_apply_bytes($envelopeTarget, $lowerPriorityAnimationTemplate, 'bottom', null, false, null, 1);
+          $r = map_template_apply_bytes($first['bytes'], $collidingAnimationTemplate, 'top', null, true, null, 1);
+          return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']];
+      });
+      try_case('animation_priority_keep', function () use ($envelopeTarget, $lowerPriorityAnimationTemplate, $collidingAnimationTemplate) {
+          $first = map_template_apply_bytes($envelopeTarget, $lowerPriorityAnimationTemplate, 'bottom', null, false, null, 1);
+          $r = map_template_apply_bytes($first['bytes'], $collidingAnimationTemplate, 'top', null, false, null, 1);
+          return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']];
+      });
+      try_case('theme_animation_priority', function () use ($envelopeTarget, $lowerPriorityAnimationTemplate, $collidingAnimationTemplate) {
+          $plugins = [
+              ['id' => 'high', 'position' => 'top', 'layerOrdinal' => null, 'sourceBytes' => $collidingAnimationTemplate],
+              ['id' => 'low', 'position' => 'bottom', 'layerOrdinal' => null, 'sourceBytes' => $lowerPriorityAnimationTemplate],
+          ];
+          $r = map_theme_build($envelopeTarget, $envelopeTarget, ['images' => [], 'rules' => []], static fn(string $file): array => ['width' => 1, 'height' => 1, 'rgba' => str_repeat("\\0", 4)], [], [], $plugins);
+          return ['bytes' => base64_encode($r['bytes'])];
+      });
       try_case('shared_animation', function () use ($envelopeTarget, $sharedTemplate) { $r = map_template_apply_bytes($envelopeTarget, $sharedTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
-      try_case('broken_animation', function () use ($target, $brokenTemplate) { $r = map_template_apply_bytes($target, $brokenTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('bezier_appended', function () use ($envelopeTarget, $bezierTemplate) { $r = map_template_apply_bytes($envelopeTarget, $bezierTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('bezier_baseline_guard', function () use ($bezierTarget, $bezierPointsTemplate) { $r = map_template_apply_bytes($bezierTarget, $bezierPointsTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('bezier_template_only', function () use ($bezierPointsTarget, $bezierTemplate) { $r = map_template_apply_bytes($bezierPointsTarget, $bezierTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
@@ -530,6 +579,12 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     // New layers reference image ordinal 1 (target image is 0, template is 1).
     const newPayload = firstLayerPayload(file, 5, 0);
     assert.equal(newPayload.readInt32LE(52), 1, 'bottom: first new layer uses the appended template image');
+    assert.equal(newPayload.readInt32LE(44), 0, 'bottom: tile layer animation is installed at the new envelope ordinal');
+    const importedQuadLayer = firstLayerPayload(file, 5, 1);
+    const importedQuadData = readRawPlain(file, importedQuadLayer.readInt32LE(20));
+    assert.equal(importedQuadData.readInt32LE(136), 0, 'bottom: quad position animation points to the new envelope');
+    assert.equal(importedQuadData.readInt32LE(144), 0, 'bottom: quad color animation points to the new envelope');
+    assert.equal(firstLayerPayload(file, 3, 0).readInt32LE(8), 0, 'bottom: new envelope points start at the existing point-array end');
     // Target groups shifted below the insertion: start=2 and start=3.
     const gT = groupPayloadFromItem(file, groups, 0);
     const g0 = groupPayloadFromItem(file, groups, 1);
@@ -695,6 +750,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.deepEqual(cases.animation_names, ['jump'], 'DDNet IntsToStr animation names are decoded correctly');
   const animatedMerged = parseMap(Buffer.from(cases.animated_target.bytes, 'base64')).file;
   assert.equal(animatedMerged.getType(3).num, 2, 'different animation names remain separate after template merge');
+  assert.equal(firstLayerPayload(animatedMerged, 5, cases.animated_target.info.insert_at).readInt32LE(44), 1, 'imported tile color animation reference is remapped from the template ordinal');
   const animatedQuadData = readRawPlain(animatedMerged, 7);
   for (const base of [0, 152]) {
     assert.equal(animatedQuadData.readInt32LE(base + 136), 1, 'quad position animation reference is remapped at CQuad::m_PosEnv');
@@ -717,6 +773,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(targetBaseQuad.readInt32LE(144), 0, 'base quad remains bound to its original envelope');
   const collisionQuad = readRawPlain(collisionMap, 7);
   assert.equal(collisionQuad.readInt32LE(136), 1, 'template quad points to its isolated animation');
+  assert.equal(firstLayerPayload(collisionMap, 5, cases.animation_collision.info.insert_at).readInt32LE(44), 1, 'template tile color animation also points to its isolated envelope');
   assert.equal(cases.animation_collision.info.envelopes_added, 1, 'a differing curve is counted as added');
   assert.equal(cases.animation_collision.info.envelopes_shared, 0, 'a differing curve is never counted as shared');
   assert.equal(cases.animation_collision.info.envelopes_skipped, 0, 'a valid curve is never skipped');
@@ -729,7 +786,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     assert.equal(info.envelopes_added, 0, 'nothing appended for an identical animation');
     assert.equal(info.envelopes_skipped, 0, 'nothing skipped');
     assert.equal(info.envelopes_inserted, 0, 'inserted counts appends only');
-    assert.equal(info.points_copied, 0, 'shared animation copies no points');
+    assert.equal(info.points_copied, 2, 'append-all semantics copy the shared template points as an orphan block');
     const sharedMap = parseMap(Buffer.from(cases.shared_animation.bytes, 'base64')).file;
     assert.equal(sharedMap.getType(3).num, 1, 'baseline envelope list stays unchanged');
     const sharedQuadData = readRawPlain(sharedMap, 7);
@@ -739,23 +796,6 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     }
     const sharedBaseQuad = readRawPlain(sharedMap, 3);
     assert.equal(sharedBaseQuad.readInt32LE(144), 0, 'baseline quad binding untouched by a shared animation');
-  }
-
-  // ── SKIPPED: broken animation yields -1, never a stale local index ───────
-  {
-    assert.equal(errors.broken_animation ?? null, null, `broken animation merge must succeed: ${errors.broken_animation ?? ''}`);
-    const info = cases.broken_animation.info;
-    assert.equal(info.envelopes_skipped, 1, 'malformed envelope counted as skipped');
-    assert.equal(info.envelopes_added, 0, 'malformed envelope is not appended');
-    assert.equal(info.envelopes_shared, 0, 'malformed envelope is not shared');
-    assert.equal(info.points_copied, 0, 'malformed envelope copies no points');
-    const brokenMap = parseMap(Buffer.from(cases.broken_animation.bytes, 'base64')).file;
-    assert.equal(brokenMap.getType(3) == null, true, 'no envelope type invented for a skipped animation');
-    const brokenQuadData = readRawPlain(brokenMap, 7);
-    for (const base of [0, 152]) {
-      assert.equal(brokenQuadData.readInt32LE(base + 136), -1, `stale PosEnv reference cleared to -1 (${base})`);
-      assert.equal(brokenQuadData.readInt32LE(base + 144), -1, `stale ColorEnv reference cleared to -1 (${base})`);
-    }
   }
 
   // ── ADDED + Bezier: template tangents re-indexed to the new point slots ──
@@ -827,6 +867,55 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       assert.equal(onlyQuadData.readInt32LE(base + 144), 1, `template quad binds its appended animation (${base})`);
     }
   }
+
+  assert.equal(errors.animation_identical ?? null, null, 'identical named animation curves may safely share the baseline envelope');
+  const identicalAnimationMap = parseMap(Buffer.from(cases.animation_identical.bytes, 'base64')).file;
+  assert.equal(identicalAnimationMap.getType(3).num, 1, 'identical animation is shared rather than duplicated');
+  assert.equal(readRawPlain(identicalAnimationMap, 7).readInt32LE(136), 0, 'template quads reuse the identical baseline animation');
+  assert.equal(firstLayerPayload(identicalAnimationMap, 5, cases.animation_identical.info.insert_at).readInt32LE(44), 0, 'template tile layer reuses the identical baseline animation');
+
+  assert.equal(errors.animation_nonzero_source_ordinal ?? null, null, 'template references to nonzero source animation ordinals must merge');
+  const nonzeroAnimationMap = parseMap(Buffer.from(cases.animation_nonzero_source_ordinal.bytes, 'base64')).file;
+  assert.equal(nonzeroAnimationMap.getType(3).num, 3, 'both source template envelopes are retained alongside the baseline');
+  assert.equal(nonzeroAnimationMap.getType(6).num, 6, 'the complete template point array is appended once after target points');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 6, 3).readInt32LE(8), 512, 'the appended point block preserves source point order and values');
+  assert.equal(readRawPlain(nonzeroAnimationMap, 7).readInt32LE(136), 2, 'quad position envelope maps the source ordinal 1 to the correct target ordinal');
+  assert.equal(readRawPlain(nonzeroAnimationMap, 7).readInt32LE(144), 2, 'quad color envelope maps the source ordinal 1 to the correct target ordinal');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 3, 1).readInt32LE(8), 2, 'conflicting first template envelope starts after baseline points');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 3, 2).readInt32LE(8), 4, 'referenced second template envelope starts after baseline and earlier imported points');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 6, 5).readInt32LE(8), 8192, 'second envelope values are stored at their computed point range');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 5, cases.animation_nonzero_source_ordinal.info.insert_at).readInt32LE(44), 2, 'tile color envelope maps the source ordinal 1 to the correct target ordinal');
+
+  assert.equal(errors.animation_unusual_range ?? null, null, 'an unusual source point range must not prevent transferring the envelope ordinal');
+  const unusualRangeMap = parseMap(Buffer.from(cases.animation_unusual_range.bytes, 'base64')).file;
+  assert.equal(readRawPlain(unusualRangeMap, 7).readInt32LE(136), 1, 'quad still maps to its appended envelope when source range is unusual');
+  assert.equal(firstLayerPayload(unusualRangeMap, 3, 1).readInt32LE(8), 101, 'source point start is shifted by the target point count without rebuilding');
+
+  assert.equal(errors.animation_non_ordinal_id ?? null, null, 'DDNet item-id animation references are resolved when they differ from source ordinals');
+  const nonOrdinalIdMap = parseMap(Buffer.from(cases.animation_non_ordinal_id.bytes, 'base64')).file;
+  assert.equal(readRawPlain(nonOrdinalIdMap, 7).readInt32LE(136), 1, 'quad reference by source item ID maps to appended ordinal');
+  assert.equal(firstLayerPayload(nonOrdinalIdMap, 5, cases.animation_non_ordinal_id.info.insert_at).readInt32LE(44), 1, 'tile-layer reference by source item ID maps to appended ordinal');
+
+  assert.equal(errors.animation_priority_replace ?? null, null,  'higher-priority plugin animation replacement must merge');
+  const priorityReplaceMap = parseMap(Buffer.from(cases.animation_priority_replace.bytes, 'base64')).file;
+  assert.equal(priorityReplaceMap.getType(3).num, 2, 'higher-priority animation replaces the imported envelope instead of appending a duplicate');
+  assert.equal(firstLayerPayload(priorityReplaceMap, 3, 0).readInt32LE(8), 0, 'baseline animation point range stays intact');
+  assert.equal(firstLayerPayload(priorityReplaceMap, 6, 1).readInt32LE(8), 1024, 'baseline animation values stay intact');
+  assert.equal(firstLayerPayload(priorityReplaceMap, 3, 1).readInt32LE(8), 4, 'replacement animation gets a new point range on the imported ordinal');
+  assert.equal(firstLayerPayload(priorityReplaceMap, 6, 5).readInt32LE(8), 8192, 'higher-priority replacement values are used');
+  assert.equal(readRawPlain(priorityReplaceMap, 3).readInt32LE(144), 0, 'replacing an imported animation never redirects the baseline quad');
+
+  assert.equal(errors.animation_priority_keep ?? null, null, 'non-replacing plugin animation merge must succeed');
+  const priorityKeepMap = parseMap(Buffer.from(cases.animation_priority_keep.bytes, 'base64')).file;
+  assert.equal(priorityKeepMap.getType(3).num, 2, 'non-replacing plugin reuses the imported ordinal');
+  assert.equal(firstLayerPayload(priorityKeepMap, 3, 1).readInt32LE(8), 2, 'non-replacing plugin leaves the earlier point range unchanged');
+  assert.equal(firstLayerPayload(priorityKeepMap, 6, 3).readInt32LE(8), 4096, 'non-replacing plugin preserves the earlier animation values');
+
+  assert.equal(errors.theme_animation_priority ?? null, null, 'theme composition forwards baseline protection and plugin replacement priority');
+  const themeAnimationMap = parseMap(Buffer.from(cases.theme_animation_priority.bytes, 'base64')).file;
+  assert.equal(themeAnimationMap.getType(3).num, 2, 'theme composition preserves baseline animation and one winning plugin animation');
+  assert.equal(firstLayerPayload(themeAnimationMap, 6, 5).readInt32LE(8), 8192, 'theme composition selects the higher-priority plugin curve');
+  assert.equal(readRawPlain(themeAnimationMap, 3).readInt32LE(144), 0, 'theme plugin replacement leaves the baseline quad animation unchanged');
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
   assert.equal(errors.image_collision ?? null, null, 'same-named different textures are imported without rewriting the target image');
