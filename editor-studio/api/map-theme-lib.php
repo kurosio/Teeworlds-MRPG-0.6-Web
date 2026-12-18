@@ -1182,7 +1182,7 @@ function map_theme_describe_map(array &$model): array
                 $animations[] = [
                     'ordinal' => $ordinal,
                     'id' => $item['id'],
-                    'name' => strlen($payload) >= 48 ? trim(rtrim(substr($payload, 16, 32), "\\0")) : '',
+                    'name' => strlen($payload) >= 48 ? ddnet_ints_to_str($payload, 16, 8) : '',
                     'channels' => strlen($payload) >= 8 ? ddnet_i32($payload, 4) : 0,
                 ];
             }
@@ -2211,11 +2211,11 @@ function map_theme_remove_resource_exclusions(array &$model, array $excludeImage
             $rawIndex = (int)$layer['dataIndex'];
             try { $plain = map_theme_raw_plain($model, $rawIndex); } catch (Throwable) { continue; }
             $quadCount = max(0, (int)$layer['numQuads']);
-            if ($quadCount === 0 || strlen($plain) < $quadCount * 104) continue;
+            if ($quadCount === 0 || strlen($plain) < $quadCount * 152) continue;
             $changed = false;
             for ($quad = 0; $quad < $quadCount; $quad++) {
-                $base = $quad * 104;
-                foreach ([88, 96] as $offset) {
+                $base = $quad * 152;
+                foreach ([136, 144] as $offset) {
                     $oldEnvelope = ddnet_i32($plain, $base + $offset);
                     if ($oldEnvelope < 0) continue;
                     $newEnvelope = $envelopeMap[$oldEnvelope] ?? -1;
