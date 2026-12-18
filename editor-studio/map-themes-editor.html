@@ -20,10 +20,11 @@
         <label for="world" data-i18n="World">World<select id="world" class="editor-input form-input"></select></label>
         <label for="theme-select" data-i18n="Theme">Theme<select id="theme-select" class="editor-input form-input"></select><small id="theme-active-indicator" class="map-theme-active-indicator" aria-live="polite"></small></label>
       </div><div class="editor-page-actions"><button id="apply" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Apply theme">Apply theme</button><button id="preview" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Preview changes">Preview changes</button><button id="revert" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Reset preview">Reset preview</button></div>
-      <div id="theme-refresh-notice" class="editor-page-actions map-theme-refresh-notice" hidden><p class="editor-muted-text" data-i18n="The base map was optimized. Reload and update the installed theme to apply it to the updated base map; the live themed map has not changed.">The base map was optimized. Reload and update the installed theme to apply it to the updated base map; the live themed map has not changed.</p><button id="theme-refresh" type="button" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Reload and update theme">Reload and update theme</button></div>
+      <div id="theme-refresh-notice" class="editor-page-actions map-theme-refresh-notice" hidden><p class="editor-muted-text" data-i18n="The base map changed. Rebuild the installed theme to apply it to the updated base map; the live themed map has not changed.">The base map changed. Rebuild the installed theme to apply it to the updated base map; the live themed map has not changed.</p><button id="theme-refresh" type="button" class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Rebuild applied theme">Rebuild applied theme</button></div>
       <div class="map-theme-preview-switch" role="group" aria-label="Map preview">
         <button type="button" id="preview-base-mode" class="editor-btn editor-btn-secondary editor-btn--sm is-active" aria-pressed="true" data-i18n="Base map">Base map</button>
         <button type="button" id="preview-result-mode" class="editor-btn editor-btn-secondary editor-btn--sm" aria-pressed="false" disabled data-i18n="Preview result">Preview result</button>
+        <button type="button" id="edit-base-map" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Edit base map">Edit base map</button>
       </div>
       <div id="map-preview-host" class="map-preview-host"></div><ul id="changes" aria-live="polite"></ul></div>
       <div class="editor-panel-card map-theme-form-card"><div class="map-theme-card-heading"><div><h2 data-i18n="Theme details">Theme details</h2><p class="editor-muted-text" data-i18n="A theme is reusable: save it once, then preview it on different worlds.">A theme is reusable: save it once, then preview it on different worlds.</p></div><span class="map-theme-badge" data-i18n="Reusable preset">Reusable preset</span><span id="theme-status" class="map-theme-badge map-theme-badge--status" role="status" aria-live="polite" hidden></span></div><form id="theme-form">
@@ -96,6 +97,14 @@
   });
   const api = (action, opts = {}) => Page.api(Core.API, action, opts);
   const say = (message) => { $('status').textContent = message || ''; };
+  $('map-preview-host').addEventListener('map-preview:error', event => {
+    const code = String(event.detail?.code || 'map_error');
+    $('map-state').textContent = t('Map preview failed: {0}', [code]);
+    say(t('The selected map could not be rendered. Check the map response and preview error code: {0}', [code]));
+  });
+  $('map-preview-host').addEventListener('map-preview:ready', () => {
+    $('map-state').textContent = t('Ready');
+  });
 
   // ── Read-only server template catalog and map application ────────────────
   const Templates = EditorCore.MapTemplates;
@@ -275,7 +284,7 @@
     const r=await api('list');if(!r.ok)throw new Error(r.error?.message||r.error||t('Unable to load map themes.'));
     worlds=Array.isArray(r.data.worlds)?r.data.worlds.filter(world=>world&&Number.isInteger(Number(world.id))):[];
     $('world').innerHTML=worlds.map(world=>`<option value="${Number(world.id)}">${Page.esc(world.name||world.path||world.id)}</option>`).join('');
-    if(worlds.length){$('world').value=String(worlds[0].id);await loadWorldContext();}else{mapInfo=null;activeThemeId='';themes=[];current=Core.emptyTheme();renderThemeRefresh();$('theme-select').innerHTML=`<option value="">${t('Choose a world first')}</option>`;render();}
+    if(worlds.length){const requested=new URLSearchParams(location.search).get('world');$('world').value=worlds.some(world=>String(world.id)===requested)?requested:String(worlds[0].id);await loadWorldContext();}else{mapInfo=null;activeThemeId='';themes=[];current=Core.emptyTheme();renderThemeRefresh();$('theme-select').innerHTML=`<option value="">${t('Choose a world first')}</option>`;render();}
   };
   async function loadWorldContext(){
     loadExclusions(); loadTemplatePlacements();
@@ -485,7 +494,7 @@
     render();
     const worldName = worlds.find(world => String(world.id) === String(id))?.name || id;
     baseMapOptions = {
-      url: `../../api/map.php?action=file&world=${encodeURIComponent(id)}${baseHash ? `&v=${encodeURIComponent(baseHash)}` : ''}`,
+      url: `../../api/map-theme.php?action=baseline-file&world=${encodeURIComponent(id)}${mapInfo.state?.baselineSha256 ? `&v=${encodeURIComponent(mapInfo.state.baselineSha256)}` : baseHash ? `&v=${encodeURIComponent(baseHash)}` : ''}`,
       worldName,
       language: Page.locale?.() || 'en',
       theme: EditorCore.theme?.get?.() === 'light' ? 'light' : 'dark',
@@ -598,7 +607,7 @@
       if (!response.ok) throw new Error(response.error?.message || response.error || t('Could not reload and update the theme.'));
       if (Number($('world').value) !== world) return;
       await loadMap();
-      say(t('Theme reloaded and updated from the optimized base map.'));
+      say(t('Applied theme rebuilt from the updated base map.'));
     } catch (error) { say(t(error.message || 'Could not reload and update the theme.')); }
     finally { renderThemeRefresh(); }
   }
@@ -643,6 +652,21 @@
     mapPreview.setWorldName(selected?.name || $('world').value || t('Map preview'));
   });
   $('preview').addEventListener('click',()=>operate('preview')); $('apply').addEventListener('click',()=>operate('apply')); $('revert').addEventListener('click',()=>operate('revert'));
+  $('edit-base-map')?.addEventListener('click', () => {
+    const worldId = String($('world').value || '');
+    if (!worldId) return;
+    const worldName = worlds.find(world => String(world.id) === worldId)?.name || worldId;
+    const baselineUrl = mapInfo?.hasBaseline
+      ? `../../api/map-theme.php?action=baseline-file&world=${encodeURIComponent(worldId)}`
+      : `../../api/map.php?action=file&world=${encodeURIComponent(worldId)}`;
+    const picker = new URL('vendor/ddnet-map/picker.html', document.baseURI);
+    picker.searchParams.set('map', baselineUrl);
+    picker.searchParams.set('world', worldName);
+    picker.searchParams.set('worldId', worldId);
+    picker.searchParams.set('lang', Page.locale?.() || 'en');
+    if (mapInfo?.hasBaseline) picker.searchParams.set('baselineEdit', '1');
+    window.open(picker.href, '_blank', 'noopener');
+  });
   $('preview-base-mode')?.addEventListener('click', () => showMapVersion('base'));
   $('preview-result-mode')?.addEventListener('click', () => showMapVersion('preview'));
   // ── Map templates: events ────────────────────────────────────────────────

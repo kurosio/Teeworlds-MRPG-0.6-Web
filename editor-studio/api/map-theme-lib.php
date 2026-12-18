@@ -2232,7 +2232,7 @@ function map_theme_remove_resource_exclusions(array &$model, array $excludeImage
     return $counts;
 }
 
-function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $theme, callable $pngLoader, array $excludeGroups = [], array $excludeLayers = [], array $plugins = [], array $excludeAssets = []): array
+function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $theme, callable $pngLoader, array $excludeGroups = [], array $excludeLayers = [], array $plugins = [], array $excludeAssets = [], bool $preserveCurrentGameplay = true): array
 {
     $rollbackBaselineBytes = $baselineBytes ?? $currentBytes;
     $currentModel = map_theme_model_read($currentBytes);
@@ -2331,7 +2331,7 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
     // after the theme was applied must survive).
     $gameplayPreserved = true;
     $gameplayChanged = false;
-    if ($useBaseline && $currentBytes !== $baselineBytes) {
+    if ($preserveCurrentGameplay && $useBaseline && $currentBytes !== $baselineBytes) {
         $gameplayIndices = map_theme_gameplay_raw_indices($baselineModel);
         $playAllowed = [];
         foreach ($gameplayIndices as $index) {

@@ -14,9 +14,9 @@
 // A theme changes appearance only: embedded texture PNGs, background colours,
 // parallax/offsets of visual groups. Landscape and gameplay layers are checked
 // byte-for-byte and gameplay edits made by api/map-edit.php are preserved.
-// The base map is stored once in data/map-themes/baselines/<worldId>.map; the
-// optimizer may update this base, after which the installed theme is refreshed
-// explicitly. Every changed apply keeps a backup in data/map-backups/.
+// The immutable source map lives at maps/baseline/<relative map path>.
+// Themes are applied only to the corresponding live maps/ file; optimizer and
+// explicit baseline editing are separate write paths. Changed live maps are backed up.
 declare(strict_types=1);
 require_once __DIR__ . '/db-core.php';
 require_once __DIR__ . '/map-datafile.php';
@@ -56,11 +56,6 @@ function map_theme_world_themes_dir(int $worldId): string
         map_theme_http_fail('bad_world', 'Некорректный номер мира.', 400);
     }
     return map_theme_themes_dir() . '/worlds/' . $worldId;
-}
-
-function map_theme_baseline_dir(): string
-{
-    return map_theme_themes_dir() . '/baselines';
 }
 
 function map_theme_state_path(): string
@@ -111,61 +106,133 @@ function map_theme_world_map(int $worldId, bool $requireWritable = true): array
         map_theme_http_fail('map_remote_readonly', 'Оформление доступно только для локальной папки карт с правом записи; удалённый map-api пока доступен только для чтения.', 409);
     }
     $file = ddnet_map_resolve($root, $relative);
+    if ($file === null) $file = map_shared_materialize_map_from_baseline($relative);
     if ($file === null) {
-        $file = ddnet_map_resolve($root, basename(str_replace('\\', '/', $relative)));
+        $fallback = basename(str_replace('\\', '/', $relative));
+        $file = ddnet_map_resolve($root, $fallback) ?? map_shared_materialize_map_from_baseline($fallback);
     }
     if ($file === null) {
         map_theme_http_fail('map_missing', 'Файл карты мира не найден в локальной папке карт.', 404);
     }
+    if (map_shared_is_baseline_map_file($file)) map_theme_http_fail('map_path_invalid', 'Путь мира указывает на защищённый baseline; оформление применяется только к maps-копии.', 409);
     if ($requireWritable && (!is_writable($file) || !is_writable(dirname($file)))) {
         map_theme_http_fail('map_readonly', 'У веб-сервера нет права записи в папку карты.', 403);
     }
     return ['worldId' => $worldId, 'path' => $relative, 'file' => $file, 'relative' => $relative];
 }
 
-function map_theme_baseline_file(int $worldId): string
+function map_theme_baseline_file(int $worldId, ?string $mapFile = null, bool $createDirectories = false): string
 {
-    $dir = map_theme_baseline_dir();
-    $file = $dir . '/' . $worldId . '.map';
-    if (is_link(dirname($dir)) || is_link($dir) || is_link($file) || (file_exists($file) && (!is_file($file) || map_shared_file_has_hardlinks($file)))) map_theme_http_fail('theme_baseline_invalid', 'The theme baseline is unsafe or unreadable. The map was not changed.', 409);
+    if ($mapFile === null) $mapFile = map_theme_world_map($worldId, false)['file'];
+    $file = map_shared_baseline_file_for_map($mapFile, $createDirectories);
+    if (!is_string($file)) map_theme_http_fail('theme_baseline_invalid', 'Не удалось безопасно разрешить зеркальный путь baseline.', 409);
     return $file;
 }
 
-/** @return ?string */
-function map_theme_read_baseline(int $worldId): ?string
+function map_theme_read_baseline(int $worldId, ?string $mapFile = null): ?string
 {
-    $file = map_theme_baseline_file($worldId);
+    $file = map_theme_baseline_file($worldId, $mapFile);
     if (!is_file($file)) return null;
     $bytes = @file_get_contents($file, false, null, 0, MAP_THEME_MAX_BYTES + 1);
-    if (!is_string($bytes) || $bytes === '' || strlen($bytes) > MAP_THEME_MAX_BYTES) map_theme_http_fail('theme_baseline_invalid', 'The theme baseline is unsafe or unreadable. The map was not changed.', 409);
+    if (!is_string($bytes) || $bytes === '' || strlen($bytes) > MAP_THEME_MAX_BYTES) map_theme_http_fail('theme_baseline_invalid', 'Базовая карта небезопасна или повреждена; карта не изменена.', 409);
     return $bytes;
 }
 
-function map_theme_write_baseline(int $worldId, string $bytes): void
+function map_theme_ensure_baseline(int $worldId, string $mapFile, array $worldState = []): string
 {
-    $file = map_theme_baseline_file($worldId);
-    if (file_exists($file) || is_link($file)) {
-        map_theme_http_fail('theme_baseline_exists', 'The original map baseline is immutable and will not be overwritten.', 409);
+    $file = map_theme_baseline_file($worldId, $mapFile, true);
+    if (is_file($file)) return map_theme_read_baseline($worldId, $mapFile) ?? '';
+    if (trim((string)($worldState['theme'] ?? '')) !== '') map_theme_http_fail('theme_baseline_missing', 'У установленной темы отсутствует baseline; live-карта не использована для его подмены.', 409);
+    $legacy = map_theme_data_dir() . '/map-themes/baselines/' . $worldId . '.map';
+    if (is_link($legacy) || (file_exists($legacy) && !is_file($legacy))) map_theme_http_fail('theme_baseline_invalid', 'Старый baseline небезопасен.', 409);
+    $source = is_file($legacy) ? @file_get_contents($legacy) : @file_get_contents($mapFile);
+    if (!is_string($source) || $source === '' || strlen($source) > MAP_THEME_MAX_BYTES) map_theme_http_fail('map_missing', 'Не удалось прочитать исходную карту.', 404);
+    try { ddnet_parse_datafile($source, MAP_THEME_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, true); }
+    catch (Throwable $e) { map_theme_http_fail('map_invalid', 'Карта не прошла проверку: ' . $e->getMessage(), 400); }
+    map_shared_write_baseline_if_missing($file, $source, 0640);
+    if (is_file($legacy) && !is_link($legacy) && hash_equals(hash('sha256', $source), (string)@hash_file('sha256', $file))) @unlink($legacy);
+    return map_theme_read_baseline($worldId, $mapFile) ?? '';
+}
+
+function map_theme_refresh_pending(int $worldId, ?array $worldState, ?string $mapFile = null): bool
+{
+    if (!is_array($worldState) || trim((string)($worldState['theme'] ?? '')) === '') return false;
+    try { $file = map_theme_baseline_file($worldId, $mapFile); } catch (Throwable) { return true; }
+    $actual = @hash_file('sha256', $file);
+    $expected = $worldState['appliedBaselineSha256'] ?? $worldState['baselineSha256'] ?? null;
+    return !is_string($actual) || !is_string($expected) || !hash_equals($expected, $actual);
+}
+
+function map_theme_notifications_payload(): array
+{
+    $state = map_shared_state_read(map_theme_state_path()); $notices = []; $root = map_shared_maps_dir();
+    if ($root === null) return ['notifications' => []];
+    foreach (map_shared_worlds_for_ui() as $world) {
+        $id = (int)($world['id'] ?? -1); $relative = trim((string)($world['path'] ?? ''));
+        if ($id < 0 || $relative === '') continue;
+        $live = ddnet_map_resolve($root, $relative) ?? map_shared_materialize_map_from_baseline($relative);
+        if ($live === null) continue;
+        $entry = is_array($state['worlds'][(string)$id] ?? null) ? $state['worlds'][(string)$id] : [];
+        try { $base = map_theme_ensure_baseline($id, $live, $entry); } catch (Throwable) { continue; }
+        $baseHash = hash('sha256', $base); $liveHash = @hash_file('sha256', $live); if (!is_string($liveHash)) continue;
+        $active = trim((string)($entry['theme'] ?? '')) !== '';
+        $themeStale = $active && map_theme_refresh_pending($id, $entry, $live);
+        $expectedMaps = $entry['mapsSha256'] ?? $entry['mapSha256'] ?? null;
+        $mapsStale = is_string($expectedMaps) ? !hash_equals($expectedMaps, $liveHash) : !hash_equals($baseHash, $liveHash);
+        if ($themeStale) $notices[] = ['id'=>'base-'.$id,'kind'=>'theme-base-outdated','severity'=>'warning','worldId'=>$id,'worldName'=>(string)($world['name']??$relative),'themeName'=>(string)($entry['themeName']??$entry['theme']??''),'href'=>'map-themes-editor.html?world='.$id,'actionLabel'=>'Rebuild all'];
+        elseif ($mapsStale) $notices[] = ['id'=>'maps-'.$id,'kind'=>'maps-outdated','severity'=>'warning','worldId'=>$id,'worldName'=>(string)($world['name']??$relative),'themeName'=>(string)($entry['themeName']??''),'href'=>'map-themes-editor.html?world='.$id,'actionLabel'=>'Update all'];
     }
-    $dir = map_theme_baseline_dir();
-    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
-        throw new EditorUserError('Не удалось создать каталог базовых карт.');
+    return ['notifications'=>$notices];
+}
+
+/** Apply one global, per-world repair pass. A failed world never aborts others. */
+function map_theme_bulk_repair(string $operation): array
+{
+    if (!in_array($operation, ['update-maps', 'rebuild-themes'], true)) map_theme_http_fail('bad_action', 'Неизвестная операция синхронизации карт.', 400);
+    $state = map_shared_state_read_strict(map_theme_state_path(), 'состояние тем');
+    $results = [];
+    foreach (map_shared_worlds_for_ui(true) as $world) {
+        $id = (int)$world['id']; $key = (string)$id;
+        $entry = is_array($state['worlds'][$key] ?? null) ? $state['worlds'][$key] : [];
+        $active = trim((string)($entry['theme'] ?? '')) !== '';
+        if ($operation === 'rebuild-themes' && !$active) continue;
+        try {
+            $info = map_theme_world_map($id);
+            $live = $info['file']; $liveHash = (string)@hash_file('sha256', $live);
+            if (preg_match('/^[a-f0-9]{64}$/', $liveHash) !== 1) throw new EditorUserError('Не удалось проверить live-карту.');
+            if ($operation === 'rebuild-themes') {
+                map_theme_world_action($id, (string)$entry['theme'], $liveHash, false, [], [], true);
+                $results[] = ['worldId'=>$id,'ok'=>true,'operation'=>'rebuilt'];
+                continue;
+            }
+            if ($active) {
+                map_theme_world_action($id, null, $liveHash, true);
+                $results[] = ['worldId'=>$id,'ok'=>true,'operation'=>'reset-to-base'];
+                continue;
+            }
+            $baseline = map_theme_ensure_baseline($id, $live, $entry); $baseHash = hash('sha256', $baseline);
+            if (hash_equals($liveHash, $baseHash)) {
+                map_shared_state_update(map_theme_state_path(), static function(array &$s) use($key,$baseHash): void { $e=is_array($s['worlds'][$key]??null)?$s['worlds'][$key]:[]; $e['baselineSha256']=$baseHash; $e['mapsSha256']=$baseHash; $s['worlds'][$key]=$e; }, 'кэш хешей карт');
+                $results[]=['worldId'=>$id,'ok'=>true,'operation'=>'already-current']; continue;
+            }
+            $lock = map_theme_lock(map_theme_data_dir().'/map-locks', $live);
+            try {
+                if (!hash_equals($liveHash, (string)@hash_file('sha256',$live))) throw new EditorUserError('Карта изменилась во время синхронизации.');
+                $original = @file_get_contents($live);
+                if (!is_string($original) || !hash_equals($liveHash, hash('sha256', $original))) throw new EditorUserError('Live-карта изменилась во время синхронизации.');
+                map_theme_backup(map_theme_data_dir().'/map-backups', $id, $info['relative'], $original);
+                map_theme_atomic_replace($live, $baseline);
+                try {
+                    map_shared_state_update(map_theme_state_path(), static function(array &$s) use($key,$baseHash): void { $e=is_array($s['worlds'][$key]??null)?$s['worlds'][$key]:[]; $e['baselineSha256']=$baseHash; $e['mapsSha256']=$baseHash; $e['mapSha256']=$baseHash; $s['worlds'][$key]=$e; }, 'кэш хешей карт');
+                } catch (Throwable $stateError) {
+                    try { map_theme_atomic_replace($live, $original); } catch (Throwable $rollback) { editor_log_error($rollback); }
+                    throw $stateError;
+                }
+            } finally { map_theme_unlock($lock); }
+            $results[]=['worldId'=>$id,'ok'=>true,'operation'=>'updated'];
+        } catch (Throwable $e) { $results[]=['worldId'=>$id,'ok'=>false,'error'=>$e->getMessage()]; }
     }
-    if (!is_file(map_theme_themes_dir() . '/.htaccess')) {
-        @file_put_contents(map_theme_themes_dir() . '/.htaccess', "Require all denied\n");
-    }
-    $temp = @tempnam($dir, '.base-');
-    if (!is_string($temp) || !@file_put_contents($temp, $bytes, LOCK_EX)) {
-        if (is_string($temp)) {
-            @unlink($temp);
-        }
-        throw new EditorUserError('Не удалось сохранить базовую карту.');
-    }
-    @chmod($temp, 0600);
-    if (!@rename($temp, $file)) {
-        @unlink($temp);
-        throw new EditorUserError('Не удалось сохранить базовую карту.');
-    }
+    return ['ok'=>true,'operation'=>$operation,'results'=>$results,'succeeded'=>count(array_filter($results,static fn($r)=>$r['ok'])),'failed'=>count(array_filter($results,static fn($r)=>!$r['ok']))];
 }
 
 /** Themes with derived file previews; `theme` + `files` merged for the UI. */
@@ -173,16 +240,25 @@ function map_theme_list_payload(?int $worldId = null): array
 {
     $themes = $worldId === null ? [] : map_theme_list(map_theme_world_themes_dir($worldId));
     $state = map_shared_state_read(map_theme_state_path());
+    $worlds = map_shared_worlds_for_ui();
+    $root = map_shared_maps_dir();
     $baselines = [];
-    foreach (glob(map_theme_baseline_dir() . '/*.map') ?: [] as $file) {
-        $baselines[(int)basename($file, '.map')] = true;
+    if ($root !== null) foreach ($worlds as $world) {
+        $id = (int)($world['id'] ?? -1);
+        $relative = trim((string)($world['path'] ?? ''));
+        if ($id < 0 || $relative === '') continue;
+        $fallback = basename(str_replace('\\', '/', $relative));
+        $file = ddnet_map_resolve($root, $relative)
+            ?? map_shared_materialize_map_from_baseline($relative)
+            ?? ddnet_map_resolve($root, $fallback)
+            ?? map_shared_materialize_map_from_baseline($fallback);
+        if ($file === null || map_shared_is_baseline_map_file($file)) continue;
+        try {
+            map_theme_ensure_baseline($id, $file, is_array($state['worlds'][(string)$id] ?? null) ? $state['worlds'][(string)$id] : []);
+            $baselines[] = $id;
+        } catch (Throwable) { /* The map remains unavailable until its baseline is safe. */ }
     }
-    return [
-        'themes' => $themes,
-        'worlds' => map_shared_worlds_for_ui(),
-        'state' => $state['worlds'],
-        'baselines' => array_map('intval', array_keys($baselines)),
-    ];
+    return ['themes'=>$themes,'worlds'=>$worlds,'state'=>$state['worlds'],'baselines'=>$baselines];
 }
 
 /** Visual map structure used by the rule editor. Never exposes gameplay values. */
@@ -263,6 +339,7 @@ function map_theme_map_payload(int $worldId): array
     }
     $state = map_shared_state_read(map_theme_state_path());
     $worldState = $state['worlds'][(string)$worldId] ?? null;
+    map_theme_ensure_baseline($worldId, $info['file'], is_array($worldState) ? $worldState : []);
     return [
         'worldId' => $worldId,
         'path' => $info['path'],
@@ -273,8 +350,8 @@ function map_theme_map_payload(int $worldId): array
         'groups' => $groups,
         'layers' => $layers,
         'sha256' => hash('sha256', $bytes),
-        'hasBaseline' => map_theme_read_baseline($worldId) !== null,
-        'themeRefreshRequired' => is_array($worldState) && trim((string)($worldState['theme'] ?? '')) !== '' && ($worldState['themeRefreshRequired'] ?? false) === true,
+        'hasBaseline' => true,
+        'themeRefreshRequired' => map_theme_refresh_pending($worldId, is_array($worldState) ? $worldState : null, $info['file']),
         'state' => is_array($worldState) ? $worldState : null,
     ];
 }
@@ -340,27 +417,25 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
             $theme = map_theme_load($themeDir, (string)$themeId);
             if ($theme === null) map_theme_http_fail('theme_missing', 'Тема оформления не найдена.', 404);
         }
-        $baseline = map_theme_read_baseline($worldId);
-        if ($baseline !== null && realpath($file) === realpath(map_theme_baseline_file($worldId))) map_theme_http_fail('theme_baseline_invalid', 'The theme baseline is unsafe or unreadable. The map was not changed.', 409);
-        if ($active && $baseline === null) map_theme_http_fail('theme_baseline_missing', 'The applied theme has no baseline. Restore it before changing this map.', 409);
-        if ($baseline !== null && isset($entryBefore['baselineSha256']) && (!is_string($entryBefore['baselineSha256']) || !hash_equals($entryBefore['baselineSha256'], hash('sha256', $baseline)))) map_theme_http_fail('theme_conflict', 'The theme baseline changed. Refresh the map and retry.', 409);
+        $baseline = map_theme_ensure_baseline($worldId, $file, $entryBefore);
+        if (realpath($file) === realpath(map_theme_baseline_file($worldId, $file))) map_theme_http_fail('theme_baseline_invalid', 'Live map and baseline cannot be the same file.', 409);
+        if (isset($entryBefore['baselineSha256']) && (!is_string($entryBefore['baselineSha256']) || !hash_equals($entryBefore['baselineSha256'], hash('sha256', $baseline))) && !$refreshOnly && !$isRevert) map_theme_http_fail('theme_conflict', 'The theme baseline changed. Refresh the map and retry.', 409);
         $pngLoader = $isRevert
             ? static fn(string $file): array => map_theme_fail('Тема не требуется для отката.')
             : map_theme_png_loader($themeDir, (string)$themeId);
 
         $resolvedPlugins = $isRevert ? [] : map_theme_resolve_plugins($theme['plugins'] ?? []);
-        $result = map_theme_build($currentBytes, $baseline, $theme, $pngLoader, $excludeGroups, $excludeLayers, $resolvedPlugins, $entryBefore['exclusions']['assets'] ?? []);
+        $appliedBaseline = $entryBefore['appliedBaselineSha256'] ?? $entryBefore['baselineSha256'] ?? null;
+        $baselineStillMatchesApplied = is_string($appliedBaseline) && hash_equals($appliedBaseline, hash('sha256', $baseline));
+        $preserveCurrentGameplay = $baselineStillMatchesApplied && !(bool)($entryBefore['baselineGameplayChanged'] ?? false);
+        $result = map_theme_build($currentBytes, $baseline, $theme, $pngLoader, $excludeGroups, $excludeLayers, $resolvedPlugins, $entryBefore['exclusions']['assets'] ?? [], $preserveCurrentGameplay);
         $newBytes = $result['bytes'];
         $newHash = hash('sha256', $newBytes);
         $changed = $newHash !== $currentHash;
         $baselineReset = (bool)$result['baseline_reset'];
         if ($baselineReset && $baseline !== null) map_theme_http_fail('theme_baseline_invalid', 'The theme baseline is unsafe or incompatible. The map was not changed.', 409);
 
-        // Store the pristine file on the first change. An existing incompatible
-        // baseline is never overwritten: require explicit restoration instead.
-        $baselineBytes = (string)$result['baseline_bytes'];
-        $needBaseline = $baseline === null;
-        $createdBaseline = false;
+        // Baseline has already been ensured and validated. Theme operations never write it.
         $replaced = false;
         if ($changed) {
             try {
@@ -375,11 +450,6 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
             }
         }
         try {
-            if ($needBaseline && ($changed || !$isRevert)) {
-                map_theme_write_baseline($worldId, $baselineBytes);
-                $createdBaseline = true;
-                $baseline = $baselineBytes;
-            }
             if ($changed) {
                 map_theme_backup($backupDir, $worldId, $info['relative'], $currentBytes);
                 map_theme_prune_backups($backupDir, $worldId, 10);
@@ -401,8 +471,10 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
                 $prev = is_array($state['worlds'][(string)$worldId] ?? null) ? $state['worlds'][(string)$worldId] : [];
                 if ($refreshOnly && ($prev !== $entryBefore || ($prev['theme'] ?? null) !== $theme['id'])) map_theme_http_fail('theme_conflict', 'The installed theme changed. Reload the map and retry.', 409);
                 if ($isRevert) {
-                    if (isset($prev['exclusions'])) $state['worlds'][(string)$worldId] = ['exclusions' => $prev['exclusions']];
-                    else unset($state['worlds'][(string)$worldId]);
+                    $kept = array_intersect_key($prev, array_flip(['baselineSha256','mapsSha256','mapSha256','baselineUpdatedAt']));
+                    $kept['baselineSha256'] = hash('sha256', (string)$baseline); $kept['mapsSha256'] = $newHash; $kept['mapSha256'] = $newHash;
+                    if (isset($prev['exclusions'])) $kept['exclusions'] = $prev['exclusions'];
+                    $state['worlds'][(string)$worldId] = $kept;
                 } else {
                     $state['worlds'][(string)$worldId] = array_replace($prev, [
                         'exclusions' => [
@@ -416,8 +488,10 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
                         'baselineSha256' => hash('sha256', (string)$baseline),
                         'baselineCreatedAt' => $prev['baselineCreatedAt'] ?? $now,
                         'mapSha256' => $newHash,
+                        'mapsSha256' => $newHash,
+                        'appliedBaselineSha256' => hash('sha256', (string)$baseline),
                     ]);
-                    unset($state['worlds'][(string)$worldId]['themeRefreshRequired']);
+                    unset($state['worlds'][(string)$worldId]['themeRefreshRequired'], $state['worlds'][(string)$worldId]['baselineGameplayChanged']);
                 }
             }, 'состояние тем');
         } catch (Throwable $e) {
@@ -427,12 +501,6 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
                 if (is_string($latest) && hash_equals($newHash, $latest)) {
                     try { map_theme_atomic_replace($file, $currentBytes); } catch (Throwable $rollback) { editor_log_error($rollback); }
                 }
-            }
-            if ($createdBaseline) {
-                $path = map_theme_baseline_dir() . '/' . $worldId . '.map';
-                clearstatcache(true, $path);
-                $latest = @hash_file('sha256', $path);
-                if (is_string($latest) && hash_equals(hash('sha256', $baselineBytes), $latest) && !is_link($path)) @unlink($path);
             }
             throw $e;
         }
@@ -478,6 +546,23 @@ try {
                 map_theme_http_fail('bad_world', 'Некорректный номер мира.', 400);
             }
             respond(['ok' => true, 'selectedWorld' => $worldId] + map_theme_list_payload($worldId === null ? null : (int)$worldId));
+        }
+        if ($action === 'notifications') {
+            editor_release_session_lock();
+            respond(['ok' => true] + map_theme_notifications_payload());
+        }
+        if ($action === 'baseline-file') {
+            editor_release_session_lock();
+            $worldId = filter_var((string)($_GET['world'] ?? ''), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+            if ($worldId === false) map_theme_http_fail('bad_world', 'Некорректный номер мира.', 400);
+            $info = map_theme_world_map((int)$worldId, false);
+            $state = map_shared_state_read(map_theme_state_path());
+            $entry = $state['worlds'][(string)$worldId] ?? [];
+            $bytes = map_theme_ensure_baseline((int)$worldId, $info['file'], is_array($entry) ? $entry : []);
+            header_remove('Pragma'); header('Content-Type: application/octet-stream');
+            header('Content-Length: ' . strlen($bytes)); header('Cache-Control: no-store');
+            header('X-Content-Type-Options: nosniff'); header('X-Map-Sha256: ' . hash('sha256', $bytes));
+            http_response_code(200); echo $bytes; exit;
         }
         if ($action === 'preview-file') {
             editor_release_session_lock();
@@ -555,6 +640,10 @@ try {
     // Themes carry base64 PNG uploads: allow a larger body than the default 4 MiB.
     $body = editor_read_json_body(16 * 1024 * 1024);
     $action = (string)($body['action'] ?? $action);
+
+    if ($action === 'bulk-update-maps' || $action === 'bulk-rebuild-themes') {
+        respond(map_theme_bulk_repair($action === 'bulk-update-maps' ? 'update-maps' : 'rebuild-themes'));
+    }
 
     if ($action === 'save-exclusions') {
         $worldId = filter_var((string)($body['world'] ?? ''), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
@@ -636,7 +725,9 @@ try {
         if (strlen($bytes) > MAP_THEME_MAX_BYTES) {
             map_theme_http_fail('map_too_large', 'Карта превышает лимит 48 МиБ.', 413);
         }
-        $baseline = map_theme_read_baseline((int)$worldId);
+        $themeState = map_shared_state_read(map_theme_state_path());
+        $themeEntry = $themeState['worlds'][(string)$worldId] ?? [];
+        $baseline = map_theme_ensure_baseline((int)$worldId, $info['file'], is_array($themeEntry) ? $themeEntry : []);
         $themeDir = map_theme_world_themes_dir((int)$worldId);
         $themeInput = $body['theme'] ?? null;
         if (is_array($themeInput)) {
