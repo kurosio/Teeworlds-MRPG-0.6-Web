@@ -237,6 +237,7 @@ test('DDNet animation names and quad envelope references use the actual map item
   assert.match(templateLib, /\$quadCount \* 152/);
   assert.match(templateLib, /\$base = \$q \* 152/);
   assert.match(templateLib, /foreach \(\[136, 144\] as \$offset\)/);
+  assert.match(templateLib, /usort\(\$ordered,[\s\S]*?\$a\['start'\] <=> \$b\['start'\]/);
   assert.doesNotMatch(templateLib, /\$quadCount \* 104|\$q \* 104|foreach \(\[88, 96\] as \$offset\)/);
   assert.match(lib, /\$quadCount \* 152/);
   assert.match(lib, /\$base = \$quad \* 152/);

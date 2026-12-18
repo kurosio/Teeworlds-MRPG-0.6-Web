@@ -12,8 +12,8 @@
 //   • envelope point data is replaced per animation name, while new names append;
 //   • every visual LAYER (tiles/quads) is inserted at the requested global
 //     position of the target's layer stack;
-//   • every template GROUP whose members are all imported is appended with
-//     its startLayer shifted to the new position;
+//   • every template GROUP whose members are all imported is inserted into
+//     the group table at the matching layer-stack position;
 //   • target groups with startLayer >= the insertion point shift by the number
 //     of inserted layers.
 //
@@ -586,15 +586,28 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     }
     if ($newGroupItems) {
         $existingGroups = $groupTypeIdx !== null ? $targetModel['types'][$groupTypeIdx]['items'] : [];
-        $existingCount = count($existingGroups);
-        foreach ($newGroupItems as $idx => &$item) {
-            $item['id'] = $existingCount + $idx;
+        // DDNet renders groups in group-table order, not by sorting their
+        // startLayer values at draw time. Appending every template group here
+        // made a template requested at the beginning render on top of the map.
+        // Reorder the table by the groups' final layer-stack start, preserving
+        // original order for ties (notably empty groups).
+        $ordered = [];
+        foreach (array_merge($existingGroups, $newGroupItems) as $order => $item) {
+            $payload = (string)$item['payload'];
+            $start = strlen($payload) >= 24 ? ddnet_i32($payload, 20) : 0;
+            $ordered[] = ['start' => $start, 'order' => $order, 'item' => $item];
         }
-        unset($item);
+        usort($ordered, static fn(array $a, array $b): int => ($a['start'] <=> $b['start']) ?: ($a['order'] <=> $b['order']));
+        $mergedGroups = [];
+        foreach ($ordered as $ordinal => $entry) {
+            $item = $entry['item'];
+            $item['id'] = $ordinal;
+            $mergedGroups[] = $item;
+        }
         if ($groupTypeIdx === null) {
-            $targetModel['types'][] = ['type' => 4, 'items' => $newGroupItems];
+            $targetModel['types'][] = ['type' => 4, 'items' => $mergedGroups];
         } else {
-            $targetModel['types'][$groupTypeIdx]['items'] = array_merge($existingGroups, $newGroupItems);
+            $targetModel['types'][$groupTypeIdx]['items'] = $mergedGroups;
         }
     }
 
