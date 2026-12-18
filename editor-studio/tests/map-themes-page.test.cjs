@@ -90,7 +90,7 @@ test('Base is always listed, defaults for unthemed maps, previews baseline, and 
 test('reverting the applied map theme restores baseline without deleting its saved preset', () => {
   assert.match(page, /id="revert"[^>]*data-i18n="Reset preview"/);
   assert.match(page, /\$\('revert'\)\.addEventListener\('click',\(\)=>operate\('revert'\)\)/);
-  assert.match(api, /if \(\$isRevert\) \{[\s\S]*?unset\(\$state\['worlds'\]\[\(string\)\$worldId\]\)/);
+  assert.match(api, /if \(\$isRevert\) \{[\s\S]*?\$kept\['mapsSha256'\] = \$newHash/);
   assert.match(api, /\$result = map_theme_build\(\$currentBytes, \$baseline, \$theme/);
   assert.match(page, /api\('delete-theme'/);
 });
@@ -171,7 +171,7 @@ test('replacing an external mapres image embeds its replacement texture', () => 
 
 test('theme editor shows a persistent optimized-base prompt and refreshes only the installed preset', () => {
   assert.match(page, /id="theme-refresh-notice"[^>]*hidden/);
-  assert.match(page, /id="theme-refresh"[^>]*data-i18n="Reload and update theme"/);
+  assert.match(page, /id="theme-refresh"[^>]*data-i18n="Rebuild applied theme"/);
   assert.match(page, /mapInfo\?\.themeRefreshRequired \?\? mapInfo\?\.state\?\.themeRefreshRequired/);
   assert.match(page, /api\('refresh', \{ method: 'POST', body: \{ action: 'refresh', world, theme, base_sha256: hash \} \}\)/);
   assert.match(api, /\$refreshOnly/);
@@ -223,9 +223,56 @@ test('excluded resources have category controls, persist by world, and are passe
   assert.match(lib, /function map_theme_remove_resource_exclusions/);
 });
 
-test('theme baseline is immutable and clean revert restores its exact bytes', () => {
-  assert.match(api, /function map_theme_write_baseline[\s\S]*?file_exists\(\$file\) \|\| is_link\(\$file\)[\s\S]*?theme_baseline_exists/);
+test('base preview loads the saved baseline and can open it in the tile editor', () => {
+  assert.match(page, /action=baseline-file&world=/);
+  assert.match(page, /id="edit-base-map"/);
+  assert.match(page, /baselineEdit', '1'/);
+  assert.match(api, /\$action === 'baseline-file'[\s\S]*?map_theme_ensure_baseline/);
+  const picker = fs.readFileSync(path.join(__dirname, '../vendor/ddnet-map/picker.js'), 'utf8');
+  assert.match(picker, /qs\.get\('baselineEdit'\) === '1'[\s\S]*?searchParams\.set\('baseline', '1'\)/);
+});
+
+test('stale applied themes generate persistent universal editor notices from baseline hashes', () => {
+  const loader = fs.readFileSync(path.join(root, 'editor-core/page-loader.js'), 'utf8');
+  const notifications = fs.readFileSync(path.join(root, 'editor-core/system-notifications.js'), 'utf8');
+  assert.match(loader, /editor-core\/system-notifications\.js/);
+  assert.match(api, /function map_theme_refresh_pending[\s\S]*?hash_file\('sha256', \$file\)[\s\S]*?appliedBaselineSha256/);
+  assert.match(api, /'appliedBaselineSha256' => hash\('sha256', \(string\)\$baseline\)/);
+  assert.match(api, /\$action === 'notifications'[\s\S]*?map_theme_notifications_payload/);
+  assert.match(api, /kind'=>'theme-base-outdated'/);
+  assert.match(api, /map-themes-editor\.html\?world=/);
+  assert.match(notifications, /window\.setInterval\(refresh, 60000\)/);
+  assert.match(notifications, /bulk-update-maps/);
+  assert.match(notifications, /bulk-rebuild-themes/);
+  assert.match(api, /function map_theme_bulk_repair/);
+  assert.match(api, /'mapsSha256'/);
+  assert.match(notifications, /Map theme needs rebuilding/);
+  assert.match(notifications, /target = '_blank'/);
+  assert.doesNotMatch(notifications, /setTimeout\([^)]*remove/);
+});
+
+test('optimizer uses mirrored baseline and synchronizes its hash so installed themes go stale', () => {
+  const optimizer = fs.readFileSync(path.join(__dirname, '../api/map-optimizer.php'), 'utf8');
+  assert.match(optimizer, /function map_optimizer_api_baseline_path[\s\S]*?map_shared_baseline_file_for_map/);
+  assert.match(optimizer, /map_shared_write_baseline_if_missing\(\$baselinePath/);
+  assert.match(optimizer, /\$state\['worlds'\]\[\$key\]\['baselineSha256'\] = \$job\['result'\]\['sha256'\]/);
+  assert.match(api, /appliedBaselineSha256/);
+});
+
+test('mirrored theme baseline is immutable and clean revert restores its exact bytes', () => {
+  const shared = fs.readFileSync(path.join(__dirname, '../api/map-shared.php'), 'utf8');
+  assert.match(api, /function map_theme_ensure_baseline/);
+  assert.match(shared, /function map_shared_write_baseline_if_missing[\s\S]*?if \(file_exists\(\$destination\)\) return false/);
+  assert.match(shared, /function map_shared_materialize_map_from_baseline[\s\S]*?ddnet_map_resolve\(\$baselineRoot, \$relative\)[\s\S]*?file_exists\(\$destination\)/);
+  assert.match(api, /map_shared_materialize_map_from_baseline\(\$relative\)/);
+  assert.match(api, /function map_theme_baseline_file[\s\S]*?map_shared_baseline_file_for_map/);
+  assert.match(api, /map_shared_is_baseline_map_file\(\$file\)[\s\S]*?map_path_invalid/);
+  const action = api.slice(api.indexOf('function map_theme_world_action'), api.indexOf('// ── Routing'));
+  assert.match(action, /map_theme_atomic_replace\(\$file, \$newBytes\)/);
+  assert.doesNotMatch(action, /map_theme_atomic_replace\(map_theme_baseline_file/);
+  assert.match(shared, /True when a resolved map path points inside maps\/baseline/);
   assert.match(lib, /\$theme === null && \$useBaseline && !\$gameplayChanged[\s\S]*?\(string\)\$baselineBytes/);
   assert.match(api, /map_theme_backup\(\$backupDir, \$worldId, \$info\['relative'\], \$currentBytes\)/);
-  assert.match(api, /if \(\$isRevert\)[\s\S]*?unset\(\$state\['worlds'\]\[\(string\)\$worldId\]\['themeRefreshRequired'\]\)/);
+  assert.match(api, /'appliedBaselineSha256' => hash\('sha256', \(string\)\$baseline\)/);
+  assert.match(api, /function map_theme_bulk_repair[\s\S]*?rebuild-themes[\s\S]*?update-maps/);
 });

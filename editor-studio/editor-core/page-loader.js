@@ -53,6 +53,7 @@
     '<link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">',
     '<link rel="stylesheet" href="editor-core/editor-theme.css">',
     ...mapLinks,
+    '<link rel="stylesheet" href="editor-core/system-notifications.css">',
     '<link rel="stylesheet" href="editor-core/editor-template.css">',
     '<link rel="stylesheet" href="editor-core/tailwind.css">'
   ];
@@ -127,6 +128,7 @@
     '<script src="localization/index.js"></script>',
     LANGUAGE_PLACEHOLDER,
     '<script src="editor-core/i18n.js"></script>',
+    '<script src="editor-core/system-notifications.js"></script>',
     '<script src="editor-core/page-kit.js"></script>',
     '<script src="editor-core/help.js"></script>',
     '<script src="editor-core/bootstrap.js"></script>',

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/db-core.php';
 require_once __DIR__ . '/map-datafile.php';
+require_once __DIR__ . '/map-shared.php';
 bootstrap_editor_api_roles([EDITOR_ROLE_ADMIN]);
 
 // Keep under the project's default PHP post_max_size (50M in Docker).
@@ -42,6 +43,18 @@ function map_edit_maps_dir(): ?string
 function map_edit_resolve(string $root, string $relative): ?string
 {
     return ddnet_map_resolve($root, $relative);
+}
+
+function map_edit_atomic_replace(string $file, string $bytes): void
+{
+    $temp = @tempnam(dirname($file), '.map-sync-');
+    if (!is_string($temp)) throw new EditorUserError('Не удалось подготовить синхронизацию базовой карты.');
+    $mode = @fileperms($file);
+    $group = @filegroup($file);
+    if (@file_put_contents($temp, $bytes, LOCK_EX) !== strlen($bytes)) { @unlink($temp); throw new EditorUserError('Не удалось подготовить синхронизацию базовой карты.'); }
+    if ($group !== false) @chgrp($temp, $group);
+    if ($mode !== false) @chmod($temp, $mode & 0777);
+    if (!@rename($temp, $file)) { @unlink($temp); throw new EditorUserError('Не удалось синхронизировать baseline в maps.'); }
 }
 
 /**
@@ -200,9 +213,39 @@ try {
     $root = map_edit_maps_dir();
     if ($root === null) map_edit_fail('map_remote_readonly', 'Сохранение доступно только для локальной папки карт с правом записи; удалённый map-api пока доступен только для чтения.', 409);
     $file = map_edit_resolve($root, $relative);
-    if ($file === null) $file = map_edit_resolve($root, basename(str_replace('\\', '/', $relative)));
+    if ($file === null) $file = map_shared_materialize_map_from_baseline($relative);
+    if ($file === null) {
+        $fallback = basename(str_replace('\\', '/', $relative));
+        $file = map_edit_resolve($root, $fallback) ?? map_shared_materialize_map_from_baseline($fallback);
+    }
     if ($file === null) map_edit_fail('map_missing', 'Файл карты мира не найден в локальной папке карт.', 404);
-    if (!is_writable($file) || !is_writable(dirname($file))) map_edit_fail('map_readonly', 'У веб-сервера нет права записи в папку карты.', 403);
+    if (map_shared_is_baseline_map_file($file)) map_edit_fail('map_path_invalid', 'Путь мира указывает на защищённый baseline, а не на активную maps-карту.', 409);
+    $requestedBaseline = (string)($_GET['baseline'] ?? '') === '1';
+    $state = map_shared_state_read(__DIR__ . '/../data/map-theme-state.json');
+    $entry = $state['worlds'][(string)(int)$worldId] ?? [];
+    if (!is_array($entry)) map_edit_fail('theme_state_invalid', 'Состояние темы карты повреждено; редактирование запрещено.', 409);
+    $themeActive = trim((string)($entry['theme'] ?? '')) !== '';
+    if ($themeActive && !$requestedBaseline) {
+        map_edit_fail('theme_revert_required', 'Карта оформлена темой. Будет предложено продолжить через baseline; запись в тематизированный maps-файл запрещена.', 409);
+    }
+    // Baseline is the only editable source. A new mirror is seeded once from
+    // the live base; after that, live maps are only synchronized outputs.
+    try {
+        $targetFile = map_shared_baseline_file_for_map($file, true);
+        if (!is_string($targetFile)) map_edit_fail('baseline_missing', 'Не удалось безопасно подготовить baseline карты.', 409);
+        if (!is_file($targetFile)) {
+            $seed = @file_get_contents($file);
+            if (!is_string($seed) || $seed === '') map_edit_fail('baseline_missing', 'Не удалось прочитать исходную карту для baseline.', 409);
+            try { map_edit_validate_datafile($seed); }
+            catch (Throwable) { map_edit_fail('map_invalid', 'Исходная карта не прошла проверку; baseline не создан.', 400); }
+            map_shared_write_baseline_if_missing($targetFile, $seed, (int)@fileperms($file) & 0777);
+        }
+        if (!is_file($targetFile) || is_link($targetFile) || map_shared_file_has_hardlinks($targetFile)) map_edit_fail('baseline_missing', 'Безопасная базовая карта мира не найдена.', 409);
+    } catch (Throwable $e) {
+        map_edit_fail('baseline_missing', $e->getMessage(), 409);
+    }
+    $baselineEditing = true;
+    if (!is_writable($targetFile) || !is_writable(dirname($targetFile))) map_edit_fail('map_readonly', 'У веб-сервера нет права записи в карту.', 403);
 
     $dataDir = __DIR__ . '/../data';
     $lockDir = $dataDir . '/map-locks';
@@ -214,8 +257,8 @@ try {
     $lockPath = $lockDir . '/' . hash('sha256', $file) . '.lock';
     $lock = @fopen($lockPath, 'c');
     if (!is_resource($lock) || !flock($lock, LOCK_EX)) throw new EditorUserError('Не удалось заблокировать карту для сохранения.');
-    clearstatcache(true, $file);
-    $oldBytes = @file_get_contents($file);
+    clearstatcache(true, $targetFile);
+    $oldBytes = @file_get_contents($targetFile);
     if (!is_string($oldBytes)) throw new EditorUserError('Не удалось прочитать исходный файл карты.');
     if (strlen($oldBytes) > MAP_EDIT_MAX_BYTES) map_edit_fail('map_too_large', 'Исходная карта превышает лимит записи 48 МиБ.', 413);
     if (!hash_equals($expectedHash, hash('sha256', $oldBytes))) {
@@ -238,10 +281,10 @@ try {
     $backup = $backupDir . '/' . $worldId . '-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '-' . $safeName . '.bak';
     if (!@file_put_contents($backup, $oldBytes, LOCK_EX)) throw new EditorUserError('Не удалось создать резервную копию — карта не сохранена.');
     @chmod($backup, 0600);
-    $temp = @tempnam(dirname($file), '.map-picker-');
+    $temp = @tempnam(dirname($targetFile), '.map-picker-');
     if (!is_string($temp)) throw new EditorUserError('Не удалось подготовить временный файл карты.');
-    $mode = fileperms($file);
-    $group = filegroup($file);
+    $mode = fileperms($targetFile);
+    $group = filegroup($targetFile);
     if (!@file_put_contents($temp, $newBytes, LOCK_EX) || filesize($temp) !== strlen($newBytes)) {
         @unlink($temp);
         throw new EditorUserError('Не удалось записать временный файл карты.');
@@ -250,25 +293,72 @@ try {
     if ($mode !== false) @chmod($temp, $mode & 0777);
     // Recheck after validation/temp write: another process may have edited the
     // map without honoring our advisory lock while this request was working.
-    clearstatcache(true, $file);
-    $latestHash = @hash_file('sha256', $file);
+    clearstatcache(true, $targetFile);
+    $latestHash = @hash_file('sha256', $targetFile);
     if (!is_string($latestHash) || !hash_equals($expectedHash, $latestHash)) {
         @unlink($temp);
         flock($lock, LOCK_UN); fclose($lock);
         map_edit_fail('map_conflict', 'Карта изменилась во время сохранения. Обновите окно карты и повторите попытку.', 409);
     }
-    if (!@rename($temp, $file)) {
+    if (!@rename($temp, $targetFile)) {
         @unlink($temp);
         throw new EditorUserError('Не удалось атомарно заменить файл карты.');
     }
-    clearstatcache(true, $file);
+    clearstatcache(true, $targetFile);
     $newHash = hash('sha256', $newBytes);
+    $liveOldBytes = null;
+    $liveSynced = false;
+    if (!$themeActive && realpath($file) !== realpath($targetFile)) {
+        $liveOldBytes = @file_get_contents($file);
+        if (!is_string($liveOldBytes)) {
+            map_edit_atomic_replace($targetFile, $oldBytes);
+            throw new EditorUserError('Не удалось прочитать live-карту; baseline сохранён без синхронизации.');
+        }
+        $liveBackup = $backupDir . '/' . $worldId . '-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '-live-' . $safeName . '.bak';
+        if (@file_put_contents($liveBackup, $liveOldBytes, LOCK_EX) !== strlen($liveOldBytes)) {
+            map_edit_atomic_replace($targetFile, $oldBytes);
+            throw new EditorUserError('Не удалось создать резервную копию live-карты; изменения отменены.');
+        }
+        @chmod($liveBackup, 0600);
+        try {
+            map_edit_atomic_replace($file, $newBytes);
+            $liveSynced = true;
+        } catch (Throwable $e) {
+            map_edit_atomic_replace($targetFile, $oldBytes);
+            throw $e;
+        }
+    }
+    if ($baselineEditing) {
+        try {
+            map_shared_state_update(__DIR__ . '/../data/map-theme-state.json', static function (array &$state) use ($worldId, $newHash, $themeActive): void {
+                $key = (string)(int)$worldId;
+                $entry = is_array($state['worlds'][$key] ?? null) ? $state['worlds'][$key] : [];
+                $entry['baselineSha256'] = $newHash;
+                $entry['baselineUpdatedAt'] = gmdate('c');
+                $entry['baselineGameplayChanged'] = true;
+                if (!$themeActive) $entry['mapsSha256'] = $newHash;
+                $state['worlds'][$key] = $entry;
+            }, 'обновление базовой карты');
+        } catch (Throwable $e) {
+            $rollback = @tempnam(dirname($targetFile), '.base-rollback-');
+            if (is_string($rollback)) {
+                if (@file_put_contents($rollback, $oldBytes, LOCK_EX) === strlen($oldBytes)) {
+                    @chmod($rollback, $mode === false ? 0600 : ($mode & 0777));
+                    if (!@rename($rollback, $targetFile)) @unlink($rollback);
+                } else @unlink($rollback);
+            }
+            if ($liveSynced && is_string($liveOldBytes)) {
+                try { map_edit_atomic_replace($file, $liveOldBytes); } catch (Throwable $rollback) { editor_log_error($rollback); }
+            }
+            throw $e;
+        }
+    }
     $backups = glob($backupDir . '/' . $worldId . '-*.bak') ?: [];
     usort($backups, static fn($a, $b) => (filemtime($b) ?: 0) <=> (filemtime($a) ?: 0));
     foreach (array_slice($backups, 10) as $staleBackup) @unlink($staleBackup);
     flock($lock, LOCK_UN); fclose($lock);
-    if (function_exists('editor_audit')) editor_audit('map.tiles.save', '', ['world_id' => (int)$worldId, 'tiles' => $tileChanges, 'bytes' => strlen($newBytes)]);
-    respond(['ok' => true, 'changed' => true, 'sha256' => $newHash,
+    if (function_exists('editor_audit')) editor_audit($baselineEditing ? 'map.baseline.tiles.save' : 'map.tiles.save', '', ['world_id' => (int)$worldId, 'tiles' => $tileChanges, 'bytes' => strlen($newBytes)]);
+    respond(['ok' => true, 'changed' => true, 'sha256' => $newHash, 'baseline' => $baselineEditing,
         'tiles' => $tileChanges['game'], 'switch_tiles' => $tileChanges['switch']]);
 } catch (Throwable $e) {
     if (isset($lock) && is_resource($lock)) { @flock($lock, LOCK_UN); @fclose($lock); }

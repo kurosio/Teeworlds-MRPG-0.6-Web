@@ -686,7 +686,17 @@ test('map save endpoint keeps admin, optimistic and allowlist checks for both la
   assert.match(endpoint, /isset\(\$allowed\[\$oldIndex\]\)/);
   assert.match(endpoint, /map_edit_assert_tile_only_change\(\$oldMapInfo, \$newMapInfo, \$allowedTileIds\)/);
   assert.match(endpoint, /hash_equals\(\$expectedHash, \$latestHash\)/);
-  assert.match(endpoint, /@rename\(\$temp, \$file\)/);
+  assert.match(endpoint, /@rename\(\$temp, \$targetFile\)/);
+  assert.match(endpoint, /baselineEditing/);
+  assert.match(endpoint, /baselineSha256/);
+  assert.match(endpoint, /baselineGameplayChanged/);
+  assert.match(endpoint, /theme_revert_required/);
+  assert.match(endpoint, /\$themeActive && !\$requestedBaseline/);
+  assert.match(endpoint, /map_shared_baseline_file_for_map\(\$file, true\)/);
+  assert.match(endpoint, /trim\(\(string\)\(\$entry\['theme'\] \?\? ''\)\) !== ''/);
+  const picker = fs.readFileSync(path.join(__dirname, '../vendor/ddnet-map/picker.js'), 'utf8');
+  assert.match(picker, /error\.code = typeof payload\.code/);
+  assert.match(picker, /error\?\.code === 'theme_revert_required'[\s\S]*?window\.confirm[\s\S]*?map-themes-editor\.html[\s\S]*?window\.open/);
   assert.match(endpoint, /map-backups/);
   // Тайлы столкновений удалять/перемещать нельзя.
   assert.match(endpoint, /Тайлы столкновений/);

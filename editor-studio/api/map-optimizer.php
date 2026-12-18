@@ -44,7 +44,12 @@ function map_optimizer_api_local(?string $path): ?string
     $root = map_shared_maps_dir();
     if ($root === null) return null;
     $file = ddnet_map_resolve($root, $path);
-    return $file ?? ddnet_map_resolve($root, basename(str_replace('\\', '/', $path)));
+    if ($file === null) $file = map_shared_materialize_map_from_baseline($path);
+    if ($file === null) {
+        $fallback = basename(str_replace('\\', '/', $path));
+        $file = ddnet_map_resolve($root, $fallback) ?? map_shared_materialize_map_from_baseline($fallback);
+    }
+    return $file !== null && !map_shared_is_baseline_map_file($file) ? $file : null;
 }
 
 function map_optimizer_api_bridge(array $cfg, array $query, int $limit): array
@@ -57,7 +62,14 @@ function map_optimizer_api_bridge(array $cfg, array $query, int $limit): array
 
 function map_optimizer_api_baseline_path(int $world): string
 {
-    return map_optimizer_api_data_dir() . '/map-themes/baselines/' . $world . '.map';
+    $info = map_optimizer_api_world_info($world);
+    $liveFile = map_optimizer_api_local($info['path']);
+    if ($liveFile === null) return '';
+    $path = map_shared_baseline_file_for_map($liveFile, false);
+    if ($path !== null) return $path;
+    $path = map_shared_baseline_file_for_map($liveFile, true);
+    if ($path === null) map_optimizer_fail('theme_baseline_invalid', 'Не удалось безопасно разрешить зеркальный путь baseline.', 409);
+    return $path;
 }
 
 function map_optimizer_api_baseline_unsafe(string $path): bool
@@ -163,6 +175,22 @@ function map_optimizer_api_theme_context(int $world, ?string $knownBaseline = nu
     if ((isset($entry['theme']) && !is_string($entry['theme'])) || (isset($entry['themeName']) && !is_string($entry['themeName'])) || (isset($entry['themeRefreshRequired']) && !is_bool($entry['themeRefreshRequired']))) map_optimizer_fail('theme_state_invalid', 'The map theme state is unsafe or unreadable. The map was not changed.', 409);
     $active = trim((string)($entry['theme'] ?? '')) !== '';
     $baselinePath = map_optimizer_api_baseline_path($world);
+    if ($baselinePath === '') map_optimizer_fail('map_remote_readonly', 'Baseline optimization requires a local maps directory.', 409);
+    if (!file_exists($baselinePath)) {
+        $legacy = map_optimizer_api_data_dir() . '/map-themes/baselines/' . $world . '.map';
+        if (is_link($legacy) || (file_exists($legacy) && !is_file($legacy))) map_optimizer_fail('theme_baseline_invalid', 'The legacy baseline is unsafe. The map was not changed.', 409);
+        $source = is_file($legacy) ? @file_get_contents($legacy) : null;
+        if (!is_string($source)) {
+            if ($active) map_optimizer_fail('theme_baseline_missing', 'The applied theme has no baseline. The live themed map was not used as a replacement.', 409);
+            $liveFile = map_optimizer_api_local(map_optimizer_api_world_info($world)['path']);
+            $source = $liveFile !== null ? @file_get_contents($liveFile) : false;
+        }
+        if (!is_string($source) || $source === '' || strlen($source) > MAP_OPTIMIZER_MAX_BYTES) map_optimizer_fail('theme_baseline_invalid', 'Could not safely initialize the map baseline.', 409);
+        try { map_optimizer_inspect($source); } catch (Throwable) { map_optimizer_fail('theme_baseline_invalid', 'The map is invalid; no baseline was created.', 409); }
+        try { map_shared_write_baseline_if_missing($baselinePath, $source); }
+        catch (Throwable) { map_optimizer_fail('theme_baseline_invalid', 'Could not safely initialize the map baseline.', 409); }
+        if (is_file($legacy) && hash_equals(hash('sha256', $source), (string)@hash_file('sha256', $baselinePath))) @unlink($legacy);
+    }
     if (map_optimizer_api_baseline_unsafe($baselinePath)) map_optimizer_fail('theme_baseline_invalid', 'The theme baseline is unsafe or unreadable. The map was not changed.', 409);
     $baseline = null;
     if (file_exists($baselinePath)) {
@@ -615,8 +643,10 @@ function map_optimizer_api_apply(string $token): array
                     if ($theme['active']) {
                         $state['worlds'][$key]['baselineSha256'] = $job['result']['sha256'];
                         $state['worlds'][$key]['themeRefreshRequired'] = true;
-                    } elseif (isset($state['worlds'][$key]) && is_array($state['worlds'][$key]) && array_key_exists('baselineSha256', $state['worlds'][$key])) {
+                    } else {
+                        if (!isset($state['worlds'][$key]) || !is_array($state['worlds'][$key])) $state['worlds'][$key] = [];
                         $state['worlds'][$key]['baselineSha256'] = $job['result']['sha256'];
+                        if ($sync) $state['worlds'][$key]['mapsSha256'] = $job['result']['sha256'];
                     }
                 }
             }, 'состояние тем');

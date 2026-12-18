@@ -1154,6 +1154,7 @@
         ? 'Map tile editing requires an administrator session.' : 'Добавлять тайлы может только администратор.'));
     }
     const endpoint = new URL(`map-edit.php?world=${worldId}`, base);
+    if (qs.get('baselineEdit') === '1') endpoint.searchParams.set('baseline', '1');
     // Черновик к этому моменту уже проверен (см. assertStagedValue): он не
     // может содержать значений вне объявления, поэтому сервер получает ровно
     // то, что редактор объявил в highlightTiles.
@@ -1169,12 +1170,16 @@
       body: updated,
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok || payload.ok !== true) throw new Error(payload.error || (LANG === 'en'
-      ? `Map save failed (HTTP ${response.status}).` : `Не удалось сохранить карту (HTTP ${response.status}).`));
+    if (!response.ok || payload.ok !== true) {
+      const error = new Error(payload.error || (LANG === 'en'
+        ? `Map save failed (HTTP ${response.status}).` : `Не удалось сохранить карту (HTTP ${response.status}).`));
+      error.code = typeof payload.code === 'string' ? payload.code : '';
+      throw error;
+    }
     // Карта записана: следующая правка должна считаться от нового файла,
     // иначе повторное сохранение отменило бы это (и сервер вернул бы 409).
     try { editor.reload(tw, updated); } catch { /* перезагрузка не критична для ответа */ }
-    return { tiles: changes.game.length, switchTiles: changes.switch.length, sha256: payload.sha256 || '' };
+    return { tiles: changes.game.length, switchTiles: changes.switch.length, sha256: payload.sha256 || '', baseline: payload.baseline === true };
   };
   el.apply.addEventListener('click', async () => {
     if (OPTIONS.preview || !state.hasPoint) return;
@@ -1209,12 +1214,30 @@
         x: Math.round(state.point.x), y: Math.round(state.point.y),
         tilesSaved: saved.tiles, switchTilesSaved: saved.switchTiles,
       });
+      if (saved.baseline) {
+        el.hint.hidden = false;
+        el.hint.classList.remove('is-error');
+        el.hint.textContent = LANG === 'en'
+          ? 'Base map saved. Return to the themes editor and apply the theme again to rebuild the live map.'
+          : 'Базовая карта сохранена. Вернитесь в редактор тем и примените тему повторно, чтобы обновить игровую карту.';
+      }
     } catch (error) {
       // Правки остаются в черновике: пользователь может исправить причину и
       // повторить, ничего не потеряв.
       el.apply.disabled = false;
       el.apply.textContent = applyLabel;
       const message = error?.message || (LANG === 'en' ? 'Map save failed.' : 'Не удалось сохранить карту.');
+      if (error?.code === 'theme_revert_required') {
+        const prompt = LANG === 'en'
+          ? `${message}\n\nOpen the map styles editor and switch this world to Base? Tile editing will remain blocked until Base is selected.`
+          : `${message}\n\nОткрыть редактор стилей и переключить этот мир на Base? Расстановка тайлов останется запрещённой, пока не выбрана базовая карта.`;
+        if (window.confirm(prompt)) {
+          const worldId = Number(qs.get('worldId'));
+          const url = new URL('../../map-themes-editor.html', window.location.href);
+          if (Number.isSafeInteger(worldId) && worldId >= 0) url.searchParams.set('world', String(worldId));
+          window.open(url.href, '_blank', 'noopener');
+        }
+      }
       workbench?.setStatus?.('editError');
       workbench?.paintStatus?.();
       el.hint.hidden = false;

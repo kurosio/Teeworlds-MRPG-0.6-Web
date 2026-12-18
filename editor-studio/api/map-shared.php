@@ -18,6 +18,103 @@ function map_shared_maps_dir(): ?string
     return ddnet_map_first_dir(load_cfg(), 'EDITOR_MAPS_DIR', ['maps', 'data/maps'], 'maps_dir');
 }
 
+/** True when a resolved map path points inside maps/baseline/. */
+function map_shared_is_baseline_map_file(string $file): bool
+{
+    $root = map_shared_maps_dir();
+    $rootReal = is_string($root) ? realpath($root) : false;
+    $fileReal = realpath($file);
+    if ($rootReal === false || $fileReal === false) return false;
+    $baselineRoot = $rootReal . DIRECTORY_SEPARATOR . 'baseline';
+    $baselineReal = realpath($baselineRoot);
+    if ($baselineReal === false) return false;
+    $prefix = rtrim($baselineReal, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+    return $fileReal === $baselineReal || str_starts_with($fileReal, $prefix);
+}
+
+/** Return the mirrored baseline path, refusing traversal and symlinked components. */
+function map_shared_baseline_file_for_map(string $mapFile, bool $createDirectories = false): ?string
+{
+    $root = map_shared_maps_dir();
+    $rootReal = is_string($root) ? realpath($root) : false;
+    $mapReal = realpath($mapFile);
+    if ($rootReal === false || $mapReal === false || !is_file($mapReal)) return null;
+    $prefix = rtrim($rootReal, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+    if (!str_starts_with($mapReal, $prefix)) return null;
+    $relative = substr($mapReal, strlen($prefix));
+    $parts = preg_split('~[\\\\/]+~', $relative) ?: [];
+    if (!$parts || in_array('', $parts, true) || in_array('.', $parts, true) || in_array('..', $parts, true)) return null;
+
+    $baselineRoot = $rootReal . DIRECTORY_SEPARATOR . 'baseline';
+    if (is_link($baselineRoot)) return null;
+    if (!is_dir($baselineRoot)) {
+        if (!$createDirectories || !@mkdir($baselineRoot, 0750, true) && !is_dir($baselineRoot)) return null;
+    }
+    $directory = $baselineRoot;
+    foreach (array_slice($parts, 0, -1) as $part) {
+        $directory .= DIRECTORY_SEPARATOR . $part;
+        if (is_link($directory)) return null;
+        if (!is_dir($directory)) {
+            if (!$createDirectories || !@mkdir($directory, 0750) && !is_dir($directory)) return null;
+        }
+    }
+    $destination = $directory . DIRECTORY_SEPARATOR . end($parts);
+    if (is_link($destination) || (file_exists($destination) && (!is_file($destination) || map_shared_file_has_hardlinks($destination)))) return null;
+    return $destination;
+}
+
+/** Materialize a map from its mirrored baseline only when the live path is absent. */
+function map_shared_materialize_map_from_baseline(string $relative): ?string
+{
+    $root = map_shared_maps_dir();
+    $rootReal = is_string($root) ? realpath($root) : false;
+    if ($rootReal === false) return null;
+    $relative = str_replace('\\', '/', trim($relative));
+    if ($relative === '' || str_starts_with($relative, '/') || str_contains($relative, '..') || preg_match('/^[A-Za-z]:/', $relative)) return null;
+    $parts = explode('/', $relative);
+    if (in_array('', $parts, true) || in_array('.', $parts, true)) return null;
+    $baselineRoot = $rootReal . DIRECTORY_SEPARATOR . 'baseline';
+    if (is_link($baselineRoot)) return null;
+    $source = ddnet_map_resolve($baselineRoot, $relative);
+    if ($source === null || map_shared_file_has_hardlinks($source)) return null;
+    $directory = $rootReal;
+    foreach (array_slice($parts, 0, -1) as $part) {
+        $directory .= DIRECTORY_SEPARATOR . $part;
+        if (is_link($directory)) return null;
+        if (!is_dir($directory) && !@mkdir($directory, 0750) && !is_dir($directory)) return null;
+    }
+    $destination = $directory . DIRECTORY_SEPARATOR . end($parts);
+    if (is_link($destination) || file_exists($destination)) return null;
+    $bytes = @file_get_contents($source);
+    if (!is_string($bytes) || $bytes === '' || strlen($bytes) > 50331648 || !function_exists('ddnet_parse_datafile')) return null;
+    try { ddnet_parse_datafile($bytes, 50331648, 536870912, true); }
+    catch (Throwable) { return null; }
+    try { map_shared_write_baseline_if_missing($destination, $bytes, (int)@fileperms($source) & 0777); }
+    catch (Throwable) { return null; }
+    return is_file($destination) && !is_link($destination) ? $destination : null;
+}
+
+/** Atomically initialize a baseline without ever replacing an existing copy. */
+function map_shared_write_baseline_if_missing(string $destination, string $bytes, int $mode = 0640): bool
+{
+    $directory = dirname($destination);
+    if (is_link($directory) || !is_dir($directory) || is_link($destination)) throw new EditorUserError('Не удалось подготовить каталог базовой карты.');
+    if (file_exists($destination)) return false;
+    $temp = @tempnam($directory, '.baseline-');
+    if (!is_string($temp) || @file_put_contents($temp, $bytes, LOCK_EX) !== strlen($bytes)) {
+        if (is_string($temp)) @unlink($temp);
+        throw new EditorUserError('Не удалось записать базовую карту.');
+    }
+    @chmod($temp, $mode & 0777);
+    if (!@link($temp, $destination)) {
+        @unlink($temp);
+        if (is_file($destination) && !is_link($destination)) return false;
+        throw new EditorUserError('Не удалось безопасно установить базовую карту.');
+    }
+    @unlink($temp);
+    return true;
+}
+
 /** World list for the editor's <select> (id/name/path). Strict writes may fail closed. */
 function map_shared_worlds_for_ui(bool $strict = false): array
 {
