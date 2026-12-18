@@ -458,7 +458,10 @@
           snap: true,
         },
       },
-      Level: { type: 'number', label: 'Level', ui: { min: 1, step: 1 } },
+      Level: {
+        type: 'number', label: 'Level',
+        ui: { min: 1, step: 1, section: { title: 'Gameplay parameters', icon: 'fa-gauge-high', subtitle: 'Strength, respawn and roaming radius' } },
+      },
       Power: { type: 'number', label: 'Power', ui: { min: 0, step: 1 } },
       Number: { type: 'number', label: 'Spawn count', ui: { min: 1, step: 1 } },
       Respawn: { type: 'number', label: 'Respawn (sec)', ui: { min: 0, step: 1 } },

@@ -34,6 +34,7 @@
   </script>
   <script src="editor-core/i18n.js"></script>
   <script src="editor-core/page-kit.js"></script>
+  <script src="editor-core/a11y.js"></script>
   <script src="editor-core/studio-palette.js"></script>
 
 </head>
@@ -388,12 +389,10 @@
     const favoritesKey = () => (currentRole === 'guest' ? 'studio.favorites.guest' : 'studio.favorites.admin');
     const recentKey = () => (currentRole === 'guest' ? 'studio.recent.guest' : 'studio.recent.admin');
     const readKeyList = (key) => {
-      try {
-        const value = JSON.parse(storageGet(key) || '[]');
-        return Array.isArray(value) ? value.map(String) : [];
-      } catch { return []; }
+      const value = storageGetJson(key, []);
+      return Array.isArray(value) ? value.map(String) : [];
     };
-    const writeKeyList = (key, list) => storageSet(key, JSON.stringify(list.slice(0, 24)));
+    const writeKeyList = (key, list) => storageSetJson(key, list.slice(0, 24));
     // The last opened tab is remembered per role: a guest must not inherit the
     // administrator's tab (and vice versa) on a shared browser profile.
     const activeEditorStorageKey = () => (currentRole === 'guest' ? 'studio.activeEditor.guest' : 'studio.activeEditor');
@@ -786,6 +785,9 @@
     const MAX_FRAMES = 5;
     const frames = new Map(); // key -> iframe
     const frameUse = new Map(); // key -> время последнего показа
+    // Вкладки с несохранёнными правками: точку в заголовке вкладки видно до
+    // переключения, поэтому закрыть изменённую вкладку случайно сложнее.
+    const dirtyTabs = new Set();
     // Вкладки отделены от кадров: список открытых вкладок сохраняется по
     // роли и переживает перезагрузку страницы, а iframe создаётся лениво —
     // при первом выборе вкладки. Вытеснение кадра вкладку не закрывает.
@@ -805,23 +807,51 @@
       renderTabs();
     };
 
+    // Спрашивает у открытых кадров состояние «есть ли несохранённые правки» и
+    // обновляет точки на вкладках. Дёшево: запрос уходит только по событию
+    // (переключение вкладки, сообщение редактора), а не по таймеру.
+    let dirtyRefreshToken = 0;
+    const refreshDirtyIndicators = async ({ only = null } = {}) => {
+      const token = ++dirtyRefreshToken;
+      const targets = only ? [only] : [...frames.entries()];
+      let changed = false;
+      for (const entry of targets) {
+        const [key, el] = Array.isArray(entry) ? entry : [entry, frames.get(entry)];
+        if (!el) continue;
+        const state = await requestFrameDirtyStatus(el);
+        // Редактор может ещё загружаться: «не ответил» не значит «сохранено».
+        if (!state.supported) continue;
+        const dirty = !!state.dirty;
+        if (dirtyTabs.has(key) !== dirty) {
+          if (dirty) dirtyTabs.add(key); else dirtyTabs.delete(key);
+          changed = true;
+        }
+      }
+      if (changed && token === dirtyRefreshToken) renderTabs();
+    };
+
     const renderTabs = () => {
       if (!tabsHost) return;
       tabsHost.innerHTML = '';
       for (const key of tabOrder) {
         const e = getEditors().find((entry) => entry.key === key);
         if (!e) continue;
+        const isDirty = dirtyTabs.has(key) && frames.has(key);
         const tab = document.createElement('div');
-        tab.className = `studio-tab${key === activeKey ? ' active' : ''}${frames.has(key) ? '' : ' is-lazy'}`;
+        tab.className = `studio-tab${key === activeKey ? ' active' : ''}${frames.has(key) ? '' : ' is-lazy'}${isDirty ? ' is-dirty' : ''}`;
         tab.dataset.tabKey = key;
         tab.draggable = true;
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-selected', key === activeKey ? 'true' : 'false');
+        if (isDirty) tab.dataset.dirty = 'true';
         const open = document.createElement('button');
         open.type = 'button';
         open.className = 'studio-tab-open';
         open.dataset.openTab = key;
-        open.innerHTML = `<i class="fa-solid ${e.icon || 'fa-pen-ruler'}"></i><span class="studio-tab-title">${e.title || key}</span>`;
+        open.innerHTML = `<i class="fa-solid ${e.icon || 'fa-pen-ruler'}"></i><span class="studio-tab-title">${e.title || key}</span>${isDirty ? '<span class="studio-tab-dot" aria-hidden="true"></span>' : ''}`;
+        const dirtyNote = isDirty ? (EditorCore.I18n?.tr?.('Unsaved changes') || 'Unsaved changes') : '';
+        open.title = isDirty ? `${e.title || key} — ${dirtyNote}` : (e.title || key);
+        open.setAttribute('aria-label', open.title);
         const close = document.createElement('button');
         close.type = 'button';
         close.className = 'studio-tab-close';
@@ -837,6 +867,8 @@
     const showFrame = (key) => {
       for (const [k, el] of frames) el.hidden = k !== key;
       frameUse.set(key, Date.now());
+      // Пока вкладка активна, остальные могли измениться: обновляем точки.
+      refreshDirtyIndicators();
     };
 
     const destroyFrame = (key) => {
@@ -847,6 +879,7 @@
       }
       frames.delete(key);
       frameUse.delete(key);
+      dirtyTabs.delete(key);
       if (frame?.dataset?.editorKey === key) frame = null;
     };
 
@@ -1014,19 +1047,13 @@
       evictFramesIfNeeded(e.key);
     };
 
-    const safeStorage = (() => {
-      try {
-        const key = '__studio_test__';
-        localStorage.setItem(key, '1');
-        localStorage.removeItem(key);
-        return localStorage;
-      } catch (err) {
-        return null;
-      }
-    })();
-
-    const storageGet = (key) => { try { return safeStorage?.getItem(key) || ''; } catch { return ''; } };
-    const storageSet = (key, value) => { try { safeStorage?.setItem(key, value); } catch { /* quota/private mode: keep working in memory */ } };
+    // Память оболочки (активный редактор, избранное, ширина панели) — через
+    // общий помощник editor-core/utils.js: он сам гасит приватный режим и
+    // переполнение квоты, поэтому оболочка продолжает работать в памяти.
+    const storageGet = (key) => EditorCore.utils.storage.readText(key, '');
+    const storageSet = (key, value) => EditorCore.utils.storage.writeText(key, value);
+    const storageGetJson = (key, fallback) => EditorCore.utils.storage.readJson(key, fallback);
+    const storageSetJson = (key, value) => EditorCore.utils.storage.writeJson(key, value);
 
     // ── Боковая панель: рельс из иконок + раскрытие при наведении ─────────
     //
@@ -1152,7 +1179,7 @@
     });
     sidebarResizer?.addEventListener('dblclick', () => {
       studioApp?.style.removeProperty('--studio-panel-w');
-      safeStorage?.removeItem(SIDEBAR_WIDTH_KEY);
+      EditorCore.utils.storage.remove(SIDEBAR_WIDTH_KEY);
     });
 
     // ── Палитра команд, внешний вид, справка по клавишам ──────────────────
@@ -1256,20 +1283,32 @@
       const editors = [];
       for (const g of getGroups()) {
         for (const e of g.items || []) {
-          editors.push({ kind: 'editor', key: e.key, title: e.title, hint: e.hint || '', group: g.title || '', icon: e.icon || 'fa-pen-ruler', keywords: e.keywords || '' });
+          editors.push({
+            kind: 'editor',
+            key: e.key,
+            title: e.title,
+            hint: e.hint || '',
+            group: g.title || '',
+            icon: e.icon || 'fa-pen-ruler',
+            keywords: e.keywords || '',
+          });
         }
       }
       const ordered = EditorCore.StudioPalette?.prioritize?.(editors, tabOrder) || editors;
-      return [...ordered,
+      // Открытые вкладки попадают в блок «Недавние»: это быстрее, чем искать
+      // редактор заново, и не мешает блоку его собственной группы.
+      const openSet = new Set(tabOrder);
+      const marked = ordered.map((item) => (openSet.has(item.key) ? { ...item, recent: true } : item));
+      return [...marked,
         { kind: 'action', action: 'theme', title: 'Toggle color theme', hint: 'Switch between dark and light', icon: 'fa-circle-half-stroke', keywords: 'dark light mode' },
         { kind: 'action', action: 'appearance', title: 'Appearance settings', hint: 'Theme mode, accent color, density', icon: 'fa-sliders', keywords: 'theme accent density compact' },
-        { kind: 'action', action: 'pin', title: sidebarPinned ? 'Unpin the menu' : 'Pin the menu', hint: 'Ctrl+B', icon: 'fa-thumbtack', keywords: 'sidebar rail collapse' },
+        { kind: 'action', action: 'pin', title: sidebarPinned ? 'Unpin the menu' : 'Pin the menu', hint: 'Pin or unpin the menu', hotkey: 'Ctrl B', icon: 'fa-thumbtack', keywords: 'sidebar rail collapse' },
         { kind: 'action', action: 'reload', title: 'Reload active editor', icon: 'fa-rotate', keywords: 'refresh' },
         { kind: 'action', action: 'new-tab', title: 'Open current editor in a new tab', icon: 'fa-arrow-up-right-from-square', keywords: 'external window' },
-        { kind: 'action', action: 'reopen-tab', title: 'Reopen the closed tab', hint: 'Ctrl+Shift+T', icon: 'fa-rotate-left', keywords: 'restore closed tab undo' },
-        { kind: 'action', action: 'nav-back', title: 'Back to the previous editor', hint: 'Alt+Left', icon: 'fa-arrow-left', keywords: 'back history previous editor' },
-        { kind: 'action', action: 'nav-forward', title: 'Forward to the next editor', hint: 'Alt+Right', icon: 'fa-arrow-right', keywords: 'forward history next editor' },
-        { kind: 'action', action: 'shortcuts', title: 'Keyboard shortcuts', hint: '?', icon: 'fa-keyboard', keywords: 'hotkeys help' },
+        { kind: 'action', action: 'reopen-tab', title: 'Reopen the closed tab', hint: 'Bring back the last closed editor tab', hotkey: 'Ctrl Shift T', icon: 'fa-rotate-left', keywords: 'restore closed tab undo' },
+        { kind: 'action', action: 'nav-back', title: 'Back to the previous editor', hint: 'Navigation history', hotkey: 'Alt+Left', icon: 'fa-arrow-left', keywords: 'back history previous editor' },
+        { kind: 'action', action: 'nav-forward', title: 'Forward to the next editor', hint: 'Navigation history', hotkey: 'Alt+Right', icon: 'fa-arrow-right', keywords: 'forward history next editor' },
+        { kind: 'action', action: 'shortcuts', title: 'Keyboard shortcuts', hint: 'All shortcuts in one place', hotkey: '?', icon: 'fa-keyboard', keywords: 'hotkeys help' },
         { kind: 'action', action: 'logout', title: 'Sign out', icon: 'fa-right-from-bracket', keywords: 'exit logout' },
       ];
     };
@@ -1545,6 +1584,14 @@
         else if (action === 'palette') togglePalette();
         else if (action === 'toggle-sidebar') {
           if (!window.matchMedia('(max-width: 767px)').matches) setSidebarPinned(!sidebarPinned);
+        }
+        return;
+      }
+      if (data?.type === 'editor-shell:dirty-changed') {
+        const key = senderFrame?.dataset?.editorKey;
+        if (key && !!data.dirty !== dirtyTabs.has(key)) {
+          if (data.dirty) dirtyTabs.add(key); else dirtyTabs.delete(key);
+          renderTabs();
         }
         return;
       }

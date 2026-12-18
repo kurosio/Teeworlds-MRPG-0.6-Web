@@ -100,7 +100,13 @@
     });
 
     const aetherFields = {
-      Name: { type: 'text', label: 'Name', validate: { required: true }, ui: { placeholder: 'e.g. Gridania (Center)' } },
+      Name: {
+        type: 'text', label: 'Name', validate: { required: true },
+        ui: {
+          placeholder: 'e.g. Gridania (Center)',
+          section: { title: 'Basic information', icon: 'fa-wand-magic-sparkles', subtitle: 'Name and world of the teleport' },
+        },
+      },
       WorldID: { type: 'db_select', label: 'World', validate: { required: true }, ui: { datasource: 'worlds', labelMode: 'id_name', placeholder: '— world —', searchPlaceholder: 'Search a world…' } },
       // Точка телепорта: показываем игровой слой и спавны, но не запрещаем
       // тайлы — телепорт может вести в любое место карты.
@@ -110,6 +116,7 @@
         // срабатывает, поэтому окружность подписана как радиус активации.
         ui: {
           step: 1,
+          section: { title: 'Teleport point', icon: 'fa-location-dot', subtitle: 'Coordinates on the world map' },
           axes: { x: 'TeleX', y: 'TeleY' },
           mapWorldPath: 'WorldID',
           showTiles: true,

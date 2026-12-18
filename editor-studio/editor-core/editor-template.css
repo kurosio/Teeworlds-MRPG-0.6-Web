@@ -90,17 +90,21 @@ body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
 .map-template-thumb[hidden]{display:none;}
 .map-template-pane h3{margin:0;font-size:1.05rem;line-height:1.3;}
 .map-template-pane #template-description{margin:0;font-size:.84rem;line-height:1.5;}
-.map-template-divider{border:0;border-top:1px solid rgba(148,163,184,.16);margin:18px 0;}
-.map-template-admin{display:grid;gap:12px;}
-.map-template-admin h3{margin:0;font-size:.95rem;}
-.map-template-admin .editor-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;align-items:start;}
-.map-template-admin .editor-form-grid>label{display:grid;gap:6px;font-size:.8rem;font-weight:600;min-width:0;}
-.map-template-admin .editor-form-grid .map-template-full{grid-column:1 / -1;}
-.map-template-admin .editor-form-grid textarea{min-height:64px;}
-.map-template-file-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;font-weight:400;}
-.map-template-file-row input[type=file]{max-width:100%;font-size:.8rem;}
 #template-name,#template-description,#template-meta,#template-insert-desc,#template-changes,.map-template-meta span{overflow-wrap:anywhere;word-break:break-word;}
 .map-theme-badge[hidden]{display:none;}
+/* Статус черновика темы: «Modified — not saved» рядом с бейджем пресета. */
+.map-theme-badge--status[data-state="dirty"]{
+  background:color-mix(in srgb,var(--editor-warning,#f0b464) 18%,transparent);
+  color:var(--editor-warning,#f0b464);
+}
+.map-theme-preview-switch{display:flex;gap:6px;align-items:center;margin:0 0 10px;flex-wrap:wrap;}
+.map-theme-preview-switch .editor-btn{flex:0 0 auto;}
+.map-theme-preview-switch .editor-btn.is-active{
+  border-color:color-mix(in srgb,var(--editor-primary,#8b5cf6) 55%,transparent);
+  background:color-mix(in srgb,var(--editor-primary,#8b5cf6) 16%,transparent);
+  color:var(--editor-text-strong,#fff);
+}
+.map-theme-preview-switch .editor-btn:disabled{opacity:.5;}
 /* Theme details form: label-per-cell grid (label wraps its control), with the
    description spanning the full card width. */
 .map-theme-map-card .editor-form-grid,.map-theme-form-card .editor-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;align-items:start;}
@@ -138,7 +142,6 @@ body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
   .map-theme-texture-preview-wrap{max-width:none;height:110px;}
   .map-theme-map-card .editor-form-grid,.map-theme-form-card .editor-form-grid{grid-template-columns:1fr;}
   .map-template-grid{grid-template-columns:1fr;}
-  .map-template-admin .editor-form-grid{grid-template-columns:1fr;}
 }
 @media (max-width:640px){
   body[data-editor="map-themes"] .editor-input,
@@ -156,7 +159,6 @@ body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
   .map-template-thumb-wrap{height:96px;}
   .map-template-meta-line{font-size:.74rem;padding:5px 8px;}
   .map-template-pane h3{font-size:.95rem;}
-  .map-template-divider{margin:14px 0;}
 }
 body[data-editor="bots_npc"]{ --editor-accent:#38bdf8; }
 body[data-editor="bots_info"]{ --editor-accent:#f97316; }
@@ -708,6 +710,78 @@ body[data-editor="database"]{ --editor-accent:#34d399; }
 }
 
 .editor-dirty-pill.hidden{display:none;}
+
+/* -------------------------------------------------------------
+   Save state chip
+
+   Один и тот же индикатор во всех редакторах: текст + иконка, цвет —
+   только подкрепление. Состояние «Сохранено» не показывается, чтобы не
+   спорить с кнопкой Save и не занимать место.
+------------------------------------------------------------- */
+.editor-save-state{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  min-height:28px;
+  padding:3px 10px;
+  border-radius:999px;
+  font-size:var(--editor-text-xs);
+  font-weight:600;
+  line-height:1.2;
+  color:var(--editor-text-muted);
+  background:var(--editor-soft-bg);
+  border:1px solid var(--editor-soft-border);
+  white-space:nowrap;
+}
+.editor-save-state.hidden{display:none;}
+.editor-save-state[data-state="dirty"],
+.editor-save-state[data-state="draft"]{
+  color:var(--editor-warning);
+  background:color-mix(in srgb, var(--editor-warning) 12%, transparent);
+  border-color:color-mix(in srgb, var(--editor-warning) 30%, transparent);
+}
+.editor-save-state[data-state="saving"]{
+  color:var(--editor-primary);
+  background:color-mix(in srgb, var(--editor-primary) 12%, transparent);
+  border-color:color-mix(in srgb, var(--editor-primary) 30%, transparent);
+}
+.editor-save-state[data-state="savedNow"]{
+  color:var(--editor-success);
+  background:color-mix(in srgb, var(--editor-success) 12%, transparent);
+  border-color:color-mix(in srgb, var(--editor-success) 32%, transparent);
+}
+.editor-save-state[data-state="error"]{
+  color:var(--editor-danger);
+  background:color-mix(in srgb, var(--editor-danger) 12%, transparent);
+  border-color:color-mix(in srgb, var(--editor-danger) 32%, transparent);
+  white-space:normal;
+}
+.editor-save-state-detail{
+  max-width:34ch;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-weight:500;
+  opacity:.85;
+}
+.editor-save-state-retry{
+  border:1px solid currentColor;
+  border-radius:999px;
+  padding:1px 8px;
+  font:inherit;
+  font-size:var(--editor-text-xs);
+  color:inherit;
+  background:transparent;
+  cursor:pointer;
+}
+.editor-save-state-retry:hover{background:color-mix(in srgb, currentColor 14%, transparent);}
+.editor-save-state-retry:focus-visible{
+  outline:2px solid var(--editor-primary);
+  outline-offset:2px;
+}
+@media (max-width:640px){
+  .editor-save-state-detail{display:none;}
+}
 
 /* -------------------------------------------------------------
    Task / dialog items
@@ -1930,7 +2004,6 @@ body.editor-focus .editor-sidebar-meta{
 .map-theme-plugin-copy strong,.map-theme-plugin-copy p{margin:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere;}
 .map-theme-plugin-copy strong{font-size:.82rem;}
 .map-theme-plugin-copy p,.map-theme-plugin-copy small{font-size:.72rem;line-height:1.35;color:var(--editor-muted,#94a3b8);}
-.map-template-select-hidden{display:none!important;}
 @media(max-width:700px){.map-theme-exclusions{max-height:420px}.map-template-catalog{grid-template-columns:1fr;max-height:340px}.map-template-pane{grid-template-columns:78px minmax(0,1fr)}.map-template-pane .map-template-thumb-wrap{width:78px;height:78px}.map-theme-plugin-card{grid-template-columns:54px minmax(0,1fr) auto}.map-theme-plugin-card>img,.map-theme-plugin-placeholder{width:54px;height:48px}}
 .map-theme-active-indicator{display:block;margin-top:5px;color:var(--editor-accent,#8b5cf6);font-size:.74rem;font-weight:700;line-height:1.35;}
 

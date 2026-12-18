@@ -154,6 +154,7 @@
           options: FLAGS,
           placeholder: 'Add a flag…',
           spanAll: true,
+          section: { title: 'Game rules', icon: 'fa-flag', subtitle: 'PvP, economy and death rules of the world' },
         }
       },
     };
@@ -206,7 +207,8 @@
       }),
       listItem: (row) => ({
         title: row?.Name || `World #${row?.ID || 0}`,
-        subtitle: `${row?.Path || '—'} · ID ${row?.ID ?? '—'}`
+        // Тип мира виден в списке: локальный поиск учитывает и его.
+        subtitle: `${row?.Type || 'default'} · ${row?.Path || '—'} · ID ${row?.ID ?? '—'}`
       }),
       getTitle: (model, id, { existing }) => (existing ? `World: ${model?.Name || `#${id}`}` : 'New world'),
       getSubtitle: (model, id, { existing }) => {

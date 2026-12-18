@@ -444,18 +444,13 @@
     let activeId = null;
 
     const save = () => {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(profiles));
-      localStorage.setItem(ACTIVE_KEY, activeId);
+      EditorCore.Page.storage.writeJson(STORAGE_KEY, profiles);
+      EditorCore.Page.storage.writeText(ACTIVE_KEY, activeId);
     };
 
     const load = () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        profiles = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(profiles) || !profiles.length) throw 0;
-      } catch {
-        profiles = [blankProfile('Default ')];
-      }
+      profiles = EditorCore.Page.storage.readJson(STORAGE_KEY, []);
+      if (!Array.isArray(profiles) || !profiles.length) profiles = [blankProfile('Default ')];
       
       // Миграция старых профилей. Раньше отсутствие пароля в браузере
       // означало «сбросить пароль на сервере» — из-за этого открытие страницы
@@ -466,7 +461,7 @@
         if (typeof p.passwordless === 'undefined') p.passwordless = false;
       }
       
-      const stored = localStorage.getItem(ACTIVE_KEY);
+      const stored = EditorCore.Page.storage.readText(ACTIVE_KEY, '');
       activeId = profiles.find(p => p.id === stored) ? stored : profiles[0].id;
       save();
     };

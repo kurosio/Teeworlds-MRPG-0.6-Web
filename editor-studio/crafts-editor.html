@@ -307,16 +307,14 @@
     // раз: путь категории и выбранный рецепт переживают перезагрузку.
     const NAV_STORE_KEY = 'mrpgEditor:craftsNav:v1';
     const readStoredNav = () => {
-      try {
-        const raw = JSON.parse(localStorage.getItem(NAV_STORE_KEY) || 'null');
-        if (!raw || typeof raw !== 'object') return null;
-        const path = Array.isArray(raw.path)
-          ? raw.path.filter((seg) => seg && ['main', 'group', 'sub'].includes(seg.kind))
-            .map((seg) => ({ kind: seg.kind, name: String(seg.name || '') }))
-          : [];
-        const selectedId = Number(raw.selectedId) || null;
-        return { path, selectedId };
-      } catch { return null; }
+      const raw = EditorCore.utils.storage.readJson(NAV_STORE_KEY, null);
+      if (!raw || typeof raw !== 'object') return null;
+      const path = Array.isArray(raw.path)
+        ? raw.path.filter((seg) => seg && ['main', 'group', 'sub'].includes(seg.kind))
+          .map((seg) => ({ kind: seg.kind, name: String(seg.name || '') }))
+        : [];
+      const selectedId = Number(raw.selectedId) || null;
+      return { path, selectedId };
     };
     const storedNav = readStoredNav();
 
@@ -541,12 +539,11 @@
     const navPathFields = () => EditorCore.utils.craftNavPathFields(STATE.navPath);
 
     const persistNav = () => {
-      try {
-        localStorage.setItem(NAV_STORE_KEY, JSON.stringify({
-          path: STATE.navPath,
-          selectedId: STATE.selectedId || null,
-        }));
-      } catch { /* private mode — навигация работает и без запоминания */ }
+      // Приватный режим: навигация работает и без запоминания.
+      EditorCore.utils.storage.writeJson(NAV_STORE_KEY, {
+        path: STATE.navPath,
+        selectedId: STATE.selectedId || null,
+      });
     };
 
     const setNavPath = (path) => {
@@ -870,7 +867,7 @@
           WorldID: Number(row?.WorldID ?? 0),
           RequiredItemsArr: parseRequired(row?.RequiredItems || ''),
         };
-        STATE.originalSelected = isNew ? null : JSON.parse(JSON.stringify(STATE.selected));
+        STATE.originalSelected = isNew ? null : EditorCore.utils.cloneData(STATE.selected);
         if (isNew) STATE.lastSelectedIdBeforeCreate = prevId;
       }
 
@@ -966,7 +963,7 @@
         if (STATE.selectedId) {
           await EditorCore.DBCrud.update(RESOURCE, STATE.selectedId, payload);
           EditorCore.UI.toast('Saved', 'success');
-          STATE.originalSelected = JSON.parse(JSON.stringify(STATE.selected));
+          STATE.originalSelected = EditorCore.utils.cloneData(STATE.selected);
         } else {
           const created = await EditorCore.DBCrud.create(RESOURCE, payload);
           EditorCore.UI.toast('Created', 'success');
@@ -1083,7 +1080,7 @@
         setStatus('Record creation cancelled.', 'ok');
         return;
       }
-      STATE.selected = JSON.parse(JSON.stringify(STATE.originalSelected || STATE.selected));
+      STATE.selected = EditorCore.utils.cloneData(STATE.originalSelected || STATE.selected);
       markDirty(false);
       applyEditorInputs();
       runtimeMain?.setData?.(STATE.selected);

@@ -2268,25 +2268,22 @@
     const QUEST_NAV_KEY = 'mrpgEditor:questsNav:v1';
 
     const persistQuestNav = () => {
-      try {
-        localStorage.setItem(QUEST_NAV_KEY, JSON.stringify({
-          selected: STATE.selected,
-          expanded: [...STATE.expandedQuests],
-          typeFilter: DOM.typeFilter?.value || 'all',
-        }));
-      } catch { /* private mode — просто не запоминаем */ }
+      // Приватный режим: просто не запоминаем место работы.
+      EditorCore.utils.storage.writeJson(QUEST_NAV_KEY, {
+        selected: STATE.selected,
+        expanded: [...STATE.expandedQuests],
+        typeFilter: DOM.typeFilter?.value || 'all',
+      });
     };
 
     const readQuestNav = () => {
-      try {
-        const raw = JSON.parse(localStorage.getItem(QUEST_NAV_KEY) || 'null');
-        if (!raw || typeof raw !== 'object') return null;
-        const selected = raw.selected && (raw.selected.type === 'quest' || raw.selected.type === 'step')
-          ? { type: raw.selected.type, id: toNum(raw.selected.id) }
-          : null;
-        const expanded = Array.isArray(raw.expanded) ? raw.expanded.map((id) => toNum(id)).filter(Boolean) : [];
-        return { selected, expanded, typeFilter: String(raw.typeFilter || 'all') };
-      } catch { return null; }
+      const raw = EditorCore.utils.storage.readJson(QUEST_NAV_KEY, null);
+      if (!raw || typeof raw !== 'object') return null;
+      const selected = raw.selected && (raw.selected.type === 'quest' || raw.selected.type === 'step')
+        ? { type: raw.selected.type, id: toNum(raw.selected.id) }
+        : null;
+      const expanded = Array.isArray(raw.expanded) ? raw.expanded.map((id) => toNum(id)).filter(Boolean) : [];
+      return { selected, expanded, typeFilter: String(raw.typeFilter || 'all') };
     };
 
     const questStepsSorted = (questId) => STATE.steps
@@ -2360,7 +2357,7 @@
       DOM.navStrip.hidden = !show;
     };
 
-    const renderStepCard = (step, isSelected, isDirty) => {
+    const renderStepCard = (step, isSelected, isDirty, move = {}) => {
       const mobLabel = lookupLabel(STATE.lookups.bots, step.BotID);
       const worldLabel = lookupLabel(STATE.lookups.worlds, step.WorldID, { allowZero: true });
       const pinned = hasStepPosition(step);
@@ -2392,23 +2389,33 @@
               <div class="step-node-quick">
                 <button type="button" class="step-quick-btn is-pin ${pinned ? 'is-active' : ''}"
                         data-step-action="pin" data-step-id="${step.ID}"
-                        title="${pinTitle}" aria-label="${pinTitle}">
+                        title="${pinTitle}" aria-label="${pinTitle}" aria-pressed="${pinned ? 'true' : 'false'}">
                   <i class="fa-solid fa-map-pin" aria-hidden="true"></i>
                 </button>
                 <button type="button" class="step-quick-btn is-grab"
                         data-step-action="move" data-step-id="${step.ID}"
-                        title="Drag to another quest">
-                  <i class="fa-solid fa-up-down-left-right"></i>
+                        title="Drag to another quest" aria-label="Drag the step to another position">
+                  <i class="fa-solid fa-up-down-left-right" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="step-quick-btn"
+                        data-step-action="up" data-step-id="${step.ID}"
+                        title="Move the step up" aria-label="Move the step up" ${move.canMoveUp ? '' : 'disabled'}>
+                  <i class="fa-solid fa-chevron-up" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="step-quick-btn"
+                        data-step-action="down" data-step-id="${step.ID}"
+                        title="Move the step down" aria-label="Move the step down" ${move.canMoveDown ? '' : 'disabled'}>
+                  <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
                 </button>
                 <button type="button" class="step-quick-btn"
                         data-step-action="duplicate" data-step-id="${step.ID}"
-                        title="Duplicate the step">
-                  <i class="fa-solid fa-copy"></i>
+                        title="Duplicate the step" aria-label="Duplicate the step">
+                  <i class="fa-solid fa-copy" aria-hidden="true"></i>
                 </button>
                 <button type="button" class="step-quick-btn is-danger"
                         data-step-action="delete" data-step-id="${step.ID}"
-                        title="Delete the step">
-                  <i class="fa-solid fa-trash"></i>
+                        title="Delete the step" aria-label="Delete the step">
+                  <i class="fa-solid fa-trash" aria-hidden="true"></i>
                 </button>
               </div>
             </div>
@@ -2446,15 +2453,27 @@
         const questSelected = STATE.selected?.type === 'quest' && STATE.selected?.id === quest.ID;
         const questDirty = STATE.dirtyQuests.has(quest.ID);
 
+        // Полный порядок шагов квеста нужен кнопкам «вверх/вниз»: при активном
+        // поиске в дереве видны не все шаги, но позиция считается по всем.
+        const questSteps = STATE.steps
+          .filter((item) => item.QuestID === quest.ID)
+          .sort((a, b) => (a.Step - b.Step) || (a.ID - b.ID));
         const stepsHtml = filteredSteps.length
-          ? filteredSteps.map((step, index) => `
+          ? filteredSteps.map((step, index) => {
+            const fullIndex = questSteps.findIndex((item) => item.ID === step.ID);
+            return `
               <div class="step-drop-indicator" data-drop-quest="${quest.ID}" data-drop-index="${index}"></div>
               ${renderStepCard(
                 step,
                 STATE.selected?.type === 'step' && STATE.selected?.id === step.ID,
-                STATE.dirtySteps.has(step.ID)
+                STATE.dirtySteps.has(step.ID),
+                {
+                  canMoveUp: fullIndex > 0,
+                  canMoveDown: fullIndex >= 0 && fullIndex < questSteps.length - 1,
+                }
               )}
-            `).join('') +
+            `;
+          }).join('') +
             `<div class="step-drop-indicator" data-drop-quest="${quest.ID}" data-drop-index="${filteredSteps.length}"></div>
              <div class="step-drop-zone" data-drop-quest="${quest.ID}" data-drop-index="${filteredSteps.length}"></div>`
           : `<div class="step-drop-zone" data-drop-quest="${quest.ID}" data-drop-index="0"></div>
@@ -2586,6 +2605,22 @@
           } else if (action === 'move') {
             selectStep(step);
             EditorCore.UI.toast('Drag the card to the right place', 'info');
+          } else if (action === 'up' || action === 'down') {
+            // Клавиатурная альтернатива drag-and-drop: та же логика переноса,
+            // но предсказуемая позиция и доступная кнопка.
+            const ordered = STATE.steps
+              .filter((item) => item.QuestID === step.QuestID)
+              .sort((a, b) => (a.Step - b.Step) || (a.ID - b.ID));
+            const index = ordered.findIndex((item) => item.ID === step.ID);
+            if (index < 0) return;
+            const target = action === 'up' ? index - 1 : index + 2;
+            if (action === 'up' && index === 0) return;
+            if (action === 'down' && index === ordered.length - 1) return;
+            moveStepTo(step.ID, step.QuestID, target);
+            // После перерисовки возвращаем фокус на ту же кнопку шага.
+            requestAnimationFrame(() => {
+              DOM.tree.querySelector(`.step-node[data-id="${step.ID}"] [data-step-action="${action}"]`)?.focus({ preventScroll: true });
+            });
           } else if (action === 'duplicate') {
             duplicateStepFromTree(step);
           } else if (action === 'delete') {

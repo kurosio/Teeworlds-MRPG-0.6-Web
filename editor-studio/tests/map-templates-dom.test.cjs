@@ -141,6 +141,22 @@ function createHarness() {
         guardUnsaved: () => {},
         report: () => {},
         confirmDiscard: async () => true,
+        // Общий помощник хранилища (editor-core/page-kit.js → utils.storage):
+        // страница карточки шаблона держит размещение шаблона на слое в нём.
+        storage: (() => {
+          const memory = new Map();
+          return {
+            readJson(key, fallback = null) {
+              const raw = memory.get(key);
+              if (raw == null) return fallback;
+              try { return JSON.parse(raw) ?? fallback; } catch { return fallback; }
+            },
+            writeJson(key, value) { memory.set(key, JSON.stringify(value)); return true; },
+            readText(key, fallback = '') { return memory.has(key) ? memory.get(key) : fallback; },
+            writeText(key, value) { memory.set(key, String(value ?? '')); return true; },
+            remove(key) { memory.delete(key); return true; },
+          };
+        })(),
       },
       bootstrapEditor: () => {},
       MapThemes: null,

@@ -29,9 +29,9 @@
 (() => {
   const namespace = (window.EditorCore = window.EditorCore || {});
   if (namespace.PositionPicker) return; // повторное подключение не дублирует слушатели
-  const esc = (value) => (window.EditorCore?.utils?.escapeHtml
-    ? window.EditorCore.utils.escapeHtml(value ?? '')
-    : String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]));
+  // Экранирование — только из editor-core/utils.js (он подключается раньше
+  // этого модуля в page-loader.js): второй копии карты символов нет.
+  const esc = (value) => window.EditorCore.utils.escapeHtml(value ?? '');
   const t = (text, vars) => {
     if (window.EditorCore?.Page?.t) return window.EditorCore.Page.t(text, vars);
     if (window.EditorCore?.I18n?.t) return window.EditorCore.I18n.t(text, vars);

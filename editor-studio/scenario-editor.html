@@ -2831,7 +2831,7 @@
                     if (step && component) {
                         if (!Array.isArray(step.components)) step.components = [];
                         const componentIndex = step.components.findIndex(c => c && c.component_id === componentId);
-                        const newComponent = JSON.parse(JSON.stringify(component));
+                        const newComponent = EditorCore.utils.cloneData(component);
                         newComponent.component_id = this.generateUUID();
                         step.components.splice(componentIndex < 0 ? step.components.length : componentIndex + 1, 0, newComponent);
                     }
@@ -2839,7 +2839,7 @@
                     const step = this.findStep(stepId);
                     if (step) {
                         const stepIndex = this.scenarioData.steps.findIndex(s => s.id === stepId);
-                        const newStep = JSON.parse(JSON.stringify(step));
+                        const newStep = EditorCore.utils.cloneData(step);
                         newStep.id = this.generateUniqueId(step.id);
                         (newStep.components || []).forEach(c => c.component_id = this.generateUUID());
                         this.scenarioData.steps.splice(stepIndex + 1, 0, newStep);
@@ -2878,7 +2878,7 @@
                 const component = this.findComponent(stepId, componentId);
                 if (!component) return;
                 const step = this.findStep(stepId);
-                this.modal.context = { stepId, componentId, data: JSON.parse(JSON.stringify(component)) };
+                this.modal.context = { stepId, componentId, data: EditorCore.utils.cloneData(component) };
                 const componentInfo = this.componentTypes[component.type] || { name: component.type };
                 this.modal.title.textContent = `Editing: ${componentInfo.name}`;
                 const modalIcon = this.modal.backdrop?.querySelector('#modal-icon');
@@ -3008,7 +3008,7 @@
 
             collectModalFormData() {
                 const form = this.modal.formContainer.querySelector('form');
-                const editedData = JSON.parse(JSON.stringify(this.modal.context.data));
+                const editedData = EditorCore.utils.cloneData(this.modal.context.data);
                 const schemaFields = this.componentTypes[editedData.type]?.fields || {};
                 Object.entries(schemaFields).forEach(([key, field]) => {
                     if (field.type === 'list') editedData[key] = [];
@@ -3188,7 +3188,7 @@
                     const seenIds = new Set();
 
                     const pushStepWithUniqueId = (sourceStep, fallbackBaseId) => {
-                        const clonedStep = JSON.parse(JSON.stringify(sourceStep));
+                        const clonedStep = EditorCore.utils.cloneData(sourceStep);
                         const baseId = typeof clonedStep.id === 'string' && clonedStep.id.trim() ? clonedStep.id.trim() : fallbackBaseId;
                         let finalId = baseId;
                         let counter = 1;
@@ -3322,7 +3322,7 @@
                 const ungroupedOrder = Array.isArray(ed.ungrouped_steps) ? ed.ungrouped_steps : [];
 
                 const cloneSteps = (steps) => {
-                    const stepsToSave = JSON.parse(JSON.stringify(steps));
+                    const stepsToSave = EditorCore.utils.cloneData(steps);
                     stepsToSave.forEach(step => {
                         (step.components || []).forEach(c => {
                             delete c.component_id;
@@ -3704,7 +3704,7 @@
 
                 const safeImportedSteps = importedSteps
                     .filter(step => step && typeof step === 'object')
-                    .map(step => JSON.parse(JSON.stringify(step)));
+                    .map(step => EditorCore.utils.cloneData(step));
 
                 if (safeImportedSteps.length === 0) {
                     this.showToast('Import cancelled: the step list is empty.', 'warning');
@@ -4086,7 +4086,7 @@
                 if (sourceGroupIndex === -1) return;
 
                 const sourceGroup = groups[sourceGroupIndex];
-                const newGroup = JSON.parse(JSON.stringify(sourceGroup));
+                const newGroup = EditorCore.utils.cloneData(sourceGroup);
                 
                 newGroup.id = `group_${this.generateUUID()}`;
                 newGroup.name = `${sourceGroup.name} (copy)`;
@@ -4097,7 +4097,7 @@
                 sourceGroup.steps.forEach(stepId => {
                     const sourceStep = this.findStep(stepId);
                     if (sourceStep) {
-                        const newStep = JSON.parse(JSON.stringify(sourceStep));
+                        const newStep = EditorCore.utils.cloneData(sourceStep);
                         newStep.id = this.generateUniqueId(sourceStep.id);
                         idMap.set(sourceStep.id, newStep.id);
                         

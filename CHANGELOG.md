@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- Editor Studio UI/UX pass: the menu is now grouped by the user's task
+  (*Game content*, *Characters and creatures*, *Quests and progression*,
+  *World and maps*, *Administration*) while every editor key, permission and
+  deep link stays the same. Scenarios moved next to quests instead of living in
+  a separate technical group.
+- Every CRUD editor shows the same save-state chip (Saved / Unsaved changes /
+  Saving… / Saved just now / Save failed with Retry / Draft — awaiting review)
+  with text, icon and an `aria-live` announcement instead of colour alone.
+  Tab titles in the shell get an unsaved-changes dot fed by the editor frames.
+- The Ctrl+K palette renders grouped results (open tabs, editor groups,
+  actions), shows shortcuts on the right and matches Russian translations of
+  titles and hints, so `предметы` finds *Items*.
+- Typography tokens were raised to a 14 px body scale; small labels no longer
+  drop below 11.5 px. The map optimizer now prints the saved size **and** the
+  saved percentage as the highlighted result.
+- Quests: every step has **Move up / Move down** buttons next to the drag handle (same move
+  logic, disabled at the edges, focus follows the step), and icon-only step actions carry
+  `aria-label`s. Drag-and-drop is unchanged.
+- CRUD forms: Worlds, Aethers, Dungeons and Collecting nodes now use the shared section
+  metadata, so their forms are grouped (*Basic information* → gameplay → relations → advanced)
+  instead of one long grid. Worlds and Items lists show the record type.
+- Map themes: **Apply** shows a short summary (world, theme, textures/rules, exclusions,
+  baseline and a replaced-theme warning) before writing the map, and an edited preset is marked
+  **Modified — not saved** until it is saved.
+- Accessibility: new `editor-core/a11y.js` turns `title` on icon-only controls into
+  `aria-label`, hides decorative icons from screen readers and does the same for dynamically
+  rendered lists, cards and dialogs.
+- Warehouse, Vouchers and Mobs join the shared form sections (*Basic information*, *Placement*,
+  *Gameplay parameters*, *Rewards*), so their forms read like the other CRUD editors.
+- Map themes: the preview can switch between **Base map** and **Preview result** without a new
+  request or a second renderer, so the visual difference is one click away.
+- Editor Studio structural clean-up: data copies and page settings now go through the shared
+  `utils.cloneData()` and the new `utils.storage` (`Page.storage`) instead of the copied
+  `JSON.parse(JSON.stringify(...))` blocks and hand-written `try { localStorage } catch {}`
+  in Crafts, Quests, Warehouse, Vouchers, Scenarios, Map themes, Settings, Change requests and
+  the Studio shell — private mode and a quota overflow are handled once. The scenario graph has
+  one pointer-drag measurement (`dragOrigin` / `selectionStart`) instead of the same offset and
+  "moved" boilerplate in six handlers. Removed dead code: an unused `templateApi` helper and
+  the CSS of the deleted map-template admin form (12 rules). `tools/check.mjs` now fails on a
+  new page-level JSON copy, a direct `localStorage` call in a page, and a second HTML-escaping
+  implementation in a core module. The PHP/JS parity fixtures exist once: `tests/reference-fixtures.mjs`
+  is now a re-export of `reference-fixtures.cjs` instead of a second copy of the same data.
 - Fixed a distant (high-latency) server being treated as unavailable, and every
   failure now names its real cause. The connect timeout is 30 s instead of
   OpenSSH's 10 s, the session is kept alive (`ServerAliveCountMax=6`,

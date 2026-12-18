@@ -30,6 +30,16 @@
         count: queryRole(root, 'count'),
       };
 
+      // Единый индикатор сохранения рядом с кнопкой Save: состояние видно
+      // текстом, а не только цветом, и объявляется скринридером (aria-live).
+      const saveState = window.EditorCore?.SaveState?.create?.({
+        host: queryRole(root, 'save-status'),
+        nextTo: els.save,
+        state: 'saved',
+        // «Retry» в состоянии ошибки повторяет то же сохранение.
+        onRetry: () => { save(); },
+      }) || null;
+
       const fieldOptions = cfg.fieldOptions || window.EditorCore?.defaults?.getFieldRenderOptions?.();
       const debounce = window.EditorCore.utils.debounce;
       const toast = window.EditorCore?.UI?.toast || (() => {});
@@ -109,13 +119,11 @@
       // открыться там же, где вы работали, а не на первой строке списка.
       const LAST_RECORD_KEY = `editor-core:last-record:${resource}`;
       const readLastRecordId = () => {
-        try {
-          const id = Number(localStorage.getItem(LAST_RECORD_KEY));
-          return Number.isSafeInteger(id) && id > 0 ? id : 0;
-        } catch { return 0; }
+        const id = Number(window.EditorCore.utils.storage.readText(LAST_RECORD_KEY, ''));
+        return Number.isSafeInteger(id) && id > 0 ? id : 0;
       };
       const storeLastRecordId = (id) => {
-        try { if (id > 0) localStorage.setItem(LAST_RECORD_KEY, String(id)); } catch { /* ignore storage failures */ }
+        if (id > 0) window.EditorCore.utils.storage.writeText(LAST_RECORD_KEY, id);
       };
 
       const setHeader = () => {
@@ -264,8 +272,13 @@
         state.persistedModel = { ...(state.persistedModel || {}), [column]: cloneData(value) };
         state.form.setData?.(state.model);
         const utils = window.EditorCore.utils;
-        if (state.persistedModel && utils.valuesEqual(state.model, state.persistedModel)) state.dirty?.setClean?.();
-        else state.dirty?.markDirty?.();
+        if (state.persistedModel && utils.valuesEqual(state.model, state.persistedModel)) {
+          state.dirty?.setClean?.();
+          saveState?.set?.('saved');
+        } else {
+          state.dirty?.markDirty?.();
+          saveState?.set?.('dirty');
+        }
         setButtons(!!state.model);
         setHeader();
         updateGuestHint();
@@ -348,6 +361,7 @@
               if (state.operation || state.destroyed) return;
               state.model = data;
               state.dirty?.markDirty?.();
+              saveState?.set?.('dirty');
 
               // Some forms have conditional fields (e.g. item group -> attributes).
               // If caller specifies rerender triggers, force a form rerender.
@@ -571,6 +585,7 @@
           state.model = null;
           state.persistedModel = null;
           state.dirty?.setClean?.();
+          saveState?.set?.('saved');
           renderForm();
           syncListSelection();
           setHeader();
@@ -580,6 +595,7 @@
         state.model = toModel(row);
         state.persistedModel = cloneData(state.model);
         state.dirty?.setClean?.();
+        saveState?.set?.('saved');
         storeLastRecordId(state.selectedId);
         renderForm();
         syncListSelection();
@@ -641,6 +657,8 @@
         state.model = cloneData(makeDefault());
         state.persistedModel = null;
         state.dirty?.setClean?.();
+        // Новая запись ещё не существует в базе — это не «сохранено».
+        saveState?.set?.('dirty');
         renderForm();
         syncListSelection();
         setHeader();
@@ -662,6 +680,7 @@
           await (fallbackRow
             ? selectRow(fallbackRow, { confirmDirty: false })
             : selectRow(null, { confirmDirty: false }));
+          saveState?.set?.('saved');
           setStatus('Record creation cancelled.', 'ok');
           return true;
         }
@@ -674,6 +693,7 @@
         syncListSelection();
         setHeader();
         setButtons(true);
+        saveState?.set?.('saved');
         setStatus('Local changes discarded.', 'ok');
         return true;
       };
@@ -688,6 +708,7 @@
         if (validation && !validation.ok) {
           const message = validation.errors[0]?.message || 'Check the highlighted fields.';
           setStatus(message, 'err');
+          saveState?.set?.('error', { detail: message });
           toast(message, 'error');
           return false;
         }
@@ -697,6 +718,7 @@
         if (validationError) {
           const message = String(validationError);
           setStatus(message, 'err');
+          saveState?.set?.('error', { detail: message });
           toast(message, 'error');
           return false;
         }
@@ -708,11 +730,14 @@
         try {
           payload = cloneData(toPayload(snapshot));
         } catch (error) {
-          setStatus(error?.message || 'Save failed', 'err');
+          const message = error?.message || 'Save failed';
+          setStatus(message, 'err');
+          saveState?.set?.('error', { detail: message });
           return false;
         }
         return runOperation(async () => {
           setStatus('Saving…');
+          saveState?.set?.('saving');
           try {
             if (existing) {
               // DBCrud auto-records for sync
@@ -720,12 +745,15 @@
               if (state.destroyed || version !== state.selectionVersion) return false;
               state.persistedModel = cloneData(snapshot);
               if (isRequestEditing()) {
+                saveState?.set?.('draft');
                 setStatus('The new request version was saved. The game database was not changed.', 'ok');
                 toast('The request version has been updated', 'success');
               } else if (isGuest()) {
+                saveState?.set?.('draft');
                 setStatus('Draft changes are written to the database only after admin approval.', 'ok');
                 toast('Added to the request draft', 'info');
               } else {
+                saveState?.set?.('savedNow');
                 setStatus('Changes saved.', 'ok');
                 toast('Saved', 'success');
               }
@@ -741,12 +769,15 @@
               state.persistedModel = cloneData(snapshot);
               state.lastSelectedIdBeforeCreate = 0;
               if (isRequestEditing()) {
+                saveState?.set?.('draft');
                 setStatus('The new record was added to the new request version. The game database was not changed.', 'ok');
                 toast('The new record was added to the request', 'success');
               } else if (isGuest()) {
+                saveState?.set?.('draft');
                 setStatus('New record in the request draft — submit it to the administrator.', 'ok');
                 toast('New record in the draft', 'info');
               } else {
+                saveState?.set?.('savedNow');
                 setStatus('Record created.', 'ok');
                 toast('Created', 'success');
               }
@@ -761,6 +792,7 @@
           } catch (err) {
             const msg = err?.message || 'Save failed';
             setStatus(msg, 'err');
+            saveState?.set?.('error', { detail: msg });
             toast(msg, 'error');
             return false;
           }
@@ -777,6 +809,7 @@
         if (state.destroyed || state.operation || version !== state.selectionVersion || Number(state.selectedId || 0) !== id) return false;
         return runOperation(async () => {
           setStatus('Deleting…');
+          saveState?.set?.('saving');
           try {
             // DBCrud auto-records for sync
             await window.EditorCore.DBCrud.remove(resource, id);
@@ -793,9 +826,11 @@
             }
             await selectRow(null, { confirmDirty: false, internal: true });
             await loadList({ forceServer: true });
+            saveState?.set?.('savedNow');
           } catch (err) {
             const msg = err?.message || 'Delete failed';
             setStatus(msg, 'err');
+            saveState?.set?.('error', { detail: msg });
             toast(msg, 'error');
             return false;
           }
@@ -913,6 +948,7 @@
       const ready = loadList();
 
       const api = {
+        saveState,
         ready,
         getModel: () => cloneData(state.model),
         refresh: loadList,

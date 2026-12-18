@@ -12,47 +12,57 @@
 // `keywords` — extra search terms for the sidebar filter and the Ctrl+K palette.
 // This manifest is only UX: the server enforces the same tab list independently
 // (api/db-crud.php, api/change-requests.php).
+//
+// Group ids are technical (kept stable for stored collapse state and tests);
+// `title` is presentation only. Groups follow the user's task, not the
+// database layout: content → creatures → progression → world → admin.
 
 window.STUDIO_MANIFEST = [
   {
-    id: 'file_editors',
-    title: 'File editors',
+    id: 'content',
+    title: 'Game content',
     items: [
-      { key: 'scenario', title: 'Scenarios', icon: 'fa-scroll', src: 'scenario-editor.html', adminOnly: true, hint: 'Scenario steps and components', keywords: 'scenario steps components quests logic events' },
+      { key: 'items', title: 'Items', icon: 'fa-cube', src: 'items-editor.html', hint: 'Item catalogue', keywords: 'items catalogue weapons armor loot things' },
+      { key: 'crafts', title: 'Crafts', icon: 'fa-hammer', src: 'crafts-editor.html', hint: 'Recipes and ingredients', keywords: 'craft recipe ingredients forge create' },
+      { key: 'vouchers', title: 'Vouchers', icon: 'fa-ticket', src: 'vouchers-editor.html', adminOnly: true, hint: 'Gift codes and rewards', keywords: 'voucher promo code gift reward coupon' },
+      { key: 'warehouses', title: 'Warehouses and shops', icon: 'fa-warehouse', src: 'warehouse-editor.html', hint: 'Warehouse stock by world', keywords: 'warehouse shop stock store trade items' },
     ]
   },
   {
-    id: 'db_editors',
-    title: 'Database editors',
+    id: 'characters',
+    title: 'Characters and creatures',
     items: [
-      { key: 'vouchers', title: 'Vouchers', icon: 'fa-ticket', src: 'vouchers-editor.html', adminOnly: true, hint: 'Gift codes and rewards', keywords: 'voucher promo code gift reward coupon' },
-      { key: 'crafts', title: 'Crafts', icon: 'fa-hammer', src: 'crafts-editor.html', hint: 'Recipes and ingredients', keywords: 'craft recipe ingredients forge create' },
-      { key: 'warehouses', title: 'Warehouses and shops', icon: 'fa-warehouse', src: 'warehouse-editor.html', hint: 'Warehouse stock by world', keywords: 'warehouse shop stock store trade items' },
-      { key: 'items', title: 'Items', icon: 'fa-cube', src: 'items-editor.html', hint: 'Item catalogue', keywords: 'items catalogue weapons armor loot things' },
       { key: 'bots_info', title: 'Bots', icon: 'fa-robot', src: 'bots-info-editor.html', hint: 'Mob profiles', keywords: 'bots mob profiles skins names' },
       { key: 'bots_mobs', title: 'Mobs', icon: 'fa-skull', src: 'mobs-editor.html', hint: 'Spawns, levels and drop', keywords: 'mobs spawns levels drop monsters' },
       { key: 'bots_npc', title: 'NPC', icon: 'fa-user-ninja', src: 'bots-npc-editor.html', hint: 'NPCs and their dialogues', keywords: 'npc dialogues dialogs characters talk' },
+    ]
+  },
+  {
+    id: 'progress',
+    title: 'Quests and progression',
+    items: [
       { key: 'quests', title: 'Quests', icon: 'fa-scroll', src: 'quests-editor.html', hint: 'Quests, steps and objectives', keywords: 'quests tasks steps objectives missions' },
       { key: 'quest_boards', title: 'Quest boards', icon: 'fa-clipboard-list', src: 'quest-boards-editor.html', hint: 'Assign quests to notice boards', keywords: 'quest boards assignments board tasks missions' },
       { key: 'dungeons', title: 'Dungeons', icon: 'fa-dungeon', src: 'dungeons-editor.html', hint: 'Entrance, scenario and timer', keywords: 'dungeons instances entrance timer raid' },
-      { key: 'worlds', title: 'Worlds', icon: 'fa-globe', src: 'worlds-editor.html', hint: 'Worlds and their flags', keywords: 'worlds maps zones locations flags' },
-      { key: 'nodes_collecting', title: 'Collecting nodes', icon: 'fa-seedling', src: 'nodes-collecting-editor.html', hint: 'Ore, plants and fish by world and switch', keywords: 'nodes collecting ore plants fish gathering resources' },
-      { key: 'aethers', title: 'Aethers (teleports)', icon: 'fa-wand-magic-sparkles', src: 'aethers-editor.html', hint: 'Teleport points', keywords: 'aethers teleports portals points travel' },
-      { key: 'accounts', title: 'Player accounts', icon: 'fa-users-gear', src: 'accounts-editor.html', adminOnly: true, hint: 'Logins, passwords, timeouts', keywords: 'accounts players logins passwords users' },
+      { key: 'scenario', title: 'Scenarios', icon: 'fa-diagram-project', src: 'scenario-editor.html', adminOnly: true, hint: 'Scenario steps and components', keywords: 'scenario steps components quests logic events' },
     ]
   },
   {
     id: 'map_editors',
-    title: 'Map editors',
+    title: 'World and maps',
     items: [
+      { key: 'worlds', title: 'Worlds', icon: 'fa-globe', src: 'worlds-editor.html', hint: 'Worlds and their flags', keywords: 'worlds maps zones locations flags' },
+      { key: 'nodes_collecting', title: 'Collecting nodes', icon: 'fa-seedling', src: 'nodes-collecting-editor.html', hint: 'Ore, plants and fish by world and switch', keywords: 'nodes collecting ore plants fish gathering resources' },
+      { key: 'aethers', title: 'Aethers (teleports)', icon: 'fa-wand-magic-sparkles', src: 'aethers-editor.html', hint: 'Teleport points', keywords: 'aethers teleports portals points travel' },
       { key: 'map_themes', title: 'Map themes', icon: 'fa-palette', src: 'map-themes-editor.html', adminOnly: true, hint: 'Create and safely apply visual map themes', keywords: 'maps themes textures appearance apply revert' },
       { key: 'map_optimizer', title: 'Map optimizer', icon: 'fa-compress', src: 'map-optimizer-editor.html', adminOnly: true, hint: 'Reduce base map size with lossless or color-reduced compression', keywords: 'maps optimizer optimize textures images size compression palette colors lossless embedded themes baseline' },
     ]
   },
   {
     id: 'system',
-    title: 'System',
+    title: 'Administration',
     items: [
+      { key: 'accounts', title: 'Player accounts', icon: 'fa-users-gear', src: 'accounts-editor.html', adminOnly: true, hint: 'Logins, passwords, timeouts', keywords: 'accounts players logins passwords users' },
       { key: 'requests', title: 'Guest requests', guestTitle: 'My requests', icon: 'fa-code-pull-request', src: 'change-requests.html', hint: 'Reviewing guest edits', keywords: 'requests review approve reject audit draft changes' },
       { key: 'history', title: 'Change history', icon: 'fa-clock-rotate-left', src: 'db-history.html', adminOnly: true, hint: 'Database changes and undo', keywords: 'history journal log undo revert rollback changes created deleted edited audit' },
       { key: 'guests', title: 'Guest users', icon: 'fa-user-shield', src: 'guests-editor.html', adminOnly: true, hint: 'Guest access by tab', keywords: 'guests users access accounts limits passwords' },

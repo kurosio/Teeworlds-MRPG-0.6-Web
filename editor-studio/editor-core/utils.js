@@ -596,6 +596,52 @@
   };
 
   /**
+   * Настройки страницы в localStorage — одним набором функций.
+   *
+   * Раньше каждая страница писала свой `try { JSON.parse(localStorage…) }`:
+   * где-то значение читалось как `'null'`, где-то как `'[]'`, где-то ошибка
+   * приватного режима глушилась молча, а где-то долетала до обработчика.
+   * Здесь поведение одно: недоступное хранилище и испорченное значение дают
+   * `fallback`, а запись возвращает `false` вместо исключения.
+   */
+  const storageKey = (key) => String(key ?? '');
+
+  const storage = {
+    readJson(key, fallback = null) {
+      try {
+        const raw = window.localStorage.getItem(storageKey(key));
+        if (raw === null) return fallback;
+        const parsed = JSON.parse(raw);
+        return parsed === null || parsed === undefined ? fallback : parsed;
+      } catch { return fallback; }
+    },
+    writeJson(key, value) {
+      try {
+        window.localStorage.setItem(storageKey(key), JSON.stringify(value));
+        return true;
+      } catch { return false; }
+    },
+    readText(key, fallback = '') {
+      try {
+        const raw = window.localStorage.getItem(storageKey(key));
+        return raw === null ? fallback : raw;
+      } catch { return fallback; }
+    },
+    writeText(key, value) {
+      try {
+        window.localStorage.setItem(storageKey(key), String(value ?? ''));
+        return true;
+      } catch { return false; }
+    },
+    remove(key) {
+      try {
+        window.localStorage.removeItem(storageKey(key));
+        return true;
+      } catch { return false; }
+    },
+  };
+
+  /**
    * JSON-запрос с исключением при ошибке. Таймаут, 401 и разбор ответа —
    * в editor-core/http.js; здесь только привычное для старых вызовов поведение.
    */
@@ -811,11 +857,30 @@
       return Array.from(pill.parentElement.querySelectorAll('[data-editor-role="cancel"], #cancelBtn, #btn-cancel'));
     })();
 
+    // Единый статус сохранения: трекер сам держит чип в актуальном состоянии,
+    // поэтому каждой странице не нужен собственный код состояний.
+    let saveState = null;
+    const syncSaveState = () => {
+      if (!window.EditorCore?.SaveState?.create) return;
+      if (!saveState) {
+        const anchor = pill || resolvedCancelButtons[0] || null;
+        if (!anchor) return;
+        saveState = window.EditorCore.SaveState.create({
+          host: anchor.parentElement?.querySelector?.('[data-editor-role="save-status"]') || null,
+          nextTo: anchor,
+          state: dirty ? 'dirty' : 'saved',
+        });
+        return;
+      }
+      saveState.set(dirty ? 'dirty' : 'saved', { soft: true });
+    };
+
     const applyUI = () => {
       if (pill) {
         pill.classList.toggle('hidden', !dirty);
         pill.setAttribute('aria-hidden', dirty ? 'false' : 'true');
       }
+      syncSaveState();
       if (resolvedCancelButtons.length) {
         resolvedCancelButtons.forEach((btn) => {
           btn.classList.toggle('hidden', !dirty);
@@ -896,21 +961,54 @@
    * Возвращает функцию отписки.
    */
   const bindShellDirtyStatus = (isDirty) => {
+    const readDirty = () => {
+      try { return !!isDirty?.(); } catch { return false; }
+    };
     const onRequest = (event) => {
       const http = window.EditorCore?.Http;
       if (!http?.isSameOriginMessage?.(event, window.parent)) return;
       const data = event.data || {};
       if (data.type !== 'editor-shell:request-dirty-status') return;
-      let dirty = false;
-      try { dirty = !!isDirty?.(); } catch { dirty = false; }
       http.postMessage(window.parent, {
         type: 'editor-shell:dirty-status',
         requestId: data.requestId,
-        dirty,
+        dirty: readDirty(),
       });
     };
+
+    // Точка «есть несохранённые правки» на вкладке оболочки: редактор сам
+    // сообщает об изменении состояния, не дожидаясь вопроса. Считаем только
+    // по событиям ввода и после короткой паузы — опрос таймером не нужен.
+    let lastPushed = readDirty();
+    let timer = null;
+    const push = () => {
+      timer = null;
+      const http = window.EditorCore?.Http;
+      const dirty = readDirty();
+      if (dirty === lastPushed) return;
+      lastPushed = dirty;
+      http?.postMessage?.(window.parent, { type: 'editor-shell:dirty-changed', dirty });
+    };
+    const schedule = () => {
+      if (timer != null) return;
+      timer = window.setTimeout(push, 160);
+    };
+    const eventOptions = { capture: true, passive: true };
+    const doc = window.document;
+    doc?.addEventListener?.('input', schedule, eventOptions);
+    doc?.addEventListener?.('change', schedule, eventOptions);
+    doc?.addEventListener?.('click', schedule, eventOptions);
+    window.addEventListener('focus', schedule);
+
     window.addEventListener('message', onRequest);
-    return () => window.removeEventListener('message', onRequest);
+    return () => {
+      window.removeEventListener('message', onRequest);
+      doc?.removeEventListener?.('input', schedule, true);
+      doc?.removeEventListener?.('change', schedule, true);
+      doc?.removeEventListener?.('click', schedule, true);
+      window.removeEventListener('focus', schedule);
+      if (timer != null) window.clearTimeout(timer);
+    };
   };
 
   window.EditorCore = window.EditorCore || {};
@@ -953,6 +1051,7 @@
     cssEscape,
     rafThrottle,
     copyText,
+    storage,
     fetchJson,
     requestJson,
     renderSkinApiUrl,

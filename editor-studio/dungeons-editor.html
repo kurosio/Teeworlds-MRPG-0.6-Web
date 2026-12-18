@@ -93,16 +93,26 @@
     const { names: worldsMap, format: formatWorldLabel, load: loadWorldLabels } = EditorCore.MapWorlds.createLabels();
 
     const fields = {
-      WorldID: { type: 'db_select', label: 'Dungeon world', validate: { required: true }, ui: { dbKey: 'world', placeholder: '— world —', searchPlaceholder: 'Search a world…' } },
+      WorldID: {
+        type: 'db_select', label: 'Dungeon world', validate: { required: true },
+        ui: {
+          dbKey: 'world', placeholder: '— world —', searchPlaceholder: 'Search a world…',
+          section: { title: 'Basic information', icon: 'fa-dungeon', subtitle: 'World, timer and entry point' },
+        },
+      },
       TimeLimit: { type: 'number', label: 'Time limit (sec.)', ui: { min: 0, step: 1, help: 'Time limit in seconds (for example, 600 = 10 minutes).' } },
       // Точка входа: дверь ставят по центрам тайлов, игровой слой виден сразу.
       Door: {
         type: 'vec2',
         label: 'Entry point (Door X, Y)',
-        ui: { step: 1, axes: { x: 'DoorX', y: 'DoorY' }, mapWorldPath: 'WorldID', showTiles: true, safeTiles: true, highlightTiles: [], grid: true, snap: true, spanAll: true },
+        ui: {
+          step: 1,
+          section: { title: 'Entry point', icon: 'fa-door-open', subtitle: 'Where the dungeon starts' },
+          axes: { x: 'DoorX', y: 'DoorY' }, mapWorldPath: 'WorldID', showTiles: true, safeTiles: true, highlightTiles: [], grid: true, snap: true, spanAll: true,
+        },
       },
       // Компоненты сценария подземелья открывают карту в мире подземелья.
-      Scenario: { type: 'scenario', label: 'Dungeon scenario', ui: { scenarioMode: 'dungeon', mapWorldPath: 'WorldID', spanAll: true } },
+      Scenario: { type: 'scenario', label: 'Dungeon scenario', ui: { scenarioMode: 'dungeon', mapWorldPath: 'WorldID', spanAll: true, section: { title: 'Dungeon scenario', icon: 'fa-diagram-project', subtitle: 'Steps that run inside the dungeon' } } },
     };
 
     const dirty = EditorCore.Dirty.createPage();

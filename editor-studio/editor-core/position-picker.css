@@ -163,14 +163,6 @@
   border-color: var(--editor-danger, #f2727f);
 }
 
-.position-picker__axis--empty {
-  display: none;
-}
-
-.position-picker.is-pinned .position-picker__axis--empty {
-  display: inline-flex;
-}
-
 .position-picker__world {
   display: flex;
   align-items: center;

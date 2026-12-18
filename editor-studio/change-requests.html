@@ -919,10 +919,13 @@
       if (lim) $('g-limits').textContent = `Limits: up to ${lim.max_operations} operations per request · up to ${lim.max_pending} under review · ${lim.cooldown} sec cooldown.`;
       $('g-nickname').maxLength = lim?.nickname?.max || 32;
       $('g-message').maxLength = lim?.message?.max || 2000;
-      try { $('g-nickname').value = localStorage.getItem(NICK_KEY) || ''; } catch {}
+      $('g-nickname').value = EditorCore.Page.storage.readText(NICK_KEY, '');
 
       document.querySelectorAll('[data-guest-tab]').forEach(b => b.addEventListener('click', () => setGuestTab(b.dataset.guestTab)));
-      $('g-nickname').addEventListener('input', () => { validateGuestForm(); try { localStorage.setItem(NICK_KEY, $('g-nickname').value.trim()); } catch {} });
+      $('g-nickname').addEventListener('input', () => {
+        validateGuestForm();
+        EditorCore.Page.storage.writeText(NICK_KEY, $('g-nickname').value.trim());
+      });
       $('g-message').addEventListener('input', validateGuestForm);
       $('g-btn-analyze').addEventListener('click', runPreview);
       $('g-btn-export').addEventListener('click', () => {

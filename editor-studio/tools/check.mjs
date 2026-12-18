@@ -79,6 +79,9 @@ const sources = [
 for (const file of sources) {
   const name = rel(file);
   const text = read(file);
+  // Для правил «нет копипаста» комментарии не считаем: упоминание в
+  // пояснении не должно выглядеть как код.
+  const codeOnly = text.replace(/\/\*[^]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
   // Комментарии и строки не разбираем: правило ищет именно вызовы.
   if (name !== HTTP_MODULE && /\bfetch\s*\(/.test(text)) {
     problems.push(`${name}: прямой fetch — используйте EditorCore.Http`);
@@ -130,6 +133,25 @@ for (const file of sources) {
   // Локальный $-алиас повторяет EditorCore.Page.byId.
   if (name.endsWith('.html') && /const \$ ?= ?\(?id\)? => document\.getElementById/.test(text)) {
     warnings.push(`${name}: локальный $ — используйте EditorCore.Page.byId`);
+  }
+  // Копия данных — только EditorCore.utils.cloneData: JSON-обход теряет Date
+  // и undefined, и раньше он был выписан в каждой странице своей строкой.
+  if (name.endsWith('.html') && /JSON\.parse\(\s*JSON\.stringify\(/.test(codeOnly)) {
+    problems.push(`${name}: копия через JSON — используйте EditorCore.utils.cloneData`);
+  }
+  // Хранилище страницы — EditorCore.Page.storage (utils.storage): только он
+  // знает про приватный режим и переполнение квоты, поэтому try/catch вокруг
+  // localStorage в страницах больше не нужен.
+  if (name.endsWith('.html') && /localStorage\./.test(codeOnly)) {
+    problems.push(`${name}: прямой localStorage — используйте EditorCore.Page.storage`);
+  }
+  // Своя карта экранирования в модуле ядра — дубль utils.escapeHtml.
+  // save-state.js — самостоятельный индикатор, он работает и без utils.js.
+  if (name.startsWith('editor-core/')
+    && name !== 'editor-core/utils.js'
+    && name !== 'editor-core/save-state.js'
+    && /\.replace\(\/&\/g, '&amp;'\)/.test(codeOnly)) {
+    problems.push(`${name}: своя функция экранирования — используйте EditorCore.utils.escapeHtml`);
   }
 }
 

@@ -31,17 +31,69 @@
     return String(item?.keywords || '').split(/\s+/).filter(Boolean);
   };
 
+  /**
+   * Перевод строки интерфейса, если реестр языков загружен. Палитра ищет и по
+   * английскому источнику, и по переводу: на русском языке «предметы» должны
+   * находить Items, хотя ключевые слова заданы по-английски.
+   */
+  const tr = (text) => {
+    const value = String(text ?? '');
+    if (!value) return '';
+    try {
+      const t = window.EditorCore?.I18n?.tr;
+      return typeof t === 'function' ? String(t(value) || value) : value;
+    } catch { return value; }
+  };
+
+  /** Один смысловой блок палитры: редакторы, действия, недавние. */
+  const sectionOf = (item) => {
+    if (item?.recent) return 'Recent';
+    if (item?.section) return String(item.section);
+    if (item?.kind === 'action') return 'Actions';
+    if (item?.kind === 'record') return 'Records';
+    if (item?.group) return String(item.group);
+    return 'Editors';
+  };
+
+  /**
+   * Делит готовый список результатов на блоки, сохраняя порядок. Блоки нужны,
+   * чтобы «Действия» не смешивались с редакторами, но заголовок рисуется только
+   * когда блоков больше одного — иначе он превращается в шум.
+   */
+  const groupItems = (items) => {
+    const out = [];
+    const byTitle = new Map();
+    for (const item of items || []) {
+      const title = sectionOf(item);
+      let bucket = byTitle.get(title);
+      if (!bucket) {
+        bucket = { title, items: [] };
+        byTitle.set(title, bucket);
+        out.push(bucket);
+      }
+      bucket.items.push(item);
+    }
+    return out;
+  };
+
   /** Score of one palette item for a query (all words must match). -1 = hide. */
   const scoreItem = (item, query) => {
     const terms = normalize(query).split(/\s+/).filter(Boolean);
     if (!terms.length) return 0;
     let total = 0;
     for (const term of terms) {
+      const field = (text, bonus) => {
+        const source = scoreText(text, term);
+        const localized = scoreText(tr(text), term);
+        const best = Math.max(source, localized);
+        return best >= 0 ? best + bonus : -1;
+      };
       const fields = [
-        scoreText(item?.title, term) >= 0 ? scoreText(item?.title, term) + 24 : -1,
-        ...keywordsOf(item).map((word) => (scoreText(word, term) >= 0 ? scoreText(word, term) + 6 : -1)),
-        scoreText(item?.hint, term) >= 0 ? scoreText(item.hint, term) - 8 : -1,
-        scoreText(item?.group, term) >= 0 ? scoreText(item.group, term) - 14 : -1,
+        field(item?.title, 24),
+        ...keywordsOf(item).map((word) => field(word, 6)),
+        field(item?.hint, -8),
+        field(item?.group, -14),
+        field(item?.section, -14),
       ];
       const best = Math.max(...fields);
       if (best < 0) return -1;
@@ -148,7 +200,21 @@
         input.removeAttribute('aria-activedescendant');
         return;
       }
-      state.filtered.forEach((item, i) => {
+      const grouped = groupItems(state.filtered);
+      const withHeaders = grouped.length > 1;
+      let rendered = 0;
+      const indexes = new Map();
+      state.filtered.forEach((item, i) => indexes.set(item, i));
+      grouped.forEach((group) => {
+        if (withHeaders) {
+          const head = document.createElement('div');
+          head.className = 'studio-palette-group';
+          head.setAttribute('role', 'presentation');
+          head.textContent = tr(group.title);
+          list.appendChild(head);
+        }
+        group.items.forEach((item) => {
+        const i = indexes.get(item);
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = `studio-palette-item${i === state.selected ? ' is-selected' : ''}`;
@@ -176,13 +242,21 @@
         }
 
         btn.append(iconWrap, text);
-        const metaText = item.group || (item.kind === 'action' ? 'Action' : '');
+        const metaHost = document.createElement('span');
+        metaHost.className = 'studio-palette-meta';
+        const metaText = withHeaders ? '' : (item.group || (item.kind === 'action' ? 'Action' : ''));
         if (metaText) {
           const meta = document.createElement('span');
-          meta.className = 'studio-palette-meta';
-          meta.textContent = metaText;
-          btn.appendChild(meta);
+          meta.textContent = tr(metaText);
+          metaHost.appendChild(meta);
         }
+        if (item.hotkey) {
+          const kbd = document.createElement('span');
+          kbd.className = 'studio-kbd';
+          kbd.textContent = String(item.hotkey);
+          metaHost.appendChild(kbd);
+        }
+        if (metaHost.childNodes.length) btn.appendChild(metaHost);
 
         btn.addEventListener('click', () => pick(item));
         btn.addEventListener('mousemove', () => {
@@ -190,7 +264,10 @@
         });
         list.appendChild(btn);
         if (i === state.selected) input.setAttribute('aria-activedescendant', btn.id);
+        rendered += 1;
+        });
       });
+      if (rendered && state.selected < 0) state.selected = 0;
       list.querySelector('.is-selected')?.scrollIntoView({ block: 'nearest' });
     };
 
@@ -242,6 +319,8 @@
     close,
     isOpen,
     filter: filterItems,
+    groupItems,
+    sectionOf,
     prioritize,
     scoreItem,
     scoreText,

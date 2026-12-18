@@ -936,9 +936,11 @@
         Data: buildDataPayload({ ...model, DataEditorType: normalizedDataEditorType }),
         });
       },
+      // В строке списка сразу видно тип и группу: искать «экипировку»
+      // можно, не открывая форму, а локальный поиск учитывает эти поля.
       listItem: (row) => ({
         title: `${getTypeIcon(row?.Type)} ${row?.Name || `Item #${row?.ID || 0}`}`,
-        subtitle: `${row?.Group || '—'} · ID ${row?.ID ?? '—'}`,
+        subtitle: `${row?.Group || '—'} · ${row?.Type || '—'} · ID ${row?.ID ?? '—'}`,
       }),
       getTitle: (model, id) => (id ? `Item: ${model?.Name || `#${id}`}` : 'New item'),
       getSubtitle: (model, id) => {

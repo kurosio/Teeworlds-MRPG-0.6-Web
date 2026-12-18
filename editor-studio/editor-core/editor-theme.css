@@ -37,12 +37,14 @@
   --editor-font-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono','Courier New',monospace;
   --editor-color-scheme:dark;
 
-  /* Типографическая шкала: 11 / 12.5 / 13.5 / 15 / 22 */
-  --editor-text-xs:11px;
-  --editor-text-sm:12.5px;
-  --editor-text-md:13.5px;
-  --editor-text-lg:15px;
-  --editor-text-xl:22px;
+  /* Типографическая шкала: 11.5 / 13 / 14 / 16 / 24
+     Основной текст и значения полей — 14 px, таблицы 13–14, подписи не мельче
+     11.5. Шкала задана здесь один раз: страницы не переопределяют размеры. */
+  --editor-text-xs:11.5px;
+  --editor-text-sm:13px;
+  --editor-text-md:14px;
+  --editor-text-lg:16px;
+  --editor-text-xl:24px;
 
   /* Шаг отступов */
   --editor-gap-1:4px;

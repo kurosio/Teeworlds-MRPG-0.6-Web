@@ -156,11 +156,17 @@
     if (!result) return;
     const before = formatBytes(result.before), after = formatBytes(result.after);
     const delta = number(result.saved) ?? 0;
-    const change = delta > 0 ? t('Saved {0}', [formatBytes(delta)]) : delta < 0 ? t('Map grew by {0}', [formatBytes(-delta)]) : t('No size change');
+    const percent = number(result.before) > 0 ? Math.round((delta / number(result.before)) * 1000) / 10 : 0;
+    const change = delta > 0
+      ? t('Saved {0} ({1}%)', [formatBytes(delta), formatNumber(percent)])
+      : delta < 0 ? t('Map grew by {0}', [formatBytes(-delta)]) : t('No size change');
     $('result-before').textContent = before; $('result-before').title = exactBytes(result.before);
     $('result-after').textContent = after; $('result-after').title = exactBytes(result.after);
     $('result-before-exact').textContent = exactBytes(result.before); $('result-after-exact').textContent = exactBytes(result.after);
     $('result-map').textContent = `${t('Map size')}: ${before} → ${after} (${change})`;
+    // Итоговая выгода — главный результат оптимизации, поэтому она выделена,
+    // а не спрятана в строке со списком текстур.
+    $('result-map').dataset.kind = delta > 0 ? 'success' : delta < 0 ? 'warning' : 'muted';
     $('result-map').title = `${exactBytes(result.before)} → ${exactBytes(result.after)}`;
     const imagesKey = state.job?.status === 'ready' ? '{0} embedded textures to recompress.' : state.job?.status === 'cancelled' ? '{0} embedded textures were not applied.' : '{0} embedded textures recompressed.';
     $('result-images').textContent = t(imagesKey, [result.embedded]);

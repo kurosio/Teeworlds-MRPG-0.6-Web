@@ -233,14 +233,17 @@ check after changes in `editor-core/dialog-editor.js`.
 ### UI and utilities
 
 - **ui.js** — modal windows, toasts, basic UI helpers + Tabs (not tied to a specific editor).
-- **utils.js** — common functions: escaping, `qs`, `debounce`, safe path helpers, a limited
-  TTL/LRU request cache, `setStatus`, `Dirty`, file upload and JSON requests. Here also is
+- **utils.js** — common functions: escaping, `qs`, `debounce`, `cloneData` (one copy of data,
+  instead of `JSON.parse(JSON.stringify(...))` in every page), `storage` (page settings in
+  `localStorage`: JSON and text, with a private mode and a quota overflow handled in one place),
+  safe path helpers, a limited TTL/LRU request cache, `setStatus`, `Dirty`, file upload and
+  JSON requests. Here also is
   the pure navigation logic of bespoke editors: the catalog of crafts "path + flat list"
   (`craftNavSegments/InPath/Children/PathFields/PrunePath` — breadcrumbs and chips instead of
   filter selects and a collapsible tree) and the stable quest tree (`matchQuestTree` — order
   by ID, search by a quest or its steps). Both editors remember the working place in
-  `localStorage` (`mrpgEditor:craftsNav:v1` / `questsNav:v1`) and open direct links
-  `?record=` themselves.
+  `localStorage` (`mrpgEditor:craftsNav:v1` / `questsNav:v1`, through the common
+  `utils.storage` / `Page.storage`) and open direct links `?record=` themselves.
 - **http.js** — the only network layer: `EditorCore.Http.json(url, options)` and
   `Http.request()` (the same, but throws an exception), `Http.text()`. Inside — a timeout
   (15 s by default), cancellation through `AbortSignal`, parsing of a response with "garbage"

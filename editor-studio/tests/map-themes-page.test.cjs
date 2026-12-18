@@ -84,7 +84,8 @@ test('group and layer exclusions are saved per world, removed on apply, and temp
   assert.match(page, /id="layer-exclusions"/);
   assert.match(page, /save-exclusions/);
   assert.match(page, /templatePlacements\[currentTemplate\.id\]/);
-  assert.match(page, /templatePlacements\[currentTemplate\.id\].*localStorage\.setItem/);
+  // Размещение шаблона на слое запоминается через общий помощник хранилища.
+  assert.match(page, /templatePlacements\[currentTemplate\.id\][\s\S]*?Page\.storage\.writeJson/);
   assert.match(api, /if \(\$action === 'save-exclusions'\)/);
   assert.match(api, /exclude_groups/);
   assert.match(lib, /map_theme_remove_visual_exclusions/);
@@ -158,4 +159,38 @@ test('theme editor shows a persistent optimized-base prompt and refreshes only t
   assert.match(page, /api\('refresh', \{ method: 'POST', body: \{ action: 'refresh', world, theme, base_sha256: hash \} \}\)/);
   assert.match(api, /\$refreshOnly/);
   assert.match(api, /\$saved = \$entryBefore\['exclusions'\]/);
+});
+
+test('apply asks for a short summary of consequences and marks an unsaved draft', () => {
+  // Сводка перед применением: мир, тема, объём изменений и точка возврата.
+  assert.match(page, /function applySummaryText\(\)/);
+  for (const key of ['World: {0}', 'Theme: {0}', 'Textures: {0} · Layer rules: {1}',
+    'Excluded groups: {0} · Excluded layers: {1}',
+    'The current map is saved as a baseline: you can undo the theme with “Reset preview”.',
+    'The theme installed on this map will be replaced.']) {
+    assert.ok(page.includes(key), `в сводке нет строки «${key}»`);
+  }
+  assert.match(page, /if \(requestAction === 'apply'\) \{[\s\S]*?await Page\.confirm\(applySummaryText\(\)/);
+  assert.match(page, /title: t\('Apply the theme to this map\?'\)/);
+
+  // Черновик пресета: статус «Изменено — не сохранено» до сохранения.
+  assert.match(page, /id="theme-status"[^>]*role="status" aria-live="polite"/);
+  assert.match(page, /badge\.textContent = themeDirty \? t\('Modified — not saved'\) : ''/);
+  assert.match(page, /\$\('theme-form'\)\.addEventListener\('input', \(\) => setThemeDirty\(true\)\)/);
+  assert.match(page, /setThemeDirty\(false\);[\s\S]*?await refreshThemes\(theme\.id\)/);
+  assert.match(styles, /\.map-theme-badge--status\[data-state="dirty"\]/);
+});
+
+test('base map and preview result can be compared without a second renderer', () => {
+  assert.match(page, /id="preview-base-mode"[^>]*aria-pressed="true"/);
+  assert.match(page, /id="preview-result-mode"[^>]*aria-pressed="false"[^>]*disabled/);
+  assert.match(page, /let baseMapOptions = null;\s*let previewMapOptions = null;/);
+  // Базовая карта запоминается при загрузке мира, результат — после preview.
+  assert.match(page, /baseMapOptions = \{[\s\S]*?previewMapOptions = null;[\s\S]*?mapPreview\.setMap\(baseMapOptions\)/);
+  assert.match(page, /previewMapOptions = \{[\s\S]*?mapPreview\.setMap\(previewMapOptions\)/);
+  // Переключение не делает новых запросов: просто показывает сохранённый вариант.
+  assert.match(page, /function showMapVersion\(kind\) \{[\s\S]*?mapPreview\.setMap\(options\)/);
+  assert.match(page, /\$\('preview-base-mode'\)\?\.addEventListener\('click', \(\) => showMapVersion\('base'\)\)/);
+  assert.match(page, /\$\('preview-result-mode'\)\?\.addEventListener\('click', \(\) => showMapVersion\('preview'\)\)/);
+  assert.match(styles, /\.map-theme-preview-switch\{display:flex/);
 });

@@ -283,3 +283,50 @@ test('map world list retries malformed responses but caches a valid empty list',
   assert.deepEqual(plain(await w.EditorCore.MapWorlds.list()), []);
   assert.equal(calls, 2);
 });
+
+// ── Хранилище страницы: один помощник на все настройки ──────────────────────
+
+test('utils.storage: JSON и текст переживают перезагрузку, мусор даёт fallback', t => {
+  const { w } = utilsHarness(t);
+  const { storage } = w.EditorCore.utils;
+
+  assert.equal(storage.readJson('missing', { fallback: true }).fallback, true);
+  assert.equal(storage.writeJson('nav', { path: ['a'], selectedId: 3 }), true);
+  assert.deepEqual(plain(storage.readJson('nav')), { path: ['a'], selectedId: 3 });
+
+  storage.writeText('world', 0);
+  assert.equal(storage.readText('world'), '0', 'мир 0 — значение, а не пустая строка');
+  assert.equal(storage.readText('nope', '—'), '—');
+
+  w.localStorage.setItem('broken', '{not json');
+  assert.equal(storage.readJson('broken', 'safe'), 'safe', 'испорченное значение не бросает');
+  assert.equal(storage.writeJson('nav', null), true);
+  assert.equal(storage.readJson('nav', 'empty'), 'empty', 'null читается как «нет значения»');
+  storage.writeText('nav', 'x');
+  assert.equal(storage.readJson('nav', 'empty'), 'empty', 'не-JSON тоже даёт fallback');
+
+  assert.equal(storage.remove('nav'), true);
+  assert.equal(storage.readText('nav', ''), '');
+});
+
+test('utils.storage: недоступное хранилище не ломает страницу', t => {
+  const { w } = utilsHarness(t);
+  const { storage } = w.EditorCore.utils;
+  const blocked = () => { throw new Error('QuotaExceededError'); };
+  Object.defineProperty(w, 'localStorage', {
+    configurable: true,
+    value: { getItem: blocked, setItem: blocked, removeItem: blocked },
+  });
+
+  assert.equal(storage.readJson('prefs', 'safe'), 'safe');
+  assert.equal(storage.readText('key', 'text'), 'text');
+  assert.equal(storage.writeJson('prefs', { a: 1 }), false);
+  assert.equal(storage.writeText('key', 'value'), false);
+  assert.equal(storage.remove('key'), false);
+});
+
+test('Page.storage — та же реализация, что utils.storage', t => {
+  const { w } = utilsHarness(t);
+  w.eval(source('page-kit.js'));
+  assert.equal(w.EditorCore.Page.storage, w.EditorCore.utils.storage);
+});

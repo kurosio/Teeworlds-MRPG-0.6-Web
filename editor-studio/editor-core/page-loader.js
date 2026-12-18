@@ -118,6 +118,8 @@
     '<script src="editor-core/validation.js"></script>',
     '<script src="editor-core/ui-manager.js"></script>',
     '<script src="editor-core/defaults.js"></script>',
+    // Единый индикатор «сохранено / есть правки / сохранение / ошибка».
+    '<script src="editor-core/save-state.js"></script>',
     // ── 5. Из чего собирается страница ──────────────────────────────────────
     // Языки интерфейса: манифест папки `localization/` (какие файлы грузить и
     // какой язык по умолчанию), затем сами языковые файлы из манифеста, затем
@@ -128,6 +130,8 @@
     '<script src="editor-core/page-kit.js"></script>',
     '<script src="editor-core/help.js"></script>',
     '<script src="editor-core/bootstrap.js"></script>',
+    // Доступность: подписи icon-only кнопок и декоративные иконки.
+    '<script src="editor-core/a11y.js"></script>',
     '<script src="editor-core/db-editor-runtime.js"></script>',
     // Выбор позиции: общие данные о мирах, окно карты и единый UI-элемент.
     // Загружаются только на страницах с data-map-modules (см. linkTags выше);

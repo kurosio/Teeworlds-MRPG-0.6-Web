@@ -82,6 +82,7 @@
     catch { return false; }
   };
 
+
   // ── Диалоги ───────────────────────────────────────────────────────────────
   // Раньше подтверждения шли через нативный `confirm()`: он блокирует поток,
   // не переводится на английский одинаково во всех браузерах и выглядит
@@ -316,6 +317,12 @@
     toast,
     debounce,
     copyText,
+    /**
+     * Настройки страницы в localStorage (utils.storage). Ссылка ленивая: сам
+     * page-kit тестируется и без utils.js, а страницы не заводят свой
+     * try/catch вокруг хранилища.
+     */
+    get storage() { return namespace.utils.storage; },
     api,
     withBusy,
     confirm: confirmDialog,

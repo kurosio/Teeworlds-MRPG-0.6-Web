@@ -102,17 +102,27 @@
     const worldFilter = document.getElementById('filterWorld');
     const typeFilter = document.getElementById('filterType');
     const fields = {
-      Name: { type: 'text', label: 'Name', validate: { required: true }, ui: { placeholder: 'Stone / Coal', spanAll: true } },
+      Name: {
+        type: 'text', label: 'Name', validate: { required: true },
+        ui: {
+          placeholder: 'Stone / Coal', spanAll: true,
+          section: { title: 'Basic information', icon: 'fa-seedling', subtitle: 'Name, world and resource type' },
+        },
+      },
       WorldID: { type: 'db_select', label: 'World', ui: { datasource: 'worlds', labelMode: 'id_name', searchPlaceholder: 'Search a world…' } },
       Type: { type: 'text', label: 'Resource type', ui: { type: 'select', options: [
         { value: 'ore', label: 'Ore' }, { value: 'plant', label: 'Plants' }, { value: 'fish', label: 'Fish' }
       ] } },
-      SwitchID: { type: 'number', label: 'Map switch number', ui: { min: 1, max: 255, step: 1 } },
+      SwitchID: {
+        type: 'number', label: 'Map switch number',
+        ui: { min: 1, max: 255, step: 1, section: { title: 'Spawning and strength', icon: 'fa-gauge-high', subtitle: 'Switch, profession level and health' } },
+      },
       Level: { type: 'number', label: 'Profession level', ui: { min: 1, step: 1 } },
       Health: { type: 'number', label: 'Health', ui: { min: 1, step: 1 } },
       Items: {
         type: 'list', label: 'Drops: item, quantity and chance',
         ui: { spanAll: true, addLabel: 'Add item', listMode: 'table',
+          section: { title: 'Drops', icon: 'fa-gift', subtitle: 'What the node gives and how often' },
           tableHeader: ['Item', 'Quantity', 'Chance / weight (%)'],
           tableCols: 'minmax(0,1fr) 120px 140px', tableColsMd: 'minmax(0,1fr) 140px 160px',
           emptyMessage: 'Add items that can be collected from this node.' },

@@ -12,8 +12,6 @@ body[data-editor="map-optimizer"]{--editor-accent:#5cc6b0;}
 .map-optimizer-stats>div{display:grid;gap:4px;min-width:0;padding:12px;border:1px solid var(--editor-border,rgba(148,163,184,.22));border-radius:10px;background:var(--editor-panel,rgba(15,23,42,.5));}
 .map-optimizer-stats span,.map-optimizer-stats small{font-size:.73rem;color:var(--editor-text-muted,#9ba1ad);overflow-wrap:anywhere;}
 .map-optimizer-stats strong{font-size:1.05rem;font-variant-numeric:tabular-nums;color:var(--editor-text-strong,#fff);overflow-wrap:anywhere;}
-.map-optimizer-check{display:flex;gap:8px;align-items:center;margin:14px 0;font-size:.85rem;cursor:pointer;}
-.map-optimizer-check input{margin:0;accent-color:var(--editor-accent,#5cc6b0);}
 .map-optimizer-note{margin:12px 0 0;font-size:.78rem;}
 .map-optimizer-modes{display:grid;gap:6px;margin:14px 0;}
 .map-optimizer-modes .editor-label{margin:0;}
@@ -43,6 +41,12 @@ body[data-editor="map-optimizer"]{--editor-accent:#5cc6b0;}
 .map-optimizer-result[hidden]{display:none;}
 .map-optimizer-result h3{margin:0 0 6px;font-size:.9rem;}
 .map-optimizer-result p{margin:4px 0;font-size:.8rem;overflow-wrap:anywhere;}
+/* Итог оптимизации: экономия и процент — главный ответ, поэтому строка
+   крупнее обычного текста результата и окрашена по смыслу. */
+#result-map{font-size:.92rem;font-weight:600;color:var(--editor-text-strong,#fff);}
+#result-map[data-kind="success"]{color:var(--editor-success,#4fbe8b);}
+#result-map[data-kind="warning"]{color:var(--editor-warning,#f0b464);}
+#result-map[data-kind="muted"]{color:var(--editor-text-muted,#9ba1ad);}
 .map-optimizer-sizes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0;}
 .map-optimizer-sizes>div{min-width:0;padding:8px 10px;border:1px solid var(--editor-border,rgba(148,163,184,.22));border-radius:8px;}
 .map-optimizer-sizes dt{font-size:.75rem;color:var(--editor-text-muted,#9ba1ad);}

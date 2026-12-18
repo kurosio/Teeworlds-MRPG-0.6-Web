@@ -523,11 +523,19 @@ test('quests-editor enforces exclusive quest/step panes, clean UI copy, RCON hin
   assert.match(quests, /quest accept \$\{quest\.ID\}/);
   assert.match(quests, /quest deny \$\{quest\.ID\}/);
 
-  // 3. В дереве слева у квестового бота рядом с move/duplicate/delete есть быстрый пин позиции.
+  // 3. В дереве слева у квестового бота рядом с move/duplicate/delete есть быстрый пин позиции,
+  //    а перенос шага доступен не только мышью, но и кнопками вверх/вниз.
   const quickMatch = quests.match(/<div class="step-node-quick">([\s\S]*?)<\/div>/);
   assert.ok(quickMatch, 'step-node-quick container exists');
   const actionsOrder = Array.from(quickMatch[1].matchAll(/data-step-action="([^"]+)"/g), (m) => m[1]);
-  assert.deepEqual(actionsOrder, ['pin', 'move', 'duplicate', 'delete']);
+  assert.deepEqual(actionsOrder, ['pin', 'move', 'up', 'down', 'duplicate', 'delete']);
+  assert.match(quickMatch[1], /aria-label="Move the step up"/);
+  assert.match(quickMatch[1], /aria-label="Move the step down"/);
+  assert.match(quickMatch[1], /\$\{move\.canMoveUp \? '' : 'disabled'\}/);
+  assert.match(quests, /action === 'up' \|\| action === 'down'/);
+  // Позиция для кнопок считается по всем шагам квеста, а не только по отфильтрованным.
+  assert.match(quests, /const questSteps = STATE\.steps/);
+  assert.match(quests, /moveStepTo\(step\.ID, step\.QuestID, target\)/);
 
   // 4. В редактировании задач (move_to) есть прикрепление позиции как внутри карточки (PositionPicker),
   // так и быстрой кнопкой data-task-pin в шапке задачи.

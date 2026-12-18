@@ -22,9 +22,9 @@
     const i18n = window.EditorCore?.I18n;
     return i18n?.t ? i18n.t(text, vars) : String(text ?? '').replace(/\{(\d+)\}/g, (m, i) => (Array.isArray(vars) ? vars[Number(i)] : vars) ?? m);
   };
-  const esc = (value) => (window.EditorCore?.utils?.escapeHtml
-    ? window.EditorCore.utils.escapeHtml(value ?? '')
-    : String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]));
+  // Экранирование — только из editor-core/utils.js (он подключается раньше
+  // этого модуля в page-loader.js): второй копии карты символов нет.
+  const esc = (value) => window.EditorCore.utils.escapeHtml(value ?? '');
 
   let dialog = null;
   let iframe = null;

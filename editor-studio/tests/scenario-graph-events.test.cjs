@@ -220,3 +220,20 @@ test('linking into another event is refused with a toast, inside one event it is
   assert.equal(view.applyLink('step_a', 'c_a', 'next_step_id', 'step_d'), true);
   assert.equal(editor.scenarioData.steps[0].components[0].next_step_id, 'step_d');
 });
+
+// ── Перетаскивание: одно измерение смещения на все жесты ───────────────────
+
+test('graph drags share one offset helper instead of a copy per handler', () => {
+  const js = read('editor-core/blueprint-view.js');
+  // Точка захвата и перевод в мировые координаты — один помощник.
+  assert.match(js, /dragOrigin\(e\) \{/);
+  assert.match(js, /isMoved: \(\) => moved/);
+  // Начальное положение выделения тоже снимается в одном месте.
+  assert.match(js, /selectionStart\(moveSet\) \{/);
+  // Копии блока «точка захвата + деление на масштаб» не вернулись:
+  // каждый такой обработчик считал `moved` по-своему и ломал порог сдвига.
+  assert.equal((js.match(/const startMouse = \{ x: e\.clientX/g) || []).length, 0);
+  // Снимок групп снимается только внутри selectionStart(), а не в каждом жесте.
+  assert.equal((js.match(/const startGroupRect = new Map\(\)/g) || []).length, 1);
+  assert.ok((js.match(/drag\.delta\(ev\)/g) || []).length >= 5, 'все жесты считают смещение помощником');
+});

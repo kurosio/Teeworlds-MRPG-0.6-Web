@@ -582,7 +582,13 @@
       Array.isArray(data?.TypeArr) && data.TypeArr.includes('storage');
 
     const mainFields = {
-      Name: { type: 'text', label: 'Name', validate: { required: true }, ui: { placeholder: 'For example: Weapon shop' } },
+      Name: {
+        type: 'text', label: 'Name', validate: { required: true },
+        ui: {
+          placeholder: 'For example: Weapon shop',
+          section: { title: 'Basic information', icon: 'fa-warehouse', subtitle: 'Name, modes and currency' },
+        },
+      },
       TypeArr: { type: 'text', label: 'Operation modes', ui: { type: 'tags', allowCreate: false, placeholder: 'Add mode…', options: [
         { value: 'buying', label: 'buy' },
         { value: 'selling', label: 'sell' },
@@ -599,6 +605,7 @@
         // таком расстоянии), поэтому подпись у окружности «радиус действия».
         ui: {
           step: 1,
+          section: { title: 'Placement on the map', icon: 'fa-location-dot', subtitle: 'Where the shop stands in the world' },
           axes: { x: 'PosX', y: 'PosY' },
           mapWorldPath: 'WorldID',
           showTiles: true,
@@ -873,7 +880,7 @@
         const model = isNew ? emptyModel() : fromRow(row);
         if (isNew && STATE.filter.world !== '') model.WorldID = Number(STATE.filter.world);
         STATE.selected = model;
-        STATE.originalSelected = isNew ? null : JSON.parse(JSON.stringify(model));
+        STATE.originalSelected = isNew ? null : EditorCore.utils.cloneData(model);
         if (isNew) STATE.lastSelectedIdBeforeCreate = prevId;
       }
 
@@ -955,7 +962,7 @@
         if (STATE.selectedId) {
           await EditorCore.DBCrud.update(RESOURCE, STATE.selectedId, payload);
           EditorCore.UI.toast('Saved', 'success');
-          STATE.originalSelected = JSON.parse(JSON.stringify(STATE.selected));
+          STATE.originalSelected = EditorCore.utils.cloneData(STATE.selected);
           markDirty(false);
           await loadRows();
         } else {
@@ -1009,7 +1016,7 @@
         else setSelected(null, false);
         return;
       }
-      STATE.selected = JSON.parse(JSON.stringify(STATE.originalSelected || STATE.selected));
+      STATE.selected = EditorCore.utils.cloneData(STATE.originalSelected || STATE.selected);
       markDirty(false);
       runtimeMain?.setData?.(STATE.selected);
       renderTradesEditor();

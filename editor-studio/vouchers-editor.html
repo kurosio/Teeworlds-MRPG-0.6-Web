@@ -223,9 +223,18 @@
     };
 
     const voucherFields = {
-      Code: { type: 'text', label: 'Code', validate: { required: true }, ui: { placeholder: 'e.g. MMO_LIVE' } },
+      Code: {
+        type: 'text', label: 'Code', validate: { required: true },
+        ui: {
+          placeholder: 'e.g. MMO_LIVE',
+          section: { title: 'Voucher code', icon: 'fa-ticket', subtitle: 'How the code is redeemed' },
+        },
+      },
       Multiple: { type: 'toggle', label: 'Multi-use' },
-      exp: { type: 'number', label: 'Experience', ui: { min: 0, step: 1, placeholder: '0' } },
+      exp: {
+        type: 'number', label: 'Experience',
+        ui: { min: 0, step: 1, placeholder: '0', section: { title: 'Rewards', icon: 'fa-gift', subtitle: 'Experience and gold given by the code' } },
+      },
       money: { type: 'number', label: 'Gold', ui: { min: 0, step: 1, placeholder: '0' } },
     };
 
@@ -486,7 +495,7 @@
       STATE.voucher = fromRow(res.row);
       STATE.persistedVoucher = (typeof structuredClone === 'function')
         ? structuredClone(STATE.voucher)
-        : JSON.parse(JSON.stringify(STATE.voucher));
+        : EditorCore.utils.cloneData(STATE.voucher);
       mountForms(STATE.voucher);
       DIRTY?.setClean();
       setHeader();
@@ -525,7 +534,7 @@
           window.EditorCore.UI.toast('Saved', 'success');
           STATE.persistedVoucher = (typeof structuredClone === 'function')
             ? structuredClone(STATE.voucher)
-            : JSON.parse(JSON.stringify(STATE.voucher));
+            : EditorCore.utils.cloneData(STATE.voucher);
           DIRTY?.setClean();
           await loadList();
         } else {
@@ -569,7 +578,7 @@
       }
       STATE.voucher = (typeof structuredClone === 'function')
         ? structuredClone(STATE.persistedVoucher || STATE.voucher)
-        : JSON.parse(JSON.stringify(STATE.persistedVoucher || STATE.voucher));
+        : EditorCore.utils.cloneData(STATE.persistedVoucher || STATE.voucher);
       mountForms(STATE.voucher);
       DIRTY?.setClean();
       setHeader();

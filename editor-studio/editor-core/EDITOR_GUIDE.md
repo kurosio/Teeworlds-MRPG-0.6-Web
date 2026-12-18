@@ -408,7 +408,7 @@ of the new helper is in this list, not in a third copy.
 | Reference books | `reference-data.js`, `guest-mode.js`, `change-markers.js`, `request-context.js`, `deep-link.js` | values from the DB, guest edits, marks of changed fields, the context of a request, following the link `?record=` |
 | Frame | `registry.js`, `core.js`, `field-renderer.js`, `dependent-select.js`, `form-runtime.js`, `dialog-editor.js` | registries, the application factory, fields from a schema, dependent selects, forms, dialogs |
 | Data | `db.js`, `db-crud.js`, `db-map.js`, `related-records.js`, `ui.js`, `validation.js`, `ui-manager.js`, `defaults.js` | selects from the DB, CRUD, the map of tables, related records, modals and toasts, checks, default values |
-| Page | `page-loader.js`, `page-kit.js`, `i18n.js`, `help.js`, `bootstrap.js` | connecting the modules, page helpers (`esc`, `byId`, `fmtDate`, `confirmDiscard`), language, help, the common wrapper |
+| Page | `page-loader.js`, `page-kit.js`, `i18n.js`, `help.js`, `bootstrap.js` | connecting the modules, page helpers (`esc`, `byId`, `storage`, `fmtDate`, `confirmDiscard`), language, help, the common wrapper |
 | Editor | `db-editor-runtime.js`, `db-sync.js`, `db-history.js`, `request-workbench.js` | list + record form, synchronization, change history, the "Requests" tab |
 | Map | `map-worlds.js`, `point-map.js`, `position-picker.js`, `map-preview.js`, `blueprint-view.js` | world data, shared picker dialog, coordinate input, read-only map viewer, scenario blueprint |
 | Other | `collecting-properties.js`, `scenario-events.js`, `studio-palette.js` | the format of resource properties, scenario events, the command palette of the shell |
@@ -424,13 +424,20 @@ const { fieldRenderOptions } = EditorCore.bootstrapEditor();
 const dirty = EditorCore.Dirty.create({ pill, beforeUnload: true }); // without ?.create and stubs
 const id = EditorCore.utils.toPositiveInt(value);   // "ID or null"
 const number = EditorCore.utils.toPositiveNumber(value);
+const snapshot = EditorCore.utils.cloneData(model);  // instead of JSON.parse(JSON.stringify(...))
+const nav = EditorCore.Page.storage.readJson(NAV_KEY, null); // instead of try { localStorage... }
+EditorCore.Page.storage.writeJson(NAV_KEY, { path, selectedId });
 ```
 
 The linter fails if the following appears in a page again:
 
 - `window.EditorCoreBootstrap` or `bootstrapEditor({ mode })` — there are no modes;
 - `EditorCore.Dirty?.create` with a hand-made stub;
-- an own function of HTML escaping;
+- an own function of HTML escaping (pages and core modules — `utils.escapeHtml`);
+- `JSON.parse(JSON.stringify(...))` in a page — so is `utils.cloneData()`, and it keeps
+  `Date`/`undefined` instead of silently dropping them;
+- `localStorage` calls in a page — `EditorCore.Page.storage` is the one place that knows about
+  the private mode and a quota overflow;
 - `data-mode` on the `page-loader.js` tag (nobody read the attribute);
 - an own handler of `editor-shell:dirty-status` or an own confirmation of losing edits.
 
@@ -474,3 +481,87 @@ RequiredItemsArr: {
 ```
 
 This gives even columns on the desktop and a neat stack on a phone.
+
+---
+
+## Save state — one status line for every editor
+
+`editor-core/save-state.js` keeps the "where am I with saving?" answer in one place. Do not
+invent a new badge per page; use the shared states:
+
+| State | Meaning |
+|---|---|
+| `saved` | nothing to show — the record matches the database |
+| `dirty` | local edits are not saved yet |
+| `saving` | the request is in flight |
+| `savedNow` | saved a moment ago (hides itself after a few seconds) |
+| `error` | save failed; the reason is shown next to the label and a **Retry** is offered |
+| `draft` | guest/request draft — waiting for the administrator |
+
+```js
+const chip = EditorCore.SaveState.create({ nextTo: saveButton });
+chip.set('saving');
+chip.set('savedNow');
+chip.set('error', { detail: error.message, retry: true });
+```
+
+`EditorCore.DbEditor` mounts the chip automatically and updates it in every CRUD editor.
+For a page-level dirty tracker (`EditorCore.Dirty.createPage()`) the tracker creates the chip
+on the first change, so even a hand-written editor gets the same status text. The old
+`#dirty-pill` keeps working; the chip adds text, an icon and an `aria-live` announcement.
+States never differ by color alone: the label is always readable.
+
+## Form sections (CRUD pattern)
+
+Group a schema with `ui.section` on the first field of the group — never with hand-written
+dividers in the page:
+
+```js
+Name: {
+  type: 'text', label: 'Name',
+  ui: { section: { title: 'Basic information', icon: 'fa-globe', subtitle: 'Name and world' } },
+},
+Flags: {
+  label: 'Game flags',
+  ui: { type: 'tags', section: { title: 'Game rules', icon: 'fa-flag' } },
+},
+```
+
+Use the order *Basic information* → gameplay → relations → advanced, and only the sections that
+help the specific record. Headings are translated like any other UI string (`data-i18n` is not
+needed for schema text — the i18n observer translates rendered nodes).
+
+## Accessibility helpers
+
+`editor-core/a11y.js` runs on every page and in the shell:
+
+- a `title` on a control without `aria-label` becomes its accessible name;
+- decorative `<i class="fa-…">` inside a labelled button gets `aria-hidden="true"`;
+- nodes rendered later (lists, cards, dialogs) are processed by a `MutationObserver`.
+
+So an icon-only button needs at least a `title`; add an explicit `aria-label` when the tooltip
+is not a good screen-reader phrase. Never rely on `title` alone for destructive actions.
+
+## Menu groups and the command palette
+
+`studio.manifest.js` describes **where** an editor lives. Group ids (`content`, `characters`,
+`progress`, `map_editors`, `system`) are technical and stable; only `title` is presentation.
+Keep the user's workflow in mind when deciding a group, not the database layout — content
+first, then creatures, progression, world and administration.
+
+The Ctrl+K palette (`editor-core/studio-palette.js`) groups results into meaningful blocks
+(open tabs → *Recent*, editor groups, *Actions*) and searches both the English source and the
+active translation, so `предметы` finds *Items*. Add `keywords` to a manifest item when a
+plain title is not enough, and `hotkey` to a palette action so the shortcut is visible.
+
+## Typography and spacing tokens
+
+Sizes come from `editor-theme.css` only:
+
+- `--editor-text-md` (14 px) — body text and field values,
+- `--editor-text-sm` (13 px) — table cells and hints,
+- `--editor-text-xs` (11.5 px) — IDs and technical labels,
+- `--editor-text-xl` (24 px) — page title.
+
+Do not set font sizes per field. Group related fields instead of boxing each one, and keep the
+4 px spacing scale (`--editor-gap-*`).

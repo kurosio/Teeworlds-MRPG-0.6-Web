@@ -170,6 +170,41 @@
       return cancel;
     }
 
+    // ---- drag измерения ---------------------------------------
+    // Точка захвата и перевод движения курсора в мировые координаты холста.
+    // Раньше каждый обработчик (узлы, группы, комментарии, связи) повторял
+    // эти строки сам — вместе с «порогом сдвига» и делением на масштаб.
+    // Теперь измерение одно, поэтому `moved` у всех одинаковый.
+    dragOrigin(e) {
+      const start = { x: e.clientX, y: e.clientY };
+      let moved = false;
+      return {
+        delta: (ev) => {
+          const scale = this.view.scale || 1;
+          const dx = (ev.clientX - start.x) / scale;
+          const dy = (ev.clientY - start.y) / scale;
+          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+          return { dx, dy };
+        },
+        isMoved: () => moved,
+      };
+    }
+
+    // Снимок начального положения выделения: смещение всегда считается от
+    // копии, поэтому отпущенный на полпути жест возвращает всё на место.
+    selectionStart(moveSet) {
+      const startNode = new Map();
+      moveSet.stepIds.forEach(id => startNode.set(id, { ...(this.bp.positions[id] || { x: 0, y: 0 }) }));
+      const startComment = new Map();
+      moveSet.commentIds.forEach(id => {
+        const c = (this.bp.comments || []).find(x => x.id === id);
+        if (c) startComment.set(id, { x: c.x, y: c.y });
+      });
+      const startGroupRect = new Map();
+      moveSet.groupIds.forEach(gid => startGroupRect.set(gid, { ...this.groupRect(gid) }));
+      return { startNode, startComment, startGroupRect };
+    }
+
     // ---- persistence helpers ----------------------------------
     // Layout metadata lives in editor_data.blueprint while editing; on save it
     // is emitted as a SEPARATE top-level `blueprint` block (see editor's
@@ -481,41 +516,35 @@
         return;
       }
       el.classList.add('is-dragging');
-      const startMouse = { x: e.clientX, y: e.clientY };
+      const drag = this.dragOrigin(e);
       const start = { x: cmt.x, y: cmt.y };
-      let moved = false;
       this.startPointerDrag(e, {
         move: ev => {
-          const dx = (ev.clientX - startMouse.x) / this.view.scale;
-          const dy = (ev.clientY - startMouse.y) / this.view.scale;
-          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+          const { dx, dy } = drag.delta(ev);
           cmt.x = start.x + dx; cmt.y = start.y + dy;
           el.style.left = `${Math.round(cmt.x)}px`;
           el.style.top = `${Math.round(cmt.y)}px`;
         },
         end: () => {
           el.classList.remove('is-dragging');
-          if (moved) this.editor.dirty.markDirty?.();
+          if (drag.isMoved()) this.editor.dirty.markDirty?.();
         }
       });
     }
 
     startCommentResize(el, cmt, e) {
-      const startMouse = { x: e.clientX, y: e.clientY };
+      const drag = this.dragOrigin(e);
       const start = { w: cmt.w || 240, h: cmt.h || 130 };
-      let moved = false;
       this.startPointerDrag(e, {
         move: ev => {
-          const dx = (ev.clientX - startMouse.x) / this.view.scale;
-          const dy = (ev.clientY - startMouse.y) / this.view.scale;
-          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+          const { dx, dy } = drag.delta(ev);
           cmt.w = Math.max(140, start.w + dx);
           cmt.h = Math.max(80, start.h + dy);
           el.style.width = `${Math.round(cmt.w)}px`;
           el.style.height = `${Math.round(cmt.h)}px`;
         },
         end: () => {
-          if (moved) this.editor.dirty.markDirty?.();
+          if (drag.isMoved()) this.editor.dirty.markDirty?.();
         }
       });
     }
@@ -709,17 +738,14 @@
 
       const frame = this.groupEls.get(groupId);
       frame?.classList.add('is-dragging');
-      const startMouse = { x: e.clientX, y: e.clientY };
+      const drag = this.dragOrigin(e);
       const members = this.groupMembers(groupId);
       const startPos = new Map(members.map(id => [id, { ...this.bp.positions[id] }]));
       const startRect = { ...this.groupRect(groupId) };
-      let moved = false;
 
       this.startPointerDrag(e, {
         move: ev => {
-          const dx = (ev.clientX - startMouse.x) / this.view.scale;
-          const dy = (ev.clientY - startMouse.y) / this.view.scale;
-          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+          const { dx, dy } = drag.delta(ev);
           // Move the frame and all its members together.
           members.forEach(id => {
             const sp = startPos.get(id);
@@ -736,34 +762,26 @@
         },
         end: () => {
           frame?.classList.remove('is-dragging');
-          if (moved) { this.syncGroupRect(groupId); this.editor.dirty.markDirty?.(); }
+          if (drag.isMoved()) { this.syncGroupRect(groupId); this.editor.dirty.markDirty?.(); }
         }
       });
     }
 
     // Generic multi-selection drag (used when grabbing a selected group/comment).
     startMultiDrag(moveSet, e) {
-      const startMouse = { x: e.clientX, y: e.clientY };
-      const startNode = new Map();
-      moveSet.stepIds.forEach(id => startNode.set(id, { ...(this.bp.positions[id] || { x: 0, y: 0 }) }));
-      const startComment = new Map();
-      moveSet.commentIds.forEach(id => { const c = (this.bp.comments || []).find(x => x.id === id); if (c) startComment.set(id, { x: c.x, y: c.y }); });
-      const startGroupRect = new Map();
-      moveSet.groupIds.forEach(gid => startGroupRect.set(gid, { ...this.groupRect(gid) }));
+      const drag = this.dragOrigin(e);
+      const { startNode, startComment, startGroupRect } = this.selectionStart(moveSet);
       moveSet.stepIds.forEach(id => this.nodeEls.get(id)?.classList.add('is-dragging'));
-      let moved = false;
 
       this.startPointerDrag(e, {
         move: ev => {
-          const dx = (ev.clientX - startMouse.x) / this.view.scale;
-          const dy = (ev.clientY - startMouse.y) / this.view.scale;
-          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+          const { dx, dy } = drag.delta(ev);
           this.translateSelection(moveSet, startNode, startComment, startGroupRect, dx, dy);
           this.scheduleWireRedraw();
         },
         end: () => {
           moveSet.stepIds.forEach(id => this.nodeEls.get(id)?.classList.remove('is-dragging'));
-          if (moved) {
+          if (drag.isMoved()) {
             this.groupEls.forEach((_, gid) => this.syncGroupRect(gid));
             this.editor.dirty.markDirty?.();
           }
@@ -774,15 +792,12 @@
     startGroupResize(groupId, e) {
       const frame = this.groupEls.get(groupId);
       frame?.classList.add('is-resizing');
-      const startMouse = { x: e.clientX, y: e.clientY };
+      const drag = this.dragOrigin(e);
       const startRect = { ...this.groupRect(groupId) };
-      let moved = false;
 
       this.startPointerDrag(e, {
         move: ev => {
-          const dx = (ev.clientX - startMouse.x) / this.view.scale;
-          const dy = (ev.clientY - startMouse.y) / this.view.scale;
-          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+          const { dx, dy } = drag.delta(ev);
           // Grow/shrink from bottom-right; auto-fit (union with member bounds)
           // guarantees we never clip the contained steps.
           const w = Math.max(180, startRect.w + dx);
@@ -792,7 +807,7 @@
         },
         end: () => {
           frame?.classList.remove('is-resizing');
-          if (moved) { this.syncGroupRect(groupId); this.editor.dirty.markDirty?.(); }
+          if (drag.isMoved()) { this.syncGroupRect(groupId); this.editor.dirty.markDirty?.(); }
         }
       });
     }
@@ -1989,20 +2004,12 @@
       const moveSet = multi ? this.collectMoveSet() : { stepIds: new Set([step.id]), commentIds: new Set(), groupIds: new Set() };
 
       moveSet.stepIds.forEach(id => this.nodeEls.get(id)?.classList.add('is-dragging'));
-      const startMouse = { x: e.clientX, y: e.clientY };
-      const startNode = new Map();
-      moveSet.stepIds.forEach(id => startNode.set(id, { ...(this.bp.positions[id] || { x: 0, y: 0 }) }));
-      const startComment = new Map();
-      moveSet.commentIds.forEach(id => { const c = (this.bp.comments || []).find(x => x.id === id); if (c) startComment.set(id, { x: c.x, y: c.y }); });
-      const startGroupRect = new Map();
-      moveSet.groupIds.forEach(gid => startGroupRect.set(gid, { ...this.groupRect(gid) }));
-      let moved = false;
+      const drag = this.dragOrigin(e);
+      const { startNode, startComment, startGroupRect } = this.selectionStart(moveSet);
 
       this.startPointerDrag(e, {
         move: ev => {
-          const dx = (ev.clientX - startMouse.x) / this.view.scale;
-          const dy = (ev.clientY - startMouse.y) / this.view.scale;
-          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) moved = true;
+          const { dx, dy } = drag.delta(ev);
           this.translateSelection(moveSet, startNode, startComment, startGroupRect, dx, dy);
           if (!multi) this.highlightDropGroup(node);
           this.scheduleWireRedraw();
@@ -2013,7 +2020,7 @@
             this.groupEls.get(this._dropGroupId)?.classList.remove('is-drop-target');
             this._dropGroupId = null;
           }
-          if (moved) {
+          if (drag.isMoved()) {
             let changed = false;
             // Membership re-evaluation only for single-node drags (keeps multi-move simple & predictable).
             if (!multi) changed = this.commitMembershipFromPosition(step.id, node);

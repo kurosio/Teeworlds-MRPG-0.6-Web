@@ -90,6 +90,15 @@ function harness({ stored = null, activeId = null, password = 'secret' } = {}) {
     Page: {
       esc: String, toast() {}, confirm: async () => false,
       guardUnsaved() {}, alert() {}, byId,
+      // Общий помощник хранилища (editor-core/utils.js storage): страница
+      // настроек держит профили подключения в localStorage только через него.
+      storage: {
+        readJson(key, fallback = null) { const raw = localStorage.getItem(key); if (raw == null) return fallback; try { return JSON.parse(raw) ?? fallback; } catch { return fallback; } },
+        writeJson(key, value) { localStorage.setItem(key, JSON.stringify(value)); return true; },
+        readText(key, fallback = '') { return localStorage.getItem(key) ?? fallback; },
+        writeText(key, value) { localStorage.setItem(key, String(value ?? '')); return true; },
+        remove(key) { localStorage.removeItem(key); return true; },
+      },
     },
     utils: { setStatus() {} },
     theme: { get: () => 'dark', set() {} },
