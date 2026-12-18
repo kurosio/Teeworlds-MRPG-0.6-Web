@@ -224,12 +224,25 @@ test('excluded resources have category controls, persist by world, and are passe
 });
 
 test('base preview loads the saved baseline and can open it in the tile editor', () => {
-  assert.match(page, /action=baseline-file&world=/);
+  assert.match(page, /baselineUrl\.searchParams\.set\('action', 'baseline-file'\)/);
+  assert.match(page, /url: baselineUrl\.href/);
   assert.match(page, /id="edit-base-map"/);
-  assert.match(page, /baselineEdit', '1'/);
+  assert.match(page, /picker\.searchParams\.set\('baselineEdit', '1'\)/);
+  assert.match(page, /new URL\(result\.preview_url, document\.baseURI\)\.href/);
   assert.match(api, /\$action === 'baseline-file'[\s\S]*?map_theme_ensure_baseline/);
   const picker = fs.readFileSync(path.join(__dirname, '../vendor/ddnet-map/picker.js'), 'utf8');
   assert.match(picker, /qs\.get\('baselineEdit'\) === '1'[\s\S]*?searchParams\.set\('baseline', '1'\)/);
+});
+
+test('standalone base-map editor returns Apply and Cancel to its same-origin opener', () => {
+  const picker = fs.readFileSync(path.join(__dirname, '../vendor/ddnet-map/picker.js'), 'utf8');
+  assert.match(page, /baseMapEditorWindow = window\.open\(picker\.href, '_blank'\)/);
+  assert.match(page, /event\.source !== baseMapEditorWindow/);
+  assert.match(page, /data\.editSession !== baseMapEditorSession/);
+  assert.match(page, /data\.type === 'editor-map:apply'[\s\S]*?loadMap\(\)/);
+  assert.match(picker, /window\.opener\.postMessage\(payload, window\.location\.origin\)/);
+  assert.match(picker, /editSession/);
+  assert.match(picker, /window\.close\(\)/);
 });
 
 test('stale applied themes generate persistent universal editor notices from baseline hashes', () => {

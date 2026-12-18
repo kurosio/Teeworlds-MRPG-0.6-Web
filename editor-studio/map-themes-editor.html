@@ -493,8 +493,15 @@
     }
     render();
     const worldName = worlds.find(world => String(world.id) === String(id))?.name || id;
+    const baselineUrl = new URL('../../api/map-theme.php', document.baseURI);
+    baselineUrl.searchParams.set('action', 'baseline-file');
+    baselineUrl.searchParams.set('world', id);
+    const baselineVersion = mapInfo.state?.baselineSha256 || baseHash;
+    if (baselineVersion) baselineUrl.searchParams.set('v', baselineVersion);
     baseMapOptions = {
-      url: `../../api/map-theme.php?action=baseline-file&world=${encodeURIComponent(id)}${mapInfo.state?.baselineSha256 ? `&v=${encodeURIComponent(mapInfo.state.baselineSha256)}` : baseHash ? `&v=${encodeURIComponent(baseHash)}` : ''}`,
+      // DDNet's loader resolves mapUrl relative to the picker document, not the
+      // editor page. Use an absolute URL so the API path cannot shift to /vendor.
+      url: baselineUrl.href,
       worldName,
       language: Page.locale?.() || 'en',
       theme: EditorCore.theme?.get?.() === 'light' ? 'light' : 'dark',
@@ -584,7 +591,7 @@
       if (requestAction === 'preview' && result.preview_url) {
         const worldName = worlds.find(world => String(world.id) === String(worldId))?.name || String(worldId);
         previewMapOptions = {
-          url: `../../${result.preview_url}`,
+          url: new URL(result.preview_url, document.baseURI).href,
           worldName,
           language: Page.locale?.() || 'en',
           theme: EditorCore.theme?.get?.() === 'light' ? 'light' : 'dark',
@@ -652,20 +659,42 @@
     mapPreview.setWorldName(selected?.name || $('world').value || t('Map preview'));
   });
   $('preview').addEventListener('click',()=>operate('preview')); $('apply').addEventListener('click',()=>operate('apply')); $('revert').addEventListener('click',()=>operate('revert'));
+  let baseMapEditorWindow = null;
+  let baseMapEditorSession = '';
+  window.addEventListener('message', event => {
+    if (event.origin !== window.location.origin || !baseMapEditorWindow || event.source !== baseMapEditorWindow) return;
+    const data = event.data || {};
+    if (data.editSession !== baseMapEditorSession || Number(data.worldId) !== Number($('world').value)) return;
+    if (data.type === 'editor-map:apply') {
+      baseMapEditorWindow.close();
+      baseMapEditorWindow = null;
+      loadMap().then(() => say(t('Baseline saved. The installed theme needs rebuilding.')))
+        .catch(error => say(error.message || t('Unable to reload baseline preview.')));
+    } else if (data.type === 'editor-map:close') {
+      baseMapEditorWindow.close();
+      baseMapEditorWindow = null;
+    }
+  });
   $('edit-base-map')?.addEventListener('click', () => {
     const worldId = String($('world').value || '');
     if (!worldId) return;
+    if (baseMapEditorWindow && !baseMapEditorWindow.closed) { baseMapEditorWindow.focus(); return; }
     const worldName = worlds.find(world => String(world.id) === worldId)?.name || worldId;
-    const baselineUrl = mapInfo?.hasBaseline
-      ? `../../api/map-theme.php?action=baseline-file&world=${encodeURIComponent(worldId)}`
-      : `../../api/map.php?action=file&world=${encodeURIComponent(worldId)}`;
+    const baselineUrl = new URL('../../api/map-theme.php', document.baseURI);
+    baselineUrl.searchParams.set('action', 'baseline-file');
+    baselineUrl.searchParams.set('world', worldId);
     const picker = new URL('vendor/ddnet-map/picker.html', document.baseURI);
-    picker.searchParams.set('map', baselineUrl);
+    picker.searchParams.set('map', baselineUrl.href);
     picker.searchParams.set('world', worldName);
     picker.searchParams.set('worldId', worldId);
     picker.searchParams.set('lang', Page.locale?.() || 'en');
-    if (mapInfo?.hasBaseline) picker.searchParams.set('baselineEdit', '1');
-    window.open(picker.href, '_blank', 'noopener');
+    picker.searchParams.set('baselineEdit', '1');
+    baseMapEditorSession = (window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`).toString();
+    picker.searchParams.set('editSession', baseMapEditorSession);
+    // Keep opener only for this same-origin popup so Apply/Cancel can return
+    // to this page; the message listener checks both source window and nonce.
+    baseMapEditorWindow = window.open(picker.href, '_blank');
+    if (!baseMapEditorWindow) say(t('The browser blocked the map editor popup. Allow popups and try again.'));
   });
   $('preview-base-mode')?.addEventListener('click', () => showMapVersion('base'));
   $('preview-result-mode')?.addEventListener('click', () => showMapVersion('preview'));
