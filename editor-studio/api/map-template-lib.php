@@ -8,9 +8,8 @@
 //   thumb.png     — optional preview image
 //
 // Applying a template merges the TEMPLATE's visual content into the target:
-//   • every non-external IMAGE item is appended to the target's IMAGE type;
-//   • envelopes, envelope points and the DDNet bezier extended item are
-//     appended verbatim (target has no animations — see below);
+//   • non-external images, sounds and named envelopes are merged by asset name;
+//   • envelope point data is replaced per animation name, while new names append;
 //   • every visual LAYER (tiles/quads) is inserted at the requested global
 //     position of the target's layer stack;
 //   • every template GROUP whose members are all imported is appended with
@@ -21,7 +20,6 @@
 // Deliberately never imported:
 //   • gameplay/front/switch/tele/speedup/tune layers (target's world engine
 //     uses its own gameplay layer — importing copies would break the world);
-//   • SOUND items (world behavior, not appearance);
 //   • external (mapres-referenced) images — they carry no embedded payload and
 //     cannot be copied without the source mapres.
 //
@@ -283,28 +281,9 @@ function map_template_group_importable(array $group, array $importOrdinalByTempl
  *
  * @return array{model:array, info:array}
  */
-function map_template_merge(array $targetModel, array $targetDesc, array $templateModel, array $templateDesc, int $insertAt): array
+function map_template_merge(array $targetModel, array $targetDesc, array $templateModel, array $templateDesc, int $insertAt, bool $replaceNamedAssets = true): array
 {
-    // ── Pre-checks ── (refuse to mix two envelope systems) ─────────────────
-    $targetEnvelopeCount = 0;
-    foreach ($targetModel['types'] as $entry) {
-        if ((int)$entry['type'] === 3) {
-            $targetEnvelopeCount += count($entry['items']);
-        }
-    }
-    if ($targetEnvelopeCount > 0) {
-        map_template_fail('Карта уже содержит анимации (envelopes). Чтобы добавить шаблон с анимациями, выберите карту без собственных конвертов или удалите анимации.');
-    }
-    $targetExtendedCount = 0;
-    foreach ($targetModel['types'] as $entry) {
-        if ((int)$entry['type'] >= 0xff00) {
-            $targetExtendedCount += count($entry['items']);
-        }
-    }
-    if ($targetExtendedCount > 0) {
-        map_template_fail('Карта содержит расширенные элементы (extended items). Шаблоны с анимациями пока не могут вставляться в такие карты.');
-    }
-
+    // Existing envelope animations are merged by their names below.
     // ── Projected insert point ───────────────────────────────────────────────
     $targetLayersTypeIndex = map_theme_type_index($targetModel, 5);
     if ($targetLayersTypeIndex === null) {
@@ -336,23 +315,38 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     // All template images are imported (per spec), except external ones.
     $skippedExternalImages = 0;
     $skippedMissingImages = 0;
-    $imageOrdinalMap = [];       // template image ordinal => new image ordinal (target)
+    $imageOrdinalMap = [];       // template image ordinal => target image ordinal
     $appendImageCount = 0;
     $targetImageCount = 0;
+    $targetImageNameMap = [];
     foreach ($targetModel['types'] as $entry) {
-        if ((int)$entry['type'] === 2) {
-            $targetImageCount = count($entry['items']);
-            break;
+        if ((int)$entry['type'] !== 2) continue;
+        $targetImageCount = count($entry['items']);
+        foreach ($targetDesc['images'] ?? [] as $existingImage) {
+            $name = mb_strtolower(trim((string)($existingImage['name'] ?? '')), 'UTF-8');
+            if ($name !== '' && !isset($targetImageNameMap[$name])) {
+                $targetImageNameMap[$name] = (int)$existingImage['ordinal'];
+            }
         }
+        break;
     }
+    $templateImageNameMap = [];
     foreach ($templateDesc['images'] as $image) {
         $ordinal = (int)$image['ordinal'];
         if ($image['external']) {
             $skippedExternalImages++;
             continue;
         }
-        $imageOrdinalMap[$ordinal] = $targetImageCount + $appendImageCount;
-        $appendImageCount++;
+        $name = mb_strtolower(trim((string)($image['name'] ?? '')), 'UTF-8');
+        if ($name !== '' && isset($targetImageNameMap[$name])) {
+            $imageOrdinalMap[$ordinal] = $targetImageNameMap[$name];
+        } elseif ($name !== '' && isset($templateImageNameMap[$name])) {
+            $imageOrdinalMap[$ordinal] = $templateImageNameMap[$name];
+        } else {
+            $newOrdinal = $targetImageCount + $appendImageCount++;
+            $imageOrdinalMap[$ordinal] = $newOrdinal;
+            if ($name !== '') $templateImageNameMap[$name] = $newOrdinal;
+        }
     }
 
     // ── New raw blocks (copied verbatim from the template) ──────────────────
@@ -382,6 +376,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
     }
     $newImageItems = [];
+    $replacementImageItems = [];
     if ($templateImageTypeIdx !== null) {
         $type = $templateModel['types'][$templateImageTypeIdx];
         foreach ($type['items'] as $itemIndex => $item) {
@@ -392,6 +387,9 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             if (strlen($payload) < 24) {
                 continue;
             }
+            $mappedOrdinal = $imageOrdinalMap[$itemIndex];
+            if ($mappedOrdinal < $targetImageCount && !$replaceNamedAssets) continue;
+            if ($mappedOrdinal >= $targetImageCount && isset($newImageItems[$mappedOrdinal])) continue;
             $nameIdx = ddnet_i32($payload, 16);
             $dataIdx = ddnet_i32($payload, 20);
             $nameNew = $nameIdx >= 0 ? $copyRaw($nameIdx) : -1;
@@ -404,10 +402,12 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             }
             $newPayload = map_theme_payload_put_u32($payload, 16, $nameNew);
             $newPayload = map_theme_payload_put_u32($newPayload, 20, $dataNew);
-            $newImageItems[] = [
-                'id' => $imageOrdinalMap[$itemIndex],
-                'payload' => $newPayload,
-            ];
+            $mappedItem = ['id' => $mappedOrdinal, 'payload' => $newPayload];
+            if ($mappedOrdinal < $targetImageCount) {
+                if ($replaceNamedAssets) $replacementImageItems[$mappedOrdinal] = $mappedItem;
+            } else {
+                $newImageItems[$mappedOrdinal] = $mappedItem;
+            }
         }
     }
     // Layers that referenced a now-skipped image must be skipped too.
@@ -421,7 +421,17 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
 
     // Spec: all non-external template images go into the target, not only
     // the ones referenced by surviving layers. Keep them.
-    $images = $newImageItems; // $newImageItems already holds the copied items
+    $images = array_values($newImageItems);
+    if ($replacementImageItems) {
+        $targetImageTypeIdx = map_theme_type_index($targetModel, 2);
+        if ($targetImageTypeIdx !== null) {
+            foreach ($replacementImageItems as $ordinal => $item) {
+                if (isset($targetModel['types'][$targetImageTypeIdx]['items'][$ordinal])) {
+                    $targetModel['types'][$targetImageTypeIdx]['items'][$ordinal]['payload'] = $item['payload'];
+                }
+            }
+        }
+    }
 
     // ── Layers ───────────────────────────────────────────────────────────────
     $targetLayerItems = $targetModel['types'][$targetLayersTypeIndex]['items'];
@@ -601,47 +611,92 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
     }
 
-    // ── Envelopes (verbatim) ──────────────────────────────────────────────────
-    $templateEnvelopeTypeIdx = null;
-    foreach ($templateModel['types'] as $ti => $entry) {
-        if ((int)$entry['type'] === 3) {
-            $templateEnvelopeTypeIdx = $ti;
-            break;
-        }
+    // ── Envelopes and points: replace by name, append names not present ─────
+    $templateEnvelopeTypeIdx = map_theme_type_index($templateModel, 3);
+    $targetEnvelopeTypeIdx = map_theme_type_index($targetModel, 3);
+    $templateEnvTypeIdx = map_theme_type_index($templateModel, 6);
+    $targetEnvTypeIdx = map_theme_type_index($targetModel, 6);
+    $targetEnvelopes = $targetEnvelopeTypeIdx !== null ? $targetModel['types'][$targetEnvelopeTypeIdx]['items'] : [];
+    $targetPoints = $targetEnvTypeIdx !== null ? $targetModel['types'][$targetEnvTypeIdx]['items'] : [];
+    $envelopeName = static function (array &$model, array $item): string {
+        $payload = (string)($item['payload'] ?? '');
+        if (strlen($payload) < 52) return '';
+        $name = trim(rtrim(substr($payload, 20, 32), "\0"));
+        return mb_strtolower($name, 'UTF-8');
+    };
+    $envelopeNameToOrdinal = [];
+    foreach ($targetEnvelopes as $ordinal => $item) {
+        $name = $envelopeName($targetModel, $item);
+        if ($name !== '') $envelopeNameToOrdinal[$name] ??= $ordinal;
     }
-    $newEnvelopeItems = [];
-    if ($templateEnvelopeTypeIdx !== null) {
-        foreach ($templateModel['types'][$templateEnvelopeTypeIdx]['items'] as $item) {
-            $newEnvelopeItems[] = ['id' => $item['id'], 'payload' => (string)$item['payload']];
-        }
-    }
-    if ($newEnvelopeItems) {
-        $targetModel['types'][] = ['type' => 3, 'items' => $newEnvelopeItems];
-    }
-
-    // ── Envelope points + bezier extended items ──────────────────────────────
-    $templateEnvTypeIdx = null;
-    foreach ($templateModel['types'] as $ti => $entry) {
-        if ((int)$entry['type'] === 6) {
-            $templateEnvTypeIdx = $ti;
-            break;
-        }
-    }
+    $templateEnvelopeMap = [];
     $copiedPoints = 0;
-    $copiedEnvelopes = 0;
-    if ($templateEnvTypeIdx !== null) {
-        $envItems = [];
-        foreach ($templateModel['types'][$templateEnvTypeIdx]['items'] as $item) {
-            $envItems[] = ['id' => $item['id'], 'payload' => (string)$item['payload']];
+    if ($templateEnvelopeTypeIdx !== null) {
+        $templatePoints = $templateEnvTypeIdx !== null ? $templateModel['types'][$templateEnvTypeIdx]['items'] : [];
+        foreach ($templateModel['types'][$templateEnvelopeTypeIdx]['items'] as $ordinal => $item) {
+            $payload = (string)$item['payload'];
+            if (strlen($payload) < 16) continue;
+            $name = $envelopeName($templateModel, $item);
+            $existingOrdinal = $name !== '' ? ($envelopeNameToOrdinal[$name] ?? null) : null;
+            if ($existingOrdinal === null) {
+                $existingOrdinal = count($targetEnvelopes);
+                if ($name !== '') $envelopeNameToOrdinal[$name] = $existingOrdinal;
+            } elseif (!$replaceNamedAssets) {
+                $templateEnvelopeMap[$ordinal] = $existingOrdinal;
+                continue;
+            }
+            $start = ddnet_i32($payload, 8);
+            $num = ddnet_i32($payload, 12);
+            if ($start < 0 || $num < 0 || $start + $num > count($templatePoints)) continue;
+            $newStart = count($targetPoints);
+            for ($point = $start; $point < $start + $num; $point++) {
+                $targetPoints[] = ['id' => count($targetPoints), 'payload' => (string)$templatePoints[$point]['payload']];
+                $copiedPoints++;
+            }
+            $payload = map_theme_payload_put_u32($payload, 8, $newStart);
+            $payload = map_theme_payload_put_u32($payload, 12, $num);
+            $targetEnvelopes[$existingOrdinal] = ['id' => $existingOrdinal, 'payload' => $payload];
+            $templateEnvelopeMap[$ordinal] = $existingOrdinal;
         }
-        $targetModel['types'][] = ['type' => 6, 'items' => $envItems];
     }
-    foreach ($newEnvelopeItems as $envItem) {
-        $payload = (string)$envItem['payload'];
-        if (strlen($payload) >= 16) {
-            $copiedPoints += ddnet_i32($payload, 12); // numPoints
+    foreach ($targetEnvelopes as $ordinal => &$item) $item['id'] = $ordinal;
+    unset($item);
+    foreach ($targetPoints as $ordinal => &$item) $item['id'] = $ordinal;
+    unset($item);
+    if ($targetEnvelopes) {
+        if ($targetEnvelopeTypeIdx === null) $targetModel['types'][] = ['type' => 3, 'items' => $targetEnvelopes];
+        else $targetModel['types'][$targetEnvelopeTypeIdx]['items'] = $targetEnvelopes;
+    }
+    if ($targetPoints) {
+        if ($targetEnvTypeIdx === null) $targetModel['types'][] = ['type' => 6, 'items' => $targetPoints];
+        else $targetModel['types'][$targetEnvTypeIdx]['items'] = $targetPoints;
+    }
+    // Remap animation references embedded in imported quad records. CQuad is
+    // 104 bytes: envelope ordinals follow points, colours and texcoords.
+    foreach ($newLayerItems as $newLayer) {
+        $layerDesc = $layers[$newLayer['templateOrdinal']] ?? null;
+        if (!is_array($layerDesc) || ($layerDesc['kind'] ?? '') !== 'quads') continue;
+        $sourceRaw = (int)($layerDesc['dataIndex'] ?? -1);
+        if ($sourceRaw < 0 || !isset($newRawIndexByTemplateIndex[$sourceRaw])) continue;
+        $newRawIndex = $newRawIndexByTemplateIndex[$sourceRaw] - count($targetModel['raw']);
+        if (!isset($newRaw[$newRawIndex])) continue;
+        try {
+            $plain = map_theme_raw_plain($templateModel, $sourceRaw);
+        } catch (Throwable) {
+            continue;
         }
-        $copiedEnvelopes++;
+        $quadCount = max(0, (int)($layerDesc['numQuads'] ?? 0));
+        if ($quadCount === 0 || strlen($plain) < $quadCount * 104) continue;
+        for ($q = 0; $q < $quadCount; $q++) {
+            $base = $q * 104;
+            foreach ([88, 96] as $offset) {
+                $sourceEnvelope = ddnet_i32($plain, $base + $offset);
+                if ($sourceEnvelope >= 0 && isset($templateEnvelopeMap[$sourceEnvelope])) {
+                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $templateEnvelopeMap[$sourceEnvelope]);
+                }
+            }
+        }
+        $newRaw[$newRawIndex] = ['c' => '', 'usize' => strlen($plain), 'p' => $plain, 'dirty' => true];
     }
 
     $extendedTypes = [];
@@ -653,9 +708,12 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     }
     $copiedExtended = 0;
     if ($extendedTypes) {
-        // The target carries no extended items (it has no animations) — append.
+        // Append extension blocks only when the target has no block of that type.
         foreach ($extendedTypes as $ti) {
             $type = $templateModel['types'][$ti];
+            if (map_theme_type_index($targetModel, (int)$type['type']) !== null) {
+                map_template_fail('Карта и шаблон содержат совпадающие расширенные элементы анимации; объединение этого типа пока не поддерживается.');
+            }
             $extItems = [];
             foreach ($type['items'] as $item) {
                 $extItems[] = ['id' => $item['id'], 'payload' => (string)$item['payload']];
@@ -665,13 +723,55 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
     }
 
-    // ── Sounds (reported, never copied) ──────────────────────────────────────
-    $templateSounds = 0;
-    foreach ($templateModel['types'] as $entry) {
-        if ((int)$entry['type'] === 7) {
-            $templateSounds += count($entry['items']);
+    // ── Sounds: update matching names, append only new assets ────────────────
+    $targetSoundTypeIdx = map_theme_type_index($targetModel, 7);
+    $templateSoundTypeIdx = map_theme_type_index($templateModel, 7);
+    $soundItems = $targetSoundTypeIdx !== null ? $targetModel['types'][$targetSoundTypeIdx]['items'] : [];
+    $soundNameToOrdinal = [];
+    $soundName = static function (array &$model, array $item): string {
+        $payload = (string)($item['payload'] ?? '');
+        if (strlen($payload) < 16) return '';
+        $nameIndex = ddnet_i32($payload, 12);
+        if ($nameIndex < 0 || !isset($model['raw'][$nameIndex])) return '';
+        try {
+            return mb_strtolower(trim(rtrim(map_theme_raw_plain($model, $nameIndex), "\0")), 'UTF-8');
+        } catch (Throwable) {
+            return '';
+        }
+    };
+    foreach ($soundItems as $ordinal => $item) {
+        $name = $soundName($targetModel, $item);
+        if ($name !== '') $soundNameToOrdinal[$name] ??= $ordinal;
+    }
+    if ($templateSoundTypeIdx !== null) {
+        foreach ($templateModel['types'][$templateSoundTypeIdx]['items'] as $ordinal => $item) {
+            $payload = (string)$item['payload'];
+            if (strlen($payload) < 16) continue;
+            $name = $soundName($templateModel, $item);
+            $existingOrdinal = $name !== '' ? ($soundNameToOrdinal[$name] ?? null) : null;
+            if ($existingOrdinal !== null && !$replaceNamedAssets) continue;
+            $dataIndex = ddnet_i32($payload, 8);
+            $nameIndex = ddnet_i32($payload, 12);
+            $newData = $dataIndex >= 0 ? $copyRaw($dataIndex) : -1;
+            $newName = $nameIndex >= 0 ? $copyRaw($nameIndex) : -1;
+            if (($dataIndex >= 0 && $newData < 0) || ($nameIndex >= 0 && $newName < 0)) continue;
+            $payload = map_theme_payload_put_u32($payload, 8, $newData);
+            $payload = map_theme_payload_put_u32($payload, 12, $newName);
+            if ($existingOrdinal === null) {
+                $existingOrdinal = count($soundItems);
+                if ($name !== '') $soundNameToOrdinal[$name] = $existingOrdinal;
+                $soundItems[] = ['id' => $existingOrdinal, 'payload' => $payload];
+            } elseif ($replaceNamedAssets) {
+                $soundItems[$existingOrdinal] = ['id' => $existingOrdinal, 'payload' => $payload];
+            }
+        }
+        if ($targetSoundTypeIdx === null && $soundItems) {
+            $targetModel['types'][] = ['type' => 7, 'items' => $soundItems];
+        } elseif ($targetSoundTypeIdx !== null) {
+            $targetModel['types'][$targetSoundTypeIdx]['items'] = $soundItems;
         }
     }
+    $templateSounds = $templateSoundTypeIdx !== null ? count($templateModel['types'][$templateSoundTypeIdx]['items']) : 0;
 
     // ── Apply raw block copies ────────────────────────────────────────────────
     $targetModel['raw'] = array_merge($targetModel['raw'], $newRaw);
@@ -682,14 +782,15 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             'layers_inserted' => $k,
             'groups_inserted' => count($newGroupItems),
             'images_inserted' => count($images),
-            'envelopes_inserted' => count($newEnvelopeItems),
+            'envelopes_inserted' => count($templateEnvelopeMap),
             'points_copied' => $copiedPoints,
             'extended_items_copied' => $copiedExtended,
             'layers_skipped' => $skippedLayers,
             'images_skipped' => $skippedExternalImages,
             'images_skipped_missing' => $skippedMissingImages,
             'groups_skipped' => $skippedGroups,
-            'sounds_skipped' => $templateSounds,
+            'sounds_skipped' => 0,
+            'sounds_merged' => $templateSounds,
             'insert_at' => $insertAt,
         ],
     ];
@@ -701,7 +802,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
  * @param array{position:string, layerOrdinal:int|null} $positionInfo
  * @return array{bytes:string, info:array}
  */
-function map_template_apply_bytes(string $targetBytes, string $templateBytes, string $position, ?int $layerOrdinal): array
+function map_template_apply_bytes(string $targetBytes, string $templateBytes, string $position, ?int $layerOrdinal, bool $replaceNamedAssets = true): array
 {
     if (strlen($targetBytes) > MAP_TEMPLATE_MAX_BYTES || strlen($templateBytes) > MAP_TEMPLATE_MAX_BYTES) {
         map_template_fail('Файл карты превышает лимит.');
@@ -730,7 +831,7 @@ function map_template_apply_bytes(string $targetBytes, string $templateBytes, st
     $templateModel = map_theme_model_read($templateBytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED);
     $templateDesc = map_theme_describe_map($templateModel);
 
-    $merged = map_template_merge($targetModel, $targetDesc, $templateModel, $templateDesc, $insertAt);
+    $merged = map_template_merge($targetModel, $targetDesc, $templateModel, $templateDesc, $insertAt, $replaceNamedAssets);
     $bytes = map_theme_model_write($merged['model']);
     ddnet_parse_datafile($bytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, true);
 

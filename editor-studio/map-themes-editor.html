@@ -35,7 +35,7 @@
         <h3 data-i18n="Textures">Textures</h3><div class="editor-page-actions"><button type="button" id="add-image" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Add texture">Add texture</button></div><div id="images"></div>
         <h3 data-i18n="Excluded layers">Excluded layers</h3><p class="editor-muted-text" data-i18n="Mark groups or layers with X to remove them when applying this theme. Gameplay layers are never removed.">Mark groups or layers with X to remove them when applying this theme. Gameplay layers are never removed.</p><div id="layer-exclusions" class="map-theme-exclusions" aria-label="Excluded layers"></div>
         <h3 data-i18n="Rules">Rules</h3><div class="editor-page-actions"><button type="button" id="add-rule" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Add rule">Add rule</button></div><div id="rules"></div>
-        <h3 data-i18n="Template plugins">Template plugins</h3><p class="editor-muted-text" data-i18n="Templates saved here run when this theme is previewed or applied, before its texture and layer rules.">Templates saved here run when this theme is previewed or applied, before its texture and layer rules.</p><div id="theme-plugins" class="map-theme-exclusions"></div>
+        <h3 data-i18n="Template plugins">Template plugins</h3><p class="editor-muted-text" data-i18n="Templates run before the theme's texture and layer rules. The first item has the highest priority and wins name conflicts.">Templates run before the theme's texture and layer rules. The first item has the highest priority and wins name conflicts.</p><div id="theme-plugins" class="map-theme-exclusions"></div>
         <div class="editor-page-actions"><button class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Save theme">Save theme</button><button type="button" id="delete-theme" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Delete theme">Delete theme</button></div><p id="status" role="status"></p>
       </form></div>
       </div>
@@ -419,7 +419,7 @@
       const where = Templates.positionLabel(plugin.position, t);
       const anchor = Number.isInteger(plugin.layerOrdinal) ? ` · ${Templates.layerLabel(mapInfo?.layers?.find(layer => Number(layer.ordinal) === plugin.layerOrdinal), plugin.layerOrdinal, t)}` : '';
       const image = template?.thumbnail ? `<img src="${templateThumbUrl(plugin.id)}" alt="" loading="lazy">` : `<span class="map-theme-plugin-placeholder"><i class="fa-regular fa-image" aria-hidden="true"></i></span>`;
-      return `<article class="map-theme-plugin-card">${image}<div class="map-theme-plugin-copy"><strong>${Page.esc(template?.name || plugin.id)}</strong><p>${Page.esc(template?.description || t('No description'))}</p><small>${Page.esc(where + anchor)}</small></div><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove-plugin="${index}" aria-label="${Page.esc(t('Remove {0}', [template?.name || plugin.id]))}">${t('Remove')}</button></article>`;
+      return `<article class="map-theme-plugin-card" draggable="true" data-plugin-index="${index}"><span class="map-theme-plugin-drag" title="${Page.esc(t('Drag to change priority'))}" aria-hidden="true"><i class="fa-solid fa-grip-vertical"></i><b>${index + 1}</b></span>${image}<div class="map-theme-plugin-copy"><strong>${Page.esc(template?.name || plugin.id)}</strong><p>${Page.esc(template?.description || t('No description'))}</p><small>${Page.esc(t('Priority {0} · higher wins name conflicts', [index + 1]))} · ${Page.esc(where + anchor)}</small></div><div class="editor-page-actions map-theme-plugin-actions"><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-move-plugin="up" ${index===0?'disabled':''} title="${Page.esc(t('Move up in priority'))}" aria-label="${Page.esc(t('Move up in priority'))}"><i class="fa-solid fa-arrow-up"></i></button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-move-plugin="down" ${index===plugins.length-1?'disabled':''} title="${Page.esc(t('Move down in priority'))}" aria-label="${Page.esc(t('Move down in priority'))}"><i class="fa-solid fa-arrow-down"></i></button><button type="button" class="editor-btn editor-btn-secondary editor-btn--sm" data-remove-plugin="${index}" aria-label="${Page.esc(t('Remove {0}', [template?.name || plugin.id]))}">${t('Remove')}</button></div></article>`;
     }).join('') || `<p class="editor-muted-text map-theme-empty">${t('No template plugins added to this theme.')}</p>`;
   }
   function render() { renderMeta(); renderImages(); renderExclusions(); renderRules(); renderThemePlugins(); }
@@ -662,9 +662,54 @@
     templateStatus(t('Template added to the theme. Save the theme to keep this plugin.'));
   });
   $('theme-plugins').addEventListener('click', event => {
+    const move = event.target.closest('[data-move-plugin]');
+    if (move) {
+      const card = move.closest('[data-plugin-index]');
+      current = readTheme();
+      const from = Number(card?.dataset.pluginIndex);
+      const to = from + (move.dataset.movePlugin === 'up' ? -1 : 1);
+      if (from >= 0 && to >= 0 && to < current.plugins.length) {
+        const [plugin] = current.plugins.splice(from, 1);
+        current.plugins.splice(to, 0, plugin);
+        renderThemePlugins();
+      }
+      return;
+    }
     const button = event.target.closest('[data-remove-plugin]');
     if (!button) return;
     current = readTheme(); current.plugins.splice(Number(button.dataset.removePlugin), 1); renderThemePlugins();
+  });
+  let draggedPluginIndex = null;
+  $('theme-plugins').addEventListener('dragstart', event => {
+    const card = event.target.closest('[data-plugin-index]');
+    if (!card) return;
+    draggedPluginIndex = Number(card.dataset.pluginIndex);
+    event.dataTransfer?.setData('text/plain', String(draggedPluginIndex));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+    card.classList.add('is-dragging');
+  });
+  $('theme-plugins').addEventListener('dragover', event => {
+    const card = event.target.closest('[data-plugin-index]');
+    if (!card || draggedPluginIndex === null) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  });
+  $('theme-plugins').addEventListener('drop', event => {
+    const card = event.target.closest('[data-plugin-index]');
+    if (!card || draggedPluginIndex === null) return;
+    event.preventDefault();
+    const from = draggedPluginIndex;
+    const to = Number(card.dataset.pluginIndex);
+    draggedPluginIndex = null;
+    if (from === to) return;
+    current = readTheme();
+    const [plugin] = current.plugins.splice(from, 1);
+    current.plugins.splice(to, 0, plugin);
+    renderThemePlugins();
+  });
+  $('theme-plugins').addEventListener('dragend', () => {
+    draggedPluginIndex = null;
+    $('theme-plugins').querySelectorAll('.is-dragging').forEach(card => card.classList.remove('is-dragging'));
   });
   EditorCore.bootstrapEditor(); load().catch(e=>say(e.message||t('Unable to load map themes.')));
 })();

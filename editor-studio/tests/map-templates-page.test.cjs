@@ -6,6 +6,7 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'map-themes-editor.html'), 'utf8');
 const endpoint = fs.readFileSync(path.join(root, 'api/map-template.php'), 'utf8');
+const mergeLib = fs.readFileSync(path.join(root, 'api/map-template-lib.php'), 'utf8');
 const modelSource = fs.readFileSync(path.join(root, 'editor-core/map-templates.js'), 'utf8');
 const styles = fs.readFileSync(path.join(root, 'editor-core/editor-template.css'), 'utf8');
 
@@ -107,6 +108,16 @@ test('template card is wired into the themes page', () => {
   assert.match(page, /data\/templates/);
   assert.match(page, /editor-core\/map-templates\.js/);
   assert.match(page, /EditorCore\.MapTemplates/);
+});
+
+test('template append merges images, sounds and animations by name without duplicate items', () => {
+  assert.match(mergeLib, /targetImageNameMap\[\$name\]/);
+  assert.match(mergeLib, /replacementImageItems\[\$mappedOrdinal\]/);
+  assert.match(mergeLib, /soundNameToOrdinal\[\$name\]/);
+  assert.match(mergeLib, /envelopeNameToOrdinal\[\$name\]/);
+  assert.match(mergeLib, /templateEnvelopeMap\[\$ordinal\]/);
+  assert.match(mergeLib, /foreach \(\[88, 96\] as \$offset\)/);
+  assert.doesNotMatch(mergeLib, /Чтобы добавить шаблон с анимациями, выберите карту без собственных конвертов/);
 });
 
 test('templates are loaded from the server and inserted relative to layers', () => {

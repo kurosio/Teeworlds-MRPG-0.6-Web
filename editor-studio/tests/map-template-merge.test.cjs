@@ -391,7 +391,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('err_ordinal_range', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'above', 5); return $r; });
       try_case('err_ordinal_negative', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'below', -1); return $r; });
       try_case('err_position', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'anywhere', null); return $r; });
-      try_case('err_envelope_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return $r; });
+      try_case('animated_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('err_no_visual', function () use ($target, $gameTemplate) { $r = map_template_apply_bytes($target, $gameTemplate, 'bottom', null); return $r; });
       echo json_encode(['cases' => $cases, 'errors' => $errors], JSON_UNESCAPED_UNICODE);
       `,
@@ -581,12 +581,12 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(errors.err_ordinal_range ?? null, 'Слой для позиционирования не найден.', 'above with ordinal 5 must be rejected');
   assert.equal(errors.err_ordinal_negative ?? null, 'Слой для позиционирования не найден.', 'below with ordinal -1 must be rejected');
   assert.equal(errors.err_position ?? null, 'Некорректная позиция слоёв.', 'unknown position must be rejected');
-  assert.ok((errors.err_envelope_target ?? '').toLowerCase().includes('envelope') || (errors.err_envelope_target ?? '').includes('конверт') || (errors.err_envelope_target ?? '').toLowerCase().includes('анимаци'), 'target with envelopes must be rejected');
+  assert.equal(errors.animated_target ?? null, null, 'target maps with existing animations must accept template animations');
+  assert.ok(cases.animated_target?.bytes, 'existing-animation merge must return a map');
   assert.ok((errors.err_no_visual ?? '').toLowerCase().includes('visual') || (errors.err_no_visual ?? '').toLowerCase().includes('визуальных'), 'template with no visual layers must be rejected');
   assert.equal(cases.err_ordinal_range ?? null, null, 'error cases must not produce bytes');
   assert.equal(cases.err_ordinal_negative ?? null, null, 'error cases must not produce bytes');
   assert.equal(cases.err_position ?? null, null, 'error cases must not produce bytes');
-  assert.equal(cases.err_envelope_target ?? null, null, 'error cases must not produce bytes');
   assert.equal(cases.err_no_visual ?? null, null, 'error cases must not produce bytes');
 });
 
