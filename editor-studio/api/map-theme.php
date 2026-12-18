@@ -143,6 +143,10 @@ function map_theme_read_baseline(int $worldId): ?string
 
 function map_theme_write_baseline(int $worldId, string $bytes): void
 {
+    $file = map_theme_baseline_file($worldId);
+    if (file_exists($file) || is_link($file)) {
+        map_theme_http_fail('theme_baseline_exists', 'The original map baseline is immutable and will not be overwritten.', 409);
+    }
     $dir = map_theme_baseline_dir();
     if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
         throw new EditorUserError('Не удалось создать каталог базовых карт.');
@@ -150,7 +154,6 @@ function map_theme_write_baseline(int $worldId, string $bytes): void
     if (!is_file(map_theme_themes_dir() . '/.htaccess')) {
         @file_put_contents(map_theme_themes_dir() . '/.htaccess', "Require all denied\n");
     }
-    $file = map_theme_baseline_file($worldId);
     $temp = @tempnam($dir, '.base-');
     if (!is_string($temp) || !@file_put_contents($temp, $bytes, LOCK_EX)) {
         if (is_string($temp)) {
@@ -245,11 +248,17 @@ function map_theme_map_payload(int $worldId): array
     }
     $images = [];
     foreach ($desc['images'] as $image) {
+        $usedByGameplay = false;
+        foreach ($desc['layers'] as $layer) {
+            if (!$layer['isVisual'] && (int)$layer['image'] === (int)$image['ordinal']) $usedByGameplay = true;
+        }
         $images[] = [
+            'ordinal' => $image['ordinal'],
             'name' => $image['name'],
             'width' => $image['width'],
             'height' => $image['height'],
             'external' => $image['external'],
+            'usedByGameplay' => $usedByGameplay,
         ];
     }
     $state = map_shared_state_read(map_theme_state_path());
@@ -258,6 +267,9 @@ function map_theme_map_payload(int $worldId): array
         'worldId' => $worldId,
         'path' => $info['path'],
         'images' => $images,
+        'sounds' => $desc['sounds'],
+        'animations' => $desc['animations'],
+        'hasExtendedAnimations' => $desc['has_extended_items'],
         'groups' => $groups,
         'layers' => $layers,
         'sha256' => hash('sha256', $bytes),
@@ -337,7 +349,7 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
             : map_theme_png_loader($themeDir, (string)$themeId);
 
         $resolvedPlugins = $isRevert ? [] : map_theme_resolve_plugins($theme['plugins'] ?? []);
-        $result = map_theme_build($currentBytes, $baseline, $theme, $pngLoader, $excludeGroups, $excludeLayers, $resolvedPlugins);
+        $result = map_theme_build($currentBytes, $baseline, $theme, $pngLoader, $excludeGroups, $excludeLayers, $resolvedPlugins, $entryBefore['exclusions']['assets'] ?? []);
         $newBytes = $result['bytes'];
         $newHash = hash('sha256', $newBytes);
         $changed = $newHash !== $currentHash;
@@ -393,7 +405,11 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
                     else unset($state['worlds'][(string)$worldId]);
                 } else {
                     $state['worlds'][(string)$worldId] = array_replace($prev, [
-                        'exclusions' => ['groups' => $excludeGroups, 'layers' => $excludeLayers],
+                        'exclusions' => [
+                            'groups' => $excludeGroups,
+                            'layers' => $excludeLayers,
+                            'assets' => is_array($entryBefore['exclusions']['assets'] ?? null) ? $entryBefore['exclusions']['assets'] : [],
+                        ],
                         'theme' => $theme['id'],
                         'themeName' => $theme['name'],
                         'appliedAt' => $changed ? $now : ($prev['appliedAt'] ?? $now),
@@ -556,7 +572,15 @@ try {
         $entry = [];
         map_shared_state_update(map_theme_state_path(), static function (array &$state) use ($key, $normalize, $body, &$entry): void {
             $entry = is_array($state['worlds'][$key] ?? null) ? $state['worlds'][$key] : [];
-            $entry['exclusions'] = ['groups' => $normalize($body['exclude_groups'] ?? []), 'layers' => $normalize($body['exclude_layers'] ?? [])];
+            $entry['exclusions'] = [
+                'groups' => $normalize($body['exclude_groups'] ?? []),
+                'layers' => $normalize($body['exclude_layers'] ?? []),
+                'assets' => [
+                    'images' => $normalize($body['exclude_assets']['images'] ?? []),
+                    'sounds' => $normalize($body['exclude_assets']['sounds'] ?? []),
+                    'animations' => $normalize($body['exclude_assets']['animations'] ?? []),
+                ],
+            ];
             $state['worlds'][$key] = $entry;
         }, 'исключения слоёв карты');
         respond(['ok' => true, 'exclusions' => $entry['exclusions']]);
@@ -629,7 +653,7 @@ try {
             $pngLoader = map_theme_png_loader($themeDir, $themeId);
         }
         $resolvedPlugins = map_theme_resolve_plugins($theme['plugins'] ?? []);
-        $result = map_theme_build($bytes, $baseline, $theme, $pngLoader, (array)($body['exclude_groups'] ?? []), (array)($body['exclude_layers'] ?? []), $resolvedPlugins);
+        $result = map_theme_build($bytes, $baseline, $theme, $pngLoader, (array)($body['exclude_groups'] ?? []), (array)($body['exclude_layers'] ?? []), $resolvedPlugins, (array)($body['exclude_assets'] ?? []));
         try {
             ddnet_parse_datafile($result['bytes'], MAP_THEME_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, false);
         } catch (Throwable $e) {

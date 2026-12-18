@@ -1114,6 +1114,9 @@ function map_theme_type_index(array $model, int $type): ?int
 function map_theme_describe_map(array &$model): array
 {
     $images = [];
+    $sounds = [];
+    $animations = [];
+    $hasExtendedItems = false;
     $groups = [];
     $layers = [];
     $gameplayRaw = [];
@@ -1157,6 +1160,32 @@ function map_theme_describe_map(array &$model): array
                 'imageDataIndex' => ddnet_i32($p, 20),
                 'payloadSize' => $size,
             ];
+        }
+    }
+
+    foreach ($model['types'] as $typeEntry) {
+        $itemType = (int)$typeEntry['type'];
+        if ($itemType >= 0xff00 && $typeEntry['items']) $hasExtendedItems = true;
+        if ($itemType === 7) {
+            foreach ($typeEntry['items'] as $ordinal => $item) {
+                $payload = (string)$item['payload'];
+                $nameIndex = strlen($payload) >= 16 ? ddnet_i32($payload, 12) : -1;
+                $name = '';
+                if ($nameIndex >= 0 && isset($model['raw'][$nameIndex])) {
+                    try { $name = trim(rtrim(map_theme_raw_plain($model, $nameIndex), "\\0")); } catch (Throwable) {}
+                }
+                $sounds[] = ['ordinal' => $ordinal, 'id' => $item['id'], 'name' => $name];
+            }
+        } elseif ($itemType === 3) {
+            foreach ($typeEntry['items'] as $ordinal => $item) {
+                $payload = (string)$item['payload'];
+                $animations[] = [
+                    'ordinal' => $ordinal,
+                    'id' => $item['id'],
+                    'name' => strlen($payload) >= 48 ? trim(rtrim(substr($payload, 16, 32), "\\0")) : '',
+                    'channels' => strlen($payload) >= 8 ? ddnet_i32($payload, 4) : 0,
+                ];
+            }
         }
     }
 
@@ -1328,6 +1357,9 @@ function map_theme_describe_map(array &$model): array
     // A tiles layer that is not visual but sits outside any group is still gameplay.
     $desc = [
         'images' => $images,
+        'sounds' => $sounds,
+        'animations' => $animations,
+        'has_extended_items' => $hasExtendedItems,
         'groups' => $groups,
         'layers' => $layers,
         'gameplay_raw' => $gameplayRaw,
@@ -2080,43 +2112,207 @@ function map_theme_remove_visual_exclusions(array &$model, array $excludeGroups,
     return count($removed);
 }
 
-function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $theme, callable $pngLoader, array $excludeGroups = [], array $excludeLayers = [], array $plugins = []): array
+/** Remove named map resources and repair all references to their new ordinals. */
+function map_theme_remove_resource_exclusions(array &$model, array $excludeImages, array $excludeSounds, array $excludeAnimations): array
+{
+    $counts = ['images' => 0, 'sounds' => 0, 'animations' => 0, 'layers' => 0];
+    $desc = map_theme_describe_map($model);
+    $imageSet = array_fill_keys(array_map('intval', $excludeImages), true);
+    $protectedImages = [];
+    $dependentLayers = [];
+    foreach ($desc['layers'] as $layer) {
+        $image = (int)($layer['image'] ?? -1);
+        if ($image < 0 || !isset($imageSet[$image])) continue;
+        if (!$layer['isVisual']) $protectedImages[$image] = true;
+        else $dependentLayers[] = (int)$layer['ordinal'];
+    }
+    if ($dependentLayers) $counts['layers'] += map_theme_remove_visual_exclusions($model, [], $dependentLayers);
+
+    $imageTypeIdx = map_theme_type_index($model, 2);
+    if ($imageTypeIdx !== null && $imageSet) {
+        $imageMap = [];
+        $newImages = [];
+        foreach ($model['types'][$imageTypeIdx]['items'] as $ordinal => $item) {
+            if (isset($imageSet[$ordinal]) && !isset($protectedImages[$ordinal])) {
+                $counts['images']++;
+                continue;
+            }
+            $imageMap[$ordinal] = count($newImages);
+            $item['id'] = count($newImages);
+            $newImages[] = $item;
+        }
+        $model['types'][$imageTypeIdx]['items'] = $newImages;
+        $layerTypeIdx = map_theme_type_index($model, 5);
+        if ($layerTypeIdx !== null) {
+            foreach ($model['types'][$layerTypeIdx]['items'] as &$item) {
+                $payload = (string)$item['payload'];
+                if (strlen($payload) < 12) continue;
+                $type = ddnet_i32($payload, 4);
+                $offset = $type === 2 ? 52 : ($type === 3 ? 24 : -1);
+                if ($offset < 0 || strlen($payload) < $offset + 4) continue;
+                $oldImage = ddnet_i32($payload, $offset);
+                if ($oldImage < 0) continue;
+                $newImage = $imageMap[$oldImage] ?? -1;
+                $item['payload'] = map_theme_payload_put_u32($payload, $offset, $newImage);
+            }
+            unset($item);
+        }
+    }
+
+    $soundSet = array_fill_keys(array_map('intval', $excludeSounds), true);
+    $soundTypeIdx = map_theme_type_index($model, 7);
+    if ($soundTypeIdx !== null && $soundSet) {
+        $newSounds = [];
+        foreach ($model['types'][$soundTypeIdx]['items'] as $ordinal => $item) {
+            if (isset($soundSet[$ordinal])) { $counts['sounds']++; continue; }
+            $item['id'] = count($newSounds);
+            $newSounds[] = $item;
+        }
+        $model['types'][$soundTypeIdx]['items'] = $newSounds;
+    }
+
+    $animationSet = array_fill_keys(array_map('intval', $excludeAnimations), true);
+    $envelopeTypeIdx = map_theme_type_index($model, 3);
+    if ($envelopeTypeIdx !== null && $animationSet) {
+        $desc = map_theme_describe_map($model);
+        if ($desc['has_extended_items']) map_theme_fail('Нельзя исключить отдельные анимации: карта использует расширенные элементы анимации.');
+        $pointTypeIdx = map_theme_type_index($model, 6);
+        $oldPoints = $pointTypeIdx !== null ? $model['types'][$pointTypeIdx]['items'] : [];
+        $newPoints = [];
+        $envelopeMap = [];
+        $newEnvelopes = [];
+        foreach ($model['types'][$envelopeTypeIdx]['items'] as $ordinal => $item) {
+            if (isset($animationSet[$ordinal])) { $counts['animations']++; continue; }
+            $payload = (string)$item['payload'];
+            if (strlen($payload) >= 16) {
+                $start = ddnet_i32($payload, 8); $num = ddnet_i32($payload, 12);
+                if ($start >= 0 && $num >= 0 && $start + $num <= count($oldPoints)) {
+                    $newStart = count($newPoints);
+                    for ($point = $start; $point < $start + $num; $point++) {
+                        $pointItem = $oldPoints[$point];
+                        $pointItem['id'] = count($newPoints);
+                        $newPoints[] = $pointItem;
+                    }
+                    $payload = map_theme_payload_put_u32($payload, 8, $newStart);
+                    $payload = map_theme_payload_put_u32($payload, 12, $num);
+                    $item['payload'] = $payload;
+                }
+            }
+            $newOrdinal = count($newEnvelopes);
+            $envelopeMap[$ordinal] = $newOrdinal;
+            $item['id'] = $newOrdinal;
+            $newEnvelopes[] = $item;
+        }
+        $model['types'][$envelopeTypeIdx]['items'] = $newEnvelopes;
+        if ($pointTypeIdx !== null) $model['types'][$pointTypeIdx]['items'] = $newPoints;
+        $desc = map_theme_describe_map($model);
+        foreach ($desc['layers'] as $layer) {
+            if (($layer['kind'] ?? '') !== 'quads' || (int)$layer['dataIndex'] < 0) continue;
+            $rawIndex = (int)$layer['dataIndex'];
+            try { $plain = map_theme_raw_plain($model, $rawIndex); } catch (Throwable) { continue; }
+            $quadCount = max(0, (int)$layer['numQuads']);
+            if ($quadCount === 0 || strlen($plain) < $quadCount * 104) continue;
+            $changed = false;
+            for ($quad = 0; $quad < $quadCount; $quad++) {
+                $base = $quad * 104;
+                foreach ([88, 96] as $offset) {
+                    $oldEnvelope = ddnet_i32($plain, $base + $offset);
+                    if ($oldEnvelope < 0) continue;
+                    $newEnvelope = $envelopeMap[$oldEnvelope] ?? -1;
+                    if ($newEnvelope !== $oldEnvelope) {
+                        $plain = map_theme_payload_put_u32($plain, $base + $offset, $newEnvelope);
+                        $changed = true;
+                    }
+                }
+            }
+            if ($changed) map_theme_raw_set($model, $rawIndex, $plain);
+        }
+    }
+    $model['types'] = array_values(array_filter($model['types'], static fn(array $type): bool => count($type['items']) > 0));
+    return $counts;
+}
+
+function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $theme, callable $pngLoader, array $excludeGroups = [], array $excludeLayers = [], array $plugins = [], array $excludeAssets = []): array
 {
     $rollbackBaselineBytes = $baselineBytes ?? $currentBytes;
-    if ($plugins) {
-        $pluginBaseline = $baselineBytes ?? $currentBytes;
-        foreach (array_reverse($plugins) as $priorityIndex => $plugin) {
-            $replaceNamedAssets = $priorityIndex === count($plugins) - 1;
-            $pluginBaseline = map_template_apply_bytes($pluginBaseline, (string)$plugin['sourceBytes'], (string)$plugin['position'], $plugin['layerOrdinal'] ?? null, $replaceNamedAssets)['bytes'];
-            $currentBytes = map_template_apply_bytes($currentBytes, (string)$plugin['sourceBytes'], (string)$plugin['position'], $plugin['layerOrdinal'] ?? null, $replaceNamedAssets)['bytes'];
-        }
-        $baselineBytes = $pluginBaseline;
-    }
     $currentModel = map_theme_model_read($currentBytes);
+    $sourceBytes = $baselineBytes ?? $currentBytes;
     $baselineReset = false;
     $useBaseline = false;
-    $baselineModel = null;
     if ($baselineBytes !== null) {
         try {
-            $baselineModel = map_theme_model_read($baselineBytes);
-            $bSet = map_theme_gameplay_raw_indices($baselineModel);
-            $cSet = map_theme_gameplay_raw_indices($currentModel);
-            // Compatibility: the current file must map its gameplay layers onto
-            // the same raw blocks as the baseline (themes only append raw blocks,
-            // map-edit.php only replaces game/switch raw blocks).
-            if ($bSet === $cSet) {
-                $useBaseline = true;
-            } else {
-                $baselineReset = true;
-            }
+            $sourceModel = map_theme_model_read($baselineBytes);
+            $useBaseline = map_theme_gameplay_raw_indices($sourceModel) === map_theme_gameplay_raw_indices($currentModel);
+            $baselineReset = !$useBaseline;
         } catch (Throwable) {
             $baselineReset = true;
         }
     }
     if (!$useBaseline) {
-        $baselineModel = $currentModel;
+        $sourceBytes = $currentBytes;
         $baselineBytes = $currentBytes;
     }
+
+    $sourceModel = map_theme_model_read($sourceBytes);
+    $originalDesc = map_theme_describe_map($sourceModel);
+    $imageExclusions = (array)($excludeAssets['images'] ?? []);
+    $selectedImages = array_fill_keys(array_map('intval', $imageExclusions), true);
+    foreach ($originalDesc['layers'] as $layer) {
+        if (!$layer['isVisual'] || !isset($selectedImages[(int)$layer['image']])) continue;
+        $excludeLayers[] = (int)$layer['ordinal'];
+    }
+    $excludeLayers = array_values(array_unique(array_map('intval', $excludeLayers)));
+    $originalToCurrent = [];
+    $selectedGroups = array_fill_keys(array_map('intval', $excludeGroups), true);
+    $selectedLayers = array_fill_keys($excludeLayers, true);
+    foreach ($originalDesc['layers'] as $ordinal => $layer) {
+        if ($layer['isVisual'] && isset($selectedImages[(int)($layer['image'] ?? -1)])) $selectedLayers[$ordinal] = true;
+    }
+    $excludeLayers = array_keys($selectedLayers);
+    foreach ($originalDesc['layers'] as $ordinal => $layer) {
+        $groupOrdinal = $layer['groupOrdinal'] === null ? null : (int)$layer['groupOrdinal'];
+        $exclude = $theme !== null && $layer['isVisual'] && (
+            isset($selectedLayers[$ordinal]) ||
+            ($groupOrdinal !== null && isset($selectedGroups[$groupOrdinal]) && !isset($originalDesc['gameplay_groups'][$groupOrdinal]))
+        );
+        if (!$exclude) $originalToCurrent[$ordinal] = count($originalToCurrent);
+    }
+    $excludedLayersRemoved = 0;
+    $excludedAssetsRemoved = ['images' => 0, 'sounds' => 0, 'animations' => 0];
+    if ($theme !== null) {
+        $excludedLayersRemoved = map_theme_remove_visual_exclusions($sourceModel, $excludeGroups, $excludeLayers);
+        $assetCounts = map_theme_remove_resource_exclusions($sourceModel, $imageExclusions, (array)($excludeAssets['sounds'] ?? []), (array)($excludeAssets['animations'] ?? []));
+        $excludedLayersRemoved += $assetCounts['layers'];
+        $excludedAssetsRemoved = ['images' => $assetCounts['images'], 'sounds' => $assetCounts['sounds'], 'animations' => $assetCounts['animations']];
+        $sourceBytes = map_theme_model_write($sourceModel);
+    }
+    foreach (array_reverse($plugins) as $priorityIndex => $plugin) {
+        $position = (string)$plugin['position'];
+        $layerOrdinal = $plugin['layerOrdinal'] ?? null;
+        if ($position === 'above' || $position === 'below') {
+            $anchor = (int)$layerOrdinal;
+            if (isset($originalToCurrent[$anchor])) {
+                $layerOrdinal = $originalToCurrent[$anchor];
+            } elseif ($position === 'above') {
+                $previous = array_filter(array_keys($originalToCurrent), static fn(int $i): bool => $i < $anchor);
+                if ($previous) $layerOrdinal = $originalToCurrent[max($previous)];
+                else { $position = 'bottom'; $layerOrdinal = null; }
+            } else {
+                $next = array_filter(array_keys($originalToCurrent), static fn(int $i): bool => $i > $anchor);
+                if ($next) $layerOrdinal = $originalToCurrent[min($next)];
+                else { $position = 'top'; $layerOrdinal = null; }
+            }
+        }
+        $replaceNamedAssets = $priorityIndex === count($plugins) - 1;
+        $merged = map_template_apply_bytes($sourceBytes, (string)$plugin['sourceBytes'], $position, $layerOrdinal, $replaceNamedAssets);
+        $sourceBytes = $merged['bytes'];
+        $insertAt = (int)$merged['info']['insert_at'];
+        $inserted = (int)$merged['info']['layers_inserted'];
+        foreach ($originalToCurrent as $originalOrdinal => $currentOrdinal) {
+            if ($currentOrdinal >= $insertAt) $originalToCurrent[$originalOrdinal] += $inserted;
+        }
+    }
+    $baselineModel = map_theme_model_read($sourceBytes);
 
     $changes = [];
     $warnings = [];
@@ -2124,7 +2320,7 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
     /** @var array<string,mixed> $target */
     $target = $baselineModel;
     if ($theme !== null) {
-        $result = map_theme_apply_model($target, $theme, $pngLoader, $excludeGroups, $excludeLayers);
+        $result = map_theme_apply_model($target, $theme, $pngLoader, [], []);
         $changes = $result['changes'];
         $warnings = $result['warnings'];
         $allowedRaw = $result['allowed_raw'];
@@ -2161,10 +2357,17 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
         }
     }
 
-    $excludedLayersRemoved = $theme !== null ? map_theme_remove_visual_exclusions($target, $excludeGroups, $excludeLayers) : 0;
     if ($excludedLayersRemoved) $changes[] = ['kind' => 'layers.excluded', 'count' => $excludedLayersRemoved];
+    foreach ($excludedAssetsRemoved as $kind => $count) {
+        if ($count) $changes[] = ['kind' => $kind . '.excluded', 'count' => $count];
+    }
 
-    $bytes = map_theme_model_write($target);
+    // A pure revert with no newer gameplay edits can restore the original bytes
+    // verbatim. This avoids needless recompression and proves the baseline is
+    // never rewritten as part of restoring a style.
+    $bytes = ($theme === null && $useBaseline && !$gameplayChanged)
+        ? (string)$baselineBytes
+        : map_theme_model_write($target);
     ddnet_parse_header($bytes, MAP_THEME_MAX_BYTES);
     return [
         'bytes' => $bytes,
@@ -2175,6 +2378,7 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
         'gameplay_preserved' => $gameplayPreserved,
         'gameplay_changed' => $gameplayChanged,
         'excluded_layers_removed' => $excludedLayersRemoved,
+        'excluded_assets_removed' => $excludedAssetsRemoved,
     ];
 }
 

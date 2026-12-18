@@ -33,7 +33,7 @@
           <label for="theme-description" class="map-theme-full" data-i18n="Description">Description<textarea id="theme-description" class="editor-input form-input" maxlength="500"></textarea></label>
         </div>
         <h3 data-i18n="Textures">Textures</h3><div class="editor-page-actions"><button type="button" id="add-image" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Add texture">Add texture</button></div><div id="images"></div>
-        <h3 data-i18n="Excluded layers">Excluded layers</h3><p class="editor-muted-text" data-i18n="Mark groups or layers with X to remove them when applying this theme. Gameplay layers are never removed.">Mark groups or layers with X to remove them when applying this theme. Gameplay layers are never removed.</p><div id="layer-exclusions" class="map-theme-exclusions" aria-label="Excluded layers"></div>
+        <h3 data-i18n="Excluded">Excluded</h3><p class="editor-muted-text" data-i18n="Choose images, sounds, animations, groups, or layers to exclude when applying this theme. Gameplay content is protected.">Choose images, sounds, animations, groups, or layers to exclude when applying this theme. Gameplay content is protected.</p><div id="layer-exclusions" class="map-theme-exclusions" aria-label="Excluded layers"></div>
         <h3 data-i18n="Rules">Rules</h3><div class="editor-page-actions"><button type="button" id="add-rule" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Add rule">Add rule</button></div><div id="rules"></div>
         <h3 data-i18n="Template plugins">Template plugins</h3><p class="editor-muted-text" data-i18n="Templates run before the theme's texture and layer rules. The first item has the highest priority and wins name conflicts.">Templates run before the theme's texture and layer rules. The first item has the highest priority and wins name conflicts.</p><div id="theme-plugins" class="map-theme-exclusions"></div>
         <div class="editor-page-actions"><button class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Save theme">Save theme</button><button type="button" id="delete-theme" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Delete theme">Delete theme</button></div><p id="status" role="status"></p>
@@ -84,7 +84,7 @@
   if (!Core) throw new Error('Map themes module failed to load; check editor-core/map-themes.js and its <script> tag.');
   const BASE_THEME_ID = '__base__';
   let worlds = [], themes = [], current = Core.emptyTheme(), baseHash = '', mapInfo = null, baseSelected = true, activeThemeId = '';
-  let exclusions = {groups: [], layers: []};
+  let exclusions = {groups: [], layers: [], assets: {images: [], sounds: [], animations: []}};
   let exclusionSaveQueue = Promise.resolve();
   const templatePrefsKey = () => `map-template-placements:${$('world')?.value || ''}`;
   let templatePlacements = {};
@@ -352,11 +352,11 @@
     Page.storage.writeJson(templatePrefsKey(), templatePlacements);
   }
   function restoreTemplatePlacement() { const pref = currentTemplate ? templatePlacements[currentTemplate.id] : null; $('template-position').value = ['top','bottom','above','below'].includes(pref?.position) ? pref.position : 'bottom'; renderLayerOptions(pref?.layer ?? null); }
-  function loadExclusions() { exclusions = {groups: [], layers: []}; }
+  function loadExclusions() { exclusions = {groups: [], layers: [], assets: {images: [], sounds: [], animations: []}}; }
   function saveExclusions() {
-    const snapshot = {world:Number($('world').value), groups:[...exclusions.groups], layers:[...exclusions.layers]};
+    const snapshot = {world:Number($('world').value), groups:[...exclusions.groups], layers:[...exclusions.layers], assets: structuredClone(exclusions.assets || {images:[],sounds:[],animations:[]})};
     exclusionSaveQueue = exclusionSaveQueue.catch(() => {}).then(async () => {
-      const r = await api('save-exclusions', {method:'POST', body:{action:'save-exclusions', world:snapshot.world, exclude_groups:snapshot.groups, exclude_layers:snapshot.layers}});
+      const r = await api('save-exclusions', {method:'POST', body:{action:'save-exclusions', world:snapshot.world, exclude_groups:snapshot.groups, exclude_layers:snapshot.layers, exclude_assets:snapshot.assets}});
       if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to save layer exclusions.'));
     });
     return exclusionSaveQueue;
@@ -386,7 +386,12 @@
     }).join('');
     const ungrouped = layers.filter(layer => layer.groupOrdinal === null || layer.groupOrdinal === undefined)
       .map(layer => renderLayer(layer)).join('');
-    $('layer-exclusions').innerHTML = grouped + ungrouped || `<p class="editor-muted-text">${t('No visual groups or layers.')}</p>`;
+    const assetRow = (kind, item, ordinal, label, disabled = false) => `<label class="map-theme-check"><input type="checkbox" data-exclude-asset="${kind}:${ordinal}" ${(exclusions.assets?.[kind] || []).includes(Number(ordinal)) ? 'checked' : ''} ${disabled ? 'disabled title="'+Page.esc(t('Used by gameplay; cannot be excluded.'))+'"' : ''}><span>${Page.esc(label)}</span></label>`;
+    const category = (kind, label, items, nameFn, disabledFn = () => false) => `<details class="map-theme-exclusion-group" open><summary><strong>${Page.esc(label)}</strong></summary>${items.length ? items.map((item, i) => assetRow(kind, item, item.ordinal ?? i, nameFn(item, i), disabledFn(item))).join('') : `<p class="editor-muted-text">${Page.esc(t('None'))}</p>`}</details>`;
+    const resources = category('images', t('Images'), mapInfo?.images || [], (item, i) => `${item.name || t('Unnamed image')} · ${item.width}×${item.height}`, item => item.usedByGameplay)
+      + category('sounds', t('Sounds'), mapInfo?.sounds || [], (item, i) => item.name || `${t('Unnamed sound')} (${i + 1})`)
+      + category('animations', t('Animations'), mapInfo?.animations || [], (item, i) => item.name || `${t('Unnamed animation')} (${i + 1})`, () => !!mapInfo?.hasExtendedAnimations);
+    $('layer-exclusions').innerHTML = `<div class="map-theme-exclusion-group"><h4>${Page.esc(t('Layers'))}</h4>${grouped}${ungrouped || `<p class="editor-muted-text">${t('No ungrouped layers.')}</p>`}</div><div class="map-theme-exclusion-group"><h4>${Page.esc(t('Excluded'))}</h4>${resources}</div>`;
   }
 
   function ruleLayerOptions(groupName, selectedRule = {}) {
@@ -468,11 +473,13 @@
     baseHash = response.data.sha256 || '';
     renderThemeChoices($('theme-select').value);
     mapPreview.setWorldName(worlds.find(world => String(world.id) === String(id))?.name || id);
+    exclusions = {groups: [], layers: [], assets: {images: [], sounds: [], animations: []}};
     const saved = mapInfo.state?.exclusions;
     if (saved && typeof saved === 'object') {
       exclusions = {
         groups: Array.isArray(saved.groups) ? saved.groups.map(Number) : [],
         layers: Array.isArray(saved.layers) ? saved.layers.map(Number) : [],
+        assets: {images:Array.isArray(saved.assets?.images)?saved.assets.images.map(Number):[], sounds:Array.isArray(saved.assets?.sounds)?saved.assets.sounds.map(Number):[], animations:Array.isArray(saved.assets?.animations)?saved.assets.animations.map(Number):[]},
       };
     }
     render();
@@ -532,6 +539,7 @@
         base_sha256: baseHash,
         exclude_groups: exclusions.groups,
         exclude_layers: exclusions.layers,
+        exclude_assets: exclusions.assets,
       };
       if (requestAction === 'preview' || requestAction === 'apply') {
         const theme = readTheme();
@@ -604,6 +612,7 @@
   $('layer-exclusions').addEventListener('change', e => {
     const groupInput = e.target.closest('[data-exclude-group]');
     const layerInput = e.target.closest('[data-exclude-layer]');
+    const assetInput = e.target.closest('[data-exclude-asset]');
     if (groupInput) {
       const ordinal = Number(groupInput.dataset.excludeGroup);
       exclusions.groups = groupInput.checked ? [...new Set([...exclusions.groups, ordinal])] : exclusions.groups.filter(value => value !== ordinal);
@@ -611,6 +620,10 @@
     } else if (layerInput) {
       const ordinal = Number(layerInput.dataset.excludeLayer);
       exclusions.layers = layerInput.checked ? [...new Set([...exclusions.layers, ordinal])] : exclusions.layers.filter(value => value !== ordinal);
+    } else if (assetInput) {
+      const [kind, rawOrdinal] = assetInput.dataset.excludeAsset.split(':'); const ordinal = Number(rawOrdinal);
+      exclusions.assets ||= {images:[],sounds:[],animations:[]}; exclusions.assets[kind] ||= [];
+      exclusions.assets[kind] = assetInput.checked ? [...new Set([...exclusions.assets[kind], ordinal])] : exclusions.assets[kind].filter(value => value !== ordinal);
     } else return;
     renderExclusions(); renderRules();
     renderLayerOptions($('template-layer').value === '' ? null : $('template-layer').value);
