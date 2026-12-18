@@ -2320,7 +2320,21 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
     /** @var array<string,mixed> $target */
     $target = $baselineModel;
     if ($theme !== null) {
-        $result = map_theme_apply_model($target, $theme, $pngLoader, [], []);
+        // Theme layerOrdinal selectors are authored against the baseline map.
+        // Template plugins insert layers before/after those baseline layers, so
+        // applying the original ordinal directly can recolor or replace a
+        // different (often unrelated quad) layer. Translate baseline ordinals
+        // through the same insertion map used for plugin anchors. If a selected
+        // baseline layer was excluded, map it to an impossible ordinal rather
+        // than accidentally matching an inserted template layer.
+        $themeForMergedMap = $theme;
+        foreach ($themeForMergedMap['rules'] as &$rule) {
+            if (!array_key_exists('layerOrdinal', $rule)) continue;
+            $baselineOrdinal = (int)$rule['layerOrdinal'];
+            $rule['layerOrdinal'] = $originalToCurrent[$baselineOrdinal] ?? -1;
+        }
+        unset($rule);
+        $result = map_theme_apply_model($target, $themeForMergedMap, $pngLoader, [], []);
         $changes = $result['changes'];
         $warnings = $result['warnings'];
         $allowedRaw = $result['allowed_raw'];

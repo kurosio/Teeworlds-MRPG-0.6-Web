@@ -92,12 +92,24 @@ function map_theme_world_map(int $worldId, bool $requireWritable = true): array
         throw new EditorUserError('Не удалось найти путь карты мира.');
     }
     $stmt->bind_param('i', $worldId);
-    $stmt->execute();
-    $result = $stmt->get_result();
-    $row = $result !== false ? $result->fetch_assoc() : null;
+    if (!$stmt->execute()) {
+        $stmt->close();
+        $mysqli->close();
+        throw new EditorUserError('Не удалось прочитать путь карты мира.');
+    }
+    // bind_result/fetch works on mysqli installations without mysqlnd too;
+    // get_result() is not available on those builds and caused HTTP 500s for
+    // every map-theme preview request.
+    $path = null;
+    if (!$stmt->bind_result($path)) {
+        $stmt->close();
+        $mysqli->close();
+        throw new EditorUserError('Не удалось прочитать путь карты мира.');
+    }
+    $fetched = $stmt->fetch();
     $stmt->close();
     $mysqli->close();
-    $relative = is_array($row) ? trim((string)($row['Path'] ?? '')) : '';
+    $relative = $fetched === true ? trim((string)$path) : '';
     if ($relative === '') {
         map_theme_http_fail('map_path_missing', 'У мира не задан файл карты.', 404);
     }

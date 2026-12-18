@@ -48,7 +48,7 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(api, /map_theme_resolve_plugins\(\$theme\['plugins'\] \?\? \[\]\)/);
   assert.match(api, /map_theme_build\([\s\S]*?\$resolvedPlugins(?:,|\))/);
   assert.match(lib, /map_template_apply_bytes\(\$sourceBytes/);
-  assert.match(lib, /map_theme_apply_model\(\$target, \$theme/);
+  assert.match(lib, /map_theme_apply_model\(\$target, \$themeForMergedMap/);
   assert.match(lib, /'plugins' => \$theme\['plugins'\]/);
   assert.match(page, /draggable="true" data-plugin-index="\$\{index\}"/);
   assert.match(page, /data-move-plugin="up"/);
@@ -62,8 +62,11 @@ test('saved themes can attach template plugins and run them before style rules',
 test('theme exclusions are removed before template insertion and cannot target shifted template layers', () => {
   const build = lib.slice(lib.indexOf('function map_theme_build('), lib.indexOf('// ── State, locks, backups'));
   assert.ok(build.indexOf('map_theme_remove_visual_exclusions($sourceModel') < build.indexOf('map_template_apply_bytes($sourceBytes'));
-  assert.ok(build.indexOf('map_template_apply_bytes($sourceBytes') < build.indexOf('map_theme_apply_model($target, $theme, $pngLoader, [], [])'));
+  assert.ok(build.indexOf('map_template_apply_bytes($sourceBytes') < build.indexOf('map_theme_apply_model($target, $themeForMergedMap, $pngLoader, [], [])'));
   assert.match(build, /\$originalToCurrent\[\$originalOrdinal\] \+= \$inserted/);
+  assert.match(build, /\$themeForMergedMap = \$theme/);
+  assert.match(build, /\$rule\['layerOrdinal'\] = \$originalToCurrent\[\$baselineOrdinal\] \?\? -1/);
+  assert.ok(build.indexOf('$themeForMergedMap') < build.indexOf('map_theme_apply_model($target, $themeForMergedMap'));
 });
 
 test('world controls have apply, preview, and reset in order and mark the applied theme', () => {
@@ -97,6 +100,9 @@ test('reverting the applied map theme restores baseline without deleting its sav
 
 test('group and layer exclusions are saved per world, removed on apply, and template positions are per template', () => {
   assert.match(page, /id="layer-exclusions"/);
+  assert.match(page, /Map structure is unavailable\. Exclusions will appear after the map loads successfully\./);
+  assert.match(page, /groupOrdinal === null \|\| layer\.groupOrdinal === undefined \? null : Number\(layer\.groupOrdinal\)/);
+  assert.match(page, /layer\.groupOrdinal !== null && layer\.groupOrdinal !== undefined && Number\(layer\.groupOrdinal\) === ordinal/);
   assert.match(page, /save-exclusions/);
   assert.match(page, /templatePlacements\[currentTemplate\.id\]/);
   // Размещение шаблона на слое запоминается через общий помощник хранилища.
@@ -221,6 +227,13 @@ test('excluded resources have category controls, persist by world, and are passe
   assert.match(api, /\$entry\['exclusions'\].*assets/s);
   assert.match(api, /\$entryBefore\['exclusions'\]\['assets'\]/);
   assert.match(lib, /function map_theme_remove_resource_exclusions/);
+});
+
+test('map theme world lookup does not depend on mysqli mysqlnd get_result support', () => {
+  const worldLookup = api.match(/function map_theme_world_map[\s\S]*?function map_theme_baseline_file/)?.[0] || '';
+  assert.match(worldLookup, /bind_result\(\$path\)/);
+  assert.match(worldLookup, /\$stmt->fetch\(\)/);
+  assert.doesNotMatch(worldLookup, /\$stmt->get_result\(\)/);
 });
 
 test('base preview loads the saved baseline and can open it in the tile editor', () => {

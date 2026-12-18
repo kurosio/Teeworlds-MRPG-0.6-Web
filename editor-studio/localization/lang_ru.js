@@ -3105,6 +3105,7 @@ window.EditorCoreLocalization.register({
     "Unable to create template.": "Не удалось создать шаблон.",
     "Unable to delete template.": "Не удалось удалить шаблон.",
     "Unable to load map structure.": "Не удалось загрузить структуру карты.",
+    "Map structure is unavailable. Exclusions will appear after the map loads successfully.": "Структура карты недоступна. Исключения появятся после успешной загрузки карты.",
     "Unable to load map templates.": "Не удалось загрузить шаблоны карт.",
     "Unable to update template.": "Не удалось обновить шаблон.",
     "Unspecified insertion point": "Точка вставки не задана",

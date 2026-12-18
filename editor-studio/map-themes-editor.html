@@ -371,7 +371,8 @@
     return exclusionSaveQueue;
   }
   function excludedLayer(layer) {
-    return exclusions.groups.includes(Number(layer.groupOrdinal)) || exclusions.layers.includes(Number(layer.ordinal));
+    const groupOrdinal = layer.groupOrdinal === null || layer.groupOrdinal === undefined ? null : Number(layer.groupOrdinal);
+    return (groupOrdinal !== null && exclusions.groups.includes(groupOrdinal)) || exclusions.layers.includes(Number(layer.ordinal));
   }
   function visualLayerLabel(layer, position, includeKind = true) {
     const groupName = String(layer.group || '').trim() || t('Ungrouped');
@@ -379,7 +380,11 @@
     return `#${position} · ${groupName} / ${layerName}${includeKind && layer.kind ? ` · ${layer.kind}` : ''}`;
   }
   function renderExclusions() {
-    const groups = mapInfo?.groups || [], layers = mapInfo?.layers || [];
+    if (!mapInfo) {
+      $('layer-exclusions').innerHTML = `<p class="editor-muted-text">${Page.esc(t('Map structure is unavailable. Exclusions will appear after the map loads successfully.'))}</p>`;
+      return;
+    }
+    const groups = mapInfo.groups || [], layers = mapInfo.layers || [];
     const positionByOrdinal = new Map(layers.map((layer, index) => [Number(layer.ordinal), index + 1]));
     const renderLayer = (layer, disabled = false) => {
       const ordinal = Number(layer.ordinal);
@@ -390,7 +395,7 @@
     const grouped = groups.map(group => {
       const ordinal = Number(group.ordinal);
       const excluded = exclusions.groups.includes(ordinal);
-      const members = layers.filter(layer => Number(layer.groupOrdinal) === ordinal);
+      const members = layers.filter(layer => layer.groupOrdinal !== null && layer.groupOrdinal !== undefined && Number(layer.groupOrdinal) === ordinal);
       return `<section class="map-theme-exclusion-group"><label class="map-theme-check"><input type="checkbox" data-exclude-group="${ordinal}" ${excluded ? 'checked' : ''} ${group.gameplay ? 'disabled title="'+Page.esc(t('Contains gameplay layers; group exclusion is disabled.'))+'"' : ''}><strong>${Page.esc(group.name || t('Unnamed group'))}</strong> <span class="map-theme-exclusion-x" aria-hidden="true">X</span></label>${members.map(layer => renderLayer(layer, excluded)).join('')}</section>`;
     }).join('');
     const ungrouped = layers.filter(layer => layer.groupOrdinal === null || layer.groupOrdinal === undefined)
