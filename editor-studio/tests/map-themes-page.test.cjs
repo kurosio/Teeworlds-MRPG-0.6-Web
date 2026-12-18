@@ -7,6 +7,7 @@ const page = fs.readFileSync(path.join(root, 'map-themes-editor.html'), 'utf8');
 const api = fs.readFileSync(path.join(root, 'api/map-theme.php'), 'utf8');
 const lib = fs.readFileSync(path.join(root, 'api/map-theme-lib.php'), 'utf8');
 const styles = fs.readFileSync(path.join(root, 'editor-core/editor-template.css'), 'utf8');
+const layoutStyles = fs.readFileSync(path.join(root, 'editor-core/map-themes-layout.css'), 'utf8');
 
 test('new rules survive normalization and quad vertex color alpha controls serialize', () => {
   assert.match(page, /current\.rules\.push\(\{type:'tiles'\}\)/);
@@ -105,10 +106,12 @@ test('themes are listed, saved, and loaded in the selected world scope', () => {
   assert.match(api, /map_theme_list\(map_theme_world_themes_dir\(\$worldId\)\)/);
 });
 
-test('map themes editor uses a balanced desktop two-column layout and stacks cards on tablets', () => {
-  assert.match(styles, /\.map-theme-layout\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
-  assert.match(styles, /@media \(max-width:1100px\)\{[\s\S]*?\.map-theme-layout\{grid-template-columns:minmax\(0,1fr\);\}/);
-  assert.match(styles, /\.map-theme-map-card,\.map-theme-form-card,\.map-template-card\{grid-column:1\/-1;\}/);
+test('map preview sticks only inside the workspace and the template block remains below it', () => {
+  assert.match(page, /<div class="map-theme-workspace">[\s\S]*?class="editor-panel-card map-theme-map-card"[\s\S]*?class="editor-panel-card map-theme-form-card"[\s\S]*?<div class="editor-panel-card map-template-card"/);
+  assert.match(layoutStyles, /\.map-theme-workspace\{display:grid;grid-template-columns:minmax\(320px,\.78fr\) minmax\(0,1\.22fr\)/);
+  assert.match(layoutStyles, /\.map-theme-map-card\{position:sticky;top:12px/);
+  assert.match(layoutStyles, /@media\(max-width:1180px\)\{[\s\S]*?\.map-theme-map-card\{position:static/);
+  assert.match(layoutStyles, /\.map-template-card\{grid-row:auto/);
 });
 
 test('map themes page loads the shared editor model and theme', () => {

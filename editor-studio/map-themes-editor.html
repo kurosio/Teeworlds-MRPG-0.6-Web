@@ -15,6 +15,7 @@
     </header>
     <section class="editor-page-body map-theme-layout">
       <div class="map-theme-steps" aria-label="Theme workflow"><div><b>1</b><strong data-i18n="Build a theme">Build a theme</strong><span data-i18n="Name it, add textures and choose where they appear.">Name it, add textures and choose where they appear.</span></div><div><b>2</b><strong data-i18n="Preview safely">Preview safely</strong><span data-i18n="Review the visual changes before writing the map.">Review the visual changes before writing the map.</span></div><div><b>3</b><strong data-i18n="Apply or revert">Apply or revert</strong><span data-i18n="The editor keeps a baseline so you can restore the original.">The editor keeps a baseline so you can restore the original.</span></div></div>
+      <div class="map-theme-workspace">
       <div class="editor-panel-card map-theme-map-card"><div class="map-theme-card-heading"><div><h2 data-i18n="World map">World map</h2><p class="editor-muted-text" data-i18n="Choose a world, inspect its map, then preview and apply the selected theme.">Choose a world, inspect its map, then preview and apply the selected theme.</p></div><span id="map-state" class="map-theme-state" data-i18n="Ready">Ready</span></div><div class="editor-form-grid">
         <label for="world" data-i18n="World">World<select id="world" class="editor-input form-input"></select></label>
         <label for="theme-select" data-i18n="Theme">Theme<select id="theme-select" class="editor-input form-input"></select><small id="theme-active-indicator" class="map-theme-active-indicator" aria-live="polite"></small></label>
@@ -37,6 +38,7 @@
         <h3 data-i18n="Template plugins">Template plugins</h3><p class="editor-muted-text" data-i18n="Templates saved here run when this theme is previewed or applied, before its texture and layer rules.">Templates saved here run when this theme is previewed or applied, before its texture and layer rules.</p><div id="theme-plugins" class="map-theme-exclusions"></div>
         <div class="editor-page-actions"><button class="editor-btn editor-btn-primary editor-btn--sm" data-i18n="Save theme">Save theme</button><button type="button" id="delete-theme" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Delete theme">Delete theme</button></div><p id="status" role="status"></p>
       </form></div>
+      </div>
       <div class="editor-panel-card map-template-card" id="map-template-card" aria-labelledby="map-template-title">
         <div class="map-theme-card-heading">
           <div><h2 id="map-template-title" data-i18n="Map templates">Map templates</h2><p class="editor-muted-text" data-i18n="Apply a server-stored template to this map: its visual layers, textures, animations and data are inserted among the existing layers.">Apply a server-stored template to this map: its visual layers, textures, animations and data are inserted among the existing layers.</p></div>
