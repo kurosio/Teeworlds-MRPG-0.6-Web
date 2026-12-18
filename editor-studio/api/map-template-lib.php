@@ -9,7 +9,8 @@
 //
 // Applying a template merges the TEMPLATE's visual content into the target:
 //   • non-external images, sounds and named envelopes are merged by asset name;
-//   • envelope point data is replaced per animation name, while new names append;
+//   • identical named animation curves are shared; conflicting curves are
+//     appended separately so target quads keep their original animation;
 //   • every visual LAYER (tiles/quads) is inserted at the requested global
 //     position of the target's layer stack;
 //   • every template GROUP whose members are all imported is inserted into
@@ -648,17 +649,45 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     $copiedPoints = 0;
     if ($templateEnvelopeTypeIdx !== null) {
         $templatePoints = $templateEnvTypeIdx !== null ? $templateModel['types'][$templateEnvTypeIdx]['items'] : [];
+        $envelopeCurveHash = static function (array $item, array $points): ?string {
+            $payload = (string)($item['payload'] ?? '');
+            if (strlen($payload) < 16) return null;
+            $start = ddnet_i32($payload, 8);
+            $num = ddnet_i32($payload, 12);
+            if ($start < 0 || $num < 0 || $start + $num > count($points)) return null;
+            $version = ddnet_i32($payload, 0);
+            // Version 3 may carry DDNet Bezier extension records; do not share
+            // on the legacy point bytes alone when the extension is unknown.
+            if ($version >= 3) return null;
+            $synchronized = strlen($payload) >= 52 ? ddnet_i32($payload, 48) : 0;
+            $curve = pack('V3', $version, ddnet_i32($payload, 4), $synchronized);
+            for ($i = $start; $i < $start + $num; $i++) {
+                $curve .= (string)($points[$i]['payload'] ?? '');
+            }
+            return hash('sha256', $curve);
+        };
         foreach ($templateModel['types'][$templateEnvelopeTypeIdx]['items'] as $ordinal => $item) {
             $payload = (string)$item['payload'];
             if (strlen($payload) < 16) continue;
             $name = $envelopeName($templateModel, $item);
             $existingOrdinal = $name !== '' ? ($envelopeNameToOrdinal[$name] ?? null) : null;
+            if ($existingOrdinal !== null) {
+                $existingCurveHash = $envelopeCurveHash($targetEnvelopes[$existingOrdinal], $targetPoints);
+                $templateCurveHash = $envelopeCurveHash($item, $templatePoints);
+                if ($existingCurveHash !== null && $templateCurveHash !== null && hash_equals($existingCurveHash, $templateCurveHash)) {
+                    // Safe to share only an identical curve. Replacing a
+                    // same-named target envelope changes every target quad
+                    // that references it, not just the imported template.
+                    $templateEnvelopeMap[$ordinal] = $existingOrdinal;
+                    continue;
+                }
+                // Different curves with the same title must remain independent
+                // so template color/position animation cannot recolor the base.
+                $existingOrdinal = null;
+            }
             if ($existingOrdinal === null) {
                 $existingOrdinal = count($targetEnvelopes);
                 if ($name !== '') $envelopeNameToOrdinal[$name] = $existingOrdinal;
-            } elseif (!$replaceNamedAssets) {
-                $templateEnvelopeMap[$ordinal] = $existingOrdinal;
-                continue;
             }
             $start = ddnet_i32($payload, 8);
             $num = ddnet_i32($payload, 12);
