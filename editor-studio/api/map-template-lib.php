@@ -282,7 +282,7 @@ function map_template_group_importable(array $group, array $importOrdinalByTempl
  *
  * @return array{model:array, info:array}
  */
-function map_template_merge(array $targetModel, array $targetDesc, array $templateModel, array $templateDesc, int $insertAt, bool $replaceNamedAssets = true): array
+function map_template_merge(array $targetModel, array $targetDesc, array $templateModel, array $templateDesc, int $insertAt, bool $replaceNamedAssets = true, ?int $protectedImageCount = null): array
 {
     // Existing envelope animations are merged by their names below.
     // ── Projected insert point ───────────────────────────────────────────────
@@ -313,25 +313,38 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     if (!$importByTemplateOrdinal) {
         map_template_fail('Шаблон не содержит импортируемых визуальных слоёв (tiles/quads).');
     }
-    // All template images are imported (per spec), except external ones.
+    // Import template textures without mutating the target map's image items.
+    // Same-name but different pixels must get their own ordinal: replacing a
+    // target image changes every existing layer that refers to that image.
     $skippedExternalImages = 0;
     $skippedMissingImages = 0;
     $imageOrdinalMap = [];       // template image ordinal => target image ordinal
     $appendImageCount = 0;
     $targetImageCount = 0;
-    $targetImageNameMap = [];
+    $targetImageByName = [];
     foreach ($targetModel['types'] as $entry) {
         if ((int)$entry['type'] !== 2) continue;
         $targetImageCount = count($entry['items']);
         foreach ($targetDesc['images'] ?? [] as $existingImage) {
             $name = mb_strtolower(trim((string)($existingImage['name'] ?? '')), 'UTF-8');
-            if ($name !== '' && !isset($targetImageNameMap[$name])) {
-                $targetImageNameMap[$name] = (int)$existingImage['ordinal'];
-            }
+            if ($name !== '') $targetImageByName[$name][] = ['ordinal' => (int)$existingImage['ordinal'], 'image' => $existingImage];
         }
         break;
     }
-    $templateImageNameMap = [];
+    $protectedImageCount = $protectedImageCount === null
+        ? $targetImageCount
+        : max(0, min($targetImageCount, $protectedImageCount));
+    $imageSignature = static function (array &$model, array $image): ?string {
+        if (!empty($image['external'])) return null;
+        $dataIndex = (int)($image['imageDataIndex'] ?? -1);
+        if ($dataIndex < 0) return null;
+        try {
+            $rgba = map_theme_raw_plain($model, $dataIndex);
+            return hash('sha256', pack('V2', (int)($image['width'] ?? 0), (int)($image['height'] ?? 0)) . $rgba);
+        } catch (Throwable) {
+            return null;
+        }
+    };
     foreach ($templateDesc['images'] as $image) {
         $ordinal = (int)$image['ordinal'];
         if ($image['external']) {
@@ -339,15 +352,39 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             continue;
         }
         $name = mb_strtolower(trim((string)($image['name'] ?? '')), 'UTF-8');
-        if ($name !== '' && isset($targetImageNameMap[$name])) {
-            $imageOrdinalMap[$ordinal] = $targetImageNameMap[$name];
-        } elseif ($name !== '' && isset($templateImageNameMap[$name])) {
-            $imageOrdinalMap[$ordinal] = $templateImageNameMap[$name];
-        } else {
-            $newOrdinal = $targetImageCount + $appendImageCount++;
-            $imageOrdinalMap[$ordinal] = $newOrdinal;
-            if ($name !== '') $templateImageNameMap[$name] = $newOrdinal;
+        $matches = $name !== '' ? ($targetImageByName[$name] ?? []) : [];
+        $importedMatch = null;
+        foreach (array_reverse($matches) as $candidate) {
+            if ((int)$candidate['ordinal'] >= $protectedImageCount) {
+                $importedMatch = $candidate;
+                break;
+            }
         }
+        if ($importedMatch !== null) {
+            // Conflicts between template plugins retain their established
+            // priority behavior, but only imported assets can be replaced.
+            $imageOrdinalMap[$ordinal] = (int)$importedMatch['ordinal'];
+            continue;
+        }
+        $baseMatch = null;
+        foreach ($matches as $candidate) {
+            if ((int)$candidate['ordinal'] < $protectedImageCount) { $baseMatch = $candidate; break; }
+        }
+        if ($baseMatch !== null) {
+            $targetSignature = $imageSignature($targetModel, $baseMatch['image']);
+            $templateSignature = $imageSignature($templateModel, $image);
+            if ($targetSignature !== null && $templateSignature !== null && hash_equals($targetSignature, $templateSignature)) {
+                $imageOrdinalMap[$ordinal] = (int)$baseMatch['ordinal'];
+                continue;
+            }
+        }
+        // Do not add this merge's pending image to the name lookup. A single
+        // template may itself contain duplicate names with different pixels;
+        // those must stay separate rather than silently collapsing onto the
+        // last image item. A later plugin merge can resolve the imported name
+        // against the now-committed target and apply normal priority rules.
+        $newOrdinal = $targetImageCount + $appendImageCount++;
+        $imageOrdinalMap[$ordinal] = $newOrdinal;
     }
 
     // ── New raw blocks (copied verbatim from the template) ──────────────────
@@ -389,7 +426,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                 continue;
             }
             $mappedOrdinal = $imageOrdinalMap[$itemIndex];
-            if ($mappedOrdinal < $targetImageCount && !$replaceNamedAssets) continue;
+            if ($mappedOrdinal < $targetImageCount && ($mappedOrdinal < $protectedImageCount || !$replaceNamedAssets)) continue;
             if ($mappedOrdinal >= $targetImageCount && isset($newImageItems[$mappedOrdinal])) continue;
             $nameIdx = ddnet_i32($payload, 16);
             $dataIdx = ddnet_i32($payload, 20);
@@ -847,7 +884,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
  * @param array{position:string, layerOrdinal:int|null} $positionInfo
  * @return array{bytes:string, info:array}
  */
-function map_template_apply_bytes(string $targetBytes, string $templateBytes, string $position, ?int $layerOrdinal, bool $replaceNamedAssets = true): array
+function map_template_apply_bytes(string $targetBytes, string $templateBytes, string $position, ?int $layerOrdinal, bool $replaceNamedAssets = true, ?int $protectedImageCount = null): array
 {
     if (strlen($targetBytes) > MAP_TEMPLATE_MAX_BYTES || strlen($templateBytes) > MAP_TEMPLATE_MAX_BYTES) {
         map_template_fail('Файл карты превышает лимит.');
@@ -876,7 +913,7 @@ function map_template_apply_bytes(string $targetBytes, string $templateBytes, st
     $templateModel = map_theme_model_read($templateBytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED);
     $templateDesc = map_theme_describe_map($templateModel);
 
-    $merged = map_template_merge($targetModel, $targetDesc, $templateModel, $templateDesc, $insertAt, $replaceNamedAssets);
+    $merged = map_template_merge($targetModel, $targetDesc, $templateModel, $templateDesc, $insertAt, $replaceNamedAssets, $protectedImageCount);
     $bytes = map_theme_model_write($merged['model']);
     ddnet_parse_datafile($bytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, true);
 

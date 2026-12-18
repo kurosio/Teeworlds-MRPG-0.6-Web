@@ -263,7 +263,7 @@ function makeGameTemplate() {
 
 function makeTargetOneGroup() { return makeTarget({ groups: 'one' }); }
 
-function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024 } = {}) {
+function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024, duplicateNamedImage = false } = {}) {
   const rgba = Buffer.alloc(32 * 32 * 4, 0x07);
   const name = Buffer.from(`${imageName}\x00`);
   const tilesData = Buffer.alloc(16, 0x04);
@@ -370,6 +370,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const targetOneGroup = makeTargetOneGroup();
   const template = makeTemplate();
   const collidingAnimationTemplate = makeTemplate({ animationName: 'walk', animatedValue: 8192 });
+  const collidingImageTemplate = makeTemplate({ imageName: 'target.png' });
   const noGroups = makeTarget({ noGroups: true });
   const envelopeTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true });
   const externalTarget = makeTarget({ imageName: 'template.png', imageExternal: 1, imageDataIdx: -1 });
@@ -388,6 +389,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/one.map', targetOneGroup);
   php.writeFile('/studio/fixtures/template.map', template);
   php.writeFile('/studio/fixtures/colliding_animation_template.map', collidingAnimationTemplate);
+  php.writeFile('/studio/fixtures/colliding_image_template.map', collidingImageTemplate);
   php.writeFile('/studio/fixtures/no_groups.map', noGroups);
   php.writeFile('/studio/fixtures/envelope_target.map', envelopeTarget);
   php.writeFile('/studio/fixtures/external_target.map', externalTarget);
@@ -401,6 +403,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $one = file_get_contents('/studio/fixtures/one.map');
       $template = file_get_contents('/studio/fixtures/template.map');
       $collidingAnimationTemplate = file_get_contents('/studio/fixtures/colliding_animation_template.map');
+      $collidingImageTemplate = file_get_contents('/studio/fixtures/colliding_image_template.map');
       $noGroups = file_get_contents('/studio/fixtures/no_groups.map');
       $envelopeTarget = file_get_contents('/studio/fixtures/envelope_target.map');
       $externalTarget = file_get_contents('/studio/fixtures/external_target.map');
@@ -431,6 +434,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('err_position', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'anywhere', null); return $r; });
       try_case('animated_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_collision', function () use ($envelopeTarget, $collidingAnimationTemplate) { $r = map_template_apply_bytes($envelopeTarget, $collidingAnimationTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('image_collision', function () use ($target, $collidingImageTemplate) { $r = map_template_apply_bytes($target, $collidingImageTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_names', function () use ($template) { $model = map_theme_model_read($template); $desc = map_theme_describe_map($model); return array_column($desc['animations'], 'name'); });
       try_case('external_image_replaced', function () use ($externalTarget, $template) { $r = map_template_apply_bytes($externalTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('err_no_visual', function () use ($target, $gameTemplate) { $r = map_template_apply_bytes($target, $gameTemplate, 'bottom', null); return $r; });
@@ -656,14 +660,27 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(collisionQuad.readInt32LE(136), 1, 'template quad points to its isolated animation');
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
-  assert.equal(errors.external_image_replaced ?? null, null, 'external target image can be replaced from an internal template image');
-  const replacedImageMap = parseMap(Buffer.from(cases.external_image_replaced.bytes, 'base64')).file;
-  const replacedImageType = replacedImageMap.getType(2);
-  const replacedImage = Buffer.from(replacedImageMap.getItem(replacedImageType.start).data);
-  assert.equal(replacedImage.readInt32LE(12), 0, 'external flag is cleared for embedded replacement');
-  assert.equal(replacedImage.readInt32LE(4), 32, 'replacement dimensions come from the template image');
-  assert.equal(readRawPlain(replacedImageMap, replacedImage.readInt32LE(20)).length, 32 * 32 * 4, 'replacement data index resolves to the embedded template RGBA block');
-  assert.equal(readRawPlain(replacedImageMap, replacedImage.readInt32LE(20))[0], 0x07, 'replacement data is the template image data');
+  assert.equal(errors.image_collision ?? null, null, 'same-named different textures are imported without rewriting the target image');
+  const imageCollisionMap = parseMap(Buffer.from(cases.image_collision.bytes, 'base64')).file;
+  const collisionImageType = imageCollisionMap.getType(2);
+  assert.equal(collisionImageType.num, 2, 'same-named template texture receives a separate image ordinal');
+  const baseImage = Buffer.from(imageCollisionMap.getItem(collisionImageType.start).data);
+  const templateImage = Buffer.from(imageCollisionMap.getItem(collisionImageType.start + 1).data);
+  assert.equal(readRawPlain(imageCollisionMap, baseImage.readInt32LE(20))[0], 0x03, 'target texture bytes remain unchanged');
+  assert.equal(readRawPlain(imageCollisionMap, templateImage.readInt32LE(20))[0], 0x07, 'template layer uses the template texture bytes');
+  assert.equal(firstLayerPayload(imageCollisionMap, 5, 0).readInt32LE(52), 1, 'imported template layer references its isolated texture');
+
+  assert.equal(errors.external_image_replaced ?? null, null, 'an embedded template image does not overwrite an external target image');
+  const externalImageMap = parseMap(Buffer.from(cases.external_image_replaced.bytes, 'base64')).file;
+  const externalImageType = externalImageMap.getType(2);
+  const originalExternalImage = Buffer.from(externalImageMap.getItem(externalImageType.start).data);
+  const appendedImage = Buffer.from(externalImageMap.getItem(externalImageType.start + 1).data);
+  assert.equal(externalImageType.num, 2, 'external target image and imported texture remain separate');
+  assert.equal(originalExternalImage.readInt32LE(12), 1, 'external flag on the base image is preserved');
+  assert.equal(originalExternalImage.readInt32LE(20), -1, 'external base image keeps no embedded data');
+  assert.equal(appendedImage.readInt32LE(12), 0, 'template texture is embedded separately');
+  assert.equal(readRawPlain(externalImageMap, appendedImage.readInt32LE(20))[0], 0x07, 'template layer references its own embedded data');
+  assert.equal(firstLayerPayload(externalImageMap, 5, 0).readInt32LE(52), 1, 'template layer refers to appended image ordinal');
   assert.ok((errors.err_no_visual ?? '').toLowerCase().includes('visual') || (errors.err_no_visual ?? '').toLowerCase().includes('визуальных'), 'template with no visual layers must be rejected');
   assert.equal(cases.err_ordinal_range ?? null, null, 'error cases must not produce bytes');
   assert.equal(cases.err_ordinal_negative ?? null, null, 'error cases must not produce bytes');
