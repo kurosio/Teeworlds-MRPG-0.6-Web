@@ -493,7 +493,7 @@
     }
     render();
     const worldName = worlds.find(world => String(world.id) === String(id))?.name || id;
-    const baselineUrl = new URL('../../api/map-theme.php', document.baseURI);
+    const baselineUrl = new URL('api/map-theme.php', document.baseURI);
     baselineUrl.searchParams.set('action', 'baseline-file');
     baselineUrl.searchParams.set('world', id);
     const baselineVersion = mapInfo.state?.baselineSha256 || baseHash;
@@ -680,7 +680,7 @@
     if (!worldId) return;
     if (baseMapEditorWindow && !baseMapEditorWindow.closed) { baseMapEditorWindow.focus(); return; }
     const worldName = worlds.find(world => String(world.id) === worldId)?.name || worldId;
-    const baselineUrl = new URL('../../api/map-theme.php', document.baseURI);
+    const baselineUrl = new URL('api/map-theme.php', document.baseURI);
     baselineUrl.searchParams.set('action', 'baseline-file');
     baselineUrl.searchParams.set('world', worldId);
     const picker = new URL('vendor/ddnet-map/picker.html', document.baseURI);

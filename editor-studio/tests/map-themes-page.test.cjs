@@ -224,6 +224,8 @@ test('excluded resources have category controls, persist by world, and are passe
 });
 
 test('base preview loads the saved baseline and can open it in the tile editor', () => {
+  assert.match(page, /new URL\('api\/map-theme\.php', document\.baseURI\)/);
+  assert.doesNotMatch(page, /new URL\('\.\.\/\.\.\/api\/map-theme\.php'/);
   assert.match(page, /baselineUrl\.searchParams\.set\('action', 'baseline-file'\)/);
   assert.match(page, /url: baselineUrl\.href/);
   assert.match(page, /id="edit-base-map"/);
