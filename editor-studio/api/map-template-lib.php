@@ -787,8 +787,10 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             if (strlen($payload) >= 52) {
                 $sourceEnvelope = ddnet_i32($payload, 44);
                 if ($sourceEnvelope >= 0) {
-                    $mappedEnvelope = $templateEnvelopeMap[$sourceEnvelope] ?? -1;
-                    $payload = map_theme_payload_put_u32($payload, 44, $mappedEnvelope);
+                    if (!array_key_exists($sourceEnvelope, $templateEnvelopeMap)) {
+                        map_template_fail('Тайловый слой шаблона ссылается на анимацию, которую не удалось перенести.');
+                    }
+                    $payload = map_theme_payload_put_u32($payload, 44, $templateEnvelopeMap[$sourceEnvelope]);
                     $newLayer['payload'] = $payload;
                     $layerOrdinal = (int)($newLayer['id'] ?? -1);
                     if ($layerOrdinal >= 0 && isset($targetModel['types'][$targetLayersTypeIndex]['items'][$layerOrdinal])) {
@@ -816,8 +818,12 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                 $sourceEnvelope = ddnet_i32($plain, $base + $offset);
                 if ($sourceEnvelope >= 0) {
                     // Never let an unresolved template ordinal alias an
-                    // unrelated target envelope (often a cloud animation).
-                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $templateEnvelopeMap[$sourceEnvelope] ?? -1);
+                    // unrelated target envelope (often a cloud animation),
+                    // and never silently drop a valid template animation.
+                    if (!array_key_exists($sourceEnvelope, $templateEnvelopeMap)) {
+                        map_template_fail('Quad шаблона ссылается на анимацию, которую не удалось перенести.');
+                    }
+                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $templateEnvelopeMap[$sourceEnvelope]);
                 }
             }
         }
