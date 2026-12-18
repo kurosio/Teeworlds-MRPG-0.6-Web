@@ -49,6 +49,22 @@ vm.runInContext(code, context, { filename: 'twwebgl.js' });
 vm.runInContext(mapEditCode, context, { filename: 'picker-map-edit.js' });
 const { tw, TwDataFile } = context;
 const MapPickerMapEdit = window.MapPickerMapEdit;
+// Picker animation clock advances only when enabled and the map has an
+// actually animated curve; static maps retain on-demand rendering.
+tw.map = { envelopes: [{ num: 1 }], groups: [{ layers: [{ type: tw.LAYERTYPE_TILES, colorEnv: 0 }] }] };
+tw.envelopeTime = 25;
+tw.animateEnvelopes = true;
+assert.equal(tw.advanceEnvelopeClock(16), false, 'single-point envelopes do not keep the picker rendering');
+assert.equal(tw.envelopeTime, 25);
+tw.map.envelopes = [{ num: 2 }];
+delete tw.map._hasAnimatedEnvelopes;
+assert.equal(tw.advanceEnvelopeClock(40), true, 'referenced animated map curves advance the shared clock');
+assert.equal(tw.envelopeTime, 65);
+tw.animateEnvelopes = false;
+assert.equal(tw.advanceEnvelopeClock(40), false, 'clock stays still unless the viewer opts into playback');
+assert.equal(tw.envelopeTime, 65);
+tw.envelopeTime = 0;
+tw.map = null;
 assert.equal(MapPickerMapEdit.sha256(new TextEncoder().encode('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 
 // DDNet's CQuad wire format is exactly 152 bytes; malformed/legacy 104-byte
