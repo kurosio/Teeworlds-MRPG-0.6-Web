@@ -2085,9 +2085,10 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
     $rollbackBaselineBytes = $baselineBytes ?? $currentBytes;
     if ($plugins) {
         $pluginBaseline = $baselineBytes ?? $currentBytes;
-        foreach ($plugins as $plugin) {
-            $pluginBaseline = map_template_apply_bytes($pluginBaseline, (string)$plugin['sourceBytes'], (string)$plugin['position'], $plugin['layerOrdinal'] ?? null)['bytes'];
-            $currentBytes = map_template_apply_bytes($currentBytes, (string)$plugin['sourceBytes'], (string)$plugin['position'], $plugin['layerOrdinal'] ?? null)['bytes'];
+        foreach (array_reverse($plugins) as $priorityIndex => $plugin) {
+            $replaceNamedAssets = $priorityIndex === count($plugins) - 1;
+            $pluginBaseline = map_template_apply_bytes($pluginBaseline, (string)$plugin['sourceBytes'], (string)$plugin['position'], $plugin['layerOrdinal'] ?? null, $replaceNamedAssets)['bytes'];
+            $currentBytes = map_template_apply_bytes($currentBytes, (string)$plugin['sourceBytes'], (string)$plugin['position'], $plugin['layerOrdinal'] ?? null, $replaceNamedAssets)['bytes'];
         }
         $baselineBytes = $pluginBaseline;
     }

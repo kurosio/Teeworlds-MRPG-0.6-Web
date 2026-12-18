@@ -50,6 +50,13 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(lib, /map_template_apply_bytes\(\$pluginBaseline/);
   assert.match(lib, /map_theme_apply_model\(\$target, \$theme/);
   assert.match(lib, /'plugins' => \$theme\['plugins'\]/);
+  assert.match(page, /draggable="true" data-plugin-index="\$\{index\}"/);
+  assert.match(page, /data-move-plugin="up"/);
+  assert.match(page, /addEventListener\('drop'/);
+  assert.match(page, /current\.plugins\.splice\(to, 0, plugin\)/);
+  assert.match(lib, /foreach \(array_reverse\(\$plugins\) as \$priorityIndex => \$plugin\)/);
+  assert.match(lib, /\$replaceNamedAssets = \$priorityIndex === count\(\$plugins\) - 1/);
+  assert.match(lib, /map_template_apply_bytes\([\s\S]{0,240}\$replaceNamedAssets\)\['bytes'\]/);
 });
 
 test('world controls have apply, preview, and reset in order and mark the applied theme', () => {
