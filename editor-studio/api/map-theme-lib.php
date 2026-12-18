@@ -2286,6 +2286,10 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
         $excludedAssetsRemoved = ['images' => $assetCounts['images'], 'sounds' => $assetCounts['sounds'], 'animations' => $assetCounts['animations']];
         $sourceBytes = map_theme_model_write($sourceModel);
     }
+    // Protect every image still present in the pristine baseline after
+    // exclusions. Plugin-to-plugin name priority may replace earlier imported
+    // assets, but must never rewrite a texture used by the base map.
+    $protectedImageCount = count(map_theme_describe_map($sourceModel)['images']);
     foreach (array_reverse($plugins) as $priorityIndex => $plugin) {
         $position = (string)$plugin['position'];
         $layerOrdinal = $plugin['layerOrdinal'] ?? null;
@@ -2304,7 +2308,7 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
             }
         }
         $replaceNamedAssets = $priorityIndex === count($plugins) - 1;
-        $merged = map_template_apply_bytes($sourceBytes, (string)$plugin['sourceBytes'], $position, $layerOrdinal, $replaceNamedAssets);
+        $merged = map_template_apply_bytes($sourceBytes, (string)$plugin['sourceBytes'], $position, $layerOrdinal, $replaceNamedAssets, $protectedImageCount);
         $sourceBytes = $merged['bytes'];
         $insertAt = (int)$merged['info']['insert_at'];
         $inserted = (int)$merged['info']['layers_inserted'];
