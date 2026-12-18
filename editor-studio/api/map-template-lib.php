@@ -620,9 +620,11 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     $targetPoints = $targetEnvTypeIdx !== null ? $targetModel['types'][$targetEnvTypeIdx]['items'] : [];
     $envelopeName = static function (array &$model, array $item): string {
         $payload = (string)($item['payload'] ?? '');
-        if (strlen($payload) < 52) return '';
-        $name = trim(rtrim(substr($payload, 20, 32), "\0"));
-        return mb_strtolower($name, 'UTF-8');
+        // CMapItemEnvelope stores m_aName[8] at byte offset 16. It is an
+        // IntsToStr-encoded DDNet string; v2 synchronized follows at offset 48.
+        if (strlen($payload) < 48) return '';
+        $name = ddnet_ints_to_str($payload, 16, 8);
+        return $name !== '' ? mb_strtolower($name, 'UTF-8') : '';
     };
     $envelopeNameToOrdinal = [];
     foreach ($targetEnvelopes as $ordinal => $item) {
@@ -671,8 +673,9 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         if ($targetEnvTypeIdx === null) $targetModel['types'][] = ['type' => 6, 'items' => $targetPoints];
         else $targetModel['types'][$targetEnvTypeIdx]['items'] = $targetPoints;
     }
-    // Remap animation references embedded in imported quad records. CQuad is
-    // 104 bytes: envelope ordinals follow points, colours and texcoords.
+    // Remap animation references embedded in imported quad records. DDNet's
+    // CQuad is 152 bytes: 5 points (40), 4 colors (64), 4 texcoords (32), then
+    // m_PosEnv at 136 and m_ColorEnv at 144. Do not touch texcoords here.
     foreach ($newLayerItems as $newLayer) {
         $layerDesc = $layers[$newLayer['templateOrdinal']] ?? null;
         if (!is_array($layerDesc) || ($layerDesc['kind'] ?? '') !== 'quads') continue;
@@ -686,10 +689,10 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             continue;
         }
         $quadCount = max(0, (int)($layerDesc['numQuads'] ?? 0));
-        if ($quadCount === 0 || strlen($plain) < $quadCount * 104) continue;
+        if ($quadCount === 0 || strlen($plain) < $quadCount * 152) continue;
         for ($q = 0; $q < $quadCount; $q++) {
-            $base = $q * 104;
-            foreach ([88, 96] as $offset) {
+            $base = $q * 152;
+            foreach ([136, 144] as $offset) {
                 $sourceEnvelope = ddnet_i32($plain, $base + $offset);
                 if ($sourceEnvelope >= 0 && isset($templateEnvelopeMap[$sourceEnvelope])) {
                     $plain = map_theme_payload_put_u32($plain, $base + $offset, $templateEnvelopeMap[$sourceEnvelope]);

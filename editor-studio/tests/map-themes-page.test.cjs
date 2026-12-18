@@ -7,6 +7,7 @@ const page = fs.readFileSync(path.join(root, 'map-themes-editor.html'), 'utf8');
 const api = fs.readFileSync(path.join(root, 'api/map-theme.php'), 'utf8');
 const dbCore = fs.readFileSync(path.join(root, 'api/db-core.php'), 'utf8');
 const lib = fs.readFileSync(path.join(root, 'api/map-theme-lib.php'), 'utf8');
+const templateLib = fs.readFileSync(path.join(root, 'api/map-template-lib.php'), 'utf8');
 const styles = fs.readFileSync(path.join(root, 'editor-core/editor-template.css'), 'utf8');
 const layoutStyles = fs.readFileSync(path.join(root, 'editor-core/map-themes-layout.css'), 'utf8');
 
@@ -228,6 +229,18 @@ test('excluded resources have category controls, persist by world, and are passe
   assert.match(api, /\$entry\['exclusions'\].*assets/s);
   assert.match(api, /\$entryBefore\['exclusions'\]\['assets'\]/);
   assert.match(lib, /function map_theme_remove_resource_exclusions/);
+});
+
+test('DDNet animation names and quad envelope references use the actual map item layout', () => {
+  assert.match(lib, /'name' => strlen\(\$payload\) >= 48 \? ddnet_ints_to_str\(\$payload, 16, 8\) : ''/);
+  assert.match(templateLib, /ddnet_ints_to_str\(\$payload, 16, 8\)/);
+  assert.match(templateLib, /\$quadCount \* 152/);
+  assert.match(templateLib, /\$base = \$q \* 152/);
+  assert.match(templateLib, /foreach \(\[136, 144\] as \$offset\)/);
+  assert.doesNotMatch(templateLib, /\$quadCount \* 104|\$q \* 104|foreach \(\[88, 96\] as \$offset\)/);
+  assert.match(lib, /\$quadCount \* 152/);
+  assert.match(lib, /\$base = \$quad \* 152/);
+  assert.match(lib, /foreach \(\[136, 144\] as \$offset\)/);
 });
 
 test('API JSON preserves map metadata responses with legacy non-UTF-8 names', () => {

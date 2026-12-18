@@ -172,14 +172,26 @@ function imagePayload({ version = 1, width = 16, height = 16, external = 0, name
   return payload;
 }
 
-function envelopePayload({ version = 2, channels = 4, start = 0, num = 2 }) {
+function encodeDdnetName(payload, offset, value) {
+  const bytes = Buffer.alloc(32);
+  Buffer.from(value, 'utf8').copy(bytes, 0, 0, 32);
+  for (let i = 0; i < 8; i++) {
+    const at = i * 4;
+    const word = (((bytes[at] + 128) << 24) | ((bytes[at + 1] + 128) << 16)
+      | ((bytes[at + 2] + 128) << 8) | (bytes[at + 3] + 128)) >>> 0;
+    payload.writeUInt32LE(word, offset + at);
+  }
+}
+
+function envelopePayload({ version = 2, channels = 4, start = 0, num = 2, name = '' }) {
   const payload = Buffer.alloc(52);
   payload.writeUInt32LE(version, 0);
   payload.writeInt32LE(channels, 4);
   payload.writeInt32LE(start, 8);
   payload.writeInt32LE(num, 12);
-  payload.writeInt32LE(0, 16); // synchronized
-  return payload; // name left as zeros
+  encodeDdnetName(payload, 16, name);
+  payload.writeInt32LE(0, 48); // synchronized (v2)
+  return payload;
 }
 
 function pointPayload(time, curve, values = [0, 0, 0, 0]) {
@@ -208,7 +220,7 @@ function makeTarget({ groups = 'two', withEnvelopes = false, noGroups = false, i
     { type: 2, items: [{ id: 0, payload: imagePayload({ width: 16, height: 16, external: imageExternal, nameIdx: 0, dataIdx: imageDataIdx }) }] },
   ];
   if (withEnvelopes) {
-    types.push({ type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2 }) }] });
+    types.push({ type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2, name: 'walk' }) }] });
     types.push({ type: 6, items: [
       { id: 0, payload: pointPayload(0, 0, [0, 0, 0, 0]) },
       { id: 1, payload: pointPayload(500, 0, [1024, 2048, 4096, 8192]) },
@@ -248,7 +260,11 @@ function makeTemplate({ imageName = 'template.png' } = {}) {
   const rgba = Buffer.alloc(32 * 32 * 4, 0x07);
   const name = Buffer.from(`${imageName}\x00`);
   const tilesData = Buffer.alloc(16, 0x04);
-  const quadsData = Buffer.alloc(152, 0x05);
+  const quadsData = Buffer.alloc(304, 0x05);
+  for (const base of [0, 152]) {
+    quadsData.writeInt32LE(0, base + 136); // m_PosEnv
+    quadsData.writeInt32LE(0, base + 144); // m_ColorEnv
+  }
   const envpoints = [
     pointPayload(0, 0, [0, 0, 0, 0]),
     pointPayload(500, 0, [1024, 2048, 4096, 8192]),
@@ -260,9 +276,9 @@ function makeTemplate({ imageName = 'template.png' } = {}) {
       { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }] },
       { type: 5, items: [
         { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, image: 0, data: 2 }) },
-        { id: 1, payload: quadsLayerPayload({ numQuads: 1, data: 3, image: 0 }) },
+        { id: 1, payload: quadsLayerPayload({ numQuads: 2, data: 3, image: 0 }) },
       ] },
-      { type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2 }) }] },
+      { type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2, name: 'jump' }) }] },
       { type: 6, items: envpoints.map((payload, id) => ({ id, payload })) },
     ],
     raw: [
@@ -404,6 +420,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('err_ordinal_negative', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'below', -1); return $r; });
       try_case('err_position', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'anywhere', null); return $r; });
       try_case('animated_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_names', function () use ($template) { $model = map_theme_model_read($template); $desc = map_theme_describe_map($model); return array_column($desc['animations'], 'name'); });
       try_case('external_image_replaced', function () use ($externalTarget, $template) { $r = map_template_apply_bytes($externalTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('err_no_visual', function () use ($target, $gameTemplate) { $r = map_template_apply_bytes($target, $gameTemplate, 'bottom', null); return $r; });
       echo json_encode(['cases' => $cases, 'errors' => $errors], JSON_UNESCAPED_UNICODE);
@@ -576,7 +593,12 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     const tplTiles = readRawPlain(file, 6);
     assert.equal(tplTiles.equals(Buffer.alloc(16, 0x04)), true, `${name}: template tiles data raw block appended verbatim`);
     const tplQuads = readRawPlain(file, 7);
-    assert.equal(tplQuads.equals(Buffer.alloc(152, 0x05)), true, `${name}: template quads data raw block appended verbatim`);
+    const expectedTplQuads = Buffer.alloc(304, 0x05);
+    for (const base of [0, 152]) {
+      expectedTplQuads.writeInt32LE(0, base + 136);
+      expectedTplQuads.writeInt32LE(0, base + 144);
+    }
+    assert.equal(tplQuads.equals(expectedTplQuads), true, `${name}: template quads preserve both 152-byte CQuad records`);
   }
 
   // ── Insertion-point + raw-block invariant: template image raw stays ordinal 1 ──
@@ -596,6 +618,16 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(errors.err_position ?? null, 'Некорректная позиция слоёв.', 'unknown position must be rejected');
   assert.equal(errors.animated_target ?? null, null, 'target maps with existing animations must accept template animations');
   assert.ok(cases.animated_target?.bytes, 'existing-animation merge must return a map');
+  assert.deepEqual(cases.animation_names, ['jump'], 'DDNet IntsToStr animation names are decoded correctly');
+  const animatedMerged = parseMap(Buffer.from(cases.animated_target.bytes, 'base64')).file;
+  assert.equal(animatedMerged.getType(3).num, 2, 'different animation names remain separate after template merge');
+  const animatedQuadData = readRawPlain(animatedMerged, 7);
+  for (const base of [0, 152]) {
+    assert.equal(animatedQuadData.readInt32LE(base + 136), 1, 'quad position animation reference is remapped at CQuad::m_PosEnv');
+    assert.equal(animatedQuadData.readInt32LE(base + 144), 1, 'quad color animation reference is remapped at CQuad::m_ColorEnv');
+    assert.equal(animatedQuadData.readInt32LE(base + 88), 0x05050505, 'quad texture coordinates are never overwritten by animation remapping');
+    assert.equal(animatedQuadData.readInt32LE(base + 96), 0x05050505, 'quad texture coordinates are never overwritten by animation remapping');
+  }
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
   assert.equal(errors.external_image_replaced ?? null, null, 'external target image can be replaced from an internal template image');
