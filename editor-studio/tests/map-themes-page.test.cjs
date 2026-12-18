@@ -5,6 +5,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'map-themes-editor.html'), 'utf8');
 const api = fs.readFileSync(path.join(root, 'api/map-theme.php'), 'utf8');
+const dbCore = fs.readFileSync(path.join(root, 'api/db-core.php'), 'utf8');
 const lib = fs.readFileSync(path.join(root, 'api/map-theme-lib.php'), 'utf8');
 const styles = fs.readFileSync(path.join(root, 'editor-core/editor-template.css'), 'utf8');
 const layoutStyles = fs.readFileSync(path.join(root, 'editor-core/map-themes-layout.css'), 'utf8');
@@ -227,6 +228,10 @@ test('excluded resources have category controls, persist by world, and are passe
   assert.match(api, /\$entry\['exclusions'\].*assets/s);
   assert.match(api, /\$entryBefore\['exclusions'\]\['assets'\]/);
   assert.match(lib, /function map_theme_remove_resource_exclusions/);
+});
+
+test('API JSON preserves map metadata responses with legacy non-UTF-8 names', () => {
+  assert.match(dbCore, /JSON_UNESCAPED_UNICODE \| JSON_INVALID_UTF8_SUBSTITUTE \| JSON_THROW_ON_ERROR/);
 });
 
 test('map theme world lookup does not depend on mysqli mysqlnd get_result support', () => {

@@ -24,7 +24,11 @@ function apply_security_headers(): void
 function respond(array $payload, int $code = 200): never
 {
     http_response_code($code);
-    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    // Map metadata includes names stored inside binary map files. Older maps
+    // may contain non-UTF-8 byte sequences; substituting those bytes keeps the
+    // JSON response valid instead of turning an otherwise readable map into a
+    // generic HTTP 500 (JsonException from JSON_THROW_ON_ERROR).
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     exit;
 }
 
