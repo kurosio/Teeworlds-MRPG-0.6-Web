@@ -511,6 +511,12 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     // New layers reference image ordinal 1 (target image is 0, template is 1).
     const newPayload = firstLayerPayload(file, 5, 0);
     assert.equal(newPayload.readInt32LE(52), 1, 'bottom: first new layer uses the appended template image');
+    assert.equal(newPayload.readInt32LE(44), 0, 'bottom: tile layer animation is installed at the new envelope ordinal');
+    const importedQuadLayer = firstLayerPayload(file, 5, 1);
+    const importedQuadData = readRawPlain(file, importedQuadLayer.readInt32LE(20));
+    assert.equal(importedQuadData.readInt32LE(136), 0, 'bottom: quad position animation points to the new envelope');
+    assert.equal(importedQuadData.readInt32LE(144), 0, 'bottom: quad color animation points to the new envelope');
+    assert.equal(firstLayerPayload(file, 3, 0).readInt32LE(8), 0, 'bottom: new envelope points start at the existing point-array end');
     // Target groups shifted below the insertion: start=2 and start=3.
     const gT = groupPayloadFromItem(file, groups, 0);
     const g0 = groupPayloadFromItem(file, groups, 1);
@@ -712,6 +718,9 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(nonzeroAnimationMap.getType(3).num, 3, 'both source template envelopes are retained alongside the baseline');
   assert.equal(readRawPlain(nonzeroAnimationMap, 7).readInt32LE(136), 2, 'quad position envelope maps the source ordinal 1 to the correct target ordinal');
   assert.equal(readRawPlain(nonzeroAnimationMap, 7).readInt32LE(144), 2, 'quad color envelope maps the source ordinal 1 to the correct target ordinal');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 3, 1).readInt32LE(8), 2, 'conflicting first template envelope starts after baseline points');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 3, 2).readInt32LE(8), 4, 'referenced second template envelope starts after baseline and earlier imported points');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 6, 5).readInt32LE(8), 8192, 'second envelope values are stored at their computed point range');
   assert.equal(firstLayerPayload(nonzeroAnimationMap, 5, cases.animation_nonzero_source_ordinal.info.insert_at).readInt32LE(44), 2, 'tile color envelope maps the source ordinal 1 to the correct target ordinal');
 
   assert.equal(errors.animation_priority_replace ?? null, null, 'higher-priority plugin animation replacement must merge');

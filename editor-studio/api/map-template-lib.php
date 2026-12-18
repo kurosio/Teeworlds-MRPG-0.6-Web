@@ -688,6 +688,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     }
     $templateEnvelopeMap = [];
     $copiedPoints = 0;
+    $insertedEnvelopeCount = 0;
     if ($templateEnvelopeTypeIdx !== null) {
         $templatePoints = $templateEnvTypeIdx !== null ? $templateModel['types'][$templateEnvTypeIdx]['items'] : [];
         $envelopeCurveHash = static function (array $item, array $points): ?string {
@@ -748,6 +749,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                 // entered in the name lookup: duplicate source names must not
                 // alias each other within one merge operation.
                 $targetEnvelopes[] = null;
+                $insertedEnvelopeCount++;
             }
             $newStart = count($targetPoints);
             for ($point = $start; $point < $start + $num; $point++) {
@@ -914,7 +916,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             'layers_inserted' => $k,
             'groups_inserted' => count($newGroupItems),
             'images_inserted' => count($images),
-            'envelopes_inserted' => count($templateEnvelopeMap),
+            'envelopes_inserted' => $insertedEnvelopeCount,
             'points_copied' => $copiedPoints,
             'extended_items_copied' => $copiedExtended,
             'layers_skipped' => $skippedLayers,
