@@ -202,14 +202,21 @@ function pointPayload(time, curve, values = [0, 0, 0, 0]) {
   return payload;
 }
 
-function makeTarget({ groups = 'two', withEnvelopes = false, noGroups = false, imageName = 'target.png', imageExternal = 0, imageDataIdx = 1 } = {}) {
+function makeTarget({ groups = 'two', withEnvelopes = false, withBaseQuad = false, noGroups = false, imageName = 'target.png', imageExternal = 0, imageDataIdx = 1 } = {}) {
   const gameData = Buffer.alloc(16, 0x01);
-  const visualData = Buffer.alloc(16, 0x02);
+  const visualData = withBaseQuad ? Buffer.alloc(152, 0) : Buffer.alloc(16, 0x02);
+  if (withBaseQuad) {
+    for (let i = 0; i < 4; i++) visualData.writeInt32LE([60, 90, 140, 255][i], 40 + i * 4);
+    visualData.writeInt32LE(-1, 136);
+    visualData.writeInt32LE(0, 144); // target quad references envelope 0
+  }
   const rgba = Buffer.alloc(16 * 16 * 4, 0x03);
   const name = Buffer.from(`${imageName}\x00`);
   const layers = [
     { id: 0, payload: tilesLayerPayload({ tileFlags: 1, image: -1, data: 2 }) },
-    { id: 1, payload: tilesLayerPayload({ tileFlags: 0, image: 0, data: 3 }) },
+    { id: 1, payload: withBaseQuad
+      ? quadsLayerPayload({ numQuads: 1, data: 3, image: -1 })
+      : tilesLayerPayload({ tileFlags: 0, image: 0, data: 3 }) },
   ];
   const groupItems = groups === 'one'
     ? [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }]
@@ -256,7 +263,7 @@ function makeGameTemplate() {
 
 function makeTargetOneGroup() { return makeTarget({ groups: 'one' }); }
 
-function makeTemplate({ imageName = 'template.png' } = {}) {
+function makeTemplate({ imageName = 'template.png', animationName = 'jump', animatedValue = 1024 } = {}) {
   const rgba = Buffer.alloc(32 * 32 * 4, 0x07);
   const name = Buffer.from(`${imageName}\x00`);
   const tilesData = Buffer.alloc(16, 0x04);
@@ -267,7 +274,7 @@ function makeTemplate({ imageName = 'template.png' } = {}) {
   }
   const envpoints = [
     pointPayload(0, 0, [0, 0, 0, 0]),
-    pointPayload(500, 0, [1024, 2048, 4096, 8192]),
+    pointPayload(500, 0, [animatedValue, 2048, 4096, 8192]),
   ];
   return buildMap({
     types: [
@@ -278,7 +285,7 @@ function makeTemplate({ imageName = 'template.png' } = {}) {
         { id: 0, payload: tilesLayerPayload({ tileFlags: 0, width: 2, height: 2, image: 0, data: 2 }) },
         { id: 1, payload: quadsLayerPayload({ numQuads: 2, data: 3, image: 0 }) },
       ] },
-      { type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2, name: 'jump' }) }] },
+      { type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2, name: animationName }) }] },
       { type: 6, items: envpoints.map((payload, id) => ({ id, payload })) },
     ],
     raw: [
@@ -362,8 +369,9 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const target = makeTarget();
   const targetOneGroup = makeTargetOneGroup();
   const template = makeTemplate();
+  const collidingAnimationTemplate = makeTemplate({ animationName: 'walk', animatedValue: 8192 });
   const noGroups = makeTarget({ noGroups: true });
-  const envelopeTarget = makeTarget({ withEnvelopes: true });
+  const envelopeTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true });
   const externalTarget = makeTarget({ imageName: 'template.png', imageExternal: 1, imageDataIdx: -1 });
   const gameTemplate = makeGameTemplate();
 
@@ -379,6 +387,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/target.map', target);
   php.writeFile('/studio/fixtures/one.map', targetOneGroup);
   php.writeFile('/studio/fixtures/template.map', template);
+  php.writeFile('/studio/fixtures/colliding_animation_template.map', collidingAnimationTemplate);
   php.writeFile('/studio/fixtures/no_groups.map', noGroups);
   php.writeFile('/studio/fixtures/envelope_target.map', envelopeTarget);
   php.writeFile('/studio/fixtures/external_target.map', externalTarget);
@@ -391,6 +400,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $target = file_get_contents('/studio/fixtures/target.map');
       $one = file_get_contents('/studio/fixtures/one.map');
       $template = file_get_contents('/studio/fixtures/template.map');
+      $collidingAnimationTemplate = file_get_contents('/studio/fixtures/colliding_animation_template.map');
       $noGroups = file_get_contents('/studio/fixtures/no_groups.map');
       $envelopeTarget = file_get_contents('/studio/fixtures/envelope_target.map');
       $externalTarget = file_get_contents('/studio/fixtures/external_target.map');
@@ -420,6 +430,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('err_ordinal_negative', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'below', -1); return $r; });
       try_case('err_position', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'anywhere', null); return $r; });
       try_case('animated_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('animation_collision', function () use ($envelopeTarget, $collidingAnimationTemplate) { $r = map_template_apply_bytes($envelopeTarget, $collidingAnimationTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('animation_names', function () use ($template) { $model = map_theme_model_read($template); $desc = map_theme_describe_map($model); return array_column($desc['animations'], 'name'); });
       try_case('external_image_replaced', function () use ($externalTarget, $template) { $r = map_template_apply_bytes($externalTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('err_no_visual', function () use ($target, $gameTemplate) { $r = map_template_apply_bytes($target, $gameTemplate, 'bottom', null); return $r; });
@@ -629,6 +640,20 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     assert.equal(animatedQuadData.readInt32LE(base + 96), 0x05050505, 'quad texture coordinates are never overwritten by animation remapping');
     assert.equal(animatedQuadData.subarray(base + 40, base + 104).equals(Buffer.alloc(64, 0x05)), true, 'quad RGBA colors are copied unchanged from the template');
   }
+  assert.equal(errors.animation_collision ?? null, null, 'same-named but different animation curves must not overwrite target animations');
+  const collisionMap = parseMap(Buffer.from(cases.animation_collision.bytes, 'base64')).file;
+  assert.equal(collisionMap.getType(3).num, 2, 'a colliding template animation gets its own envelope');
+  const originalEnvelope = firstLayerPayload(collisionMap, 3, 0);
+  const templateEnvelope = firstLayerPayload(collisionMap, 3, 1);
+  assert.equal(originalEnvelope.readInt32LE(8), 0, 'target animation keeps its original point range');
+  assert.equal(templateEnvelope.readInt32LE(8), 2, 'template animation points are appended separately');
+  assert.equal(firstLayerPayload(collisionMap, 6, 1).readInt32LE(8), 1024, 'target animation point data is unchanged');
+  assert.equal(firstLayerPayload(collisionMap, 6, 3).readInt32LE(8), 8192, 'template animation keeps its source curve');
+  const targetBaseQuad = readRawPlain(collisionMap, 3);
+  assert.deepEqual([0, 1, 2, 3].map(i => targetBaseQuad.readInt32LE(40 + i * 4)), [60, 90, 140, 255], 'base quad RGBA bytes are unchanged');
+  assert.equal(targetBaseQuad.readInt32LE(144), 0, 'base quad remains bound to its original envelope');
+  const collisionQuad = readRawPlain(collisionMap, 7);
+  assert.equal(collisionQuad.readInt32LE(136), 1, 'template quad points to its isolated animation');
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
   assert.equal(errors.external_image_replaced ?? null, null, 'external target image can be replaced from an internal template image');
