@@ -717,6 +717,15 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             $valid = $valid && $start >= 0 && $num >= 0 && $start + $num <= count($templatePoints);
             $templateEnvelopePlan[] = ['ordinal' => $ordinal, 'item' => $item, 'payload' => $payload, 'start' => $start, 'num' => $num, 'valid' => $valid];
         }
+        // Match DDNet's append semantics: preserve the entire source point
+        // array as one contiguous block. Envelope point ranges remain intact;
+        // only their start is shifted by the target's original point count.
+        $templatePointOffset = count($targetPoints);
+        foreach ($templatePoints as $point) {
+            $targetPoints[] = ['id' => count($targetPoints), 'payload' => (string)$point['payload']];
+        }
+        $copiedPoints += count($templatePoints);
+
         foreach ($templateEnvelopePlan as $plannedEnvelope) {
             $ordinal = $plannedEnvelope['ordinal'];
             $item = $plannedEnvelope['item'];
@@ -765,21 +774,13 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                 $targetEnvelopes[] = null;
                 $insertedEnvelopeCount++;
             }
-            $newStart = count($targetPoints);
-            for ($point = $start; $point < $start + $num; $point++) {
-                $targetPoints[] = ['id' => count($targetPoints), 'payload' => (string)$templatePoints[$point]['payload']];
-                $copiedPoints++;
-            }
+            $newStart = $templatePointOffset + $start;
             $payload = map_theme_payload_put_u32($payload, 8, $newStart);
             $payload = map_theme_payload_put_u32($payload, 12, $num);
             $targetEnvelopes[$existingOrdinal] = ['id' => $existingOrdinal, 'payload' => $payload];
             $templateEnvelopeMap[$ordinal] = $existingOrdinal;
         }
     }
-    foreach ($targetEnvelopes as $ordinal => &$item) $item['id'] = $ordinal;
-    unset($item);
-    foreach ($targetPoints as $ordinal => &$item) $item['id'] = $ordinal;
-    unset($item);
     if ($targetEnvelopes) {
         if ($targetEnvelopeTypeIdx === null) $targetModel['types'][] = ['type' => 3, 'items' => $targetEnvelopes];
         else $targetModel['types'][$targetEnvelopeTypeIdx]['items'] = $targetEnvelopes;

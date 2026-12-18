@@ -716,6 +716,8 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(errors.animation_nonzero_source_ordinal ?? null, null, 'template references to nonzero source animation ordinals must merge');
   const nonzeroAnimationMap = parseMap(Buffer.from(cases.animation_nonzero_source_ordinal.bytes, 'base64')).file;
   assert.equal(nonzeroAnimationMap.getType(3).num, 3, 'both source template envelopes are retained alongside the baseline');
+  assert.equal(nonzeroAnimationMap.getType(6).num, 6, 'the complete template point array is appended once after target points');
+  assert.equal(firstLayerPayload(nonzeroAnimationMap, 6, 3).readInt32LE(8), 512, 'the appended point block preserves source point order and values');
   assert.equal(readRawPlain(nonzeroAnimationMap, 7).readInt32LE(136), 2, 'quad position envelope maps the source ordinal 1 to the correct target ordinal');
   assert.equal(readRawPlain(nonzeroAnimationMap, 7).readInt32LE(144), 2, 'quad color envelope maps the source ordinal 1 to the correct target ordinal');
   assert.equal(firstLayerPayload(nonzeroAnimationMap, 3, 1).readInt32LE(8), 2, 'conflicting first template envelope starts after baseline points');
