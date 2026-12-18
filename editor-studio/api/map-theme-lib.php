@@ -192,7 +192,7 @@ function map_theme_normalize_rule(mixed $rule): array
     if (!is_array($rule)) {
         map_theme_fail('Правило темы должно быть объектом.');
     }
-    $allowed = ['name', 'group', 'layer', 'layerOrdinal', 'type', 'image', 'color', 'quadColors', 'parallaxX', 'parallaxY', 'offsetX', 'offsetY'];
+    $allowed = ['name', 'group', 'layer', 'layerOrdinal', 'type', 'image', 'color', 'quadColors', 'quadColorsMode', 'parallaxX', 'parallaxY', 'offsetX', 'offsetY'];
     foreach (array_keys($rule) as $key) {
         if (!in_array((string)$key, $allowed, true)) {
             map_theme_fail('Неизвестное поле правила темы: «' . (string)$key . '».');
@@ -253,6 +253,13 @@ function map_theme_normalize_rule(mixed $rule): array
             $out['quadColors'][] = array_values(array_map(static fn($v) => map_theme_byte_value($v, 'цвет вершины'), $vertexColor));
         }
     }
+    if (array_key_exists('quadColorsMode', $rule) && $rule['quadColorsMode'] !== null && $rule['quadColorsMode'] !== '') {
+        $mode = map_theme_lower(trim((string)$rule['quadColorsMode']));
+        if (!in_array($mode, ['tint', 'replace'], true)) {
+            map_theme_fail('Режим цветов вершин quad должен быть tint или replace.');
+        }
+        $out['quadColorsMode'] = $mode;
+    }
     foreach (['parallaxX', 'parallaxY'] as $key) {
         if (array_key_exists($key, $rule) && $rule[$key] !== null && $rule[$key] !== '') {
             $out[$key] = map_theme_int_value($rule[$key], -1000, 1000, 'параллакс');
@@ -263,7 +270,9 @@ function map_theme_normalize_rule(mixed $rule): array
             $out[$key] = map_theme_int_value($rule[$key], -100000, 100000, 'смещение');
         }
     }
-    if (count(array_diff(array_keys($out), ['name'])) === 0) {
+    // The vertex colour mode alone carries no visual intent — a rule still
+    // needs a texture, colour or parallax to count as non-empty.
+    if (count(array_diff(array_keys($out), ['name', 'quadColorsMode'])) === 0) {
         map_theme_fail('Пустое правило темы: укажите хотя бы текстуру, цвет или параллакс.');
     }
     return $out;
@@ -1798,7 +1807,11 @@ function map_theme_apply_model(array &$model, array $theme, callable $pngLoader,
 
             if ((array_key_exists('color', $rule) || array_key_exists('quadColors', $rule)) && $layer['kind'] === 'quads') {
                 $uniformTint = map_theme_int_to_rgba($rule['color'] ?? [255, 255, 255, 255]);
-                $vertexTints = array_key_exists('quadColors', $rule)
+                $hasQuadColors = array_key_exists('quadColors', $rule);
+                // Vertex colours either multiply the stored RGBA like a uniform
+                // tint (default) or overwrite it when the rule asks for replace.
+                $quadReplace = $hasQuadColors && ($rule['quadColorsMode'] ?? 'tint') === 'replace';
+                $vertexTints = $hasQuadColors
                     ? array_map('map_theme_int_to_rgba', $rule['quadColors'])
                     : array_fill(0, 4, $uniformTint);
                 $dataIndex = $layer['dataIndex'];
@@ -1820,7 +1833,7 @@ function map_theme_apply_model(array &$model, array $theme, callable $pngLoader,
                                 $value = ddnet_u32($out, $colorBase + $k * 4) & 0xff;
                                 $components[$k] = $value;
                             }
-                            $next = array_key_exists('quadColors', $rule)
+                            $next = $quadReplace
                                 ? $tint
                                 : [
                                     (int)round($components[0] * $tint[0] / 255),
@@ -1840,13 +1853,13 @@ function map_theme_apply_model(array &$model, array $theme, callable $pngLoader,
                         map_theme_raw_set($model, $dataIndex, $out);
                         $allowedRaw[$dataIndex] = true;
                         $changes[] = [
-                            'kind' => array_key_exists('quadColors', $rule) ? 'layer.quad_colors' : 'layer.tint',
+                            'kind' => $hasQuadColors ? ($quadReplace ? 'layer.quad_colors' : 'layer.quad_tint') : 'layer.tint',
                             'group' => $layer['groupName'],
                             'layer' => $layer['name'],
-                            'to' => array_key_exists('quadColors', $rule)
+                            'to' => $hasQuadColors
                                 ? array_map('map_theme_rgba_text', $vertexTints)
                                 : map_theme_rgba_text($uniformTint),
-                            'rgba' => array_key_exists('quadColors', $rule) ? $vertexTints : $uniformTint,
+                            'rgba' => $hasQuadColors ? $vertexTints : $uniformTint,
                         ];
                     }
                 }
@@ -2115,7 +2128,7 @@ function map_theme_remove_visual_exclusions(array &$model, array $excludeGroups,
 /** Remove named map resources and repair all references to their new ordinals. */
 function map_theme_remove_resource_exclusions(array &$model, array $excludeImages, array $excludeSounds, array $excludeAnimations): array
 {
-    $counts = ['images' => 0, 'sounds' => 0, 'animations' => 0, 'layers' => 0];
+    $counts = ['images' => 0, 'sounds' => 0, 'animations' => 0, 'layers' => 0, 'animation_names' => [], 'color_env_cleared' => 0];
     $desc = map_theme_describe_map($model);
     $imageSet = array_fill_keys(array_map('intval', $excludeImages), true);
     $protectedImages = [];
@@ -2182,7 +2195,17 @@ function map_theme_remove_resource_exclusions(array &$model, array $excludeImage
         $envelopeMap = [];
         $newEnvelopes = [];
         foreach ($model['types'][$envelopeTypeIdx]['items'] as $ordinal => $item) {
-            if (isset($animationSet[$ordinal])) { $counts['animations']++; continue; }
+            if (isset($animationSet[$ordinal])) {
+                $counts['animations']++;
+                // Remember which animations were stripped so the change log can
+                // name them instead of only counting them.
+                $strippedPayload = (string)$item['payload'];
+                if (strlen($strippedPayload) >= 48) {
+                    $strippedName = ddnet_ints_to_str($strippedPayload, 16, 8);
+                    if ($strippedName !== '') $counts['animation_names'][] = $strippedName;
+                }
+                continue;
+            }
             $payload = (string)$item['payload'];
             if (strlen($payload) >= 16) {
                 $start = ddnet_i32($payload, 8); $num = ddnet_i32($payload, 12);
@@ -2215,15 +2238,18 @@ function map_theme_remove_resource_exclusions(array &$model, array $excludeImage
             $changed = false;
             for ($quad = 0; $quad < $quadCount; $quad++) {
                 $base = $quad * 152;
+                $colorCleared = false;
                 foreach ([136, 144] as $offset) {
                     $oldEnvelope = ddnet_i32($plain, $base + $offset);
                     if ($oldEnvelope < 0) continue;
                     $newEnvelope = $envelopeMap[$oldEnvelope] ?? -1;
                     if ($newEnvelope !== $oldEnvelope) {
+                        if ($offset === 144 && $newEnvelope < 0) $colorCleared = true;
                         $plain = map_theme_payload_put_u32($plain, $base + $offset, $newEnvelope);
                         $changed = true;
                     }
                 }
+                if ($colorCleared) $counts['color_env_cleared']++;
             }
             if ($changed) map_theme_raw_set($model, $rawIndex, $plain);
         }
@@ -2279,11 +2305,15 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
     }
     $excludedLayersRemoved = 0;
     $excludedAssetsRemoved = ['images' => 0, 'sounds' => 0, 'animations' => 0];
+    $excludedAnimationNames = [];
+    $colorEnvCleared = 0;
     if ($theme !== null) {
         $excludedLayersRemoved = map_theme_remove_visual_exclusions($sourceModel, $excludeGroups, $excludeLayers);
         $assetCounts = map_theme_remove_resource_exclusions($sourceModel, $imageExclusions, (array)($excludeAssets['sounds'] ?? []), (array)($excludeAssets['animations'] ?? []));
         $excludedLayersRemoved += $assetCounts['layers'];
         $excludedAssetsRemoved = ['images' => $assetCounts['images'], 'sounds' => $assetCounts['sounds'], 'animations' => $assetCounts['animations']];
+        $excludedAnimationNames = (array)($assetCounts['animation_names'] ?? []);
+        $colorEnvCleared = (int)($assetCounts['color_env_cleared'] ?? 0);
         $sourceBytes = map_theme_model_write($sourceModel);
     }
     // Protect every image still present in the pristine baseline after
@@ -2377,8 +2407,12 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
 
     if ($excludedLayersRemoved) $changes[] = ['kind' => 'layers.excluded', 'count' => $excludedLayersRemoved];
     foreach ($excludedAssetsRemoved as $kind => $count) {
-        if ($count) $changes[] = ['kind' => $kind . '.excluded', 'count' => $count];
+        if (!$count) continue;
+        $change = ['kind' => $kind . '.excluded', 'count' => $count];
+        if ($kind === 'animations' && $excludedAnimationNames) $change['names'] = $excludedAnimationNames;
+        $changes[] = $change;
     }
+    if ($colorEnvCleared) $changes[] = ['kind' => 'color_env.cleared', 'count' => $colorEnvCleared];
 
     // A pure revert with no newer gameplay edits can restore the original bytes
     // verbatim. This avoids needless recompression and proves the baseline is
@@ -2397,6 +2431,8 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
         'gameplay_changed' => $gameplayChanged,
         'excluded_layers_removed' => $excludedLayersRemoved,
         'excluded_assets_removed' => $excludedAssetsRemoved,
+        'excluded_animation_names' => $excludedAnimationNames,
+        'color_env_cleared' => $colorEnvCleared,
     ];
 }
 

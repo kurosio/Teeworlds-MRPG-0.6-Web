@@ -58,7 +58,7 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(page, /current\.plugins\.splice\(to, 0, plugin\)/);
   assert.match(lib, /foreach \(array_reverse\(\$plugins\) as \$priorityIndex => \$plugin\)/);
   assert.match(lib, /\$replaceNamedAssets = \$priorityIndex === count\(\$plugins\) - 1/);
-  assert.match(lib, /map_template_apply_bytes\(\$sourceBytes,[\s\S]{0,220}\$replaceNamedAssets\)/);
+  assert.match(lib, /map_template_apply_bytes\(\$sourceBytes,[\s\S]{0,220}\$replaceNamedAssets, \$protectedImageCount\)/);
 });
 
 test('theme exclusions are removed before template insertion and cannot target shifted template layers', () => {

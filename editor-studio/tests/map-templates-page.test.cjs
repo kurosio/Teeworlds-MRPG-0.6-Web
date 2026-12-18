@@ -111,12 +111,17 @@ test('template card is wired into the themes page', () => {
 });
 
 test('template append merges images, sounds and animations by name without duplicate items', () => {
-  assert.match(mergeLib, /targetImageNameMap\[\$name\]/);
+  // Images dedupe on the content signature behind the same-name lookup.
+  assert.match(mergeLib, /\$imageOrdinalMap\[\$ordinal\]/);
+  assert.match(mergeLib, /\$targetSignature = \$imageSignature\(/);
   assert.match(mergeLib, /replacementImageItems\[\$mappedOrdinal\]/);
   assert.match(mergeLib, /soundNameToOrdinal\[\$name\]/);
-  assert.match(mergeLib, /envelopeNameToOrdinal\[\$name\]/);
+  // Animations: every same-named baseline candidate is considered, and each
+  // template envelope resolves through the total templateEnvelopeMap.
+  assert.match(mergeLib, /envelopesByName\[\$name\]/);
   assert.match(mergeLib, /templateEnvelopeMap\[\$ordinal\]/);
-  assert.match(mergeLib, /foreach \(\[88, 96\] as \$offset\)/);
+  // CQuad::m_PosEnv@136 / m_ColorEnv@144 on 152-byte DDNet quads.
+  assert.match(mergeLib, /foreach \(\[136, 144\] as \$offset\)/);
   assert.doesNotMatch(mergeLib, /Чтобы добавить шаблон с анимациями, выберите карту без собственных конвертов/);
 });
 

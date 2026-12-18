@@ -24,7 +24,7 @@
   const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
   const MAX_IMAGES = 32;
   const MAX_RULES = 64;
-  const RULE_KEYS = ['name', 'type', 'group', 'layer', 'layerOrdinal', 'image', 'color', 'quadColors', 'parallaxX', 'parallaxY', 'offsetX', 'offsetY'];
+  const RULE_KEYS = ['name', 'type', 'group', 'layer', 'layerOrdinal', 'image', 'color', 'quadColors', 'quadColorsMode', 'parallaxX', 'parallaxY', 'offsetX', 'offsetY'];
 
   const str = (value) => String(value ?? '').trim();
 
@@ -58,7 +58,7 @@
   const emptyRule = () => ({
     name: '', type: '', group: '', layer: '', layerOrdinal: null, image: '',
     useColor: false, color: '#ffffff', alpha: 255,
-    useQuadColors: false, quadColors: ['#ffffff', '#ffffff', '#ffffff', '#ffffff'],
+    useQuadColors: false, quadColors: ['#ffffff', '#ffffff', '#ffffff', '#ffffff'], quadColorsMode: 'tint',
     parallaxX: '', parallaxY: '', offsetX: '', offsetY: '',
   });
 
@@ -76,6 +76,7 @@
     if (Array.isArray(rule.quadColors) && rule.quadColors.length === 4) {
       out.useQuadColors = true;
       out.quadColors = rule.quadColors.map((color) => rgbToHex(color));
+      out.quadColorsMode = rule.quadColorsMode === 'replace' ? 'replace' : 'tint';
     }
     if (Array.isArray(rule.color)) {
       out.useColor = true;
@@ -105,6 +106,7 @@
     if (image) out.image = image;
     if (form?.useQuadColors && Array.isArray(form.quadColors) && form.quadColors.length === 4) {
       out.quadColors = form.quadColors.map((hex) => [...(hexToRgb(hex) || [255, 255, 255]), 255]);
+      out.quadColorsMode = form.quadColorsMode === 'replace' ? 'replace' : 'tint';
     }
     if (form?.useColor) {
       const rgb = hexToRgb(form.color) || [255, 255, 255];
@@ -118,7 +120,7 @@
     return out;
   };
 
-  const ruleIsEmpty = (rule) => !rule || !Object.keys(rule).some((key) => key !== 'name');
+  const ruleIsEmpty = (rule) => !rule || !Object.keys(rule).some((key) => key !== 'name' && key !== 'quadColorsMode');
 
   /** Normalize a theme for saving: trims strings, drops unknown / empty parts. */
   const normalizeTheme = (input) => {
@@ -189,6 +191,9 @@
           || color.some((part) => !Number.isInteger(Number(part)) || Number(part) < 0 || Number(part) > 255)))) {
         return 'Quad vertex colors must contain four RGBA values.';
       }
+      if (rule.quadColorsMode !== undefined && rule.quadColorsMode !== 'tint' && rule.quadColorsMode !== 'replace') {
+        return 'Quad color mode must be tint or replace.';
+      }
       if (rule.color !== undefined) {
         if (!Array.isArray(rule.color) || rule.color.length !== 4
           || rule.color.some((part) => !Number.isInteger(Number(part)) || Number(part) < 0 || Number(part) > 255)) {
@@ -243,7 +248,15 @@
     if (change.kind === 'layer.color') return t('Layer {0}: colour {1} → {2}', [where, from(change.from), from(change.to)]);
     if (change.kind === 'layer.tint') return t('Layer {0}: tint {1}', [where, from(change.to)]);
     if (change.kind === 'layer.quad_colors') return t('Layer {0}: four quad vertex colors updated', [where]);
+    if (change.kind === 'layer.quad_tint') return t('Layer {0}: four quad vertex colors tinted', [where]);
     if (change.kind === 'layers.excluded') return t('Removed {0} excluded visual layers.', [change.count]);
+    if (change.kind === 'animations.excluded') {
+      const names = Array.isArray(change.names) && change.names.length ? change.names.join(', ') : '';
+      return names
+        ? t('Removed {0} excluded animations: {1}.', [change.count, names])
+        : t('Removed {0} excluded animations.', [change.count]);
+    }
+    if (change.kind === 'color_env.cleared') return t('Colour animation cleared on {0} quads.', [change.count]);
     return String(change.kind || '');
   };
 

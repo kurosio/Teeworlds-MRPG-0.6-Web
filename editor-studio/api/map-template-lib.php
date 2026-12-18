@@ -9,8 +9,9 @@
 //
 // Applying a template merges the TEMPLATE's visual content into the target:
 //   • non-external images, sounds and named envelopes are merged by asset name;
-//   • identical named animation curves are shared; conflicting curves are
-//     appended separately so target quads keep their original animation;
+//   • identical named animation curves (points + Bezier tangents) are
+//     shared; conflicting curves are appended separately so target quads
+//     keep their original animation, and broken ones are dropped (-1);
 //   • every visual LAYER (tiles/quads) is inserted at the requested global
 //     position of the target's layer stack;
 //   • every template GROUP whose members are all imported is inserted into
@@ -662,13 +663,15 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
     }
 
-    // ── Envelopes and points: replace by name, append names not present ─────
+    // ── Envelopes and points: share identical curves, append the rest ────────
     $templateEnvelopeTypeIdx = map_theme_type_index($templateModel, 3);
     $targetEnvelopeTypeIdx = map_theme_type_index($targetModel, 3);
     $templateEnvTypeIdx = map_theme_type_index($templateModel, 6);
     $targetEnvTypeIdx = map_theme_type_index($targetModel, 6);
     $targetEnvelopes = $targetEnvelopeTypeIdx !== null ? $targetModel['types'][$targetEnvelopeTypeIdx]['items'] : [];
     $targetPoints = $targetEnvTypeIdx !== null ? $targetModel['types'][$targetEnvTypeIdx]['items'] : [];
+    $templatePoints = $templateEnvTypeIdx !== null ? $templateModel['types'][$templateEnvTypeIdx]['items'] : [];
+    $originalTargetPointCount = count($targetPoints);
     $envelopeName = static function (array &$model, array $item): string {
         $payload = (string)($item['payload'] ?? '');
         // CMapItemEnvelope stores m_aName[8] at byte offset 16. It is an
@@ -677,67 +680,140 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         $name = ddnet_ints_to_str($payload, 16, 8);
         return $name !== '' ? mb_strtolower($name, 'UTF-8') : '';
     };
-    $envelopeNameToOrdinal = [];
+
+    // DDNet keeps Bezier tangents in a separate UUID item whose payload is
+    // CEnvPointBezier[pointCount] — 64 bytes per envelope point, indexed by
+    // the global point number. The block only takes effect while its size
+    // matches the point count exactly; DDNet silently ignores it otherwise
+    // and every Bezier point falls back to linear interpolation.
+    $bezierBytesPerPoint = 64;
+    $findBezierBlock = static function (array $model, array $points) use ($bezierBytesPerPoint): ?array {
+        $pointCount = count($points);
+        if ($pointCount <= 0) return null;
+        $hasBezierCurve = false;
+        foreach ($points as $point) {
+            $payload = (string)($point['payload'] ?? '');
+            if (strlen($payload) >= 8 && ddnet_i32($payload, 4) === 5 /* CURVETYPE_BEZIER */) {
+                $hasBezierCurve = true;
+                break;
+            }
+        }
+        if (!$hasBezierCurve) return null;
+        $match = null;
+        foreach ($model['types'] as $typeIndex => $typeEntry) {
+            $type = (int)$typeEntry['type'];
+            // 0xFFFF is the datafile's UUID-record type (ITEMTYPE_EX), not data.
+            if ($type >= 0xff00 && $type !== 0xffff && count($typeEntry['items']) === 1) {
+                $payload = (string)$typeEntry['items'][0]['payload'];
+                if (strlen($payload) === $bezierBytesPerPoint * $pointCount) {
+                    if ($match !== null) return null; // ambiguous: leave untouched
+                    $match = ['typeIndex' => $typeIndex, 'type' => $type, 'id' => (int)$typeEntry['items'][0]['id'], 'payload' => $payload];
+                }
+            }
+        }
+        return $match;
+    };
+    $targetBezier = $findBezierBlock($targetModel, $targetPoints);
+    $templateBezier = $findBezierBlock($templateModel, $templatePoints);
+
+    // Every same-named baseline animation in file order: the share check must
+    // consider all of them, or a later duplicate with an identical curve would
+    // be appended as a pointless copy of an animation the map already has.
+    $envelopesByName = [];
     foreach ($targetEnvelopes as $ordinal => $item) {
         $name = $envelopeName($targetModel, $item);
-        if ($name !== '') $envelopeNameToOrdinal[$name] ??= $ordinal;
+        if ($name !== '') $envelopesByName[$name][] = $ordinal;
     }
+
+    // Total mapping: every template envelope ordinal resolves to the final
+    // baseline envelope index — either REPLACED (shared with an identical
+    // baseline animation) or ADDED (appended as a new animation) — or to -1
+    // when the animation cannot be imported at all. Imported quads are
+    // rewritten exclusively from this map: a template-local index must never
+    // survive into the merged file, where it would name a different animation.
     $templateEnvelopeMap = [];
+    $envelopesShared = 0;   // replaced onto an existing baseline animation
+    $envelopesAdded = 0;    // appended as a new animation
+    $envelopesSkipped = 0;  // malformed → quads drop the reference (-1)
+    $templatePointMap = []; // template point index → merged point index
     $copiedPoints = 0;
+    $envelopeCurveHash = static function (array $item, array $points, ?string $bezierBlock) use ($bezierBytesPerPoint): ?string {
+        $payload = (string)($item['payload'] ?? '');
+        if (strlen($payload) < 16) return null;
+        $start = ddnet_i32($payload, 8);
+        $num = ddnet_i32($payload, 12);
+        if ($start < 0 || $num < 0 || $start + $num > count($points)) return null;
+        $version = ddnet_i32($payload, 0);
+        // Version 3 carries Bezier tangents inline in each point item; those
+        // maps are never merged here, so never share them either.
+        if ($version >= 3) return null;
+        $synchronized = strlen($payload) >= 52 ? ddnet_i32($payload, 48) : 0;
+        $curve = pack('V3', $version, ddnet_i32($payload, 4), $synchronized);
+        for ($i = $start; $i < $start + $num; $i++) {
+            $curve .= (string)($points[$i]['payload'] ?? '');
+        }
+        // Tangents decide the rendered curve, so hash this envelope's slice
+        // too. A missing block ('N') never equals a present one ('B'): a
+        // Bezier animation is only shared when both sides carry byte-identical
+        // tangents, because a map without the block renders those points with
+        // linear fallback — a different animation despite identical points.
+        if ($bezierBlock !== null) {
+            $curve .= 'B' . substr($bezierBlock, $start * $bezierBytesPerPoint, $num * $bezierBytesPerPoint);
+        } else {
+            $curve .= 'N';
+        }
+        return hash('sha256', $curve);
+    };
     if ($templateEnvelopeTypeIdx !== null) {
-        $templatePoints = $templateEnvTypeIdx !== null ? $templateModel['types'][$templateEnvTypeIdx]['items'] : [];
-        $envelopeCurveHash = static function (array $item, array $points): ?string {
-            $payload = (string)($item['payload'] ?? '');
-            if (strlen($payload) < 16) return null;
-            $start = ddnet_i32($payload, 8);
-            $num = ddnet_i32($payload, 12);
-            if ($start < 0 || $num < 0 || $start + $num > count($points)) return null;
-            $version = ddnet_i32($payload, 0);
-            // Version 3 may carry DDNet Bezier extension records; do not share
-            // on the legacy point bytes alone when the extension is unknown.
-            if ($version >= 3) return null;
-            $synchronized = strlen($payload) >= 52 ? ddnet_i32($payload, 48) : 0;
-            $curve = pack('V3', $version, ddnet_i32($payload, 4), $synchronized);
-            for ($i = $start; $i < $start + $num; $i++) {
-                $curve .= (string)($points[$i]['payload'] ?? '');
-            }
-            return hash('sha256', $curve);
-        };
         foreach ($templateModel['types'][$templateEnvelopeTypeIdx]['items'] as $ordinal => $item) {
             $payload = (string)$item['payload'];
-            if (strlen($payload) < 16) continue;
             $name = $envelopeName($templateModel, $item);
-            $existingOrdinal = $name !== '' ? ($envelopeNameToOrdinal[$name] ?? null) : null;
-            if ($existingOrdinal !== null) {
-                $existingCurveHash = $envelopeCurveHash($targetEnvelopes[$existingOrdinal], $targetPoints);
-                $templateCurveHash = $envelopeCurveHash($item, $templatePoints);
+            // Validate before anything is reserved: a malformed envelope must
+            // not claim its name or an index it never receives.
+            $valid = strlen($payload) >= 16;
+            if ($valid) {
+                $start = ddnet_i32($payload, 8);
+                $num = ddnet_i32($payload, 12);
+                $valid = $start >= 0 && $num >= 0 && $start + $num <= count($templatePoints);
+            }
+            if (!$valid) {
+                $templateEnvelopeMap[$ordinal] = -1;
+                $envelopesSkipped++;
+                continue;
+            }
+            // REPLACED: share the first same-named baseline animation whose
+            // curve (points + Bezier tangents) is byte-identical. The baseline
+            // itself is never rewritten — every target quad keeps its binding.
+            $shared = null;
+            $templateCurveHash = $envelopeCurveHash($item, $templatePoints, $templateBezier['payload'] ?? null);
+            foreach (($envelopesByName[$name] ?? []) as $candidate) {
+                $existingCurveHash = $envelopeCurveHash($targetEnvelopes[$candidate], $targetPoints, $targetBezier['payload'] ?? null);
                 if ($existingCurveHash !== null && $templateCurveHash !== null && hash_equals($existingCurveHash, $templateCurveHash)) {
-                    // Safe to share only an identical curve. Replacing a
-                    // same-named target envelope changes every target quad
-                    // that references it, not just the imported template.
-                    $templateEnvelopeMap[$ordinal] = $existingOrdinal;
-                    continue;
+                    $shared = $candidate;
+                    break;
                 }
-                // Different curves with the same title must remain independent
-                // so template color/position animation cannot recolor the base.
-                $existingOrdinal = null;
             }
-            if ($existingOrdinal === null) {
-                $existingOrdinal = count($targetEnvelopes);
-                if ($name !== '') $envelopeNameToOrdinal[$name] = $existingOrdinal;
+            if ($shared !== null) {
+                $templateEnvelopeMap[$ordinal] = $shared;
+                $envelopesShared++;
+                continue;
             }
-            $start = ddnet_i32($payload, 8);
-            $num = ddnet_i32($payload, 12);
-            if ($start < 0 || $num < 0 || $start + $num > count($templatePoints)) continue;
+            // ADDED: append a private copy — its points land after everything
+            // the baseline already has, and later same-named template
+            // animations may share this copy in turn.
+            $newOrdinal = count($targetEnvelopes);
             $newStart = count($targetPoints);
             for ($point = $start; $point < $start + $num; $point++) {
+                $templatePointMap[$point] = count($targetPoints);
                 $targetPoints[] = ['id' => count($targetPoints), 'payload' => (string)$templatePoints[$point]['payload']];
                 $copiedPoints++;
             }
             $payload = map_theme_payload_put_u32($payload, 8, $newStart);
             $payload = map_theme_payload_put_u32($payload, 12, $num);
-            $targetEnvelopes[$existingOrdinal] = ['id' => $existingOrdinal, 'payload' => $payload];
-            $templateEnvelopeMap[$ordinal] = $existingOrdinal;
+            $targetEnvelopes[$newOrdinal] = ['id' => $newOrdinal, 'payload' => $payload];
+            if ($name !== '') $envelopesByName[$name][] = $newOrdinal;
+            $templateEnvelopeMap[$ordinal] = $newOrdinal;
+            $envelopesAdded++;
         }
     }
     foreach ($targetEnvelopes as $ordinal => &$item) $item['id'] = $ordinal;
@@ -768,13 +844,25 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             continue;
         }
         $quadCount = max(0, (int)($layerDesc['numQuads'] ?? 0));
-        if ($quadCount === 0 || strlen($plain) < $quadCount * 152) continue;
+        if ($quadCount === 0) continue;
+        if (strlen($plain) < $quadCount * 152) {
+            // Refuse to import a layer whose animation references cannot be
+            // rewritten: a silent skip would leave template-local indices
+            // behind, binding the quads to unrelated baseline animations.
+            map_template_fail('Данные квадов шаблона повреждены: анимации не могут быть переназначены.');
+        }
         for ($q = 0; $q < $quadCount; $q++) {
             $base = $q * 152;
             foreach ([136, 144] as $offset) {
                 $sourceEnvelope = ddnet_i32($plain, $base + $offset);
-                if ($sourceEnvelope >= 0 && isset($templateEnvelopeMap[$sourceEnvelope])) {
-                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $templateEnvelopeMap[$sourceEnvelope]);
+                if ($sourceEnvelope < 0) continue;
+                // Every non-negative reference is resolved through the total
+                // map; unresolved ones (skipped or absent animations) are
+                // cleared to -1. Keeping the template-local index would bind
+                // the quad to whatever animation now occupies that slot.
+                $mapped = $templateEnvelopeMap[$sourceEnvelope] ?? -1;
+                if ($mapped !== $sourceEnvelope) {
+                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $mapped);
                 }
             }
         }
@@ -790,19 +878,58 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     }
     $copiedExtended = 0;
     if ($extendedTypes) {
+        // The Bezier block is dropped when no template point entered the
+        // merged map: every animation was shared with the baseline, so its
+        // tangents have nothing to index. Its UUID record goes with it, or
+        // the datafile would keep an orphaned type registration.
+        $droppedBezierType = ($templateBezier !== null && $copiedPoints <= 0) ? $templateBezier['type'] : null;
         // Append extension blocks only when the target has no block of that type.
         foreach ($extendedTypes as $ti) {
             $type = $templateModel['types'][$ti];
-            if (map_theme_type_index($targetModel, (int)$type['type']) !== null) {
+            $typeId = (int)$type['type'];
+            if (map_theme_type_index($targetModel, $typeId) !== null) {
                 map_template_fail('Карта и шаблон содержат совпадающие расширенные элементы анимации; объединение этого типа пока не поддерживается.');
             }
             $extItems = [];
-            foreach ($type['items'] as $item) {
-                $extItems[] = ['id' => $item['id'], 'payload' => (string)$item['payload']];
+            if ($templateBezier !== null && $ti === $templateBezier['typeIndex']) {
+                if ($droppedBezierType !== null) {
+                    continue;
+                }
+                // Re-index the tangents: baseline points get zeroed slots and
+                // every copied template point inherits its tangent at its new
+                // global point index. A verbatim copy would misalign the
+                // template curves — or, on a size mismatch, make DDNet drop
+                // the block and flatten the animation to linear interpolation.
+                $rebuilt = str_repeat("\0", $bezierBytesPerPoint * $originalTargetPointCount);
+                foreach ($templatePointMap as $templatePoint => $mergedPoint) {
+                    $slice = substr($templateBezier['payload'], $templatePoint * $bezierBytesPerPoint, $bezierBytesPerPoint);
+                    if ($slice !== '') {
+                        $rebuilt = substr_replace($rebuilt, $slice, $mergedPoint * $bezierBytesPerPoint, $bezierBytesPerPoint);
+                    }
+                }
+                $extItems[] = ['id' => $templateBezier['id'], 'payload' => $rebuilt];
+            } else {
+                foreach ($type['items'] as $item) {
+                    $extItems[] = ['id' => $item['id'], 'payload' => (string)$item['payload']];
+                }
+                if ($typeId === 0xffff && $droppedBezierType !== null) {
+                    $extItems = array_values(array_filter($extItems, static fn(array $record): bool => (int)$record['id'] !== $droppedBezierType));
+                }
             }
+            if (!$extItems) continue;
             $copiedExtended += count($extItems);
-            $targetModel['types'][] = ['type' => (int)$type['type'], 'items' => $extItems];
+            $targetModel['types'][] = ['type' => $typeId, 'items' => $extItems];
         }
+    }
+
+    // A baseline Bezier block stays valid only while its size equals the point
+    // count: appending template points without extending it would make DDNet
+    // ignore the block entirely, silently flattening the baseline's own Bezier
+    // animations to linear. (When the template carries a block too, both sides
+    // have extended items and the loop above already refused the merge.)
+    if ($targetBezier !== null && $copiedPoints > 0) {
+        $extendedPayload = $targetBezier['payload'] . str_repeat("\0", $bezierBytesPerPoint * $copiedPoints);
+        $targetModel['types'][(int)$targetBezier['typeIndex']]['items'][0]['payload'] = $extendedPayload;
     }
 
     // ── Sounds: update matching names, append only new assets ────────────────
@@ -864,7 +991,10 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             'layers_inserted' => $k,
             'groups_inserted' => count($newGroupItems),
             'images_inserted' => count($images),
-            'envelopes_inserted' => count($templateEnvelopeMap),
+            'envelopes_inserted' => $envelopesAdded,
+            'envelopes_shared' => $envelopesShared,
+            'envelopes_added' => $envelopesAdded,
+            'envelopes_skipped' => $envelopesSkipped,
             'points_copied' => $copiedPoints,
             'extended_items_copied' => $copiedExtended,
             'layers_skipped' => $skippedLayers,
