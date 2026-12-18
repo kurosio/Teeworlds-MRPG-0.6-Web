@@ -2406,8 +2406,9 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
     }
     // Protect every image still present in the pristine baseline after
     // exclusions. Plugin-to-plugin name priority may replace earlier imported
-    // assets, but must never rewrite a texture used by the base map.
-    $baselineAssets = map_theme_describe_map($sourceModel);
+    // assets, but must never rewrite a texture used by the base map. Without a
+    // theme nothing was excluded and the original describe is still current.
+    $baselineAssets = $theme === null ? $originalDesc : map_theme_describe_map($sourceModel);
     $protectedImageCount = count($baselineAssets['images']);
     $protectedEnvelopeCount = count($baselineAssets['animations']);
     foreach (array_reverse($plugins) as $priorityIndex => $plugin) {
