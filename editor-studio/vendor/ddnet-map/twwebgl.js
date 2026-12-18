@@ -607,18 +607,21 @@ tw.parseMapLayer = function (layerData) {
   return obj;
 }
 
+// Position a reader past the shared CMapItemLayer header (version, type,
+// flags) so the tiles/quads parsers only read their own fields.
+tw.mapLayerReader = function (layerData) {
+  var d = new DataView(layerData);
+  d.resetReader();
+  d.uint32(); // layer header version
+  d.uint32(); // layer header type
+  d.uint32(); // layer header flags
+  return d;
+}
+
 tw.parseMapLayerQuads = function (layerData) {
   var obj = {}
 
-  var d = new DataView(layerData);
-  d.resetReader();
-
-  /*obj.version =*/
-  d.uint32();
-  /*obj.type =*/
-  d.uint32();
-  /*obj.flags =*/
-  d.uint32();
+  var d = tw.mapLayerReader(layerData);
 
   obj.version = d.uint32();
   obj.numQuads = d.uint32();
@@ -631,15 +634,7 @@ tw.parseMapLayerQuads = function (layerData) {
 tw.parseMapLayerTiles = function (layerData) {
   var obj = {}
 
-  var d = new DataView(layerData);
-  d.resetReader();
-
-  /*obj.version =*/
-  d.uint32();
-  /*obj.type =*/
-  d.uint32();
-  /*obj.flags =*/
-  d.uint32();
+  var d = tw.mapLayerReader(layerData);
 
   obj.version = d.uint32();
   obj.width = d.int32();
@@ -1858,6 +1853,30 @@ tw.loadTexture = function (attrs) {
     gl.generateMipmap(gl.TEXTURE_2D);
   };
 
+  // Upload the prepared source and finish the texture: filtering depends on
+  // whether the uploaded size is power-of-two (or the context is WebGL2).
+  // Used by both texture sources (image URL and embedded pixel buffer).
+  var finishUpload = function (source, uploadW, uploadH, pot) {
+    gl.bindTexture(gl.TEXTURE_2D, tex.glTex);
+    if (uploadW == null) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, uploadW, uploadH, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    }
+    if (pot || isWebGL2) {
+      applyRepeatAndMipmaps();
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    tex.loaded = true;
+    tw.requestRender(3);
+  };
+
   tex.glTex = tw.gl.createTexture();
 
   if (attrs.extern) {
@@ -1893,21 +1912,7 @@ tw.loadTexture = function (attrs) {
         }
       }
 
-      gl.bindTexture(gl.TEXTURE_2D, tex.glTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      if (pot || isWebGL2) {
-        applyRepeatAndMipmaps();
-      } else {
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      }
-
-      gl.bindTexture(gl.TEXTURE_2D, null);
-
-      tex.loaded = true;
-      tw.requestRender(3);
+      finishUpload(source, null, null, pot);
     }
 
     // PATCH (Editor Studio): раньше ошибка только писалась в консоль, и
@@ -1946,21 +1951,7 @@ tw.loadTexture = function (attrs) {
         potBuf = true;
       }
 
-      gl.bindTexture(gl.TEXTURE_2D, tex.glTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, uploadW, uploadH, 0, gl.RGBA, gl.UNSIGNED_BYTE, uploadBuf);
-      if (potBuf || isWebGL2) {
-        applyRepeatAndMipmaps();
-      } else {
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      }
-
-      gl.bindTexture(gl.TEXTURE_2D, null);
-
-      tex.loaded = true;
-      tw.requestRender(3);
+      finishUpload(uploadBuf, uploadW, uploadH, potBuf);
     }
   }
 

@@ -232,16 +232,16 @@ test('excluded resources have category controls, persist by world, and are passe
 });
 
 test('DDNet animation names and quad envelope references use the actual map item layout', () => {
-  assert.match(lib, /'name' => strlen\(\$payload\) >= 48 \? ddnet_ints_to_str\(\$payload, 16, 8\) : ''/);
-  assert.match(templateLib, /ddnet_ints_to_str\(\$payload, 16, 8\)/);
+  // Envelope names decode through the shared DDNet name reader.
+  assert.match(lib, /'name' => map_theme_envelope_name\(\$payload\)/);
+  assert.match(templateLib, /map_theme_envelope_name\(/);
   assert.match(templateLib, /\$quadCount \* 152/);
-  assert.match(templateLib, /\$base = \$q \* 152/);
-  assert.match(templateLib, /foreach \(\[136, 144\] as \$offset\)/);
+  assert.match(templateLib, /map_theme_remap_quad_envelopes\(/);
   assert.match(templateLib, /usort\(\$ordered,[\s\S]*?\$a\['start'\] <=> \$b\['start'\]/);
   assert.doesNotMatch(templateLib, /\$quadCount \* 104|\$q \* 104|foreach \(\[88, 96\] as \$offset\)/);
   assert.match(lib, /\$quadCount \* 152/);
-  assert.match(lib, /\$base = \$quad \* 152/);
-  assert.match(lib, /foreach \(\[136, 144\] as \$offset\)/);
+  assert.match(lib, /\$base = \$q \* 152/); // shared helper stride (152-byte CQuad)
+  assert.match(lib, /foreach \(\[MAP_QUAD_POS_ENV_OFFSET, MAP_QUAD_COLOR_ENV_OFFSET\] as \$offset\)/);
 });
 
 test('API JSON preserves map metadata responses with legacy non-UTF-8 names', () => {

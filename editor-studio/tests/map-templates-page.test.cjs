@@ -120,8 +120,9 @@ test('template append merges images, sounds and animations by name without dupli
   // template envelope resolves through the total templateEnvelopeMap.
   assert.match(mergeLib, /targetEnvelopeByName\[\$name\]/);
   assert.match(mergeLib, /templateEnvelopeMap\[\$ordinal\]/);
-  // CQuad::m_PosEnv@136 / m_ColorEnv@144 on 152-byte DDNet quads.
-  assert.match(mergeLib, /foreach \(\[136, 144\] as \$offset\)/);
+  // CQuad::m_PosEnv@136 / m_ColorEnv@144 on 152-byte DDNet quads, rewritten
+  // through the shared remap helper that reads the layout constants.
+  assert.match(mergeLib, /map_theme_remap_quad_envelopes\(/);
   assert.doesNotMatch(mergeLib, /Чтобы добавить шаблон с анимациями, выберите карту без собственных конвертов/);
 });
 
