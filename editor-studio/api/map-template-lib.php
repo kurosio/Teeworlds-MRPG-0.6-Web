@@ -704,12 +704,26 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             for ($i = $start; $i < $start + $num; $i++) $curve .= (string)($points[$i]['payload'] ?? '');
             return hash('sha256', $curve);
         };
+        // Build a stable source-ordinal plan before appending anything. DDNet
+        // references envelopes by their ordinal in type 3, while each envelope
+        // points into type 6; keeping those two index spaces separate avoids
+        // deriving quad links from the target's growing item count.
+        $templateEnvelopePlan = [];
         foreach ($templateModel['types'][$templateEnvelopeTypeIdx]['items'] as $ordinal => $item) {
             $payload = (string)$item['payload'];
-            if (strlen($payload) < 16) continue;
-            $start = ddnet_i32($payload, 8);
-            $num = ddnet_i32($payload, 12);
-            if ($start < 0 || $num < 0 || $start + $num > count($templatePoints)) continue;
+            $valid = strlen($payload) >= 16;
+            $start = $valid ? ddnet_i32($payload, 8) : -1;
+            $num = $valid ? ddnet_i32($payload, 12) : -1;
+            $valid = $valid && $start >= 0 && $num >= 0 && $start + $num <= count($templatePoints);
+            $templateEnvelopePlan[] = ['ordinal' => $ordinal, 'item' => $item, 'payload' => $payload, 'start' => $start, 'num' => $num, 'valid' => $valid];
+        }
+        foreach ($templateEnvelopePlan as $plannedEnvelope) {
+            $ordinal = $plannedEnvelope['ordinal'];
+            $item = $plannedEnvelope['item'];
+            $payload = $plannedEnvelope['payload'];
+            $start = $plannedEnvelope['start'];
+            $num = $plannedEnvelope['num'];
+            if (!$plannedEnvelope['valid']) continue;
             $name = $envelopeName($templateModel, $item);
             $matches = $name !== '' ? ($targetEnvelopeByName[$name] ?? []) : [];
             $importedMatch = null;
