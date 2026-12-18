@@ -241,10 +241,11 @@ function makeTarget({ groups = 'two', withEnvelopes = false, withBaseQuad = fals
     // ships the tangent block DDNet would have saved alongside it.
     const curve = (bezierPoints || withBezier) ? 5 : 0;
     types.push({ type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2, name: 'walk' }) }] });
-    types.push({ type: 6, items: [
-      { id: 0, payload: pointPayload(0, 0, [0, 0, 0, 0]) },
-      { id: 1, payload: pointPayload(500, curve, [1024, 2048, 4096, 8192]) },
-    ] });
+    // DDNet keeps every envelope point in ONE type-6 item (map_io.cpp).
+    types.push({ type: 6, items: [{ id: 0, payload: Buffer.concat([
+      pointPayload(0, 0, [0, 0, 0, 0]),
+      pointPayload(500, curve, [1024, 2048, 4096, 8192]),
+    ]) }] });
     if (withBezier) {
       const block = Buffer.alloc(64 * 2);
       block.fill(0x0a, 0, 64);
@@ -324,7 +325,7 @@ function makeTemplate({ imageName = 'template.png', animationName = 'jump', anim
           { id: 1, payload: envelopePayload({ start: 2, num: 2, name: animationName }) },
         ]
       : [{ id: nonOrdinalEnvelopeId ? 9 : 0, payload: envelopeItem }] },
-    { type: 6, items: envpoints.map((payload, id) => ({ id, payload })) },
+    { type: 6, items: [{ id: 0, payload: Buffer.concat(envpoints) }] },
   ];
   if (bezier) {
     // Non-zero tangents: identical point bytes must NOT be shared with a
@@ -411,7 +412,8 @@ test('fixture invariants: hand-built DDNet fixtures parse with the repo reader',
   const tplEnvelopes = tpl.getType(3);
   assert.ok(tplEnvelopes && tplEnvelopes.num === 1, 'template has one envelope');
   const tplPoints = tpl.getType(6);
-  assert.ok(tplPoints && tplPoints.num === 2, 'template has two envelope point items');
+  assert.ok(tplPoints && tplPoints.num === 1, 'template packs envelope points into one type-6 item');
+  assert.equal(tpl.getItem(tplPoints.start).size, 48, 'the packed item holds both 24-byte points');
 });
 
 test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async (t) => {
@@ -569,7 +571,8 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     assert.equal(images.num, 2, 'bottom: target + template image');
     assert.equal(groups.num, 3, 'bottom: 2 target groups (shifted) + 1 template group');
     assert.equal(envelopes.num, 1, 'bottom: template envelope copied');
-    assert.equal(points.num, 2, 'bottom: template envelope points copied');
+    assert.equal(points.num, 1, 'bottom: template envelope points copied as one packed item');
+    assert.equal(file.getItem(points.start).size, 48, 'bottom: both template points present in the packed item');
     assert.equal(cases.bottom.info.layers_inserted, 2);
     assert.equal(cases.bottom.info.groups_inserted, 1);
     assert.equal(cases.bottom.info.envelopes_inserted, 1);
@@ -766,8 +769,8 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const templateEnvelope = firstLayerPayload(collisionMap, 3, 1);
   assert.equal(originalEnvelope.readInt32LE(8), 0, 'target animation keeps its original point range');
   assert.equal(templateEnvelope.readInt32LE(8), 2, 'template animation points are appended separately');
-  assert.equal(firstLayerPayload(collisionMap, 6, 1).readInt32LE(8), 1024, 'target animation point data is unchanged');
-  assert.equal(firstLayerPayload(collisionMap, 6, 3).readInt32LE(8), 8192, 'template animation keeps its source curve');
+  assert.equal(packedPoint(collisionMap, 1).readInt32LE(8), 1024, 'target animation point data is unchanged');
+  assert.equal(packedPoint(collisionMap, 3).readInt32LE(8), 8192, 'template animation keeps its source curve');
   const targetBaseQuad = readRawPlain(collisionMap, 3);
   assert.deepEqual([0, 1, 2, 3].map(i => targetBaseQuad.readInt32LE(40 + i * 4)), [60, 90, 140, 255], 'base quad RGBA bytes are unchanged');
   assert.equal(targetBaseQuad.readInt32LE(144), 0, 'base quad remains bound to its original envelope');
@@ -877,13 +880,14 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(errors.animation_nonzero_source_ordinal ?? null, null, 'template references to nonzero source animation ordinals must merge');
   const nonzeroAnimationMap = parseMap(Buffer.from(cases.animation_nonzero_source_ordinal.bytes, 'base64')).file;
   assert.equal(nonzeroAnimationMap.getType(3).num, 3, 'both source template envelopes are retained alongside the baseline');
-  assert.equal(nonzeroAnimationMap.getType(6).num, 6, 'the complete template point array is appended once after target points');
-  assert.equal(firstLayerPayload(nonzeroAnimationMap, 6, 3).readInt32LE(8), 512, 'the appended point block preserves source point order and values');
+  assert.equal(nonzeroAnimationMap.getType(6).num, 1, 'merged points are packed into a single type-6 item');
+  assert.equal(nonzeroAnimationMap.getItem(nonzeroAnimationMap.getType(6).start).size, 144, 'the complete template point array is appended once after target points (6 x 24 B)');
+  assert.equal(packedPoint(nonzeroAnimationMap, 3).readInt32LE(8), 512, 'the appended point block preserves source point order and values');
   assert.equal(readRawPlain(nonzeroAnimationMap, 7).readInt32LE(136), 2, 'quad position envelope maps the source ordinal 1 to the correct target ordinal');
   assert.equal(readRawPlain(nonzeroAnimationMap, 7).readInt32LE(144), 2, 'quad color envelope maps the source ordinal 1 to the correct target ordinal');
   assert.equal(firstLayerPayload(nonzeroAnimationMap, 3, 1).readInt32LE(8), 2, 'conflicting first template envelope starts after baseline points');
   assert.equal(firstLayerPayload(nonzeroAnimationMap, 3, 2).readInt32LE(8), 4, 'referenced second template envelope starts after baseline and earlier imported points');
-  assert.equal(firstLayerPayload(nonzeroAnimationMap, 6, 5).readInt32LE(8), 8192, 'second envelope values are stored at their computed point range');
+  assert.equal(packedPoint(nonzeroAnimationMap, 5).readInt32LE(8), 8192, 'second envelope values are stored at their computed point range');
   assert.equal(firstLayerPayload(nonzeroAnimationMap, 5, cases.animation_nonzero_source_ordinal.info.insert_at).readInt32LE(44), 2, 'tile color envelope maps the source ordinal 1 to the correct target ordinal');
 
   assert.equal(errors.animation_unusual_range ?? null, null, 'an unusual source point range must not prevent transferring the envelope ordinal');
@@ -900,21 +904,21 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const priorityReplaceMap = parseMap(Buffer.from(cases.animation_priority_replace.bytes, 'base64')).file;
   assert.equal(priorityReplaceMap.getType(3).num, 2, 'higher-priority animation replaces the imported envelope instead of appending a duplicate');
   assert.equal(firstLayerPayload(priorityReplaceMap, 3, 0).readInt32LE(8), 0, 'baseline animation point range stays intact');
-  assert.equal(firstLayerPayload(priorityReplaceMap, 6, 1).readInt32LE(8), 1024, 'baseline animation values stay intact');
+  assert.equal(packedPoint(priorityReplaceMap, 1).readInt32LE(8), 1024, 'baseline animation values stay intact');
   assert.equal(firstLayerPayload(priorityReplaceMap, 3, 1).readInt32LE(8), 4, 'replacement animation gets a new point range on the imported ordinal');
-  assert.equal(firstLayerPayload(priorityReplaceMap, 6, 5).readInt32LE(8), 8192, 'higher-priority replacement values are used');
+  assert.equal(packedPoint(priorityReplaceMap, 5).readInt32LE(8), 8192, 'higher-priority replacement values are used');
   assert.equal(readRawPlain(priorityReplaceMap, 3).readInt32LE(144), 0, 'replacing an imported animation never redirects the baseline quad');
 
   assert.equal(errors.animation_priority_keep ?? null, null, 'non-replacing plugin animation merge must succeed');
   const priorityKeepMap = parseMap(Buffer.from(cases.animation_priority_keep.bytes, 'base64')).file;
   assert.equal(priorityKeepMap.getType(3).num, 2, 'non-replacing plugin reuses the imported ordinal');
   assert.equal(firstLayerPayload(priorityKeepMap, 3, 1).readInt32LE(8), 2, 'non-replacing plugin leaves the earlier point range unchanged');
-  assert.equal(firstLayerPayload(priorityKeepMap, 6, 3).readInt32LE(8), 4096, 'non-replacing plugin preserves the earlier animation values');
+  assert.equal(packedPoint(priorityKeepMap, 3).readInt32LE(8), 4096, 'non-replacing plugin preserves the earlier animation values');
 
   assert.equal(errors.theme_animation_priority ?? null, null, 'theme composition forwards baseline protection and plugin replacement priority');
   const themeAnimationMap = parseMap(Buffer.from(cases.theme_animation_priority.bytes, 'base64')).file;
   assert.equal(themeAnimationMap.getType(3).num, 2, 'theme composition preserves baseline animation and one winning plugin animation');
-  assert.equal(firstLayerPayload(themeAnimationMap, 6, 5).readInt32LE(8), 8192, 'theme composition selects the higher-priority plugin curve');
+  assert.equal(packedPoint(themeAnimationMap, 5).readInt32LE(8), 8192, 'theme composition selects the higher-priority plugin curve');
   assert.equal(readRawPlain(themeAnimationMap, 3).readInt32LE(144), 0, 'theme plugin replacement leaves the baseline quad animation unchanged');
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
@@ -945,6 +949,15 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(cases.err_position ?? null, null, 'error cases must not produce bytes');
   assert.equal(cases.err_no_visual ?? null, null, 'error cases must not produce bytes');
 });
+
+// Merged files keep all envelope points in ONE packed type-6 item; index into
+// it the way DDNet and the game client do (flat point index × 24 bytes).
+function packedPoint(file, index) {
+  const t = file.getType(6);
+  const item = file.getItem(t.start);
+  const buf = Buffer.from(item.data instanceof ArrayBuffer ? new Uint8Array(item.data) : item.data);
+  return buf.subarray(index * 24, index * 24 + 24);
+}
 
 function firstLayerPayload(file, type, offset) {
   const t = file.getType(type);

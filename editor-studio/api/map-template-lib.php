@@ -669,8 +669,12 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     $templateEnvTypeIdx = map_theme_type_index($templateModel, 6);
     $targetEnvTypeIdx = map_theme_type_index($targetModel, 6);
     $targetEnvelopes = $targetEnvelopeTypeIdx !== null ? $targetModel['types'][$targetEnvelopeTypeIdx]['items'] : [];
-    $targetPoints = $targetEnvTypeIdx !== null ? $targetModel['types'][$targetEnvTypeIdx]['items'] : [];
-    $templatePoints = $templateEnvTypeIdx !== null ? $templateModel['types'][$templateEnvTypeIdx]['items'] : [];
+    // Real maps pack all envelope points into ONE type-6 item; flatten both
+    // sides to one-item-per-point so point counts and start offsets are real
+    // point indices (a packed blob counted as a single "point" shifted every
+    // imported envelope start by 1 instead of by the point count).
+    $targetPoints = map_theme_split_envpoints($targetEnvTypeIdx !== null ? $targetModel['types'][$targetEnvTypeIdx]['items'] : []);
+    $templatePoints = map_theme_split_envpoints($templateEnvTypeIdx !== null ? $templateModel['types'][$templateEnvTypeIdx]['items'] : []);
     $originalTargetPointCount = count($targetPoints);
     $targetEnvelopeCount = count($targetEnvelopes);
     $protectedEnvelopeCount = $protectedEnvelopeCount === null

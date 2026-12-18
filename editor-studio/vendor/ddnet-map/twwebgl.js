@@ -1075,8 +1075,21 @@ tw.Map = function (mapData) {
   }
   var envPointsInfo = dFile.getType(tw.MAPITEMTYPE_ENVPOINTS);
   if (envPointsInfo != undefined && envPointsInfo.num > 0) {
-    // Все точки лежат одним элементом; конверты ссылаются на них по индексу.
-    this.envelopePoints = tw.parseEnvelopePoints(dFile.getItem(envPointsInfo.start).data, this.envelopes);
+    // В каноническом формате все точки лежат одним элементом; конверты
+    // ссылаются на них по индексу. Устаревшие файлы редактора хранили точку
+    // отдельным элементом — склеиваем все элементы типа в один массив.
+    var pointsBytes = 0;
+    for (var pi = 0; pi < envPointsInfo.num; pi++) {
+      pointsBytes += dFile.getItemSize(envPointsInfo.start + pi);
+    }
+    var pointsData = new Uint8Array(pointsBytes);
+    var pointsOffset = 0;
+    for (var pi = 0; pi < envPointsInfo.num; pi++) {
+      var chunk = new Uint8Array(dFile.getItem(envPointsInfo.start + pi).data);
+      pointsData.set(chunk, pointsOffset);
+      pointsOffset += chunk.length;
+    }
+    this.envelopePoints = tw.parseEnvelopePoints(pointsData.buffer, this.envelopes);
   }
 
   // map images
