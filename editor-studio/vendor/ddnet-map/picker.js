@@ -498,14 +498,18 @@
   // ── связь с редактором ────────────────────────────────────────────────────
   const post = (type, data) => {
     try {
-      if (window.parent && window.parent !== window) {
-        const payload = Object.assign({ type }, data || {});
-        if (OPTIONS.previewSession && (type.startsWith('map-preview:') || type.startsWith('editor-map:'))) {
-          payload.session = OPTIONS.previewSession;
-        }
-        window.parent.postMessage(payload, window.location.origin);
+      const payload = Object.assign({ type }, data || {});
+      if (OPTIONS.previewSession && (type.startsWith('map-preview:') || type.startsWith('editor-map:'))) {
+        payload.session = OPTIONS.previewSession;
       }
-    } catch (err) { /* родитель мог закрыться */ }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(payload, window.location.origin);
+      } else if (window.opener && qs.get('editSession')) {
+        payload.editSession = qs.get('editSession');
+        payload.worldId = Number(qs.get('worldId'));
+        window.opener.postMessage(payload, window.location.origin);
+      }
+    } catch (err) { /* opener or parent may have closed */ }
   };
 
   if (!mapUrl) {
@@ -1214,6 +1218,7 @@
         x: Math.round(state.point.x), y: Math.round(state.point.y),
         tilesSaved: saved.tiles, switchTilesSaved: saved.switchTiles,
       });
+      if (window.parent === window && window.opener && qs.get('editSession')) window.close();
       if (saved.baseline) {
         el.hint.hidden = false;
         el.hint.classList.remove('is-error');
@@ -1266,6 +1271,7 @@
       if (!confirmed) return;
     }
     post('editor-map:close');
+    if (window.parent === window && window.opener && qs.get('editSession')) window.close();
   };
   el.cancel.addEventListener('click', cancelMap);
   el.retry.addEventListener('click', () => { window.location.reload(); });
