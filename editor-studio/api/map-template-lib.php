@@ -732,7 +732,10 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             $payload = $plannedEnvelope['payload'];
             $start = $plannedEnvelope['start'];
             $num = $plannedEnvelope['num'];
-            if (!$plannedEnvelope['valid']) continue;
+            // Keep every source envelope ordinal mappable, even when its
+            // point range is unusual. DDNet's append keeps source items and
+            // their references intact; rejecting one here leaves otherwise
+            // valid quads pointing at an unmapped ordinal.
             $name = $envelopeName($templateModel, $item);
             $matches = $name !== '' ? ($targetEnvelopeByName[$name] ?? []) : [];
             $importedMatch = null;
@@ -774,11 +777,23 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                 $targetEnvelopes[] = null;
                 $insertedEnvelopeCount++;
             }
-            $newStart = $templatePointOffset + $start;
-            $payload = map_theme_payload_put_u32($payload, 8, $newStart);
-            $payload = map_theme_payload_put_u32($payload, 12, $num);
+            if (strlen($payload) >= 16 && $start >= 0) {
+                $newStart = $templatePointOffset + $start;
+                $payload = map_theme_payload_put_u32($payload, 8, $newStart);
+            }
             $targetEnvelopes[$existingOrdinal] = ['id' => $existingOrdinal, 'payload' => $payload];
             $templateEnvelopeMap[$ordinal] = $existingOrdinal;
+        }
+    }
+    // Some DDNet-appended datafiles preserve non-ordinal item IDs. References
+    // are normally ordinals, but resolve an actual source item ID as a
+    // fallback rather than treating it as an unrelated target ordinal.
+    $templateEnvelopeIdMap = [];
+    foreach ($templateEnvelopePlan ?? [] as $plannedEnvelope) {
+        $sourceOrdinal = $plannedEnvelope['ordinal'];
+        $sourceId = (int)($plannedEnvelope['item']['id'] ?? $sourceOrdinal);
+        if (array_key_exists($sourceOrdinal, $templateEnvelopeMap)) {
+            $templateEnvelopeIdMap[$sourceId] = $templateEnvelopeMap[$sourceOrdinal];
         }
     }
     if ($targetEnvelopes) {
@@ -804,10 +819,13 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             if (strlen($payload) >= 52) {
                 $sourceEnvelope = ddnet_i32($payload, 44);
                 if ($sourceEnvelope >= 0) {
-                    if (!array_key_exists($sourceEnvelope, $templateEnvelopeMap)) {
+                    $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
+                        ?? $templateEnvelopeIdMap[$sourceEnvelope]
+                        ?? null;
+                    if ($targetEnvelope === null) {
                         map_template_fail('Тайловый слой шаблона ссылается на анимацию, которую не удалось перенести.');
                     }
-                    $payload = map_theme_payload_put_u32($payload, 44, $templateEnvelopeMap[$sourceEnvelope]);
+                    $payload = map_theme_payload_put_u32($payload, 44, $targetEnvelope);
                     $newLayer['payload'] = $payload;
                     $layerOrdinal = (int)($newLayer['id'] ?? -1);
                     if ($layerOrdinal >= 0 && isset($targetModel['types'][$targetLayersTypeIndex]['items'][$layerOrdinal])) {
@@ -837,10 +855,13 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                     // Never let an unresolved template ordinal alias an
                     // unrelated target envelope (often a cloud animation),
                     // and never silently drop a valid template animation.
-                    if (!array_key_exists($sourceEnvelope, $templateEnvelopeMap)) {
+                    $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
+                        ?? $templateEnvelopeIdMap[$sourceEnvelope]
+                        ?? null;
+                    if ($targetEnvelope === null) {
                         map_template_fail('Quad шаблона ссылается на анимацию, которую не удалось перенести.');
                     }
-                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $templateEnvelopeMap[$sourceEnvelope]);
+                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $targetEnvelope);
                 }
             }
         }
