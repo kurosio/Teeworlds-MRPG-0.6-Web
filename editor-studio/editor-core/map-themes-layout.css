@@ -1,0 +1,47 @@
+/* Map themes editor layout */
+body[data-editor="map-themes"] .editor-page{max-width:1680px;}
+body[data-editor="map-themes"] .map-theme-layout{
+  grid-template-columns:minmax(320px,.78fr) minmax(0,1.22fr);
+  gap:18px;
+}
+body[data-editor="map-themes"] .map-theme-steps{gap:10px;}
+body[data-editor="map-themes"] .map-theme-steps>div{padding:11px 13px;}
+body[data-editor="map-themes"] .map-theme-map-card{position:sticky;top:12px;}
+body[data-editor="map-themes"] .map-theme-form-card{grid-column:2;grid-row:2;}
+body[data-editor="map-themes"] .map-theme-steps,body[data-editor="map-themes"] .map-template-card{grid-column:1/-1;}
+body[data-editor="map-themes"] .map-theme-rule-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
+body[data-editor="map-themes"] .map-theme-rule-grid .map-theme-quad-settings{grid-column:1/-1;}
+body[data-editor="map-themes"] .map-theme-exclusions{min-width:0;}
+body[data-editor="map-themes"] .map-theme-texture-row{grid-template-columns:minmax(0,1fr) minmax(150px,220px);}
+
+@media(max-width:1180px){
+  body[data-editor="map-themes"] .map-theme-layout{grid-template-columns:minmax(0,1fr);}
+  body[data-editor="map-themes"] .map-theme-map-card,
+  body[data-editor="map-themes"] .map-theme-form-card,
+  body[data-editor="map-themes"] .map-template-card{grid-column:1;grid-row:auto;}
+  body[data-editor="map-themes"] .map-theme-map-card{position:static;}
+  body[data-editor="map-themes"] .map-theme-rule-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media(max-width:700px){
+  body[data-editor="map-themes"] .map-theme-layout{gap:12px;}
+  body[data-editor="map-themes"] .map-theme-steps{grid-template-columns:1fr;}
+  body[data-editor="map-themes"] .map-theme-steps>div{grid-template-columns:26px minmax(0,1fr);padding:9px 11px;}
+  body[data-editor="map-themes"] .map-theme-rule-grid,
+  body[data-editor="map-themes"] .map-theme-map-card .editor-form-grid,
+  body[data-editor="map-themes"] .map-theme-form-card .editor-form-grid,
+  body[data-editor="map-themes"] .map-template-admin .editor-form-grid{grid-template-columns:minmax(0,1fr);}
+  body[data-editor="map-themes"] .map-theme-texture-row{grid-template-columns:minmax(0,1fr);}
+  body[data-editor="map-themes"] .map-theme-card-heading{flex-wrap:wrap;}
+  body[data-editor="map-themes"] .map-theme-rule-title{align-items:flex-start;}
+  body[data-editor="map-themes"] .map-theme-rule-title .editor-page-actions{width:100%;}
+  body[data-editor="map-themes"] .map-template-grid{grid-template-columns:minmax(0,1fr);}
+  body[data-editor="map-themes"] .map-template-pane{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;}
+  body[data-editor="map-themes"] .map-template-thumb-wrap{grid-row:span 3;height:96px;}
+}
+@media(max-width:420px){
+  body[data-editor="map-themes"] .map-theme-quad-colors{grid-template-columns:minmax(0,1fr);grid-template-areas:none;}
+  body[data-editor="map-themes"] .map-theme-quad-colors .quad-v-ul,
+  body[data-editor="map-themes"] .map-theme-quad-colors .quad-v-ur,
+  body[data-editor="map-themes"] .map-theme-quad-colors .quad-v-dl,
+  body[data-editor="map-themes"] .map-theme-quad-colors .quad-v-dr{grid-area:auto;}
+}
