@@ -190,11 +190,11 @@ function pointPayload(time, curve, values = [0, 0, 0, 0]) {
   return payload;
 }
 
-function makeTarget({ groups = 'two', withEnvelopes = false, noGroups = false } = {}) {
+function makeTarget({ groups = 'two', withEnvelopes = false, noGroups = false, imageName = 'target.png', imageExternal = 0, imageDataIdx = 1 } = {}) {
   const gameData = Buffer.alloc(16, 0x01);
   const visualData = Buffer.alloc(16, 0x02);
   const rgba = Buffer.alloc(16 * 16 * 4, 0x03);
-  const name = Buffer.from('target.png\x00');
+  const name = Buffer.from(`${imageName}\x00`);
   const layers = [
     { id: 0, payload: tilesLayerPayload({ tileFlags: 1, image: -1, data: 2 }) },
     { id: 1, payload: tilesLayerPayload({ tileFlags: 0, image: 0, data: 3 }) },
@@ -205,10 +205,14 @@ function makeTarget({ groups = 'two', withEnvelopes = false, noGroups = false } 
        { id: 1, payload: groupPayload({ start: 1, num: 1 }) }];
   const types = [
     { type: 0, items: [{ id: 0, payload: u32(2) }] },
-    { type: 2, items: [{ id: 0, payload: imagePayload({ width: 16, height: 16, nameIdx: 0, dataIdx: 1 }) }] },
+    { type: 2, items: [{ id: 0, payload: imagePayload({ width: 16, height: 16, external: imageExternal, nameIdx: 0, dataIdx: imageDataIdx }) }] },
   ];
   if (withEnvelopes) {
     types.push({ type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2 }) }] });
+    types.push({ type: 6, items: [
+      { id: 0, payload: pointPayload(0, 0, [0, 0, 0, 0]) },
+      { id: 1, payload: pointPayload(500, 0, [1024, 2048, 4096, 8192]) },
+    ] });
   }
   if (!noGroups) {
     types.push({ type: 4, items: groupItems });
@@ -240,15 +244,15 @@ function makeGameTemplate() {
 
 function makeTargetOneGroup() { return makeTarget({ groups: 'one' }); }
 
-function makeTemplate() {
+function makeTemplate({ imageName = 'template.png' } = {}) {
   const rgba = Buffer.alloc(32 * 32 * 4, 0x07);
-  const name = Buffer.from('template.png\x00');
+  const name = Buffer.from(`${imageName}\x00`);
   const tilesData = Buffer.alloc(16, 0x04);
   const quadsData = Buffer.alloc(152, 0x05);
-  const envpoints = Buffer.concat([
+  const envpoints = [
     pointPayload(0, 0, [0, 0, 0, 0]),
     pointPayload(500, 0, [1024, 2048, 4096, 8192]),
-  ]);
+  ];
   return buildMap({
     types: [
       { type: 0, items: [{ id: 0, payload: u32(2) }] },
@@ -259,7 +263,7 @@ function makeTemplate() {
         { id: 1, payload: quadsLayerPayload({ numQuads: 1, data: 3, image: 0 }) },
       ] },
       { type: 3, items: [{ id: 0, payload: envelopePayload({ num: 2 }) }] },
-      { type: 6, items: [{ id: 0, payload: envpoints }] },
+      { type: 6, items: envpoints.map((payload, id) => ({ id, payload })) },
     ],
     raw: [
       { c: gzCompress(name), usize: name.length, dirty: false },
@@ -335,7 +339,7 @@ test('fixture invariants: hand-built DDNet fixtures parse with the repo reader',
   const tplEnvelopes = tpl.getType(3);
   assert.ok(tplEnvelopes && tplEnvelopes.num === 1, 'template has one envelope');
   const tplPoints = tpl.getType(6);
-  assert.ok(tplPoints && tplPoints.num === 1, 'template has one points item');
+  assert.ok(tplPoints && tplPoints.num === 2, 'template has two envelope point items');
 });
 
 test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async (t) => {
@@ -344,6 +348,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const template = makeTemplate();
   const noGroups = makeTarget({ noGroups: true });
   const envelopeTarget = makeTarget({ withEnvelopes: true });
+  const externalTarget = makeTarget({ imageName: 'template.png', imageExternal: 1, imageDataIdx: -1 });
   const gameTemplate = makeGameTemplate();
 
   const runtime = await loadNodeRuntime('8.3', { emscriptenOptions: { processId: 1 } });
@@ -360,6 +365,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/template.map', template);
   php.writeFile('/studio/fixtures/no_groups.map', noGroups);
   php.writeFile('/studio/fixtures/envelope_target.map', envelopeTarget);
+  php.writeFile('/studio/fixtures/external_target.map', externalTarget);
   php.writeFile('/studio/fixtures/game_template.map', gameTemplate);
 
   const { text } = await php.run({
@@ -371,6 +377,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $template = file_get_contents('/studio/fixtures/template.map');
       $noGroups = file_get_contents('/studio/fixtures/no_groups.map');
       $envelopeTarget = file_get_contents('/studio/fixtures/envelope_target.map');
+      $externalTarget = file_get_contents('/studio/fixtures/external_target.map');
       $gameTemplate = file_get_contents('/studio/fixtures/game_template.map');
       $cases = [];
       $errors = [];
@@ -383,6 +390,11 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
           }
       }
       try_case('bottom', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('clean_revert', function () use ($target, $template) {
+          $current = map_template_apply_bytes($target, $template, 'bottom', null)['bytes'];
+          $r = map_theme_build($current, $target, null, static fn(string $file): array => ['width' => 1, 'height' => 1, 'rgba' => str_repeat("\\0", 4)]);
+          return ['bytes' => base64_encode($r['bytes']), 'baseline_bytes' => base64_encode($r['baseline_bytes'])];
+      });
       try_case('top', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'top', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('above', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'above', 0); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('below0', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'below', 1); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
@@ -392,6 +404,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('err_ordinal_negative', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'below', -1); return $r; });
       try_case('err_position', function () use ($target, $template) { $r = map_template_apply_bytes($target, $template, 'anywhere', null); return $r; });
       try_case('animated_target', function () use ($envelopeTarget, $template) { $r = map_template_apply_bytes($envelopeTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
+      try_case('external_image_replaced', function () use ($externalTarget, $template) { $r = map_template_apply_bytes($externalTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('err_no_visual', function () use ($target, $gameTemplate) { $r = map_template_apply_bytes($target, $gameTemplate, 'bottom', null); return $r; });
       echo json_encode(['cases' => $cases, 'errors' => $errors], JSON_UNESCAPED_UNICODE);
       `,
@@ -416,7 +429,7 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     assert.equal(images.num, 2, 'bottom: target + template image');
     assert.equal(groups.num, 3, 'bottom: 2 target groups (shifted) + 1 template group');
     assert.equal(envelopes.num, 1, 'bottom: template envelope copied');
-    assert.equal(points.num, 1, 'bottom: template points item copied');
+    assert.equal(points.num, 2, 'bottom: template envelope points copied');
     assert.equal(cases.bottom.info.layers_inserted, 2);
     assert.equal(cases.bottom.info.groups_inserted, 1);
     assert.equal(cases.bottom.info.envelopes_inserted, 1);
@@ -583,6 +596,16 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(errors.err_position ?? null, 'Некорректная позиция слоёв.', 'unknown position must be rejected');
   assert.equal(errors.animated_target ?? null, null, 'target maps with existing animations must accept template animations');
   assert.ok(cases.animated_target?.bytes, 'existing-animation merge must return a map');
+  assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
+  assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
+  assert.equal(errors.external_image_replaced ?? null, null, 'external target image can be replaced from an internal template image');
+  const replacedImageMap = parseMap(Buffer.from(cases.external_image_replaced.bytes, 'base64')).file;
+  const replacedImageType = replacedImageMap.getType(2);
+  const replacedImage = Buffer.from(replacedImageMap.getItem(replacedImageType.start).data);
+  assert.equal(replacedImage.readInt32LE(12), 0, 'external flag is cleared for embedded replacement');
+  assert.equal(replacedImage.readInt32LE(4), 32, 'replacement dimensions come from the template image');
+  assert.equal(readRawPlain(replacedImageMap, replacedImage.readInt32LE(20)).length, 32 * 32 * 4, 'replacement data index resolves to the embedded template RGBA block');
+  assert.equal(readRawPlain(replacedImageMap, replacedImage.readInt32LE(20))[0], 0x07, 'replacement data is the template image data');
   assert.ok((errors.err_no_visual ?? '').toLowerCase().includes('visual') || (errors.err_no_visual ?? '').toLowerCase().includes('визуальных'), 'template with no visual layers must be rejected');
   assert.equal(cases.err_ordinal_range ?? null, null, 'error cases must not produce bytes');
   assert.equal(cases.err_ordinal_negative ?? null, null, 'error cases must not produce bytes');

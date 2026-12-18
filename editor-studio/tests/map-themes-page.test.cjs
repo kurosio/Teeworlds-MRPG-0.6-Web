@@ -46,8 +46,8 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(lib, /function map_theme_preview_png_loader/);
   assert.match(page, /if \(requestAction === 'preview' && result\.preview_url\)[\s\S]*?mapPreview\.setMap/);
   assert.match(api, /map_theme_resolve_plugins\(\$theme\['plugins'\] \?\? \[\]\)/);
-  assert.match(api, /map_theme_build\([\s\S]*?\$resolvedPlugins\)/);
-  assert.match(lib, /map_template_apply_bytes\(\$pluginBaseline/);
+  assert.match(api, /map_theme_build\([\s\S]*?\$resolvedPlugins(?:,|\))/);
+  assert.match(lib, /map_template_apply_bytes\(\$sourceBytes/);
   assert.match(lib, /map_theme_apply_model\(\$target, \$theme/);
   assert.match(lib, /'plugins' => \$theme\['plugins'\]/);
   assert.match(page, /draggable="true" data-plugin-index="\$\{index\}"/);
@@ -56,7 +56,14 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(page, /current\.plugins\.splice\(to, 0, plugin\)/);
   assert.match(lib, /foreach \(array_reverse\(\$plugins\) as \$priorityIndex => \$plugin\)/);
   assert.match(lib, /\$replaceNamedAssets = \$priorityIndex === count\(\$plugins\) - 1/);
-  assert.match(lib, /map_template_apply_bytes\([\s\S]{0,240}\$replaceNamedAssets\)\['bytes'\]/);
+  assert.match(lib, /map_template_apply_bytes\(\$sourceBytes,[\s\S]{0,220}\$replaceNamedAssets\)/);
+});
+
+test('theme exclusions are removed before template insertion and cannot target shifted template layers', () => {
+  const build = lib.slice(lib.indexOf('function map_theme_build('), lib.indexOf('// ── State, locks, backups'));
+  assert.ok(build.indexOf('map_theme_remove_visual_exclusions($sourceModel') < build.indexOf('map_template_apply_bytes($sourceBytes'));
+  assert.ok(build.indexOf('map_template_apply_bytes($sourceBytes') < build.indexOf('map_theme_apply_model($target, $theme, $pngLoader, [], [])'));
+  assert.match(build, /\$originalToCurrent\[\$originalOrdinal\] \+= \$inserted/);
 });
 
 test('world controls have apply, preview, and reset in order and mark the applied theme', () => {
@@ -203,4 +210,22 @@ test('base map and preview result can be compared without a second renderer', ()
   assert.match(page, /\$\('preview-base-mode'\)\?\.addEventListener\('click', \(\) => showMapVersion\('base'\)\)/);
   assert.match(page, /\$\('preview-result-mode'\)\?\.addEventListener\('click', \(\) => showMapVersion\('preview'\)\)/);
   assert.match(styles, /\.map-theme-preview-switch\{display:flex/);
+});
+
+test('excluded resources have category controls, persist by world, and are passed to map building', () => {
+  assert.match(page, /data-exclude-asset/);
+  assert.match(page, /t\('Excluded'\)/);
+  assert.match(page, /exclude_assets: exclusions\.assets/);
+  assert.match(page, /saved\.assets\?\.images/);
+  assert.match(api, /exclude_assets/);
+  assert.match(api, /\$entry\['exclusions'\].*assets/s);
+  assert.match(api, /\$entryBefore\['exclusions'\]\['assets'\]/);
+  assert.match(lib, /function map_theme_remove_resource_exclusions/);
+});
+
+test('theme baseline is immutable and clean revert restores its exact bytes', () => {
+  assert.match(api, /function map_theme_write_baseline[\s\S]*?file_exists\(\$file\) \|\| is_link\(\$file\)[\s\S]*?theme_baseline_exists/);
+  assert.match(lib, /\$theme === null && \$useBaseline && !\$gameplayChanged[\s\S]*?\(string\)\$baselineBytes/);
+  assert.match(api, /map_theme_backup\(\$backupDir, \$worldId, \$info\['relative'\], \$currentBytes\)/);
+  assert.match(api, /if \(\$isRevert\)[\s\S]*?unset\(\$state\['worlds'\]\[\(string\)\$worldId\]\['themeRefreshRequired'\]\)/);
 });
