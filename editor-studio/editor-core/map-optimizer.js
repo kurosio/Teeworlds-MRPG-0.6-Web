@@ -36,6 +36,9 @@
   const remember = (id, token) => { try { if (token) sessionStorage.setItem(key(id), token); else sessionStorage.removeItem(key(id)); } catch { /* private mode */ } };
   const storedMode = (id) => { try { return validMode(sessionStorage.getItem(modeKey(id))); } catch { return 'lossless'; } };
   const rememberMode = (id, mode) => { try { sessionStorage.setItem(modeKey(id), validMode(mode)); } catch { /* private mode */ } };
+  const cleanupKey = (id) => `map-optimizer:cleanup:${id}`;
+  const storedCleanup = (id) => { try { return sessionStorage.getItem(cleanupKey(id)) === '1'; } catch { return false; } };
+  const rememberCleanup = (id, on) => { try { sessionStorage.setItem(cleanupKey(id), on ? '1' : '0'); } catch { /* private mode */ } };
   const storedWorld = () => { try { return sessionStorage.getItem('map-optimizer:world') || ''; } catch { return ''; } };
   const rememberWorld = (id) => { try { if (id !== '') sessionStorage.setItem('map-optimizer:world', id); } catch { /* private mode */ } };
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -43,7 +46,7 @@
   const post = (action, body) => request(action, { method: 'POST', body, timeout: 180000 });
   const node = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; };
 
-  const state = { worlds: [], selected: '', map: null, job: null, mode: 'lossless', busy: false, loading: false, phase: '', message: '', messageKind: '', mapSequence: 0, controller: null, driveId: 0, resumeAfterCancelFailure: false, preview: null, previewMode: 'original', previewKey: '', previewStatus: '', previewStatusKind: '' };
+  const state = { worlds: [], selected: '', map: null, job: null, mode: 'lossless', cleanup: false, busy: false, loading: false, phase: '', message: '', messageKind: '', mapSequence: 0, controller: null, driveId: 0, resumeAfterCancelFailure: false, preview: null, previewMode: 'original', previewKey: '', previewStatus: '', previewStatusKind: '' };
 
   function setMessage(message = '', kind = '') { state.message = message; state.messageKind = kind; }
   function selectedWorld() { return state.worlds.find((world) => String(world.id) === state.selected) || null; }
@@ -86,6 +89,11 @@
     mode.value = state.mode; mode.disabled = isBusy() || jobReady || jobRunning || state.loading || !selected;
     $('mode-help').textContent = t(MODES[state.mode]);
     $('mode-warning').hidden = state.mode === 'lossless';
+    const cleanup = $('structural-cleanup');
+    if (cleanup) {
+      cleanup.checked = state.cleanup;
+      cleanup.disabled = isBusy() || jobReady || jobRunning || state.loading || !selected;
+    }
     const label = jobRunning ? 'Resume optimization' : state.job?.status === 'failed' ? 'Retry optimization' : 'Optimize';
     $('optimize-label').textContent = t(label);
     $('optimize-label').dataset.i18n = label;
@@ -170,6 +178,12 @@
     $('result-map').title = `${exactBytes(result.before)} → ${exactBytes(result.after)}`;
     const imagesKey = state.job?.status === 'ready' ? '{0} embedded textures to recompress.' : state.job?.status === 'cancelled' ? '{0} embedded textures were not applied.' : '{0} embedded textures recompressed.';
     $('result-images').textContent = t(imagesKey, [result.embedded]);
+    const structural = result.structural;
+    const structuralLine = $('result-structural');
+    if (structuralLine) {
+      structuralLine.hidden = !structural;
+      if (structural) structuralLine.textContent = t('Removed {0} quads outside the game zone, {1} empty quad layers, {2} unused animations ({3} points).', [formatNumber(number(structural.quads) ?? 0), formatNumber(number(structural.layers) ?? 0), formatNumber(number(structural.envelopes) ?? 0), formatNumber(number(structural.points) ?? 0)]);
+    }
     const quality = $('result-quality');
     quality.hidden = !result.visualChanged && !result.hiddenPixelsChanged;
     if (!quality.hidden) {
@@ -273,7 +287,7 @@
     state.controller?.abort();
     state.controller = typeof AbortController === 'function' ? new AbortController() : null;
     const controller = state.controller;
-    if (!keepJob) { state.job = null; state.phase = ''; state.map = null; state.previewMode = 'original'; state.mode = storedMode(worldId); }
+    if (!keepJob) { state.job = null; state.phase = ''; state.map = null; state.previewMode = 'original'; state.mode = storedMode(worldId); state.cleanup = storedCleanup(worldId); }
     state.loading = true; setMessage(''); render();
     const result = await request('map', { query: { world: worldId }, timeout: 30000, signal: controller?.signal });
     if (sequence !== state.mapSequence) return;
@@ -329,6 +343,7 @@
     if (state.job?.token === job.token && ['cancelled', 'done', 'failed'].includes(state.job.status) && ['running', 'ready'].includes(job.status)) return;
     state.job = job;
     if (job.mode) { state.mode = validMode(job.mode); rememberMode(state.selected, state.mode); }
+    if (typeof job.cleanup === 'boolean') { state.cleanup = job.cleanup; rememberCleanup(state.selected, state.cleanup); }
     remember(state.selected, job.status === 'cancelled' ? '' : job.token);
   }
 
@@ -429,7 +444,7 @@
     if (state.job?.status === 'running') { await drive(state.job); return; }
     remember(state.selected, '');
     state.driveId++; state.job = null; state.previewMode = 'original'; state.phase = 'starting'; setMessage(''); render();
-    const result = await post('start', { world: Number(state.selected), base_sha256: state.map.sha256, mode: state.mode });
+    const result = await post('start', { world: Number(state.selected), base_sha256: state.map.sha256, mode: state.mode, cleanup: state.cleanup });
     if (!result.ok || !result.data?.job) {
       state.phase = '';
       if (result.cancelled && result.status > 0) {
@@ -541,6 +556,7 @@
     $('refresh').addEventListener('click', () => loadList());
     $('optimize').addEventListener('click', optimize);
     $('compression-mode').addEventListener('change', () => { if ($('compression-mode').disabled) return; state.mode = validMode($('compression-mode').value); rememberMode(state.selected, state.mode); if (state.job && !['running', 'ready'].includes(state.job.status)) { state.job = null; state.previewMode = 'original'; remember(state.selected, ''); setMessage(''); } render(); });
+    $('structural-cleanup')?.addEventListener('change', () => { const box = $('structural-cleanup'); if (box.disabled) return; state.cleanup = box.checked; rememberCleanup(state.selected, state.cleanup); if (state.job && !['running', 'ready'].includes(state.job.status)) { state.job = null; state.previewMode = 'original'; remember(state.selected, ''); setMessage(''); } render(); });
     $('apply').addEventListener('click', apply);
     $('cancel').addEventListener('click', cancel);
     $('refresh-theme').addEventListener('click', refreshTheme);
