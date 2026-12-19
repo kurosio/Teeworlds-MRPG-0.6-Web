@@ -6,6 +6,7 @@ require_once __DIR__ . '/db-core.php';
 require_once __DIR__ . '/map-shared.php';
 require_once __DIR__ . '/map-theme-lib.php'; // Shared map lock, backup and atomic replacement.
 require_once __DIR__ . '/map-optimizer-jobs.php';
+require_once __DIR__ . '/map-optimizer-structure.php'; // Opt-in quad/animation cleanup pass.
 
 bootstrap_editor_api_roles([EDITOR_ROLE_ADMIN]);
 
@@ -316,17 +317,18 @@ function map_optimizer_api_map(int $world): array
     ];
 }
 
-function map_optimizer_api_existing_job(?array $active, int $world, string $expected, string $mode): ?array
+function map_optimizer_api_existing_job(?array $active, int $world, string $expected, string $mode, ?bool $cleanup = null): ?array
 {
     if ($active === null) return null;
     if ($active['owner'] !== map_optimizer_job_owner() || $active['world'] !== $world) map_optimizer_fail('map_busy', 'Another optimization is already active for this map. Finish or cancel it before starting another.', 409);
     if ($active['base_sha256'] !== $expected) map_optimizer_fail('map_conflict', 'Карта изменилась после открытия. Обновите её и повторите оптимизацию.', 409);
     if (map_optimizer_mode($active['mode'] ?? 'lossless') !== $mode) map_optimizer_fail('job_mode_conflict', 'An optimization with another compression mode is already active. Cancel it before choosing a different mode.', 409);
+    if ($cleanup !== null && (bool)($active['cleanup'] ?? false) !== $cleanup) map_optimizer_fail('job_options_conflict', 'An optimization with other settings is already active. Cancel it before changing the options.', 409);
     map_optimizer_api_theme_guard($active, $active['result']['sha256'] ?? null);
     return map_optimizer_api_public_job($active);
 }
 
-function map_optimizer_api_start(int $world, string $expected, bool $embedded = true, string $mode = 'lossless'): array
+function map_optimizer_api_start(int $world, string $expected, bool $embedded = true, string $mode = 'lossless', bool $cleanup = false): array
 {
     $mode = map_optimizer_mode($mode);
     if (!$embedded) map_optimizer_fail('bad_options', 'Only embedded images can be optimized.', 400);
@@ -348,23 +350,27 @@ function map_optimizer_api_start(int $world, string $expected, bool $embedded = 
         $bytes = $base['bytes'];
         if (!hash_equals($expected, hash('sha256', $bytes))) map_optimizer_fail('map_conflict', 'Карта изменилась после открытия. Обновите её и повторите оптимизацию.', 409);
         // The map lock serializes starts for this file; the global queue lock is never held while compressing.
-        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode);
+        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup);
         if ($existing !== null) return $existing;
         $jobsLock = map_optimizer_jobs_lock($root);
         $count = map_optimizer_jobs_prune($root);
         if ($count + map_optimizer_jobs_workspace_count($root) >= MAP_OPTIMIZER_JOB_LIMIT) map_optimizer_fail('job_limit', 'Too many optimization jobs are active. Try again after an existing job expires.', 429);
-        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode);
+        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup);
         if ($existing !== null) return $existing;
         $token = bin2hex(random_bytes(16));
         $workspace = map_optimizer_job_workspace($root, $token);
         $workspaceLock = map_optimizer_job_lock($workspace);
         map_optimizer_job_unlock($jobsLock); $jobsLock = null;
         $inspection = map_optimizer_inspect($bytes);
-        $steps = map_optimizer_preflight($bytes, $inspection, $mode, static function (int $index, string $compressed) use ($workspace): void { map_optimizer_stage_write($workspace, $index, $compressed); });
+        // The structural pass is planned up front so a cleanup-only job with
+        // no image savings at all can still start; finish re-runs it on the
+        // patched candidate.
+        $structuralPlan = $cleanup ? map_optimizer_structural_cleanup($bytes) : null;
+        $steps = map_optimizer_preflight($bytes, $inspection, $mode, static function (int $index, string $compressed) use ($workspace): void { map_optimizer_stage_write($workspace, $index, $compressed); }, !empty($structuralPlan['changed']));
         $jobsLock = map_optimizer_jobs_lock($root);
         $count = map_optimizer_jobs_prune($root, $workspace);
         if ($count + map_optimizer_jobs_workspace_count($root, $workspace) >= MAP_OPTIMIZER_JOB_LIMIT) map_optimizer_fail('job_limit', 'Too many optimization jobs are active. Try again after an existing job expires.', 429);
-        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode);
+        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup);
         if ($existing !== null) return $existing;
         foreach ($steps as &$step) $step['status'] = 'pending';
         unset($step);
@@ -373,12 +379,12 @@ function map_optimizer_api_start(int $world, string $expected, bool $embedded = 
             'base_sha256' => $expected, 'map_path' => $info['path'], 'target_file' => $target['file'], 'base_target' => $base['base_target'], 'base_file' => $base['base_file'],
             'live_sha256' => $base['live_sha256'], 'sync_live' => $base['base_is_live'], 'theme_signature' => $theme['signature'], 'theme_baseline_sha256' => $theme['baseline'],
             'theme_entry' => $theme['entry'], 'theme_active' => $theme['active'], 'theme_id' => $theme['active'] ? (string)($theme['entry']['theme'] ?? '') : '',
-            'theme_name' => $theme['active'] ? (string)($theme['entry']['themeName'] ?? $theme['entry']['theme'] ?? '') : '', 'status' => 'running', 'embedded' => true, 'mode' => $mode, 'steps' => $steps,
+            'theme_name' => $theme['active'] ? (string)($theme['entry']['themeName'] ?? $theme['entry']['theme'] ?? '') : '', 'status' => 'running', 'embedded' => true, 'mode' => $mode, 'cleanup' => (bool)$cleanup, 'steps' => $steps,
             'source_bytes' => strlen($bytes), 'created_at' => time(), 'updated_at' => time(),
         ];
         map_optimizer_job_unlock($workspaceLock); $workspaceLock = null;
         $dir = map_optimizer_job_create($root, $job, $bytes, $workspace);
-        if (is_dir($dir) && function_exists('editor_audit')) editor_audit('map.optimizer.start', '', ['world_id' => $world, 'images' => count($steps)]);
+        if (is_dir($dir) && function_exists('editor_audit')) editor_audit('map.optimizer.start', '', ['world_id' => $world, 'images' => count($steps), 'structural' => (bool)$cleanup]);
         return map_optimizer_api_public_job($job);
     } finally {
         map_optimizer_job_unlock($workspaceLock);
@@ -537,6 +543,19 @@ function map_optimizer_api_finish(string $token): array
                 }
             }
             $out = map_optimizer_patch($bytes, $inspection, $job['steps'], $stages);
+            // Opt-in structural cleanup: cull quads that never reach the game
+            // zone (animation-aware), drop the empty quad layers behind the
+            // game layer and the envelopes they orphaned. Accepted only when
+            // it actually shrinks the candidate, so the "never grow the map"
+            // contract of preview/apply stays intact.
+            $structural = null;
+            if (!empty($job['cleanup'])) {
+                $trial = map_optimizer_structural_cleanup($out);
+                if (!empty($trial['changed']) && strlen($trial['bytes']) < strlen($out)) {
+                    $out = $trial['bytes'];
+                    $structural = $trial['stats'];
+                }
+            }
             $changed = strlen($out) < strlen($bytes) && !hash_equals($job['base_sha256'], hash('sha256', $out));
             $embedded = 0; $quantized = 0; $hidden = 0; $pixels = 0; $maximum = 0; $squares = 0; $visible = 0;
             foreach ($job['steps'] as $step) {
@@ -546,7 +565,7 @@ function map_optimizer_api_finish(string $token): array
                 $hidden += (int)($step['hiddenPixelsChanged'] ?? 0); $pixels += (int)($step['changedPixels'] ?? 0);
                 $maximum = max($maximum, (int)($step['maxError'] ?? 0)); $squares += ($step['errorSquares'] ?? 0); $visible += (int)($step['visiblePixels'] ?? 0);
             }
-            $job['result'] = ['changed' => $changed, 'before' => strlen($bytes), 'after' => strlen($out), 'saved' => strlen($bytes) - strlen($out), 'sha256' => hash('sha256', $out), 'embedded' => $embedded, 'mode' => map_optimizer_mode($job['mode'] ?? 'lossless'), 'visualChanged' => $quantized > 0, 'quantized' => $quantized, 'hiddenPixelsChanged' => $hidden, 'changedPixels' => $pixels, 'maxError' => $maximum, 'rmse' => $visible > 0 ? round(sqrt($squares / (3 * $visible)), 4) : 0.0, 'alphaPreserved' => true];
+            $job['result'] = ['changed' => $changed, 'before' => strlen($bytes), 'after' => strlen($out), 'saved' => strlen($bytes) - strlen($out), 'sha256' => hash('sha256', $out), 'embedded' => $embedded, 'mode' => map_optimizer_mode($job['mode'] ?? 'lossless'), 'structural' => $structural, 'visualChanged' => $quantized > 0, 'quantized' => $quantized, 'hiddenPixelsChanged' => $hidden, 'changedPixels' => $pixels, 'maxError' => $maximum, 'rmse' => $visible > 0 ? round(sqrt($squares / (3 * $visible)), 4) : 0.0, 'alphaPreserved' => true];
             if (!$changed) {
                 $job['status'] = 'cancelled';
                 $job['code'] = 'nothing_to_optimize';
@@ -559,7 +578,7 @@ function map_optimizer_api_finish(string $token): array
             $job['status'] = 'ready';
             map_optimizer_job_write($dir, $job);
             map_optimizer_job_clear_stages($dir);
-            if (function_exists('editor_audit')) editor_audit('map.optimizer.ready', '', ['world_id' => (int)$job['world'], 'before' => strlen($bytes), 'after' => strlen($out), 'embedded' => $embedded]);
+            if (function_exists('editor_audit')) editor_audit('map.optimizer.ready', '', ['world_id' => (int)$job['world'], 'before' => strlen($bytes), 'after' => strlen($out), 'embedded' => $embedded, 'structural' => $structural !== null]);
             return map_optimizer_api_public_job($job);
         } catch (Throwable $e) {
             map_optimizer_api_failure($job, $dir, $e);
@@ -612,7 +631,10 @@ function map_optimizer_api_apply(string $token): array
         $currentHash = hash('sha256', $current);
         if (!hash_equals($job['base_sha256'], $currentHash) && !hash_equals($job['result']['sha256'], $currentHash)) map_optimizer_fail('map_conflict', 'Карта изменилась после начала оптимизации. Обновите её и повторите.', 409);
         map_optimizer_api_live_guard($job, $base, true);
-        if (hash_equals($job['base_sha256'], $currentHash)) map_optimizer_assert_candidate($current, map_optimizer_inspect($current), $out, $job['steps']);
+        // A structural candidate legitimately differs in items: it was built
+        // in-process at finish (image part still assert-checked inside patch)
+        // and its bytes are hash-verified against result.sha256 on read.
+        if (hash_equals($job['base_sha256'], $currentHash) && empty($job['result']['structural'])) map_optimizer_assert_candidate($current, map_optimizer_inspect($current), $out, $job['steps']);
         $replaced = false;
         $liveReplaced = false;
         $liveOriginal = null;
@@ -742,7 +764,9 @@ try {
         $embedded = $body['embedded'] ?? true;
         if (!is_bool($embedded) || !$embedded) map_optimizer_fail('bad_options', 'Only embedded images can be optimized.', 400);
         $mode = map_optimizer_mode(array_key_exists('mode', $body) ? $body['mode'] : 'lossless');
-        respond(['ok' => true, 'job' => map_optimizer_api_start(map_optimizer_api_world($body['world'] ?? null), strtolower(trim((string)($body['base_sha256'] ?? ''))), $embedded, $mode)]);
+        $cleanup = $body['cleanup'] ?? false;
+        if (!is_bool($cleanup)) map_optimizer_fail('bad_options', 'Invalid structural cleanup option.', 400);
+        respond(['ok' => true, 'job' => map_optimizer_api_start(map_optimizer_api_world($body['world'] ?? null), strtolower(trim((string)($body['base_sha256'] ?? ''))), $embedded, $mode, $cleanup)]);
     }
     $token = (string)($body['token'] ?? '');
     if ($action === 'step') {

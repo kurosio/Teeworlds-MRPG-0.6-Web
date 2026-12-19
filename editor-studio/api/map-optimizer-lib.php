@@ -356,7 +356,7 @@ function map_optimizer_embedded_preflight(array $step, array $stage): array
 }
 
 /** Validate all embedded pixels and plan only blocks that strictly shrink. An optional disk spool avoids recompression. */
-function map_optimizer_preflight(string $bytes, array $inspection, string $mode = 'lossless', ?callable $store = null): array
+function map_optimizer_preflight(string $bytes, array $inspection, string $mode = 'lossless', ?callable $store = null, bool $allowEmptySteps = false): array
 {
     $mode = map_optimizer_mode($mode);
     $plan = map_optimizer_plan($inspection, $mode);
@@ -373,7 +373,9 @@ function map_optimizer_preflight(string $bytes, array $inspection, string $mode 
         $steps[] = $step;
         unset($stage);
     }
-    if (!$steps) map_optimizer_fail('nothing_to_optimize', 'No images can be optimized safely. The map was not changed.');
+    // A structural cleanup job may legitimately have no image work: the
+    // finish stage will still change the map by culling invisible quads.
+    if (!$steps && !$allowEmptySteps) map_optimizer_fail('nothing_to_optimize', 'No images can be optimized safely. The map was not changed.');
     return $steps;
 }
 

@@ -102,7 +102,7 @@ async function phpRuntime() {
   const php = new PHP(runtime);
   runtimes.add(php);
   php.mkdir('/studio'); php.mkdir('/studio/api'); php.mkdir('/studio/data'); php.mkdir('/fixture');
-  for (const name of ['store.php', 'db-core.php', 'map-datafile.php', 'map-shared.php', 'map-optimizer-core.php', 'map-optimizer-zlib.php', 'map-optimizer-color-modes.php', 'map-optimizer-color-palette.php', 'map-optimizer-colors.php', 'map-optimizer-png.php', 'map-optimizer-lib.php', 'map-optimizer-jobs.php', 'map-theme-lib.php', 'map-template-lib.php']) php.writeFile(`/studio/api/${name}`, read(`api/${name}`));
+  for (const name of ['store.php', 'db-core.php', 'map-datafile.php', 'map-shared.php', 'map-optimizer-core.php', 'map-optimizer-zlib.php', 'map-optimizer-color-modes.php', 'map-optimizer-color-palette.php', 'map-optimizer-colors.php', 'map-optimizer-png.php', 'map-optimizer-lib.php', 'map-optimizer-jobs.php', 'map-optimizer-structure.php', 'map-theme-lib.php', 'map-template-lib.php']) php.writeFile(`/studio/api/${name}`, read(`api/${name}`));
   return php;
 }
 function phpOutput(response) { assert.equal(response.exitCode, 0, `${response.text}\n${response.errors || ''}`); const marker = 'OPT_RESULT:'; const start = response.text.indexOf(marker); assert.ok(start >= 0, `${response.text}\n${response.errors || ''}`); return JSON.parse(response.text.slice(start + marker.length).trim()); }
@@ -130,7 +130,7 @@ test('Map optimizer is registered as an administrator-only map editor and expose
   const item = group.items.find((entry) => entry.key === 'map_optimizer');
   assert.equal(item.title, 'Map optimizer'); assert.equal(item.adminOnly, true); assert.equal(item.src, 'map-optimizer-editor.html');
   const page = read('map-optimizer-editor.html');
-  for (const id of ['world', 'map-size', 'optimize', 'progress', 'images', 'apply', 'cancel', 'refresh-theme', 'theme-refresh-prompt', 'result-before', 'result-after', 'map-preview-host', 'preview-original', 'preview-optimized']) assert.match(page, new RegExp(`id="${id}"`));
+  for (const id of ['world', 'map-size', 'optimize', 'progress', 'images', 'apply', 'cancel', 'refresh-theme', 'theme-refresh-prompt', 'result-before', 'result-after', 'result-structural', 'structural-cleanup', 'map-preview-host', 'preview-original', 'preview-optimized']) assert.match(page, new RegExp(`id="${id}"`));
   assert.match(page, /<progress[^>]*id="progress"[^>]*max="100"[^>]*aria-labelledby/);
   assert.match(page, /data-i18n="Optimize"/);
   assert.match(page, /data-i18n="Apply changes"/);
@@ -460,7 +460,7 @@ test('UI selects world zero, previews the map and stages real progress before ex
     assert.equal(ui.w.document.getElementById('optimize').disabled, true);
     assert.equal(ui.w.document.getElementById('progress').getAttribute('data-busy'), 'true');
     assert.equal(ui.w.document.getElementById('progress').value, 5);
-    assert.deepEqual(JSON.parse(JSON.stringify(ui.calls.find((call) => call.action === 'start').options.body)), { world: 0, base_sha256: 'a'.repeat(64), mode: 'lossless' });
+    assert.deepEqual(JSON.parse(JSON.stringify(ui.calls.find((call) => call.action === 'start').options.body)), { world: 0, base_sha256: 'a'.repeat(64), mode: 'lossless', cleanup: false });
     assert.equal(ui.calls.find((call) => call.action === 'step').options.body.index, 0);
     releaseStep({ ok: true, data: { job: job('running', 1) } }); await settle(); await settle(); await settle();
     assert.equal(ui.w.document.getElementById('progress').value, 100);
@@ -1006,3 +1006,258 @@ require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-
   const report = phpOutput(await php.run({ code }));
   assert.equal(report.colors, 128); assert.equal(report.paletteSafe, false); assert.ok(report.fixedChanged > 0 && report.fixedMax <= 8 && report.fixedRms <= 2.5); assert.equal(report.method, 'zlib'); assert.equal(report.visual, false); assert.ok(report.after < report.before && report.fixed <= report.after && report.after - report.fixed < 8);
 });
+
+// ── Structural cleanup: animation-aware quad culling (opt-in toggle) ────────
+
+function structureQuad(corners, pivot, { posEnv = -1, colorEnv = -1 } = {}) {
+  const quad = Buffer.alloc(152);
+  [...corners, pivot].forEach(([x, y], index) => {
+    quad.writeInt32LE(Math.round(x * 1024), index * 8);
+    quad.writeInt32LE(Math.round(y * 1024), index * 8 + 4);
+  });
+  quad.writeInt32LE(posEnv, 136);
+  quad.writeInt32LE(0, 140);
+  quad.writeInt32LE(colorEnv, 144);
+  quad.writeInt32LE(0, 148);
+  return quad;
+}
+
+function structureQuadsLayer({ numQuads, data, image = -1 }) {
+  const payload = Buffer.alloc(40);
+  payload.writeUInt32LE(1, 0);
+  payload.writeUInt32LE(3, 4);
+  payload.writeUInt32LE(0, 8);
+  payload.writeUInt32LE(2, 12);
+  payload.writeUInt32LE(numQuads, 16);
+  payload.writeInt32LE(data, 20);
+  payload.writeInt32LE(image, 24);
+  return payload;
+}
+
+function structureGameLayer(data) {
+  const payload = Buffer.alloc(80);
+  payload.writeInt32LE(0, 0);
+  payload.writeInt32LE(2, 4);
+  payload.writeInt32LE(0, 8);
+  payload.writeInt32LE(2, 12);
+  payload.writeInt32LE(2, 16); // width → zone 2 tiles
+  payload.writeInt32LE(1, 20); // height → zone 1 tile
+  payload.writeInt32LE(1, 24); // flags: game
+  for (let i = 0; i < 4; i++) payload.writeInt32LE(255, 28 + i * 4);
+  payload.writeInt32LE(3, 44); // colour envelope → the "tile" envelope
+  payload.writeInt32LE(0, 48);
+  payload.writeInt32LE(-1, 52);
+  payload.writeInt32LE(data, 56);
+  for (let offset = 60; offset < 80; offset += 4) payload.writeInt32LE(-1, offset);
+  return payload;
+}
+
+function structureGroup(numLayers) {
+  const payload = Buffer.alloc(28);
+  payload.writeUInt32LE(2, 0);
+  payload.writeInt32LE(0, 4);
+  payload.writeInt32LE(0, 8);
+  payload.writeInt32LE(100, 12);
+  payload.writeInt32LE(100, 16);
+  payload.writeUInt32LE(0, 20);
+  payload.writeUInt32LE(numLayers, 24);
+  return payload;
+}
+
+function structureEnvelope({ channels = 4, start, num }) {
+  const payload = Buffer.alloc(52);
+  payload.writeUInt32LE(2, 0);
+  payload.writeInt32LE(channels, 4);
+  payload.writeInt32LE(start, 8);
+  payload.writeInt32LE(num, 12);
+  return payload;
+}
+
+function structurePoint(time, curve, values) {
+  const payload = Buffer.alloc(24);
+  payload.writeInt32LE(time, 0);
+  payload.writeInt32LE(curve, 4);
+  values.forEach((value, index) => payload.writeInt32LE(Math.round(value * 1024), 8 + index * 4));
+  return payload;
+}
+
+/**
+ * A base map whose game zone is 2×1 tiles at the origin ([0,0]..[64,32] in
+ * world units). Layer order: mixed quad layer (behind game), doomed quad
+ * layer (behind game), game layer, front quad layer — plus five envelopes:
+ * orphan (referenced only by a culled quad), keep (moves a far quad into the
+ * zone), bzier (bezier curve, must be kept unread), tile (game colour env),
+ * rot (rotation circle reaches the zone while the static quad does not).
+ */
+function structureFixture() {
+  const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+  const mixed = Buffer.concat([
+    structureQuad(box(0, 0, 32, 32), [16, 16], { colorEnv: 1 }), // inside → kept
+    structureQuad(box(1000, 0, 1040, 40), [1020, 20], { posEnv: 0 }), // animated, never reaches → culled
+    structureQuad(box(200, 0, 240, 40), [220, 20], { posEnv: 1 }), // animation enters zone → kept
+    structureQuad(box(500, 0, 540, 40), [520, 20], { posEnv: 2 }), // bezier → kept unread
+    structureQuad(box(800, 0, 840, 40), [820, 20]), // static outside → culled
+    structureQuad(box(-200, 16, -100, 116), [-100, 16], { posEnv: 4 }), // rotation circle touches zone → kept
+  ]);
+  const doomed = Buffer.concat([
+    structureQuad(box(900, 0, 940, 40), [920, 20]),
+    structureQuad(box(1200, 0, 1240, 40), [1220, 20]),
+    structureQuad(box(-900, 0, -860, 40), [-880, 20]),
+  ]);
+  const front = Buffer.concat([
+    structureQuad(box(700, 0, 740, 40), [720, 20]),
+    structureQuad(box(-700, 0, -660, 40), [-680, 20]),
+  ]);
+  const points = Buffer.concat([
+    structurePoint(0, 1, [0, 0, 0, 0]), structurePoint(1000, 1, [10, 0, 0, 0]), // orphan travel +0..+10
+    structurePoint(0, 1, [-200, 0, 0, 0]), structurePoint(1000, 1, [-100, 0, 0, 0]), // keep travel -200..-100
+    structurePoint(0, 5, [50, 0, 0, 0]), structurePoint(1000, 1, [60, 0, 0, 0]), // bezier curve
+    structurePoint(0, 1, [0, 0, 0, 0]), structurePoint(1000, 1, [255, 0, 0, 0]), // tile colour
+    structurePoint(0, 1, [0, 0, 100, 0]), structurePoint(1000, 1, [0, 0, -100, 0]), // rotation channel
+  ]);
+  const raws = [mixed, doomed, Buffer.alloc(8), front];
+  const types = [
+    { type: 0, items: [{ id: 0, payload: i32(1) }] },
+    { type: 4, items: [{ id: 0, payload: structureGroup(4) }] },
+    { type: 5, items: [
+      { id: 0, payload: structureQuadsLayer({ numQuads: 6, data: 0 }) },
+      { id: 1, payload: structureQuadsLayer({ numQuads: 3, data: 1 }) },
+      { id: 2, payload: structureGameLayer(2) },
+      { id: 3, payload: structureQuadsLayer({ numQuads: 2, data: 3 }) },
+    ] },
+    { type: 3, items: [
+      { id: 0, payload: structureEnvelope({ start: 0, num: 2 }) },
+      { id: 1, payload: structureEnvelope({ start: 2, num: 2 }) },
+      { id: 2, payload: structureEnvelope({ start: 4, num: 2 }) },
+      { id: 3, payload: structureEnvelope({ start: 6, num: 2 }) },
+      { id: 4, payload: structureEnvelope({ start: 8, num: 2 }) },
+    ] },
+    { type: 6, items: [{ id: 0, payload: points }] },
+  ];
+  const itemOffsets = [], items = [];
+  let itemCursor = 0, itemIndex = 0;
+  const typeTable = [];
+  for (const type of types) {
+    typeTable.push(Buffer.concat([u32(type.type), u32(itemIndex), u32(type.items.length)]));
+    for (const item of type.items) {
+      itemOffsets.push(u32(itemCursor));
+      items.push(Buffer.concat([u32((type.type << 16) | item.id), u32(item.payload.length), item.payload]));
+      itemCursor += 8 + item.payload.length;
+      itemIndex++;
+    }
+  }
+  const blobs = raws.map((plain) => zlib.deflateSync(plain, { level: 6 }));
+  const offsets = [];
+  let cursor = 0;
+  for (const blob of blobs) { offsets.push(u32(cursor)); cursor += blob.length; }
+  const tables = Buffer.concat([...typeTable, ...itemOffsets, ...offsets, ...raws.map((plain) => u32(plain.length))]);
+  const itemSection = Buffer.concat(items);
+  const data = Buffer.concat(blobs);
+  const swap = 36 + tables.length + itemSection.length;
+  const fileSize = swap + data.length;
+  return Buffer.concat([
+    Buffer.from('DATA'),
+    Buffer.concat([u32(4), u32(fileSize - 16), u32(swap - 16), u32(types.length), u32(itemIndex), u32(raws.length), u32(itemSection.length), u32(data.length)]),
+    tables, itemSection, data,
+  ]);
+}
+
+test('Structural cleanup is an opt-in optimizer feature with explicit safety guards', () => {
+  const structure = read('api/map-optimizer-structure.php');
+  assert.match(structure, /bezier/);
+  assert.match(structure, /game zone/);
+  assert.match(structure, /parallax/);
+  assert.match(structure, /map_optimizer_structural_envelopes/);
+  const api = read('api/map-optimizer.php');
+  assert.match(api, /map_optimizer_structural_cleanup/);
+  assert.match(api, /bool \$cleanup = false/);
+  assert.match(api, /\$cleanup = \$body\['cleanup'\] \?\? false;/);
+  assert.match(api, /'cleanup' => \(bool\)\$cleanup/);
+  const lib = read('api/map-optimizer-lib.php');
+  assert.match(lib, /allowEmptySteps/);
+  const page = read('map-optimizer-editor.html');
+  assert.match(page, /id="structural-cleanup"/);
+  assert.match(page, /id="result-structural"/);
+  const js = read('editor-core/map-optimizer.js');
+  assert.match(js, /cleanup: state\.cleanup/);
+  assert.match(js, /storedCleanup/);
+  const ru = read('localization/lang_ru.js');
+  assert.match(ru, /"Remove quads outside the game zone":/);
+});
+
+test('Structural cleanup culls animation-aware invisible quads, empty layers and orphaned envelopes', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const fixture = structureFixture();
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-shared.php'; require_once '/studio/api/map-optimizer-structure.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$fixture=base64_decode(${phpString(fixture)});
+$run=map_optimizer_structural_cleanup($fixture);
+$check('changed',$run['changed']===true);
+$check('stats',$run['stats']['quads']===7 && $run['stats']['layers']===1 && $run['stats']['envelopes']===1 && $run['stats']['points']===2);
+$check('smaller',strlen($run['bytes'])<strlen($fixture));
+$model=map_theme_model_read($run['bytes']); $desc=map_theme_describe_map($model);
+$layers=$desc['layers'];
+$check('three layers left',count($layers)===3);
+$check('mixed layer kept',isset($layers[0]) && $layers[0]['kind']==='quads' && $layers[0]['numQuads']===4);
+$check('game layer moved up',isset($layers[1]) && $layers[1]['role']==='game' && $layers[1]['width']===2 && $layers[1]['height']===1);
+$check('front layer emptied',isset($layers[2]) && $layers[2]['kind']==='quads' && $layers[2]['numQuads']===0);
+$envType=map_theme_type_index($model,3);
+$check('orphan envelope removed',count($model['types'][$envType]['items'])===4);
+$starts=[]; foreach($model['types'][$envType]['items'] as $item) $starts[]=ddnet_i32($item['payload'],8);
+$check('points repacked',$starts===[0,2,4,6]);
+$ptType=map_theme_type_index($model,6);
+$pts=$model['types'][$ptType]['items'];
+$check('eight points left',count($pts)===1 && strlen($pts[0]['payload'])===8*24 && ddnet_i32($pts[0]['payload'],8)===-204800);
+$gamePayload=(string)$model['types'][map_theme_type_index($model,5)]['items'][1]['payload'];
+$check('tile colour env remapped',ddnet_i32($gamePayload,44)===2);
+$plain=map_theme_raw_plain($model,$desc['layers'][0]['dataIndex']);
+$check('quad raw compacted',strlen($plain)===4*152);
+$check('inside quad untouched',ddnet_i32($plain,136)===-1 && ddnet_i32($plain,144)===0);
+$check('animated quad env remapped',ddnet_i32($plain,152+136)===0);
+$check('bezier quad kept',ddnet_i32($plain,304+136)===1);
+$check('rotation quad kept',ddnet_i32($plain,456+136)===3);
+$again=map_optimizer_structural_cleanup($run['bytes']);
+$check('idempotent',$again['changed']===false && $again['stats']['quads']===0);
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 17);
+});
+
+test('Cleanup toggle gates the whole job: off rejects, on runs a zero-image job to apply', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.mkdir('/studio/data/map-themes'); php.mkdir('/studio/data/map-themes/baselines');
+  php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
+  php.writeFile('/studio/data/map-theme-state.json', JSON.stringify({ worlds: { 0: { exclusions: { groups: [], layers: [] } } } }));
+  const fixture = structureFixture();
+  php.mkdir('/fixture/baseline');
+  php.writeFile('/fixture/main.map', fixture);
+  php.writeFile('/fixture/baseline/main.map', fixture);
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php'; putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$path='/fixture/main.map'; $original=file_get_contents($path); $base=hash('sha256',$original);
+$map=map_optimizer_api_map(0);
+$check('no embedded images',$map['embedded']===0 && count($map['images'])===0);
+try { map_optimizer_api_start(0,$base,true,'lossless',false); $check('toggle off rejects',false); }
+catch (MapOptimizerException $e) { $check('toggle off rejects',$e->codeName==='nothing_to_optimize'); }
+$start=map_optimizer_api_start(0,$base,true,'lossless',true);
+$check('toggle on starts',$start['status']==='running' && $start['steps']===[] && $start['total']===0 && !empty($start['cleanup']));
+$ready=map_optimizer_api_finish($start['token']);
+$s=$ready['result']['structural'] ?? null;
+$check('finish ready',$ready['status']==='ready' && !empty($ready['result']['changed']) && is_array($s));
+$check('structural stats',$s['quads']===7 && $s['layers']===1 && $s['envelopes']===1 && $s['points']===2);
+$check('map shrank',$ready['result']['after']<$ready['result']['before'] && $ready['result']['saved']>0 && $ready['result']['embedded']===0);
+$done=map_optimizer_api_apply($start['token']);
+$check('applied',$done['status']==='done' && hash_file('sha256',$path)===$ready['result']['sha256']);
+$desc=map_theme_describe_map(map_theme_model_read(file_get_contents($path)));
+$check('applied structure',count($desc['layers'])===3 && $desc['layers'][1]['role']==='game' && $desc['layers'][2]['numQuads']===0);
+$again=map_optimizer_structural_cleanup(file_get_contents($path));
+$check('idempotent on disk',$again['changed']===false);
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 9);
+});
+

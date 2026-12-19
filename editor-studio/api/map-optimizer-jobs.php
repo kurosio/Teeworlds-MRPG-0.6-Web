@@ -336,7 +336,7 @@ function map_optimizer_job_public(array $job): array
         'baseTarget' => $job['base_target'] ?? 'world', 'baseIsLive' => (bool)($job['sync_live'] ?? true), 'liveSha256' => $job['live_sha256'] ?? null,
         'theme' => (bool)($job['theme_active'] ?? false), 'themeId' => $job['theme_id'] ?? '', 'themeName' => $job['theme_name'] ?? '',
         'themeRefreshRequired' => $job['status'] === 'done' && (bool)($job['theme_refresh_required'] ?? false),
-        'embedded' => true, 'mode' => map_optimizer_mode($job['mode'] ?? 'lossless'), 'steps' => $steps, 'completed' => $completed, 'total' => count($steps),
+        'embedded' => true, 'mode' => map_optimizer_mode($job['mode'] ?? 'lossless'), 'cleanup' => (bool)($job['cleanup'] ?? false), 'steps' => $steps, 'completed' => $completed, 'total' => count($steps),
         'error' => $job['error'] ?? null, 'code' => $job['code'] ?? null, 'result' => $job['result'] ?? null,
         'preview' => $job['status'] === 'ready' && isset($job['result']['sha256']) && ($job['result']['after'] ?? 0) < ($job['result']['before'] ?? 0),
     ];
