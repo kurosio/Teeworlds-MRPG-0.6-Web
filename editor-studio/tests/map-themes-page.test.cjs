@@ -58,7 +58,7 @@ test('saved themes can attach template plugins and run them before style rules',
   assert.match(page, /current\.plugins\.splice\(to, 0, plugin\)/);
   assert.match(lib, /foreach \(array_reverse\(\$plugins\) as \$priorityIndex => \$plugin\)/);
   assert.match(lib, /\$replaceNamedAssets = \$priorityIndex === count\(\$plugins\) - 1/);
-  assert.match(lib, /map_template_apply_bytes\(\$sourceBytes,[\s\S]{0,240}\$replaceNamedAssets, \$protectedImageCount, \$protectedEnvelopeCount\)/);
+  assert.match(lib, /map_template_apply_bytes\(\$sourceBytes,[\s\S]{0,240}\$replaceNamedAssets, \$protectedImageCount, \$protectedEnvelopeCount, count\(\$baselineAssets\['sounds'\]\)\)/);
 });
 
 test('theme exclusions are removed before template insertion and cannot target shifted template layers', () => {
@@ -322,4 +322,13 @@ test('mirrored theme baseline is immutable and clean revert restores its exact b
   assert.match(api, /map_theme_backup\(\$backupDir, \$worldId, \$info\['relative'\], \$currentBytes\)/);
   assert.match(api, /'appliedBaselineSha256' => hash\('sha256', \(string\)\$baseline\)/);
   assert.match(api, /function map_theme_bulk_repair[\s\S]*?rebuild-themes[\s\S]*?update-maps/);
+});
+
+test('sounds are an excludable asset category with readable names', () => {
+  assert.match(page, /category\('sounds', t\('Sounds'\), mapInfo\?\.sounds \|\| \[\]/);
+  assert.match(api, /'sounds' => \$normalize\(\$body\['exclude_assets'\]\['sounds'\] \?\? \[\]\)/);
+  assert.match(lib, /'kind' => 'sounds'/);
+  assert.match(lib, /ddnet_i32\(\$payload, 8\)/);
+  assert.match(templateLib, /\$soundOrdinalMap\[/);
+  assert.match(templateLib, /'sounds_skipped_missing' => \$skippedMissingSounds/);
 });

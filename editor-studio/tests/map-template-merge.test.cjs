@@ -276,6 +276,95 @@ function makeTarget({ groups = 'two', withEnvelopes = false, withBaseQuad = fals
 // cloud), one quad layer (PosEnv -> cloud, ColorEnv -> walk) and one tile
 // layer whose colour envelope points at jump. Excluding jump must shift the
 // remaining ordinals in every reference.
+// ── Embedded sounds: CMapItemSound (Version@0, External@4, SoundName@8,───────
+// SoundData@12, DataSize@16) and LAYERTYPE_SOUNDS=9 layers (m_Sound@24).
+function soundPayload({ version = 1, external = 0, nameIdx = -1, dataIdx = -1, dataSize = 0 } = {}) {
+  const payload = Buffer.alloc(20, 0);
+  payload.writeInt32LE(version, 0);
+  payload.writeInt32LE(external, 4);
+  payload.writeInt32LE(nameIdx, 8);
+  payload.writeInt32LE(dataIdx, 12);
+  payload.writeInt32LE(dataSize, 16);
+  return payload;
+}
+
+function soundLayerPayload({ headerVersion = 0, version = 2, sound = -1, data = -1, numSources = 0 } = {}) {
+  const payload = Buffer.alloc(40, 0);
+  payload.writeInt32LE(headerVersion, 0);
+  payload.writeInt32LE(9, 4);
+  payload.writeInt32LE(0, 8);
+  payload.writeInt32LE(version, 12);
+  payload.writeInt32LE(numSources, 16);
+  payload.writeInt32LE(data, 20);
+  payload.writeInt32LE(sound, 24);
+  return payload; // m_aName[3] stays zero-filled
+}
+
+// Minimal map carrying embedded sounds; templates optionally get one group.
+function makeSoundMap({ sounds = [], withGroup = false, gameplay = false } = {}) {
+  const raw = [];
+  const layers = [];
+  // Targets need a gameplay tiles layer; templates must not carry one.
+  if (gameplay) {
+    const gameData = Buffer.alloc(16, 0x06);
+    raw.push({ c: null, usize: 16, p: gameData, dirty: true });
+    layers.push({ id: 0, payload: tilesLayerPayload({ tileFlags: 1, image: -1, data: 0 }) });
+  }
+  const quadsPlain = Buffer.alloc(152, 0); // one zeroed quad block
+  quadsPlain.writeInt32LE(-1, 136); // m_PosEnv -> none
+  quadsPlain.writeInt32LE(-1, 144); // m_ColorEnv -> none
+  const quadsDataIdx = raw.length;
+  raw.push({ c: null, usize: 152, p: quadsPlain, dirty: true });
+  const soundItems = sounds.map((spec, i) => {
+    const nameBuf = Buffer.alloc(Buffer.byteLength(spec.name) + 1, 0);
+    Buffer.from(spec.name, 'utf8').copy(nameBuf, 0);
+    const nameIdx = raw.length;
+    raw.push({ c: null, usize: nameBuf.length, p: nameBuf, dirty: true });
+    let dataIdx = -1;
+    if (!spec.external) {
+      dataIdx = raw.length;
+      const dataBuf = Buffer.from(spec.data);
+      raw.push({ c: null, usize: dataBuf.length, p: dataBuf, dirty: true });
+    }
+    return {
+      id: i,
+      payload: soundPayload({
+        external: spec.external ? 1 : 0,
+        nameIdx,
+        dataIdx,
+        dataSize: spec.external ? 0 : Buffer.byteLength(spec.data),
+      }),
+    };
+  });
+  // Quads layers are always visual, so the template passes the importable-layer
+  // check without dragging an image into the fixture.
+  layers.push({ id: layers.length, payload: quadsLayerPayload({ numQuads: 1, data: quadsDataIdx, image: -1 }) });
+  const types = [
+    { type: 0, items: [{ id: 0, payload: u32(2) }] },
+    { type: 5, items: layers },
+  ];
+  if (soundItems.length > 0) types.push({ type: 7, items: soundItems });
+  if (withGroup) types.push({ type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 1 }) }] });
+  return buildMap({ types, raw });
+}
+
+// Decode embedded sounds from a written file: the name lives at m_SoundName@8.
+function readSounds(file) {
+  const t = file.getType(7);
+  if (!t) return [];
+  const out = [];
+  for (let i = 0; i < t.num; i++) {
+    const item = file.getItem(t.start + i);
+    const p = Buffer.from(item.data instanceof ArrayBuffer ? new Uint8Array(item.data) : item.data);
+    const nameIdx = p.readInt32LE(8);
+    const dataIdx = p.readInt32LE(12);
+    const name = nameIdx >= 0 ? readRawPlain(file, nameIdx).toString('utf8').replace(/\0+$/, '') : '';
+    const data = dataIdx >= 0 ? readRawPlain(file, dataIdx) : null;
+    out.push({ name, data });
+  }
+  return out;
+}
+
 function makeExclusionTarget() {
   const quadsPlain = Buffer.alloc(152, 0);
   for (let i = 0; i < 4; i++) quadsPlain.writeInt32LE([0, 0, 0, 255][i], 40 + i * 4);
@@ -295,21 +384,41 @@ function makeExclusionTarget() {
     { id: 4, payload: pointPayload(0, 0, [0, 0, 0, 0]) },
     { id: 5, payload: pointPayload(500, 0, [4096, 0, 0, 0]) },
   ];
+  // Three embedded sounds after the two map blocks; the sound layer below
+  // references cloud-sfx (ordinal 2), which shifts to 1 when jump-sfx is cut.
+  const soundSpecs = [
+    { name: 'walk-sfx', data: Buffer.from('walk-sfx-bytes') },
+    { name: 'jump-sfx', data: Buffer.from('jump-sfx-bytes') },
+    { name: 'cloud-sfx', data: Buffer.from('cloud-sfx-bytes') },
+  ];
+  const soundItems = soundSpecs.map((spec, i) => ({
+    id: i,
+    payload: soundPayload({ nameIdx: 2 + i * 2, dataIdx: 3 + i * 2, dataSize: spec.data.length }),
+  }));
+  const raw = [
+    { c: null, usize: quadsPlain.length, p: quadsPlain, dirty: true },
+    { c: null, usize: tileData.length, p: tileData, dirty: true },
+  ];
+  for (const spec of soundSpecs) {
+    const nameBuf = Buffer.alloc(Buffer.byteLength(spec.name) + 1, 0);
+    Buffer.from(spec.name, 'utf8').copy(nameBuf, 0);
+    raw.push({ c: null, usize: nameBuf.length, p: nameBuf, dirty: true });
+    raw.push({ c: null, usize: spec.data.length, p: spec.data, dirty: true });
+  }
   const layers = [
     { id: 0, payload: tilesLayerPayload({ tileFlags: 1, image: -1, data: 1, colorEnv: 1 }) },
     { id: 1, payload: quadsLayerPayload({ numQuads: 1, data: 0, image: -1 }) },
+    { id: 2, payload: soundLayerPayload({ sound: 2 }) }, // m_Sound -> cloud-sfx
   ];
   return buildMap({
     types: [
       { type: 0, items: [{ id: 0, payload: u32(2) }] },
       { type: 3, items: envelopes },
       { type: 6, items: points },
+      { type: 7, items: soundItems },
       { type: 5, items: layers },
     ],
-    raw: [
-      { c: null, usize: quadsPlain.length, p: quadsPlain, dirty: true },
-      { c: null, usize: tileData.length, p: tileData, dirty: true },
-    ],
+    raw,
   });
 }
 
@@ -475,6 +584,26 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   const gameTemplate = makeGameTemplate();
   const sharedTemplate = makeTemplate({ animationName: 'walk' });
   const exclusionTarget = makeExclusionTarget();
+  const soundTarget = makeSoundMap({
+    sounds: [
+      { name: 'click', data: 'AAAA' },
+      { name: 'music', data: 'BBBB' },
+    ],
+    gameplay: true,
+  });
+  const soundTemplate = makeSoundMap({
+    sounds: [
+      { name: 'click', data: 'AAAA' }, // byte-identical base sound -> shared
+      { name: 'shoot', data: 'CCCC' }, // new -> appended
+      { name: 'music', data: 'DDDD' }, // same name, different audio -> appended
+      { name: 'opus', external: true }, // external -> skipped
+    ],
+    withGroup: true,
+  });
+  // Build-path plugins: the low-priority one appends 'shoot' v1 first, then
+  // the high-priority one (replaceNamedAssets) must overwrite it with v2.
+  const soundTemplateHigh = makeSoundMap({ sounds: [{ name: 'shoot', data: 'shoot-v2' }], withGroup: true });
+  const soundTemplateLow = makeSoundMap({ sounds: [{ name: 'shoot', data: 'shoot-v1' }], withGroup: true });
   const bezierTemplate = makeTemplate({ bezier: true });
   const bezierPointsTemplate = makeTemplate({ bezierPoints: true });
   const bezierTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true, withBezier: true });
@@ -509,6 +638,10 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/bezier_target.map', bezierTarget);
   php.writeFile('/studio/fixtures/bezier_points_target.map', bezierPointsTarget);
   php.writeFile('/studio/fixtures/exclusion_target.map', exclusionTarget);
+  php.writeFile('/studio/fixtures/sound_target.map', soundTarget);
+  php.writeFile('/studio/fixtures/sound_template.map', soundTemplate);
+  php.writeFile('/studio/fixtures/sound_template_high.map', soundTemplateHigh);
+  php.writeFile('/studio/fixtures/sound_template_low.map', soundTemplateLow);
 
   const { text } = await php.run({
     code: `<?php
@@ -534,6 +667,10 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $bezierTarget = file_get_contents('/studio/fixtures/bezier_target.map');
       $bezierPointsTarget = file_get_contents('/studio/fixtures/bezier_points_target.map');
       $exclusionTarget = file_get_contents('/studio/fixtures/exclusion_target.map');
+      $soundTarget = file_get_contents('/studio/fixtures/sound_target.map');
+      $soundTemplate = file_get_contents('/studio/fixtures/sound_template.map');
+      $soundTemplateHigh = file_get_contents('/studio/fixtures/sound_template_high.map');
+      $soundTemplateLow = file_get_contents('/studio/fixtures/sound_template_low.map');
       $cases = [];
       $errors = [];
       function try_case($name, callable $fn) {
@@ -582,6 +719,18 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
           $r = map_theme_build($envelopeTarget, $envelopeTarget, ['images' => [], 'rules' => []], static fn(string $file): array => ['width' => 1, 'height' => 1, 'rgba' => str_repeat("\\0", 4)], [], [], $plugins);
           return ['bytes' => base64_encode($r['bytes'])];
       });
+      try_case('sound_merge', function () use ($soundTarget, $soundTemplate) {
+          $r = map_template_apply_bytes($soundTarget, $soundTemplate, 'bottom', null);
+          return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']];
+      });
+      try_case('theme_sound_plugins', function () use ($soundTarget, $soundTemplateHigh, $soundTemplateLow) {
+          $plugins = [
+              ['id' => 'high', 'position' => 'bottom', 'layerOrdinal' => null, 'sourceBytes' => $soundTemplateHigh],
+              ['id' => 'low', 'position' => 'bottom', 'layerOrdinal' => null, 'sourceBytes' => $soundTemplateLow],
+          ];
+          $r = map_theme_build($soundTarget, $soundTarget, ['images' => [], 'rules' => []], static fn(string $file): array => ['width' => 1, 'height' => 1, 'rgba' => str_repeat(chr(0), 4)], [], [], $plugins);
+          return ['bytes' => base64_encode($r['bytes'])];
+      });
       try_case('shared_animation', function () use ($envelopeTarget, $sharedTemplate) { $r = map_template_apply_bytes($envelopeTarget, $sharedTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('bezier_appended', function () use ($envelopeTarget, $bezierTemplate) { $r = map_template_apply_bytes($envelopeTarget, $bezierTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('bezier_baseline_guard', function () use ($bezierTarget, $bezierPointsTemplate) { $r = map_template_apply_bytes($bezierTarget, $bezierPointsTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
@@ -590,7 +739,13 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       try_case('animation_names', function () use ($template) { $model = map_theme_model_read($template); $desc = map_theme_describe_map($model); return array_column($desc['animations'], 'name'); });
       try_case('theme_exclusion_remap', function () use ($exclusionTarget) {
           $model = map_theme_model_read($exclusionTarget);
-          $counts = map_theme_remove_resource_exclusions($model, [], [], ['1']);
+          $beforeDesc = map_theme_describe_map($model);
+          $beforeSounds = array_column($beforeDesc['sounds'], 'name');
+          $soundLayerKind = '';
+          foreach ($beforeDesc['layers'] as $beforeLayer) {
+              if (($beforeLayer['layerType'] ?? -1) === 9 || ($beforeLayer['layerType'] ?? -1) === 8) { $soundLayerKind = (string)($beforeLayer['kind'] ?? ''); break; }
+          }
+          $counts = map_theme_remove_resource_exclusions($model, [], ['1'], ['1']);
           $result = map_theme_model_read(map_theme_model_write($model));
           $envIdx = map_theme_type_index($result, 3);
           $envNames = []; $envStarts = [];
@@ -601,12 +756,15 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
           $quadPlain = map_theme_raw_plain($result, 0);
           $quadRefs = [ddnet_i32($quadPlain, 136), ddnet_i32($quadPlain, 144)];
           $tileColor = null;
+          $soundRef = null;
           $layerIdx = map_theme_type_index($result, 5);
           foreach ($result['types'][$layerIdx]['items'] as $layerItem) {
               $payload = (string)$layerItem['payload'];
-              if (strlen($payload) >= 52 && ddnet_i32($payload, 4) === 2) { $tileColor = ddnet_i32($payload, 44); break; }
+              if ($tileColor === null && strlen($payload) >= 52 && ddnet_i32($payload, 4) === 2) { $tileColor = ddnet_i32($payload, 44); }
+              if ($soundRef === null && strlen($payload) >= 28 && (ddnet_i32($payload, 4) === 9 || ddnet_i32($payload, 4) === 8)) { $soundRef = ddnet_i32($payload, 24); }
           }
-          return ['counts' => $counts, 'envNames' => $envNames, 'envStarts' => $envStarts, 'quadRefs' => $quadRefs, 'tileColor' => $tileColor];
+          $afterSounds = array_column(map_theme_describe_map($result)['sounds'], 'name');
+          return ['counts' => $counts, 'envNames' => $envNames, 'envStarts' => $envStarts, 'quadRefs' => $quadRefs, 'tileColor' => $tileColor, 'beforeSounds' => $beforeSounds, 'afterSounds' => $afterSounds, 'soundLayerKind' => $soundLayerKind, 'soundRef' => $soundRef];
       });
       try_case('external_image_replaced', function () use ($externalTarget, $template) { $r = map_template_apply_bytes($externalTarget, $template, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
       try_case('err_no_visual', function () use ($target, $gameTemplate) { $r = map_template_apply_bytes($target, $gameTemplate, 'bottom', null); return $r; });
@@ -823,6 +981,11 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     assert.equal(ex.counts.animations, 1, 'one animation counted as removed');
     assert.deepEqual(ex.counts.animation_names, ['jump'], 'removed animation is named in the change log');
     assert.equal(ex.counts.color_env_cleared, 1, 'one colour binding cleared (the tile layer)');
+    assert.deepEqual(ex.beforeSounds, ['walk-sfx', 'jump-sfx', 'cloud-sfx'], 'sound names decode from m_SoundName@8, not the audio block');
+    assert.equal(ex.soundLayerKind, 'sounds', 'describe recognizes DDNet sound layers');
+    assert.equal(ex.counts.sounds, 1, 'the excluded sound item is removed');
+    assert.deepEqual(ex.afterSounds, ['walk-sfx', 'cloud-sfx'], 'the remaining sounds keep their names after renumbering');
+    assert.equal(ex.soundRef, 1, 'the sound layer reference follows the shifted ordinal (cloud-sfx moved 2 -> 1)');
   }
   const animatedMerged = caseMap(cases.animated_target.bytes);
   assert.equal(animatedMerged.getType(3).num, 2, 'different animation names remain separate after template merge');
@@ -991,6 +1154,29 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   assert.equal(themeAnimationMap.getType(3).num, 2, 'theme composition preserves baseline animation and one winning plugin animation');
   assert.equal(packedPoint(themeAnimationMap, 5).readInt32LE(8), 8192, 'theme composition selects the higher-priority plugin curve');
   assert.equal(readRawPlain(themeAnimationMap, 3).readInt32LE(144), 0, 'theme plugin replacement leaves the baseline quad animation unchanged');
+
+  // ── Sounds merge exactly like images ──────────────────────────────────────
+  assert.equal(errors.sound_merge ?? null, null, `sound merge must not fail: ${errors.sound_merge ?? ''}`);
+  {
+    const sm = caseMap(cases.sound_merge.bytes);
+    const smSounds = readSounds(sm);
+    assert.deepEqual(smSounds.map((x) => x.name), ['click', 'music', 'shoot', 'music'], 'identical base sound is shared, new and differing sounds are appended, external skipped');
+    assert.equal(smSounds[0].data.toString('utf8'), 'AAAA', 'the shared click sound keeps the target audio block');
+    assert.equal(smSounds[1].data.toString('utf8'), 'BBBB', 'the baseline music stays untouched');
+    assert.equal(smSounds[2].data.toString('utf8'), 'CCCC', 'the appended shoot sound carries the template audio');
+    assert.equal(smSounds[3].data.toString('utf8'), 'DDDD', 'the differing music is appended with the template audio');
+    assert.equal(cases.sound_merge.info.sounds_merged, 2, 'two template sounds are appended');
+    assert.equal(cases.sound_merge.info.sounds_skipped, 1, 'the external sound is skipped');
+    assert.equal(cases.sound_merge.info.sounds_skipped_missing ?? 0, 0, 'no sound is dropped for missing name or data');
+    assert.equal(cases.sound_merge.info.layers_skipped, 0, 'the template tiles layer is imported');
+  }
+  assert.equal(errors.theme_sound_plugins ?? null, null, `build with sound plugins must succeed: ${errors.theme_sound_plugins ?? ''}`);
+  {
+    const tp = caseMap(cases.theme_sound_plugins.bytes);
+    const tpSounds = readSounds(tp);
+    assert.deepEqual(tpSounds.map((x) => x.name), ['click', 'music', 'shoot'], 'build appends the plugin sound without disturbing the baseline sounds');
+    assert.equal(tpSounds[2].data.toString('utf8'), 'shoot-v2', 'the higher-priority plugin replaces the imported sound');
+  }
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
   assert.equal(errors.image_collision ?? null, null, 'same-named different textures are imported without rewriting the target image');
