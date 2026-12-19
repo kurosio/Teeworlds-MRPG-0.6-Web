@@ -3,6 +3,16 @@
 // Used by api/map.php, api/map-edit.php, and api/ai-lib.php.
 declare(strict_types=1);
 
+// ── DDNet map item layout (src/game/mapitems.h) ──────────────────────────────
+/** CQuad (152 B): m_PosEnv envelope ordinal. */
+const MAP_QUAD_POS_ENV_OFFSET = 136;
+/** CQuad (152 B): m_ColorEnv envelope ordinal. */
+const MAP_QUAD_COLOR_ENV_OFFSET = 144;
+/** CMapItemLayerTilemap (version ≥ 2): m_ColorEnv envelope ordinal. */
+const MAP_TILES_COLOR_ENV_OFFSET = 44;
+/** Every CEnvPoint occupies a fixed 24 bytes inside the type-6 item(s). */
+const MAP_ENVPOINT_SIZE = 24;
+
 /**
  * Candidate directories for map/mapres lookup in priority order:
  * explicit editor setting -> environment variable -> repo/studio directories.

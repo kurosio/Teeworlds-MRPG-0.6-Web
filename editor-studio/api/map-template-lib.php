@@ -680,10 +680,8 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     $protectedEnvelopeCount = $protectedEnvelopeCount === null
         ? $targetEnvelopeCount
         : max(0, min($targetEnvelopeCount, $protectedEnvelopeCount));
-    $envelopeName = static function (array &$model, array $item): string {
-        $payload = (string)($item['payload'] ?? '');
-        if (strlen($payload) < 48) return '';
-        $name = ddnet_ints_to_str($payload, 16, 8);
+    $envelopeName = static function (array $item): string {
+        $name = map_theme_envelope_name((string)($item['payload'] ?? ''));
         return $name !== '' ? mb_strtolower($name, 'UTF-8') : '';
     };
 
@@ -728,7 +726,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     // asset, while the pristine baseline ordinal remains protected.
     $targetEnvelopeByName = [];
     foreach ($targetEnvelopes as $ordinal => $item) {
-        $name = $envelopeName($targetModel, $item);
+        $name = $envelopeName($item);
         if ($name !== '') $targetEnvelopeByName[$name][] = $ordinal;
     }
 
@@ -740,7 +738,6 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     // survive into the merged file, where it would name a different animation.
     $templateEnvelopeMap = [];
     $envelopesShared = 0;   // resolved onto an existing identical animation
-    $envelopesSkipped = 0;  // append-all semantics never skip; info schema
     $copiedPoints = 0;
     // Overridden by the envelope loop when template points are appended.
     $templatePointOffset = $originalTargetPointCount;
@@ -805,7 +802,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             // point range is unusual. DDNet's append keeps source items and
             // their references intact; rejecting one here leaves otherwise
             // valid quads pointing at an unmapped ordinal.
-            $name = $envelopeName($templateModel, $item);
+            $name = $envelopeName($item);
             $matches = $name !== '' ? ($targetEnvelopeByName[$name] ?? []) : [];
             $importedMatch = null;
             foreach (array_reverse($matches) as $candidateOrdinal) {
@@ -889,7 +886,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             // an unrelated baseline animation at the same index.
             $payload = (string)$newLayer['payload'];
             if (strlen($payload) >= 52) {
-                $sourceEnvelope = ddnet_i32($payload, 44);
+                $sourceEnvelope = ddnet_i32($payload, MAP_TILES_COLOR_ENV_OFFSET);
                 if ($sourceEnvelope >= 0) {
                     $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
                         ?? $templateEnvelopeIdMap[$sourceEnvelope]
@@ -897,7 +894,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
                     if ($targetEnvelope === null) {
                         map_template_fail('Тайловый слой шаблона ссылается на анимацию, которую не удалось перенести.');
                     }
-                    $payload = map_theme_payload_put_u32($payload, 44, $targetEnvelope);
+                    $payload = map_theme_payload_put_u32($payload, MAP_TILES_COLOR_ENV_OFFSET, $targetEnvelope);
                     $newLayer['payload'] = $payload;
                     $layerOrdinal = (int)($newLayer['id'] ?? -1);
                     if ($layerOrdinal >= 0 && isset($targetModel['types'][$targetLayersTypeIndex]['items'][$layerOrdinal])) {
@@ -925,24 +922,19 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             // behind, binding the quads to unrelated baseline animations.
             map_template_fail('Данные квадов шаблона повреждены: анимации не могут быть переназначены.');
         }
-        for ($q = 0; $q < $quadCount; $q++) {
-            $base = $q * 152;
-            foreach ([136, 144] as $offset) {
-                $sourceEnvelope = ddnet_i32($plain, $base + $offset);
-                if ($sourceEnvelope >= 0) {
-                    // Never let an unresolved template ordinal alias an
-                    // unrelated target envelope (often a cloud animation),
-                    // and never silently drop a valid template animation.
-                    $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
-                        ?? $templateEnvelopeIdMap[$sourceEnvelope]
-                        ?? null;
-                    if ($targetEnvelope === null) {
-                        map_template_fail('Quad шаблона ссылается на анимацию, которую не удалось перенести.');
-                    }
-                    $plain = map_theme_payload_put_u32($plain, $base + $offset, $targetEnvelope);
+        [$plain] = map_theme_remap_quad_envelopes($plain, $quadCount,
+            static function (int $sourceEnvelope) use ($templateEnvelopeMap, $templateEnvelopeIdMap): int {
+                // Never let an unresolved template ordinal alias an unrelated
+                // target envelope (often a cloud animation), and never
+                // silently drop a valid template animation.
+                $targetEnvelope = $templateEnvelopeMap[$sourceEnvelope]
+                    ?? $templateEnvelopeIdMap[$sourceEnvelope]
+                    ?? null;
+                if ($targetEnvelope === null) {
+                    map_template_fail('Quad шаблона ссылается на анимацию, которую не удалось перенести.');
                 }
-            }
-        }
+                return $targetEnvelope;
+            });
         $newRaw[$newRawIndex] = ['c' => '', 'usize' => strlen($plain), 'p' => $plain, 'dirty' => true];
     }
     unset($newLayer);
@@ -1077,7 +1069,6 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             'envelopes_shared' => $envelopesShared,
             'envelopes_inserted' => $insertedEnvelopeCount,
             'envelopes_added' => $insertedEnvelopeCount,
-            'envelopes_skipped' => $envelopesSkipped,
             'points_copied' => $copiedPoints,
             'extended_items_copied' => $copiedExtended,
             'layers_skipped' => $skippedLayers,

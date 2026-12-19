@@ -886,6 +886,16 @@ function map_theme_png_loader(string $dataDir, string $id): callable
 // ── Datafile model ───────────────────────────────────────────────────────────
 
 /**
+ * Read the DDNet name field of an envelope (type-3) payload, or '' when the
+ * payload is too short to carry one. Shared by describe, exclusions and the
+ * template merge so every site decodes names identically.
+ */
+function map_theme_envelope_name(string $payload): string
+{
+    return strlen($payload) >= 48 ? ddnet_ints_to_str($payload, 16, 8) : '';
+}
+
+/**
  * Split envelope-point (type 6) items into one item per 24-byte CEnvPoint.
  *
  * DDNet and the Teeworlds 0.6 client keep EVERY point of a map inside a single
@@ -902,9 +912,9 @@ function map_theme_split_envpoints(array $items): array
     foreach ($items as $item) {
         $payload = (string)($item['payload'] ?? '');
         $size = strlen($payload);
-        if ($size > 24 && $size % 24 === 0) {
-            for ($offset = 0; $offset < $size; $offset += 24) {
-                $points[] = ['id' => count($points), 'payload' => substr($payload, $offset, 24)];
+        if ($size > MAP_ENVPOINT_SIZE && $size % MAP_ENVPOINT_SIZE === 0) {
+            for ($offset = 0; $offset < $size; $offset += MAP_ENVPOINT_SIZE) {
+                $points[] = ['id' => count($points), 'payload' => substr($payload, $offset, MAP_ENVPOINT_SIZE)];
             }
         } else {
             $points[] = ['id' => (int)($item['id'] ?? count($points)), 'payload' => $payload];
@@ -1135,6 +1145,35 @@ function map_theme_raw_content_hash(array &$model, int $index): string
     return 'p:' . hash('sha256', $plain);
 }
 
+/**
+ * Rewrite m_PosEnv/m_ColorEnv inside every 152-byte CQuad of a raw quad
+ * layer. $resolve maps a source envelope ordinal to its target ordinal
+ * (-1 clears the reference) and may abort the operation itself. Returns the
+ * rewritten plain data, whether anything changed, and how many colour
+ * references were cleared.
+ *
+ * @param callable(int): int $resolve
+ * @return array{0: string, 1: bool, 2: int}
+ */
+function map_theme_remap_quad_envelopes(string $plain, int $quadCount, callable $resolve): array
+{
+    $changed = false;
+    $colorCleared = 0;
+    for ($q = 0; $q < $quadCount; $q++) {
+        $base = $q * 152;
+        foreach ([MAP_QUAD_POS_ENV_OFFSET, MAP_QUAD_COLOR_ENV_OFFSET] as $offset) {
+            $sourceEnvelope = ddnet_i32($plain, $base + $offset);
+            if ($sourceEnvelope < 0) continue;
+            $targetEnvelope = $resolve($sourceEnvelope);
+            if ($targetEnvelope === $sourceEnvelope) continue;
+            if ($offset === MAP_QUAD_COLOR_ENV_OFFSET && $targetEnvelope < 0) $colorCleared++;
+            $plain = map_theme_payload_put_u32($plain, $base + $offset, $targetEnvelope);
+            $changed = true;
+        }
+    }
+    return [$plain, $changed, $colorCleared];
+}
+
 function map_theme_payload_put_u32(string $payload, int $offset, int $value): string
 {
     if ($offset < 0 || $offset + 4 > strlen($payload)) {
@@ -1233,7 +1272,7 @@ function map_theme_describe_map(array &$model): array
                 $animations[] = [
                     'ordinal' => $ordinal,
                     'id' => $item['id'],
-                    'name' => strlen($payload) >= 48 ? ddnet_ints_to_str($payload, 16, 8) : '',
+                    'name' => map_theme_envelope_name($payload),
                     'channels' => strlen($payload) >= 8 ? ddnet_i32($payload, 4) : 0,
                 ];
             }
@@ -2244,11 +2283,8 @@ function map_theme_remove_resource_exclusions(array &$model, array $excludeImage
                 $counts['animations']++;
                 // Remember which animations were stripped so the change log can
                 // name them instead of only counting them.
-                $strippedPayload = (string)$item['payload'];
-                if (strlen($strippedPayload) >= 48) {
-                    $strippedName = ddnet_ints_to_str($strippedPayload, 16, 8);
-                    if ($strippedName !== '') $counts['animation_names'][] = $strippedName;
-                }
+                $strippedName = map_theme_envelope_name((string)$item['payload']);
+                if ($strippedName !== '') $counts['animation_names'][] = $strippedName;
                 continue;
             }
             $payload = (string)$item['payload'];
@@ -2280,23 +2316,30 @@ function map_theme_remove_resource_exclusions(array &$model, array $excludeImage
             try { $plain = map_theme_raw_plain($model, $rawIndex); } catch (Throwable) { continue; }
             $quadCount = max(0, (int)$layer['numQuads']);
             if ($quadCount === 0 || strlen($plain) < $quadCount * 152) continue;
-            $changed = false;
-            for ($quad = 0; $quad < $quadCount; $quad++) {
-                $base = $quad * 152;
-                $colorCleared = false;
-                foreach ([136, 144] as $offset) {
-                    $oldEnvelope = ddnet_i32($plain, $base + $offset);
-                    if ($oldEnvelope < 0) continue;
-                    $newEnvelope = $envelopeMap[$oldEnvelope] ?? -1;
-                    if ($newEnvelope !== $oldEnvelope) {
-                        if ($offset === 144 && $newEnvelope < 0) $colorCleared = true;
-                        $plain = map_theme_payload_put_u32($plain, $base + $offset, $newEnvelope);
-                        $changed = true;
-                    }
-                }
-                if ($colorCleared) $counts['color_env_cleared']++;
-            }
+            [$plain, $changed, $colorCleared] = map_theme_remap_quad_envelopes(
+                $plain, $quadCount, static fn(int $old): int => $envelopeMap[$old] ?? -1);
+            if ($colorCleared > 0) $counts['color_env_cleared'] += $colorCleared;
             if ($changed) map_theme_raw_set($model, $rawIndex, $plain);
+        }
+
+        // Tilemap colour envelopes live in the layer item itself (offset 44),
+        // not in the quad raw data. Removing envelopes shifts the remaining
+        // ordinals, so tile references must be rewritten too — otherwise a
+        // tile layer silently binds to whatever animation now sits at its old
+        // index, or to a removed one.
+        $layerTypeIdx = map_theme_type_index($model, 5);
+        if ($layerTypeIdx !== null) {
+            foreach ($model['types'][$layerTypeIdx]['items'] as &$layerItem) {
+                $layerPayload = (string)$layerItem['payload'];
+                if (strlen($layerPayload) < 52 || ddnet_i32($layerPayload, 4) !== 2) continue; // type 2 = tiles
+                $oldColorEnv = ddnet_i32($layerPayload, MAP_TILES_COLOR_ENV_OFFSET);
+                if ($oldColorEnv < 0) continue;
+                $newColorEnv = $envelopeMap[$oldColorEnv] ?? -1;
+                if ($newColorEnv === $oldColorEnv) continue;
+                if ($newColorEnv < 0) $counts['color_env_cleared']++;
+                $layerItem['payload'] = map_theme_payload_put_u32($layerPayload, MAP_TILES_COLOR_ENV_OFFSET, $newColorEnv);
+            }
+            unset($layerItem);
         }
     }
     $model['types'] = array_values(array_filter($model['types'], static fn(array $type): bool => count($type['items']) > 0));
@@ -2363,8 +2406,9 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
     }
     // Protect every image still present in the pristine baseline after
     // exclusions. Plugin-to-plugin name priority may replace earlier imported
-    // assets, but must never rewrite a texture used by the base map.
-    $baselineAssets = map_theme_describe_map($sourceModel);
+    // assets, but must never rewrite a texture used by the base map. Without a
+    // theme nothing was excluded and the original describe is still current.
+    $baselineAssets = $theme === null ? $originalDesc : map_theme_describe_map($sourceModel);
     $protectedImageCount = count($baselineAssets['images']);
     $protectedEnvelopeCount = count($baselineAssets['animations']);
     foreach (array_reverse($plugins) as $priorityIndex => $plugin) {

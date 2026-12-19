@@ -60,8 +60,6 @@ tw.mat4 = window.glMatrix && window.glMatrix.mat4 ? window.glMatrix.mat4 : windo
 tw.vec4 = window.glMatrix && window.glMatrix.vec4 ? window.glMatrix.vec4 : window.vec4;
 tw.ZOOM_MIN = typeof tw.config.zoomMin === "number" ? tw.config.zoomMin : 0.2;
 tw.ZOOM_MAX = typeof tw.config.zoomMax === "number" ? tw.config.zoomMax : 6.0;
-tw.ZOOM_WHEEL_FACTOR = typeof tw.config.zoomWheelFactor === "number" ? tw.config.zoomWheelFactor : 10;
-tw.ZOOM_SCROLL_GAIN = typeof tw.config.zoomScrollGain === "number" ? tw.config.zoomScrollGain : 0.05;
 tw.ZOOM_WHEEL_PIXEL_QUANTUM = typeof tw.config.zoomWheelPixelQuantum === "number" ? tw.config.zoomWheelPixelQuantum : 120;
 tw.ZOOM_WHEEL_STEP = typeof tw.config.zoomWheelStep === "number" ? tw.config.zoomWheelStep : 1.08;
 tw.ZOOM_WHEEL_MAX_STEPS_PER_EVENT = typeof tw.config.zoomWheelMaxStepsPerEvent === "number" ? tw.config.zoomWheelMaxStepsPerEvent : 8;
@@ -257,7 +255,6 @@ tw.init = function (attrs) {
   // Temp objects
   tw.tmpMat = tw.mat4.create();
   tw.tmpVec4 = tw.vec4.create();
-  tw.tmpBuf = tw.gl.createBuffer();
 
   // Camera
   tw.cameraPos = [0.0, 0.0]
@@ -541,25 +538,6 @@ tw.setMapScreen = function (topLeftX, topLeftY, bottomRightX, bottomRightY) {
   tw.mapScreen[3] = bottomRightY;
 }
 
-tw.getParams = function () {
-  if (location.search === "") return {};
-  var o = {}, nvPairs = location.search.substr(1).replace(/\+/g, " ").split("&");
-  nvPairs.forEach(function (pair) {
-    var e = pair.indexOf('=');
-    var n = decodeURIComponent(e < 0 ? pair : pair.substr(0, e)),
-      v = (e < 0 || e + 1 == pair.length) ? null :
-        decodeURIComponent(pair.substr(e + 1, pair.length - e));
-    if (!(n in o))
-      o[n] = v;
-    else if (o[n] instanceof Array)
-      o[n].push(v);
-    else
-      o[n] = [o[n], v];
-  });
-
-  return o;
-}
-
 tw.parseMapGroup = function (groupData) {
   var obj = {}
 
@@ -607,18 +585,21 @@ tw.parseMapLayer = function (layerData) {
   return obj;
 }
 
+// Position a reader past the shared CMapItemLayer header (version, type,
+// flags) so the tiles/quads parsers only read their own fields.
+tw.mapLayerReader = function (layerData) {
+  var d = new DataView(layerData);
+  d.resetReader();
+  d.uint32(); // layer header version
+  d.uint32(); // layer header type
+  d.uint32(); // layer header flags
+  return d;
+}
+
 tw.parseMapLayerQuads = function (layerData) {
   var obj = {}
 
-  var d = new DataView(layerData);
-  d.resetReader();
-
-  /*obj.version =*/
-  d.uint32();
-  /*obj.type =*/
-  d.uint32();
-  /*obj.flags =*/
-  d.uint32();
+  var d = tw.mapLayerReader(layerData);
 
   obj.version = d.uint32();
   obj.numQuads = d.uint32();
@@ -631,15 +612,7 @@ tw.parseMapLayerQuads = function (layerData) {
 tw.parseMapLayerTiles = function (layerData) {
   var obj = {}
 
-  var d = new DataView(layerData);
-  d.resetReader();
-
-  /*obj.version =*/
-  d.uint32();
-  /*obj.type =*/
-  d.uint32();
-  /*obj.flags =*/
-  d.uint32();
+  var d = tw.mapLayerReader(layerData);
 
   obj.version = d.uint32();
   obj.width = d.int32();
@@ -1416,13 +1389,6 @@ tw.QuadLayer.prototype.tick = function () {
   }
 }
 
-tw.renderLine = function (x1, y1, x2, y2) {
-  tw.gl.bindBuffer(tw.gl.ARRAY_BUFFER, tw.tmpBuf);
-  tw.gl.bufferData(tw.gl.ARRAY_BUFFER, new Float32Array([x1, y1, x2, y2]), tw.gl.STATIC_DRAW);
-  tw.gl.vertexAttribPointer(tw.stdShader.vPosAttr, 2, tw.gl.FLOAT, false, 0, 0);
-  tw.gl.drawArrays(tw.gl.LINES, 0, 2);
-}
-
 tw.QuadLayer.prototype.render = function () {
 
   if (this.texture == undefined)
@@ -1713,34 +1679,6 @@ tw.Map.prototype.tick = function () {
     this.groups[i].tick();
 }
 
-// test function
-tw.buildImage = function (width, height, buf) {
-  var cnvs = document.createElement("canvas");
-
-  var ctx = cnvs.getContext("2d");
-
-
-
-  var imgData = ctx.createImageData(width, height);
-
-
-  var len = width * height;
-  for (var i = 0; i < len * 4; i++) {
-    imgData.data[i] = buf[i];
-  }
-
-  cnvs.width = width;
-  cnvs.height = height;
-
-
-  ctx.putImageData(imgData, 0, 0);
-
-  // export as png
-  var img = new Image();
-  img.src = cnvs.toDataURL();
-  return img;
-}
-
 tw.Map.prototype.render = function () {
   // Render all groups
   for (var i = 0; i < this.groups.length; i++)
@@ -1858,6 +1796,30 @@ tw.loadTexture = function (attrs) {
     gl.generateMipmap(gl.TEXTURE_2D);
   };
 
+  // Upload the prepared source and finish the texture: filtering depends on
+  // whether the uploaded size is power-of-two (or the context is WebGL2).
+  // Used by both texture sources (image URL and embedded pixel buffer).
+  var finishUpload = function (source, uploadW, uploadH, pot) {
+    gl.bindTexture(gl.TEXTURE_2D, tex.glTex);
+    if (uploadW == null) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, uploadW, uploadH, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    }
+    if (pot || isWebGL2) {
+      applyRepeatAndMipmaps();
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    tex.loaded = true;
+    tw.requestRender(3);
+  };
+
   tex.glTex = tw.gl.createTexture();
 
   if (attrs.extern) {
@@ -1893,21 +1855,7 @@ tw.loadTexture = function (attrs) {
         }
       }
 
-      gl.bindTexture(gl.TEXTURE_2D, tex.glTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      if (pot || isWebGL2) {
-        applyRepeatAndMipmaps();
-      } else {
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      }
-
-      gl.bindTexture(gl.TEXTURE_2D, null);
-
-      tex.loaded = true;
-      tw.requestRender(3);
+      finishUpload(source, null, null, pot);
     }
 
     // PATCH (Editor Studio): раньше ошибка только писалась в консоль, и
@@ -1946,21 +1894,7 @@ tw.loadTexture = function (attrs) {
         potBuf = true;
       }
 
-      gl.bindTexture(gl.TEXTURE_2D, tex.glTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, uploadW, uploadH, 0, gl.RGBA, gl.UNSIGNED_BYTE, uploadBuf);
-      if (potBuf || isWebGL2) {
-        applyRepeatAndMipmaps();
-      } else {
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      }
-
-      gl.bindTexture(gl.TEXTURE_2D, null);
-
-      tex.loaded = true;
-      tw.requestRender(3);
+      finishUpload(uploadBuf, uploadW, uploadH, potBuf);
     }
   }
 
@@ -2314,26 +2248,6 @@ tw.TileLayer.prototype.updateColor = function () {
   for (var i = 0; i < 4; i++) {
     var v = (this.baseColor[i] / 255) * env[i];
     this.color[i] = v < 0 ? 0 : (v > 1 ? 1 : v);
-  }
-}
-
-tw.TileLayer.prototype.setTileXY = function (x, y, index, flags) {
-  var t = this.tiles[y * this.width + x];
-
-  t.index = index;
-  t.flags = flags;
-}
-
-tw.TileLayer.prototype.setTile = function (i, index, flags) {
-  var t = this.tiles[i];
-
-  t.index = index;
-  t.flags = flags;
-}
-
-tw.setArray = function (dstArray, offset, newArray) {
-  for (var i = 0; i < newArray.length; i++) {
-    dstArray[offset + i] = newArray[i];
   }
 }
 
