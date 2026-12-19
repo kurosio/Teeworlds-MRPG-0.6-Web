@@ -1259,12 +1259,23 @@ function map_theme_describe_map(array &$model): array
         if ($itemType === 7) {
             foreach ($typeEntry['items'] as $ordinal => $item) {
                 $payload = (string)$item['payload'];
-                $nameIndex = strlen($payload) >= 16 ? ddnet_i32($payload, 12) : -1;
+                // CMapItemSound (DDNet mapitems.h): Version@0, External@4,
+                // SoundName@8 (raw string index), SoundData@12, DataSize@16.
+                $nameIndex = strlen($payload) >= 12 ? ddnet_i32($payload, 8) : -1;
                 $name = '';
                 if ($nameIndex >= 0 && isset($model['raw'][$nameIndex])) {
-                    try { $name = trim(rtrim(map_theme_raw_plain($model, $nameIndex), "\\0")); } catch (Throwable) {}
+                    try { $name = trim(rtrim(map_theme_raw_plain($model, $nameIndex), "\0")); } catch (Throwable) {}
                 }
-                $sounds[] = ['ordinal' => $ordinal, 'id' => $item['id'], 'name' => $name];
+                $sounds[] = [
+                    'ordinal' => $ordinal,
+                    'id' => $item['id'],
+                    'name' => $name,
+                    'external' => strlen($payload) >= 8 ? ddnet_i32($payload, 4) !== 0 : false,
+                    'soundNameIndex' => $nameIndex,
+                    'soundDataIndex' => strlen($payload) >= 16 ? ddnet_i32($payload, 12) : -1,
+                    'dataSize' => strlen($payload) >= 20 ? ddnet_i32($payload, 16) : -1,
+                    'payloadSize' => strlen($payload),
+                ];
             }
         } elseif ($itemType === 3) {
             foreach ($typeEntry['items'] as $ordinal => $item) {
@@ -1419,6 +1430,14 @@ function map_theme_describe_map(array &$model): array
                     'isVisual' => true,
                     'role' => 'visual_quads',
                     'quadsVersion' => $qVersion,
+                ]);
+            } elseif ($layerType === 9 || $layerType === 8) {
+                // DDNet sound layers; the deprecated type shares the layout.
+                $entry = array_merge($entry, [
+                    'kind' => 'sounds',
+                    'name' => strlen($p) >= 40 ? ddnet_ints_to_str($p, 28, 3) : '',
+                    'soundIndex' => strlen($p) >= 28 ? ddnet_i32($p, 24) : -1,
+                    'numSources' => strlen($p) >= 20 ? ddnet_i32($p, 16) : 0,
                 ]);
             }
             $layers[] = $entry;
@@ -2256,13 +2275,35 @@ function map_theme_remove_resource_exclusions(array &$model, array $excludeImage
     $soundSet = array_fill_keys(array_map('intval', $excludeSounds), true);
     $soundTypeIdx = map_theme_type_index($model, 7);
     if ($soundTypeIdx !== null && $soundSet) {
+        $soundMap = [];
         $newSounds = [];
         foreach ($model['types'][$soundTypeIdx]['items'] as $ordinal => $item) {
             if (isset($soundSet[$ordinal])) { $counts['sounds']++; continue; }
+            $soundMap[$ordinal] = count($newSounds);
             $item['id'] = count($newSounds);
             $newSounds[] = $item;
         }
         $model['types'][$soundTypeIdx]['items'] = $newSounds;
+        // Sound layers keep their sound ordinal in the layer item (m_Sound at
+        // offset 24, LAYERTYPE_SOUNDS=9 and the deprecated type 8). Removing
+        // an item shifts the remaining ordinals, so every reference must be
+        // rewritten — cleared to -1 when its sound was excluded — or the layer
+        // silently binds to whatever sound now sits at the old index.
+        $soundLayerTypeIdx = map_theme_type_index($model, 5);
+        if ($soundLayerTypeIdx !== null) {
+            foreach ($model['types'][$soundLayerTypeIdx]['items'] as &$soundLayerItem) {
+                $layerPayload = (string)$soundLayerItem['payload'];
+                if (strlen($layerPayload) < 28) continue;
+                $layerKind = ddnet_i32($layerPayload, 4);
+                if ($layerKind !== 9 && $layerKind !== 8) continue;
+                $oldSound = ddnet_i32($layerPayload, 24);
+                if ($oldSound < 0) continue;
+                $newSound = $soundMap[$oldSound] ?? -1;
+                if ($newSound === $oldSound) continue;
+                $soundLayerItem['payload'] = map_theme_payload_put_u32($layerPayload, 24, $newSound);
+            }
+            unset($soundLayerItem);
+        }
     }
 
     $animationSet = array_fill_keys(array_map('intval', $excludeAnimations), true);
@@ -2429,7 +2470,7 @@ function map_theme_build(string $currentBytes, ?string $baselineBytes, ?array $t
             }
         }
         $replaceNamedAssets = $priorityIndex === count($plugins) - 1;
-        $merged = map_template_apply_bytes($sourceBytes, (string)$plugin['sourceBytes'], $position, $layerOrdinal, $replaceNamedAssets, $protectedImageCount, $protectedEnvelopeCount);
+        $merged = map_template_apply_bytes($sourceBytes, (string)$plugin['sourceBytes'], $position, $layerOrdinal, $replaceNamedAssets, $protectedImageCount, $protectedEnvelopeCount, count($baselineAssets['sounds']));
         $sourceBytes = $merged['bytes'];
         $insertAt = (int)$merged['info']['insert_at'];
         $inserted = (int)$merged['info']['layers_inserted'];

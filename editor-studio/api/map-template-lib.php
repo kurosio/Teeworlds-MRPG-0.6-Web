@@ -283,7 +283,7 @@ function map_template_group_importable(array $group, array $importOrdinalByTempl
  *
  * @return array{model:array, info:array}
  */
-function map_template_merge(array $targetModel, array $targetDesc, array $templateModel, array $templateDesc, int $insertAt, bool $replaceNamedAssets = true, ?int $protectedImageCount = null, ?int $protectedEnvelopeCount = null): array
+function map_template_merge(array $targetModel, array $targetDesc, array $templateModel, array $templateDesc, int $insertAt, bool $replaceNamedAssets = true, ?int $protectedImageCount = null, ?int $protectedEnvelopeCount = null, ?int $protectedSoundCount = null): array
 {
     // Existing envelope animations are merged by their names below.
     // ── Projected insert point ───────────────────────────────────────────────
@@ -1007,55 +1007,137 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         $targetModel['types'][(int)$targetBezier['typeIndex']]['items'][0]['payload'] = $extendedPayload;
     }
 
-    // ── Sounds: update matching names, append only new assets ────────────────
+    // ── Sounds: mirror the image rules — replace imported matches by─────────
+    // priority, share byte-identical base sounds, append everything new.
     $targetSoundTypeIdx = map_theme_type_index($targetModel, 7);
     $templateSoundTypeIdx = map_theme_type_index($templateModel, 7);
     $soundItems = $targetSoundTypeIdx !== null ? $targetModel['types'][$targetSoundTypeIdx]['items'] : [];
+    $targetSoundCount = count($soundItems);
+    // When the caller protects the baseline sounds (the build path does), an
+    // imported sound may replace them only with replaceNamedAssets semantics;
+    // direct merges keep the historical all-protected default.
+    $protectedSoundCount = $protectedSoundCount === null
+        ? $targetSoundCount
+        : max(0, min($targetSoundCount, $protectedSoundCount));
     $soundNameToOrdinal = [];
-    $soundName = static function (array &$model, array $item): string {
-        $payload = (string)($item['payload'] ?? '');
-        if (strlen($payload) < 16) return '';
-        $nameIndex = ddnet_i32($payload, 12);
-        if ($nameIndex < 0 || !isset($model['raw'][$nameIndex])) return '';
+    foreach ($targetDesc['sounds'] ?? [] as $existingSound) {
+        $name = mb_strtolower(trim((string)($existingSound['name'] ?? '')), 'UTF-8');
+        if ($name !== '') {
+            $soundNameToOrdinal[$name][] = ['ordinal' => (int)$existingSound['ordinal'], 'sound' => $existingSound];
+        }
+    }
+    $soundSignature = static function (array &$model, array $sound): ?string {
+        if (!empty($sound['external'])) return null;
+        $dataIndex = (int)($sound['soundDataIndex'] ?? -1);
+        if ($dataIndex < 0) return null;
         try {
-            return mb_strtolower(trim(rtrim(map_theme_raw_plain($model, $nameIndex), "\0")), 'UTF-8');
+            return hash('sha256', map_theme_raw_plain($model, $dataIndex));
         } catch (Throwable) {
-            return '';
+            return null;
         }
     };
-    foreach ($soundItems as $ordinal => $item) {
-        $name = $soundName($targetModel, $item);
-        if ($name !== '') $soundNameToOrdinal[$name] ??= $ordinal;
-    }
-    if ($templateSoundTypeIdx !== null) {
-        foreach ($templateModel['types'][$templateSoundTypeIdx]['items'] as $ordinal => $item) {
-            $payload = (string)$item['payload'];
-            if (strlen($payload) < 16) continue;
-            $name = $soundName($templateModel, $item);
-            $existingOrdinal = $name !== '' ? ($soundNameToOrdinal[$name] ?? null) : null;
-            if ($existingOrdinal !== null && !$replaceNamedAssets) continue;
-            $dataIndex = ddnet_i32($payload, 8);
-            $nameIndex = ddnet_i32($payload, 12);
-            $newData = $dataIndex >= 0 ? $copyRaw($dataIndex) : -1;
-            $newName = $nameIndex >= 0 ? $copyRaw($nameIndex) : -1;
-            if (($dataIndex >= 0 && $newData < 0) || ($nameIndex >= 0 && $newName < 0)) continue;
-            $payload = map_theme_payload_put_u32($payload, 8, $newData);
-            $payload = map_theme_payload_put_u32($payload, 12, $newName);
-            if ($existingOrdinal === null) {
-                $existingOrdinal = count($soundItems);
-                if ($name !== '') $soundNameToOrdinal[$name] = $existingOrdinal;
-                $soundItems[] = ['id' => $existingOrdinal, 'payload' => $payload];
-            } elseif ($replaceNamedAssets) {
-                $soundItems[$existingOrdinal] = ['id' => $existingOrdinal, 'payload' => $payload];
+    $soundOrdinalMap = [];
+    $appendSoundCount = 0;
+    $skippedExternalSounds = 0;
+    foreach ($templateDesc['sounds'] ?? [] as $sound) {
+        $ordinal = (int)$sound['ordinal'];
+        if (!empty($sound['external'])) {
+            $skippedExternalSounds++;
+            continue;
+        }
+        $name = mb_strtolower(trim((string)($sound['name'] ?? '')), 'UTF-8');
+        $matches = $name !== '' ? ($soundNameToOrdinal[$name] ?? []) : [];
+        // The highest-priority imported sound with this name wins; only that
+        // one may be replaced, and only under replaceNamedAssets.
+        $importedMatch = null;
+        foreach (array_reverse($matches) as $candidate) {
+            if ((int)$candidate['ordinal'] >= $protectedSoundCount) {
+                $importedMatch = $candidate;
+                break;
             }
         }
-        if ($targetSoundTypeIdx === null && $soundItems) {
-            $targetModel['types'][] = ['type' => 7, 'items' => $soundItems];
-        } elseif ($targetSoundTypeIdx !== null) {
-            $targetModel['types'][$targetSoundTypeIdx]['items'] = $soundItems;
+        if ($importedMatch !== null) {
+            $soundOrdinalMap[$ordinal] = (int)$importedMatch['ordinal'];
+            continue;
+        }
+        // Same-name base sounds merge only when their audio blocks are byte
+        // identical — they share the original item instead of growing the map.
+        $baseMatch = null;
+        foreach ($matches as $candidate) {
+            if ((int)$candidate['ordinal'] < $protectedSoundCount) {
+                $baseMatch = $candidate;
+                break;
+            }
+        }
+        if ($baseMatch !== null) {
+            $targetSignature = $soundSignature($targetModel, $baseMatch['sound']);
+            $templateSignature = $soundSignature($templateModel, $sound);
+            if ($targetSignature !== null && $templateSignature !== null && hash_equals($targetSignature, $templateSignature)) {
+                $soundOrdinalMap[$ordinal] = (int)$baseMatch['ordinal'];
+                continue;
+            }
+        }
+        $newOrdinal = $targetSoundCount + $appendSoundCount++;
+        $soundOrdinalMap[$ordinal] = $newOrdinal;
+    }
+
+    // Stage the template sounds. Existing items are never touched here — only
+    // the mapped ordinals decide what gets replaced after the copy loop.
+    $newSoundItems = [];
+    $replacementSoundItems = [];
+    $skippedMissingSounds = 0;
+    if ($templateSoundTypeIdx !== null) {
+        foreach ($templateModel['types'][$templateSoundTypeIdx]['items'] as $itemIndex => $item) {
+            if (!isset($soundOrdinalMap[$itemIndex])) continue;
+            $payload = (string)$item['payload'];
+            if (strlen($payload) < 20) continue;
+            $mappedOrdinal = $soundOrdinalMap[$itemIndex];
+            // Conflicts between template plugins retain their established
+            // priority behavior, but only imported sounds can be replaced.
+            if ($mappedOrdinal < $targetSoundCount && ($mappedOrdinal < $protectedSoundCount || !$replaceNamedAssets)) continue;
+            if ($mappedOrdinal >= $targetSoundCount && isset($newSoundItems[$mappedOrdinal])) continue;
+            $nameIdx = ddnet_i32($payload, 8);   // CMapItemSound::m_SoundName
+            $dataIdx = ddnet_i32($payload, 12);  // CMapItemSound::m_SoundData
+            $nameNew = $nameIdx >= 0 ? $copyRaw($nameIdx) : -1;
+            $dataNew = $dataIdx >= 0 ? $copyRaw($dataIdx) : -1;
+            if ($nameNew < 0 || $dataNew < 0) {
+                // The sound's name or audio block is missing — skip it entirely.
+                unset($soundOrdinalMap[$itemIndex]);
+                $skippedMissingSounds++;
+                continue;
+            }
+            $newPayload = map_theme_payload_put_u32($payload, 8, $nameNew);
+            $newPayload = map_theme_payload_put_u32($newPayload, 12, $dataNew);
+            $mappedItem = ['id' => $mappedOrdinal, 'payload' => $newPayload];
+            if ($mappedOrdinal < $targetSoundCount) {
+                if ($replaceNamedAssets) {
+                    $replacementSoundItems[$mappedOrdinal] = $mappedItem;
+                }
+            } else {
+                $newSoundItems[$mappedOrdinal] = $mappedItem;
+            }
         }
     }
-    $templateSounds = $templateSoundTypeIdx !== null ? count($templateModel['types'][$templateSoundTypeIdx]['items']) : 0;
+    // Spec: all non-embedded template sounds go into the target, not only the
+    // ones referenced by surviving layers.
+    $sounds = array_values($newSoundItems);
+    if ($replacementSoundItems && $targetSoundTypeIdx !== null) {
+        foreach ($replacementSoundItems as $ordinal => $item) {
+            if (isset($targetModel['types'][$targetSoundTypeIdx]['items'][$ordinal])) {
+                $targetModel['types'][$targetSoundTypeIdx]['items'][$ordinal]['payload'] = $item['payload'];
+            }
+        }
+    }
+    if ($sounds) {
+        if ($targetSoundTypeIdx === null) {
+            $targetModel['types'][] = ['type' => 7, 'items' => $sounds];
+        } else {
+            $targetModel['types'][$targetSoundTypeIdx]['items'] = array_merge(
+                $targetModel['types'][$targetSoundTypeIdx]['items'],
+                $sounds
+            );
+        }
+    }
 
     // ── Apply raw block copies ────────────────────────────────────────────────
     $targetModel['raw'] = array_merge($targetModel['raw'], $newRaw);
@@ -1075,8 +1157,9 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             'images_skipped' => $skippedExternalImages,
             'images_skipped_missing' => $skippedMissingImages,
             'groups_skipped' => $skippedGroups,
-            'sounds_skipped' => 0,
-            'sounds_merged' => $templateSounds,
+            'sounds_skipped' => $skippedExternalSounds,
+            'sounds_merged' => count($sounds),
+            'sounds_skipped_missing' => $skippedMissingSounds,
             'insert_at' => $insertAt,
         ],
     ];
@@ -1088,7 +1171,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
  * @param array{position:string, layerOrdinal:int|null} $positionInfo
  * @return array{bytes:string, info:array}
  */
-function map_template_apply_bytes(string $targetBytes, string $templateBytes, string $position, ?int $layerOrdinal, bool $replaceNamedAssets = true, ?int $protectedImageCount = null, ?int $protectedEnvelopeCount = null): array
+function map_template_apply_bytes(string $targetBytes, string $templateBytes, string $position, ?int $layerOrdinal, bool $replaceNamedAssets = true, ?int $protectedImageCount = null, ?int $protectedEnvelopeCount = null, ?int $protectedSoundCount = null): array
 {
     if (strlen($targetBytes) > MAP_TEMPLATE_MAX_BYTES || strlen($templateBytes) > MAP_TEMPLATE_MAX_BYTES) {
         map_template_fail('Файл карты превышает лимит.');
@@ -1117,7 +1200,7 @@ function map_template_apply_bytes(string $targetBytes, string $templateBytes, st
     $templateModel = map_theme_model_read($templateBytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED);
     $templateDesc = map_theme_describe_map($templateModel);
 
-    $merged = map_template_merge($targetModel, $targetDesc, $templateModel, $templateDesc, $insertAt, $replaceNamedAssets, $protectedImageCount, $protectedEnvelopeCount);
+    $merged = map_template_merge($targetModel, $targetDesc, $templateModel, $templateDesc, $insertAt, $replaceNamedAssets, $protectedImageCount, $protectedEnvelopeCount, $protectedSoundCount);
     $bytes = map_theme_model_write($merged['model']);
     ddnet_parse_datafile($bytes, MAP_TEMPLATE_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, true);
 
