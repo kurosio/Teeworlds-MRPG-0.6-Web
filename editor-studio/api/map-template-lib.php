@@ -8,7 +8,7 @@
 //   thumb.png     — optional preview image
 //
 // Applying a template merges the TEMPLATE's visual content into the target:
-//   • non-external images, sounds and named envelopes are merged by asset name;
+//   • images, sounds and named envelopes are merged by asset name;
 //   • identical named animation curves (points + Bezier tangents) are
 //     shared; conflicting curves are appended separately so target quads
 //     keep their original animation, and broken ones are dropped (-1);
@@ -21,9 +21,11 @@
 //
 // Deliberately never imported:
 //   • gameplay/front/switch/tele/speedup/tune layers (target's world engine
-//     uses its own gameplay layer — importing copies would break the world);
-//   • external (mapres-referenced) images — they carry no embedded payload and
-//     cannot be copied without the source mapres.
+//     uses its own gameplay layer — importing copies would break the world).
+//
+// External (mapres-referenced) images ARE imported: they carry no pixels, so
+// the image item is appended with External=1 and no data block and the target
+// keeps resolving it via mapres/<name>.
 //
 // The merged file is re-validated with ddnet_parse_datafile() in verify mode.
 declare(strict_types=1);
@@ -247,8 +249,10 @@ function map_template_layer_solvable(array $layer, array $imagesByOrdinal): bool
         return false;
     }
     if ($layer['image'] !== -1) {
+        // External (mapres) images are imported as well, so a layer over one
+        // is solvable whenever the template carries that image item.
         $image = $imagesByOrdinal[$layer['image']] ?? null;
-        if ($image === null || $image['external']) {
+        if ($image === null) {
             return false;
         }
     }
@@ -317,7 +321,6 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     // Import template textures without mutating the target map's image items.
     // Same-name but different pixels must get their own ordinal: replacing a
     // target image changes every existing layer that refers to that image.
-    $skippedExternalImages = 0;
     $skippedMissingImages = 0;
     $imageOrdinalMap = [];       // template image ordinal => target image ordinal
     $appendImageCount = 0;
@@ -348,10 +351,9 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
     };
     foreach ($templateDesc['images'] as $image) {
         $ordinal = (int)$image['ordinal'];
-        if ($image['external']) {
-            $skippedExternalImages++;
-            continue;
-        }
+        // External (mapres) images merge like embedded ones: they match by
+        // name and append with External=1 so mapres/<name> still resolves.
+        $isExternal = !empty($image['external']);
         $name = mb_strtolower(trim((string)($image['name'] ?? '')), 'UTF-8');
         $matches = $name !== '' ? ($targetImageByName[$name] ?? []) : [];
         $importedMatch = null;
@@ -372,6 +374,11 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             if ((int)$candidate['ordinal'] < $protectedImageCount) { $baseMatch = $candidate; break; }
         }
         if ($baseMatch !== null) {
+            if ($isExternal && !empty($baseMatch['image']['external'])) {
+                // Same mapres name on both sides resolves to the same file.
+                $imageOrdinalMap[$ordinal] = (int)$baseMatch['ordinal'];
+                continue;
+            }
             $targetSignature = $imageSignature($targetModel, $baseMatch['image']);
             $templateSignature = $imageSignature($templateModel, $image);
             if ($targetSignature !== null && $templateSignature !== null && hash_equals($targetSignature, $templateSignature)) {
@@ -432,12 +439,24 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             $nameIdx = ddnet_i32($payload, 16);
             $dataIdx = ddnet_i32($payload, 20);
             $nameNew = $nameIdx >= 0 ? $copyRaw($nameIdx) : -1;
-            $dataNew = $dataIdx >= 0 ? $copyRaw($dataIdx) : -1;
-            if ($nameNew < 0 || $dataNew < 0) {
-                // The image's name or data block is missing — skip it entirely.
+            if ($nameNew < 0) {
+                // The image's name block is missing — skip it entirely.
                 unset($imageOrdinalMap[$itemIndex]);
                 $skippedMissingImages++;
                 continue;
+            }
+            if (ddnet_i32($payload, 12) !== 0) {
+                // External (mapres) images carry no pixels: keep External=1
+                // and no data block so the target resolves mapres/<name>.
+                $dataNew = -1;
+            } else {
+                $dataNew = $dataIdx >= 0 ? $copyRaw($dataIdx) : -1;
+                if ($dataNew < 0) {
+                    // An embedded image without its data block cannot be added.
+                    unset($imageOrdinalMap[$itemIndex]);
+                    $skippedMissingImages++;
+                    continue;
+                }
             }
             $newPayload = map_theme_payload_put_u32($payload, 16, $nameNew);
             $newPayload = map_theme_payload_put_u32($newPayload, 20, $dataNew);
@@ -458,8 +477,8 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
     }
 
-    // Spec: all non-external template images go into the target, not only
-    // the ones referenced by surviving layers. Keep them.
+    // Spec: all template images go into the target, not only the ones
+    // referenced by surviving layers. Keep them.
     $images = array_values($newImageItems);
     if ($replacementImageItems) {
         $targetImageTypeIdx = map_theme_type_index($targetModel, 2);
@@ -650,7 +669,7 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
         }
     }
 
-    // ── Append template images (all non-external) ──────────────────────────
+    // ── Append template images ─────────────────────────────────────────────
     if ($images) {
         $imageTypeIdx = map_theme_type_index($targetModel, 2);
         if ($imageTypeIdx === null) {
@@ -1154,7 +1173,6 @@ function map_template_merge(array $targetModel, array $targetDesc, array $templa
             'points_copied' => $copiedPoints,
             'extended_items_copied' => $copiedExtended,
             'layers_skipped' => $skippedLayers,
-            'images_skipped' => $skippedExternalImages,
             'images_skipped_missing' => $skippedMissingImages,
             'groups_skipped' => $skippedGroups,
             'sounds_skipped' => $skippedExternalSounds,

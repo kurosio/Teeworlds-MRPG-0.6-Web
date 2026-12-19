@@ -365,6 +365,29 @@ function readSounds(file) {
   return out;
 }
 
+// Template whose only visual layer sits on an EXTERNAL (mapres) image: the
+// merge must import the image item with External=1 and no data block instead
+// of rejecting the template as having no importable visual layers.
+function makeExternalImageTemplate({ imageName = 'grass' } = {}) {
+  const name = Buffer.from(`${imageName}\x00`);
+  const quadsPlain = Buffer.alloc(152, 0); // one zeroed quad block
+  quadsPlain.writeInt32LE(-1, 136); // m_PosEnv -> none
+  quadsPlain.writeInt32LE(-1, 144); // m_ColorEnv -> none
+  const types = [
+    { type: 0, items: [{ id: 0, payload: u32(2) }] },
+    { type: 2, items: [{ id: 0, payload: imagePayload({ width: 16, height: 16, external: 1, nameIdx: 0, dataIdx: -1 }) }] },
+    { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 1 }) }] },
+    { type: 5, items: [{ id: 0, payload: quadsLayerPayload({ numQuads: 1, data: 1, image: 0 }) }] },
+  ];
+  return buildMap({
+    types,
+    raw: [
+      { c: gzCompress(name), usize: name.length, dirty: false },
+      { c: gzCompress(quadsPlain), usize: quadsPlain.length, dirty: false },
+    ],
+  });
+}
+
 function makeExclusionTarget() {
   const quadsPlain = Buffer.alloc(152, 0);
   for (let i = 0; i < 4; i++) quadsPlain.writeInt32LE([0, 0, 0, 255][i], 40 + i * 4);
@@ -604,6 +627,9 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   // the high-priority one (replaceNamedAssets) must overwrite it with v2.
   const soundTemplateHigh = makeSoundMap({ sounds: [{ name: 'shoot', data: 'shoot-v2' }], withGroup: true });
   const soundTemplateLow = makeSoundMap({ sounds: [{ name: 'shoot', data: 'shoot-v1' }], withGroup: true });
+  const externalImageTemplate = makeExternalImageTemplate();
+  // Target whose own base image is the same external mapres reference.
+  const grassExternalTarget = makeTarget({ imageName: 'grass', imageExternal: 1, imageDataIdx: -1 });
   const bezierTemplate = makeTemplate({ bezier: true });
   const bezierPointsTemplate = makeTemplate({ bezierPoints: true });
   const bezierTarget = makeTarget({ withEnvelopes: true, withBaseQuad: true, withBezier: true });
@@ -642,6 +668,8 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
   php.writeFile('/studio/fixtures/sound_template.map', soundTemplate);
   php.writeFile('/studio/fixtures/sound_template_high.map', soundTemplateHigh);
   php.writeFile('/studio/fixtures/sound_template_low.map', soundTemplateLow);
+  php.writeFile('/studio/fixtures/external_image_template.map', externalImageTemplate);
+  php.writeFile('/studio/fixtures/grass_external_target.map', grassExternalTarget);
 
   const { text } = await php.run({
     code: `<?php
@@ -671,6 +699,8 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
       $soundTemplate = file_get_contents('/studio/fixtures/sound_template.map');
       $soundTemplateHigh = file_get_contents('/studio/fixtures/sound_template_high.map');
       $soundTemplateLow = file_get_contents('/studio/fixtures/sound_template_low.map');
+      $externalImageTemplate = file_get_contents('/studio/fixtures/external_image_template.map');
+      $grassExternalTarget = file_get_contents('/studio/fixtures/grass_external_target.map');
       $cases = [];
       $errors = [];
       function try_case($name, callable $fn) {
@@ -729,6 +759,21 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
               ['id' => 'low', 'position' => 'bottom', 'layerOrdinal' => null, 'sourceBytes' => $soundTemplateLow],
           ];
           $r = map_theme_build($soundTarget, $soundTarget, ['images' => [], 'rules' => []], static fn(string $file): array => ['width' => 1, 'height' => 1, 'rgba' => str_repeat(chr(0), 4)], [], [], $plugins);
+          return ['bytes' => base64_encode($r['bytes'])];
+      });
+      try_case('external_only_image', function () use ($target, $externalImageTemplate) {
+          $r = map_template_apply_bytes($target, $externalImageTemplate, 'bottom', null);
+          return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']];
+      });
+      try_case('external_image_shared', function () use ($grassExternalTarget, $externalImageTemplate) {
+          $r = map_template_apply_bytes($grassExternalTarget, $externalImageTemplate, 'bottom', null);
+          return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']];
+      });
+      try_case('theme_external_image_plugin', function () use ($target, $externalImageTemplate) {
+          $plugins = [
+              ['id' => 'ext', 'position' => 'bottom', 'layerOrdinal' => null, 'sourceBytes' => $externalImageTemplate],
+          ];
+          $r = map_theme_build($target, $target, ['images' => [], 'rules' => []], static fn(string $file): array => ['width' => 1, 'height' => 1, 'rgba' => str_repeat(chr(0), 4)], [], [], $plugins);
           return ['bytes' => base64_encode($r['bytes'])];
       });
       try_case('shared_animation', function () use ($envelopeTarget, $sharedTemplate) { $r = map_template_apply_bytes($envelopeTarget, $sharedTemplate, 'bottom', null); return ['bytes' => base64_encode($r['bytes']), 'info' => $r['info']]; });
@@ -1176,6 +1221,36 @@ test('map template merge runs in the PHP wasm harness', { skip: !PHP ? '@php-was
     const tpSounds = readSounds(tp);
     assert.deepEqual(tpSounds.map((x) => x.name), ['click', 'music', 'shoot'], 'build appends the plugin sound without disturbing the baseline sounds');
     assert.equal(tpSounds[2].data.toString('utf8'), 'shoot-v2', 'the higher-priority plugin replaces the imported sound');
+  }
+
+  // ── External (mapres) images import as external ──────────────────────────
+  assert.equal(errors.external_only_image ?? null, null, `external-only template must merge: ${errors.external_only_image ?? ''}`);
+  {
+    const em = caseMap(cases.external_only_image.bytes);
+    const emImages = em.getType(2);
+    assert.equal(emImages.num, 2, 'the external template image is appended to the target');
+    const baseImage = Buffer.from(em.getItem(emImages.start).data);
+    const externalImage = Buffer.from(em.getItem(emImages.start + 1).data);
+    assert.equal(baseImage.readInt32LE(12), 0, 'the target base image stays embedded');
+    assert.equal(externalImage.readInt32LE(12), 1, 'the appended image keeps External=1');
+    assert.equal(externalImage.readInt32LE(20), -1, 'the external image carries no data block');
+    assert.equal(readRawPlain(em, externalImage.readInt32LE(16)).toString('utf8').replace(/\0+$/, ''), 'grass', 'the external image keeps its mapres name');
+    assert.equal(firstLayerPayload(em, 5, cases.external_only_image.info.insert_at).readInt32LE(24), 1, 'the inserted quads layer points at the appended external image');
+    assert.equal(cases.external_only_image.info.images_inserted, 1, 'one image reported as inserted');
+  }
+  assert.equal(errors.external_image_shared ?? null, null, `same-name external image must share: ${errors.external_image_shared ?? ''}`);
+  {
+    const sh = caseMap(cases.external_image_shared.bytes);
+    assert.equal(sh.getType(2).num, 1, 'same-name external images are shared, not duplicated');
+    assert.equal(firstLayerPayload(sh, 5, cases.external_image_shared.info.insert_at).readInt32LE(24), 0, 'the layer reuses the target external image ordinal');
+    assert.equal(cases.external_image_shared.info.images_inserted, 0, 'nothing to insert when the mapres reference already exists');
+  }
+  assert.equal(errors.theme_external_image_plugin ?? null, null, `build with an external-image plugin must succeed: ${errors.theme_external_image_plugin ?? ''}`);
+  {
+    const bp = caseMap(cases.theme_external_image_plugin.bytes);
+    const bpImages = bp.getType(2);
+    assert.equal(bpImages.num, 2, 'build keeps the plugin-added external image');
+    assert.equal(Buffer.from(bp.getItem(bpImages.start + 1).data).readInt32LE(12), 1, 'build output marks the added image external');
   }
   assert.equal(Buffer.from(cases.clean_revert.bytes, 'base64').compare(target), 0, 'clean revert restores the immutable baseline byte-for-byte');
   assert.equal(Buffer.from(cases.clean_revert.baseline_bytes, 'base64').compare(target), 0, 'theme build returns the original baseline without mutating it');
