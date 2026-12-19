@@ -157,6 +157,26 @@
           },
           "message": {
             "type": "string"
+          },
+          "op_index": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Alias of operationIndex."
+          },
+          "path": {
+            "type": "string",
+            "description": "JSON/data field path."
+          },
+          "message_ru": {
+            "type": "string",
+            "description": "Russian message for AI clients."
+          },
+          "hint": {
+            "type": "string",
+            "description": "Actionable hint."
+          },
+          "suggested_fix": {
+            "description": "Deterministic suggested value/fix, or null when no safe automatic fix exists."
           }
         }
       },
@@ -484,6 +504,126 @@
             "description": "Owned pending Change Request ID to withdraw."
           }
         }
+      },
+      "PlacementCoordinate": {
+        "type": "object",
+        "description": "Exactly one coordinate form: px=[x,y] or tile=[tile_x,tile_y]. Legacy x/y means pixels.",
+        "properties": {
+          "px": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "tile": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "x": {
+            "type": "integer"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "tile_x": {
+            "type": "integer"
+          },
+          "tile_y": {
+            "type": "integer"
+          },
+          "radius": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string"
+          },
+          "world_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "PlacementCheckRequest": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "world_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string"
+          },
+          "px": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "tile": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "radius": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PlacementBatchRequest": {
+        "type": "object",
+        "required": [
+          "points"
+        ],
+        "properties": {
+          "points": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/PlacementCoordinate"
+            }
+          },
+          "world_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "WorldPositionAuditRequest": {
+        "type": "object",
+        "required": [
+          "world_id"
+        ],
+        "properties": {
+          "world_id": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       }
     }
   },
@@ -774,10 +914,13 @@
                 "map_screenshot",
                 "similar",
                 "history",
-                "request"
+                "request",
+                "placement_check",
+                "check_points",
+                "audit_world_positions"
               ]
             },
-            "description": "Action to perform. llms_txt: public Markdown quickstart. search: cross-resource search across all accessible tables/scenarios/maps. context: 360-degree entity neighborhood (record + outbound/inbound relations + scenario links). request: inspect a Change Request with review discussion messages. analyze: scenario corpus/file analysis or deep semantic map analysis. map_screenshot: visual/hybrid/schematic PNG screenshot. similar: anti-duplicate search."
+            "description": "Action to perform. llms_txt: public Markdown quickstart. search: cross-resource search across all accessible tables/scenarios/maps. context: 360-degree entity neighborhood (record + outbound/inbound relations + scenario links). request: inspect a Change Request with review discussion messages. analyze: scenario corpus/file analysis or deep semantic map analysis. map_screenshot: visual/hybrid/schematic PNG screenshot. similar: anti-duplicate search. placement_check/check_points/audit_world_positions: read-only server-aware placement and world audits."
           },
           {
             "name": "ids",
@@ -1267,6 +1410,58 @@
               "type": "string"
             },
             "description": "For action=references: lookup dictionary name (items, quests, quest_boards, worlds, skills, bots, attributes)."
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "npc",
+                "quest_bot",
+                "mob",
+                "warehouse",
+                "quest_board",
+                "point"
+              ]
+            },
+            "description": "Placement object semantics."
+          },
+          {
+            "name": "world_id",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "World ID; alternative to path."
+          },
+          {
+            "name": "px",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "JSON array [x,y] in world pixels."
+            },
+            "description": "Pixel coordinate pair for placement_check."
+          },
+          {
+            "name": "tile",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "JSON array [tile_x,tile_y]."
+            },
+            "description": "Tile coordinate pair for placement_check."
+          },
+          {
+            "name": "points",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "description": "JSON array of up to 200 placement point objects."
+            },
+            "description": "Batch points for check_points."
           }
         ],
         "responses": {
@@ -1536,7 +1731,7 @@
           "authoring"
         ],
         "operationId": "aiPost",
-        "summary": "Validate operations, preview diffs/conflicts, verify patch_json server-side, or propose/revise a guest change request",
+        "summary": "Validate operations, preview diffs/conflicts, verify patch_json server-side, or propose/revise a guest change request, or run read-only placement/batch/world audits",
         "security": [
           {
             "BearerAuth": []
@@ -1559,10 +1754,13 @@
                 "apply_patch",
                 "propose",
                 "request_reply",
-                "request_withdraw"
+                "request_withdraw",
+                "placement_check",
+                "check_points",
+                "audit_world_positions"
               ]
             },
-            "description": "validate: check operations (read-only, resolves symbolic ref/$alias). preview: dry-run analysis with diff (read-only). apply_patch: read-only server-side verify of patch_json. propose: submit/revise a Change Request. request_reply: post a comment to an owned CR discussion thread. request_withdraw: withdraw an owned pending Change Request."
+            "description": "validate: check operations (read-only, resolves symbolic ref/$alias). preview: dry-run analysis with diff (read-only). apply_patch: read-only server-side verify of patch_json. propose: submit/revise a Change Request. request_reply: post a comment to an owned CR discussion thread. request_withdraw: withdraw an owned pending Change Request. placement_check/check_points/audit_world_positions are read-only and require the same JSON POST protection."
           }
         ],
         "requestBody": {
@@ -1585,6 +1783,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/RequestWithdrawRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PlacementCheckRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PlacementBatchRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WorldPositionAuditRequest"
                   }
                 ]
               },

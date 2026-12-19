@@ -9,6 +9,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/db-resources.php';
 require_once __DIR__ . '/reference-data.php';
 require_once __DIR__ . '/scenario-files.php';
+require_once __DIR__ . '/game-rules.php';
 
 /**
  * Справочник метаданных всех ресурсов игровой БД + виртуальных ресурсов.
@@ -243,6 +244,30 @@ function ai_schema_tables(): array
             ],
         ],
     ];
+
+    // Expose both layers without hiding the owner policy behind a server limit.
+    // Fields managed by game-rules.php are checked there (including UTF-8 byte
+    // buffers and equipment prefixes), rather than checked a second time here.
+    $rules = ai_game_rules_load();
+    foreach (($rules['engine']['field_limits'] ?? []) as $rule) {
+        $resource = (string)($rule['resource'] ?? '');
+        $field = (string)($rule['field'] ?? '');
+        if (isset($cache[$resource]['columns'][$field])) {
+            $cache[$resource]['columns'][$field]['rule_managed'] = true;
+            $cache[$resource]['columns'][$field]['server_buffer_size'] = (int)($rule['buffer_size'] ?? 0);
+            $cache[$resource]['columns'][$field]['server_max_bytes'] = max(0, (int)($rule['buffer_size'] ?? 1) - 1);
+            $cache[$resource]['columns'][$field]['rule_id'] = (string)($rule['id'] ?? '');
+        }
+    }
+    foreach (($rules['project']['rules'] ?? []) as $rule) {
+        $resource = (string)($rule['resource'] ?? '');
+        $field = (string)($rule['field'] ?? '');
+        if (isset($cache[$resource]['columns'][$field])) {
+            $cache[$resource]['columns'][$field]['project_max_length'] = (int)($rule['max'] ?? 0);
+            $cache[$resource]['columns'][$field]['project_level'] = (string)($rule['level'] ?? 'warn');
+            $cache[$resource]['columns'][$field]['project_rule_id'] = (string)($rule['id'] ?? '');
+        }
+    }
     return $cache;
 }
 
@@ -380,6 +405,13 @@ function ai_schema_map_definitions(): array
             'hybrid', 'visual', 'schematic',
         ],
     ];
+
+    $engine = ai_game_rules_engine();
+    $cache['engine'] = $engine;
+    $cache['spawn_block_mask'] = $engine['spawn_block_mask'] ?? ['solid' => 1, 'death' => 2, 'nohook' => 4, 'value' => 7];
+    $cache['warehouse_radius_px'] = (int)($engine['warehouse_radius_px'] ?? 320);
+    $cache['quest_board_radius_px'] = (int)($engine['quest_board_radius_px'] ?? 200);
+    $cache['game_entity_tiles'] = array_replace($cache['game_entity_tiles'], $engine['entity_tiles'] ?? []);
     return $cache;
 }
 
@@ -617,7 +649,7 @@ function ai_schema_validate_db_record(
                 continue;
             }
             $str = (string)$rawVal;
-            if (isset($colDef['max_length']) && mb_strlen($str, 'UTF-8') > (int)$colDef['max_length']) {
+            if (empty($colDef['rule_managed']) && isset($colDef['max_length']) && mb_strlen($str, 'UTF-8') > (int)$colDef['max_length']) {
                 $addError('max_length_exceeded', $col, "Поле «{$col}» превышает максимальную длину {$colDef['max_length']} симв.", ['max_length' => $colDef['max_length']]);
             }
         } elseif ($type === 'csv_int') {
@@ -699,6 +731,28 @@ function ai_schema_validate_db_record(
                 }
             }
         }
+    }
+
+    // Engine buffers and owner project policy are evaluated together. The
+    // record is merged with normalized values so equipment prefixes are known
+    // on create as well as on update.
+    $ruleRecord = array_merge($dbData, $rawData);
+    $itemRuleFields = ['Name', 'Description', 'Group', 'Type'];
+    if ($opType === 'update' && $db !== null && $recordId !== null && $resourceKey === 'items'
+        && array_intersect($itemRuleFields, array_keys($rawData)) !== []) {
+        // A type/group change also changes the server's unique-name prefix for
+        // the existing Name, so validate the merged record on every such update.
+        $existingForRules = crud_fetch_row($db, $R, $recordId);
+        if (is_array($existingForRules)) {
+            $ruleRecord = array_merge(decode_json_cols($existingForRules, $R['json'] ?? []), $ruleRecord);
+        }
+    }
+    $gameRulesCheck = ai_game_rules_validate_record($resourceKey, $ruleRecord);
+    foreach ($gameRulesCheck['errors'] as $e) {
+        $errors[] = array_merge(['operationIndex' => $opIndex, 'resource' => $resourceKey], $e);
+    }
+    foreach ($gameRulesCheck['warnings'] as $e) {
+        $warnings[] = array_merge(['operationIndex' => $opIndex, 'resource' => $resourceKey], $e);
     }
 
     // Проверка согласованности Group -> Type для items (предупреждение).

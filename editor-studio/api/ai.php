@@ -24,6 +24,7 @@
 //                    (&world=...&target=overview|spawn|guild_house:1|house:1|zone:1|...
 //                    &mode=hybrid|visual|schematic&format=json|png)
 //   similar        — поиск похожих существующих записей по названию (ресурс БД или справочник)
+//   placement_check/check_points/audit_world_positions — read-only server-aware placement audits (GET или JSON POST)
 //
 // POST (требует Same-Origin JSON POST + X-Editor-CSRF ИЛИ Authorization: Bearer esai_...):
 //   validate         — полная проверка операций (БД + сценарии + ref/$alias + patch_json + copy) без записи
@@ -43,8 +44,13 @@ require_once __DIR__ . '/db-history-lib.php';
 
 $action = (string)($_GET['action'] ?? '');
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$placementReadActions = ['placement_check', 'check_points', 'audit_world_positions'];
+$writeActions = ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw'];
 
-if (!in_array($action, ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw'], true) && $method !== 'GET') {
+// Keep every existing read action on GET. Placement reads additionally accept
+// same-origin JSON POST; unknown POST requests still get the legacy 405.
+if (($method !== 'GET' && !in_array($action, $writeActions, true) && !in_array($action, $placementReadActions, true))
+    || (in_array($action, $placementReadActions, true) && !in_array($method, ['GET', 'POST'], true))) {
     respond(['ok' => false, 'code' => 'method_not_allowed', 'error' => 'Метод запроса не поддерживается'], 405);
 }
 
@@ -128,7 +134,11 @@ if ($action === 'discovery') {
 $ROLE = bootstrap_editor_api_roles([EDITOR_ROLE_ADMIN, EDITOR_ROLE_GUEST], true);
 $IS_ADMIN = $ROLE === EDITOR_ROLE_ADMIN;
 
+if ($method === 'POST' && in_array($action, $placementReadActions, true)) {
+    require_same_origin_json_post();
+}
 guard_write_actions($action, ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw']);
+// Placement reads may use GET or same-origin JSON POST; they never write data.
 if (!in_array($action, ['preview', 'propose'], true)) {
     editor_release_session_lock();
 }
@@ -803,6 +813,62 @@ try {
         $updated = ai_cr_withdraw($reqId, $IS_ADMIN);
         editor_audit('ai.request.withdraw', (string)$updated['id']);
         respond(['ok' => true, 'request' => cr_full_view($updated, $IS_ADMIN)]);
+    }
+
+    // ── Read-only placement, batch and world audits (REST + MCP share these) ─
+    if (in_array($action, $placementReadActions, true)) {
+        ai_require_scope('read');
+        if (!ai_can_read_resource('maps', $ROLE)) {
+            ai_fail('resource_forbidden', 'Доступ к картам не выдан вашей учётной записи.', 403, 'resource');
+        }
+        $isPost = $method === 'POST';
+        $body = $isPost ? ai_read_body() : $_GET;
+        if (!$isPost && isset($body['points']) && is_string($body['points'])) {
+            $decodedPoints = json_decode($body['points'], true);
+            if (!is_array($decodedPoints)) {
+                ai_fail('invalid_points', 'Параметр points должен содержать JSON-массив.', 400, 'points');
+            }
+            $body['points'] = $decodedPoints;
+        }
+        foreach (['px', 'tile'] as $coordinateKey) {
+            if (isset($body[$coordinateKey]) && is_string($body[$coordinateKey])) {
+                $decoded = json_decode($body[$coordinateKey], true);
+                if (!is_array($decoded)) {
+                    $decoded = array_map('trim', explode(',', $body[$coordinateKey]));
+                }
+                $body[$coordinateKey] = $decoded;
+            }
+        }
+        $worldRaw = $body['world_id'] ?? ($body['world'] ?? ($body['WorldID'] ?? null));
+        $worldId = null;
+        if ($worldRaw !== null && $worldRaw !== '') {
+            $worldId = ai_placement_parse_world_id($worldRaw);
+            if ($worldId === null) {
+                ai_fail('invalid_id', 'Некорректный ID мира.', 400, 'world_id');
+            }
+        }
+        $path = isset($body['path']) && trim((string)$body['path']) !== '' ? trim((string)$body['path']) : null;
+        if ($action === 'audit_world_positions' && $worldId === null) {
+            ai_fail('missing_required_field', 'Для аудита мира укажите world_id.', 400, 'world_id');
+        }
+        if ($action !== 'audit_world_positions' && $worldId === null && $path === null && $action === 'placement_check') {
+            ai_fail('missing_required_field', 'Укажите world_id или relative path карты.', 400, 'world_id');
+        }
+        $db = db_connect();
+        try {
+            if ($action === 'placement_check') {
+                $result = ai_placement_request($db, $worldId, $path, $ROLE, null, $body);
+            } elseif ($action === 'check_points') {
+                $result = ai_placement_batch_request($db, $ROLE, null, $body['points'] ?? [], $worldId, $path);
+            } else {
+                $result = ai_placement_audit_request($db, $worldId, $ROLE, null);
+            }
+        } catch (CrInputError $e) {
+            ai_fail((string)($e->extra['code'] ?? 'bad_request'), $e->getMessage(), $e->getCode() ?: 400, $e->extra['field'] ?? null, $e->extra);
+        } finally {
+            $db->close();
+        }
+        respond($result, empty($result['ok']) ? 400 : 200);
     }
 
     // ── POST apply_patch (read-only серверная проверка patch_json) ─────────

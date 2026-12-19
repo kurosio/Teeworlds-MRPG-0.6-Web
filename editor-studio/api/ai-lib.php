@@ -13,6 +13,7 @@ require_once __DIR__ . '/ai-schema.php';
 require_once __DIR__ . '/map-analysis.php';
 require_once __DIR__ . '/map-render.php';
 require_once __DIR__ . '/change-requests-lib.php';
+require_once __DIR__ . '/ai-placement-validation.php';
 
 const AI_MAP_READ_TABS = [
     'quests', 'bots_npc', 'bots_mobs', 'warehouses', 'worlds',
@@ -2358,6 +2359,7 @@ function ai_validate_operations(
     $batchBoardQuestIds = [];
 
     foreach ($preValidated as $idx => $item) {
+        $existing = null;
         if ($item['resource'] === 'scenarios') {
             if ($item['type'] !== 'delete') {
                 $scCheck = scenario_validate_content($item['content'], $db, $tempKnown, $deletedMap);
@@ -2367,6 +2369,9 @@ function ai_validate_operations(
                 foreach ($scCheck['warnings'] as $w) {
                     $warnings[] = array_merge($w, ['operationIndex' => $idx, 'resource' => 'scenarios']);
                 }
+                $placementCheck = ai_placement_validate_scenario_operation($db, $item['content'], $idx, $role, $guestPages);
+                $errors = array_merge($errors, $placementCheck['errors']);
+                $warnings = array_merge($warnings, $placementCheck['warnings']);
                 $normContent = scenario_normalize_content($item['content']);
                 if ($normContent['ok']) {
                     $normalizedOps[] = [
@@ -2456,6 +2461,19 @@ function ai_validate_operations(
             foreach ($fieldCheck['warnings'] as $w) {
                 $warnings[] = $w;
             }
+            $existingForPlacement = $item['existingRow'] ?? $existing;
+            $placementCheck = ai_placement_validate_db_operation(
+                $db,
+                $resKey,
+                $item['type'],
+                $rawData,
+                is_array($existingForPlacement) ? $existingForPlacement : null,
+                $idx,
+                $role,
+                $guestPages
+            );
+            $errors = array_merge($errors, $placementCheck['errors']);
+            $warnings = array_merge($warnings, $placementCheck['warnings']);
 
             if ($resKey === 'quest_board_links' && array_key_exists('QuestID', $dbData) && is_numeric($dbData['QuestID'])) {
                 $qIdVal = (int)$dbData['QuestID'];
@@ -2626,6 +2644,35 @@ function ai_validate_operations(
     $danger = $normalizedOps !== []
         ? ai_detect_dangerous_operations($db, $normalizedOps, $scenariosDir)
         : ['requires_confirmation' => false, 'dangerous_actions' => []];
+
+    // Stable AI error envelope: keep the legacy keys and add explicit aliases
+    // for clients that use op_index/path/message_ru/suggested_fix.
+    foreach ($errors as &$issue) {
+        $issue['op_index'] ??= $issue['operationIndex'] ?? null;
+        $issue['message_ru'] ??= (string)($issue['message'] ?? '');
+        $issue['hint'] ??= 'Исправьте поле и повторите validate; автоматическое исправление не выполняется.';
+        if (!array_key_exists('suggested_fix', $issue)) {
+            $issue['suggested_fix'] = isset($issue['did_you_mean']) ? $issue['did_you_mean'] : null;
+        }
+        if (!isset($issue['path'])) {
+            $field = (string)($issue['field'] ?? '');
+            $issue['path'] = $field !== '' ? (str_contains($field, '.') ? $field : 'data.' . $field) : 'operations';
+        }
+    }
+    unset($issue);
+    foreach ($warnings as &$issue) {
+        $issue['op_index'] ??= $issue['operationIndex'] ?? null;
+        $issue['message_ru'] ??= (string)($issue['message'] ?? '');
+        $issue['hint'] ??= 'Это предупреждение не блокирует validate.';
+        if (!array_key_exists('suggested_fix', $issue)) {
+            $issue['suggested_fix'] = isset($issue['did_you_mean']) ? $issue['did_you_mean'] : null;
+        }
+        if (!isset($issue['path'])) {
+            $field = (string)($issue['field'] ?? '');
+            $issue['path'] = $field !== '' ? (str_contains($field, '.') ? $field : 'data.' . $field) : 'operations';
+        }
+    }
+    unset($issue);
 
     return [
         'valid' => ($errors === []),
