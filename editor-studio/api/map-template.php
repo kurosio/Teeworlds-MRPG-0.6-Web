@@ -20,6 +20,7 @@ require_once __DIR__ . '/map-datafile.php';
 require_once __DIR__ . '/map-theme-lib.php';
 require_once __DIR__ . '/map-template-lib.php';
 require_once __DIR__ . '/map-shared.php';
+require_once __DIR__ . '/map-optimizer-structure.php';
 
 bootstrap_editor_api_roles([EDITOR_ROLE_ADMIN]);
 
@@ -172,6 +173,11 @@ function map_template_do_apply(int $worldId, string $templateId, string $positio
         $result = map_template_apply_bytes($currentBytes, $loaded['sourceBytes'], $position, $layerOrdinal);
 
         $newBytes = $result['bytes'];
+        // Both the dry-run preview and the real apply ship the structurally
+        // cleaned result: quads no player view can reach (parallax-aware,
+        // animation travel included) are stripped before hashing and writing.
+        $structural = map_optimizer_structural_cleanup($newBytes);
+        if (!empty($structural['changed'])) $newBytes = $structural['bytes'];
         $newHash = hash('sha256', $newBytes);
         $changed = $newHash !== $currentHash;
 

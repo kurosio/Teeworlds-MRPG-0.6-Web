@@ -26,6 +26,7 @@
         <button type="button" id="preview-result-mode" class="editor-btn editor-btn-secondary editor-btn--sm" aria-pressed="false" disabled data-i18n="Preview result">Preview result</button>
         <button type="button" id="edit-base-map" class="editor-btn editor-btn-secondary editor-btn--sm" data-i18n="Edit base map">Edit base map</button>
       </div>
+      <p id="preview-sizes" class="editor-muted-text" hidden></p>
       <div id="map-preview-host" class="map-preview-host"></div><ul id="changes" aria-live="polite"></ul></div>
       <div class="editor-panel-card map-theme-form-card"><div class="map-theme-card-heading"><div><h2 data-i18n="Theme details">Theme details</h2><p class="editor-muted-text" data-i18n="A theme is reusable: save it once, then preview it on different worlds.">A theme is reusable: save it once, then preview it on different worlds.</p></div><span class="map-theme-badge" data-i18n="Reusable preset">Reusable preset</span><span id="theme-status" class="map-theme-badge map-theme-badge--status" role="status" aria-live="polite" hidden></span></div><form id="theme-form">
         <div class="editor-form-grid">
@@ -90,6 +91,12 @@
   const templatePrefsKey = () => `map-template-placements:${$('world')?.value || ''}`;
   let templatePlacements = {};
   const t = (s, args) => Page.t(s, args);
+  const fmtBytes = (value) => {
+    const n = Number(value) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1048576) return `${(n / 1024).toFixed(1)} KiB`;
+    return `${(n / 1048576).toFixed(2)} MiB`;
+  };
   if (!EditorCore.MapPreview?.mount) throw new Error('Map preview module is missing; declare map-preview.js on page-loader.js.');
   const mapPreview = EditorCore.MapPreview.mount($('map-preview-host'), {
     translate: t,
@@ -514,6 +521,7 @@
     previewMapOptions = null;
     mapPreview.setMap(baseMapOptions);
     syncPreviewSwitch(false);
+    $('preview-sizes').hidden = true;
   }
   // Перед записью карты показываем короткую сводку: что и куда применяется и
   // как вернуться к исходнику. Apply — единственное действие, которое меняет
@@ -603,6 +611,10 @@
         };
         mapPreview.setMap(previewMapOptions);
         syncPreviewSwitch(true);
+        // Base map size vs the current edit, right next to the preview.
+        const sizesEl = $('preview-sizes');
+        sizesEl.hidden = false;
+        sizesEl.textContent = t('Base map: {0} · Current edit: {1}', [fmtBytes(result.base_size), fmtBytes(result.bytes)]);
       }
       if (requestAction === 'apply' || requestAction === 'revert') await loadMap();
       say(t(result.changed ? 'Map updated.' : 'No map changes.'));
