@@ -166,3 +166,14 @@ test('endpoint serves only template read/preview/apply actions and uses the unif
   assert.match(endpoint, /dataDir \. '\/templates'/);
   assert.match(endpoint, /map-template\.php \(administrator only\)/);
 });
+
+test('external template images import as external mapres references', () => {
+  // A layer over an external image is importable once the image item maps.
+  assert.doesNotMatch(mergeLib, /\|\| \$image\['external'\]/);
+  assert.match(mergeLib, /if \(\$image === null\) \{/);
+  assert.doesNotMatch(mergeLib, /\$skippedExternalImages/);
+  assert.match(mergeLib, /\/\/ External \(mapres\) images carry no pixels/);
+  assert.match(mergeLib, /\/\/ Same mapres name on both sides resolves to the same file/);
+  // The preview counts every image the merge will actually insert.
+  assert.match(modelSource, /Number\(stats\.images\) \|\| Number\(stats\.embeddedImages\)/);
+});

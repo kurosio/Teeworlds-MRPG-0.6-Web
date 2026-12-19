@@ -100,7 +100,9 @@
     const parts = [];
     if (stats.visualLayers > 0) parts.push(`${stats.visualLayers} ${tr('visual layers')}`);
     if (stats.groups > 0) parts.push(`${stats.groups} ${tr('groups')}`);
-    if (stats.embeddedImages > 0) parts.push(`${stats.embeddedImages} ${tr('textures')}`);
+    // External (mapres) images import too, so the preview counts them all.
+    const textures = Number(stats.images) || Number(stats.embeddedImages) || 0;
+    if (textures > 0) parts.push(`${textures} ${tr('textures')}`);
     if (stats.envelopes > 0) parts.push(`${stats.envelopes} ${tr('animations')}`);
     if (stats.points > 0) parts.push(tr('{0} points', [stats.points]));
     if (stats.extendedItems > 0) parts.push(`${stats.extendedItems} ${tr('extended items')}`);
