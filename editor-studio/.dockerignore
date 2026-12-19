@@ -40,6 +40,7 @@ data/*
 !data/.htaccess
 !data/.gitkeep
 !data/db-config.example.json
+!data/game-rules.json
 
 # Node modules and the tests of the studio: they are run in the checkout
 # (`npm test`, `npm run check`), never inside the image (DOCKER.md, "Tests"),

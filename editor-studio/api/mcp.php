@@ -4,7 +4,7 @@
 //
 // Supports MCP protocol 2024-11-05 / 2025-03-26 / 2025-06-18:
 //   - initialize, ping
-//   - tools/list, tools/call (19 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
+//   - tools/list, tools/call (22 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
 //   - resources/list, resources/templates/list, resources/read (dynamic schemas + cookbook + manifest + OpenAPI + llms.txt + entity context)
 //   - prompts/list, prompts/get (tailored model-agnostic MRPG workflow prompts)
 //
@@ -332,6 +332,55 @@ function mcp_tool_catalog(): array
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'default' => 20],
                     'offset' => ['type' => 'integer', 'minimum' => 0, 'default' => 0],
                 ],
+                'additionalProperties' => false,
+            ],
+        ],
+        [
+            'name' => 'placement_check',
+            'description' => 'Check one MRPG placement with explicit px/tile units, server collision flags, mob spawn mode/candidates, or warehouse/quest-board zone coverage. Returns structured issues and coordinate units.',
+            'annotations' => $ro + ['title' => 'Check Server-Aware Placement'],
+            'inputSchema' => [
+                'type' => 'object',
+                'required' => ['kind'],
+                'properties' => [
+                    'kind' => ['type' => 'string', 'enum' => ['npc', 'quest_bot', 'mob', 'warehouse', 'quest_board', 'point']],
+                    'world_id' => ['type' => 'integer', 'minimum' => 0],
+                    'path' => ['type' => 'string', 'description' => 'Relative .map path when world_id is omitted.'],
+                    'px' => ['type' => 'array', 'items' => ['type' => 'integer'], 'minItems' => 2, 'maxItems' => 2],
+                    'tile' => ['type' => 'array', 'items' => ['type' => 'integer'], 'minItems' => 2, 'maxItems' => 2],
+                    'x' => ['type' => 'integer', 'description' => 'Legacy pixel X; x/y cannot be mixed with px/tile.'],
+                    'y' => ['type' => 'integer'],
+                    'tile_x' => ['type' => 'integer'],
+                    'tile_y' => ['type' => 'integer'],
+                    'radius' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Mob spawn radius in pixels.'],
+                    'id' => ['type' => 'integer'],
+                ],
+                'additionalProperties' => false,
+            ],
+        ],
+        [
+            'name' => 'check_points',
+            'description' => 'Audit up to 200 placement points in one call. Each point accepts kind, world_id/path and exactly one coordinate format (px, tile, x/y, or tile_x/tile_y).',
+            'annotations' => $ro + ['title' => 'Batch Placement Audit'],
+            'inputSchema' => [
+                'type' => 'object',
+                'required' => ['points'],
+                'properties' => [
+                    'points' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 200, 'items' => ['type' => 'object']],
+                    'world_id' => ['type' => 'integer', 'minimum' => 0],
+                    'path' => ['type' => 'string'],
+                ],
+                'additionalProperties' => false,
+            ],
+        ],
+        [
+            'name' => 'audit_world_positions',
+            'description' => 'Audit NPCs, quest bots, mobs, warehouses, quest boards, aethers, world swaps and dungeon doors for one world using one map parse. Returns per-object verdicts and a flattened issue list.',
+            'annotations' => $ro + ['title' => 'Audit World Positions'],
+            'inputSchema' => [
+                'type' => 'object',
+                'required' => ['world_id'],
+                'properties' => ['world_id' => ['type' => 'integer', 'minimum' => 0]],
                 'additionalProperties' => false,
             ],
         ],
@@ -1402,6 +1451,35 @@ try {
             'requests' => array_map(static fn(array $r): array => cr_list_item($r, false), $reqList['rows']),
             'audit' => $auditSafe,
         ]));
+    }
+
+    if ($toolName === 'placement_check' || $toolName === 'check_points' || $toolName === 'audit_world_positions') {
+        ai_require_scope('read');
+        if (!ai_can_read_resource('maps', $ROLE)) {
+            mcp_respond_rpc($rpcId, mcp_tool_result(['ok' => false, 'code' => 'resource_forbidden', 'error' => 'Доступ к картам запрещён вашей учётной записи.'], true));
+        }
+        $worldRaw = $args['world_id'] ?? ($args['world'] ?? null);
+        $worldId = $worldRaw !== null && $worldRaw !== '' ? ai_placement_parse_world_id($worldRaw) : null;
+        if ($worldRaw !== null && $worldRaw !== '' && $worldId === null) {
+            throw new CrInputError('Некорректный ID мира.', 400, ['code' => 'invalid_world_id', 'field' => 'world_id']);
+        }
+        $pathArg = isset($args['path']) && trim((string)$args['path']) !== '' ? trim((string)$args['path']) : null;
+        if ($toolName === 'audit_world_positions' && $worldId === null) {
+            throw new CrInputError('Укажите world_id.', 400, ['code' => 'missing_required_field', 'field' => 'world_id']);
+        }
+        $db = db_connect();
+        try {
+            if ($toolName === 'placement_check') {
+                $res = ai_placement_request($db, $worldId, $pathArg, $ROLE, null, $args);
+            } elseif ($toolName === 'check_points') {
+                $res = ai_placement_batch_request($db, $ROLE, null, $args['points'] ?? [], $worldId, $pathArg);
+            } else {
+                $res = ai_placement_audit_request($db, $worldId, $ROLE, null);
+            }
+            mcp_respond_rpc($rpcId, mcp_tool_result($res, empty($res['ok'])));
+        } finally {
+            $db->close();
+        }
     }
 
     if ($toolName === 'analyze_map') {
