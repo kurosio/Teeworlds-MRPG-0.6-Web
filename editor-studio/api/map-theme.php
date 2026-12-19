@@ -23,6 +23,7 @@ require_once __DIR__ . '/map-datafile.php';
 require_once __DIR__ . '/map-theme-lib.php';
 require_once __DIR__ . '/map-template-lib.php';
 require_once __DIR__ . '/map-shared.php';
+require_once __DIR__ . '/map-optimizer-structure.php';
 
 bootstrap_editor_api_roles([EDITOR_ROLE_ADMIN]);
 
@@ -442,6 +443,11 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
         $preserveCurrentGameplay = $baselineStillMatchesApplied && !(bool)($entryBefore['baselineGameplayChanged'] ?? false);
         $result = map_theme_build($currentBytes, $baseline, $theme, $pngLoader, $excludeGroups, $excludeLayers, $resolvedPlugins, $entryBefore['exclusions']['assets'] ?? [], $preserveCurrentGameplay);
         $newBytes = $result['bytes'];
+        // Every style edit ships the structurally cleaned result: quads no
+        // player view can reach are stripped before hashing, validation and
+        // the write. A revert is exempt — it restores the pristine baseline
+        // byte-for-byte.
+        if (!$isRevert) $newBytes = map_theme_structural_clean($newBytes);
         $newHash = hash('sha256', $newBytes);
         $changed = $newHash !== $currentHash;
         $baselineReset = (bool)$result['baseline_reset'];
@@ -541,6 +547,16 @@ function map_theme_world_action(int $worldId, ?string $themeId, string $expected
     } finally {
         map_theme_unlock($lock);
     }
+}
+
+// Structural cleanup shared by the apply/refresh and preview paths: quads
+// outside the parallax-aware visibility window (animation travel included)
+// never ship in a style-editor result. Idempotent, and a byte-identical
+// no-op when there is nothing to clean.
+function map_theme_structural_clean(string $bytes): string
+{
+    $structural = map_optimizer_structural_cleanup($bytes);
+    return !empty($structural['changed']) ? $structural['bytes'] : $bytes;
 }
 
 // ── Routing ──────────────────────────────────────────────────────────────────
@@ -757,8 +773,11 @@ try {
         }
         $resolvedPlugins = map_theme_resolve_plugins($theme['plugins'] ?? []);
         $result = map_theme_build($bytes, $baseline, $theme, $pngLoader, (array)($body['exclude_groups'] ?? []), (array)($body['exclude_layers'] ?? []), $resolvedPlugins, (array)($body['exclude_assets'] ?? []));
+        // The preview shows what apply would write: same structural cleanup,
+        // so the style editor never previews quads no player view can reach.
+        $previewBytes = map_theme_structural_clean($result['bytes']);
         try {
-            ddnet_parse_datafile($result['bytes'], MAP_THEME_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, false);
+            ddnet_parse_datafile($previewBytes, MAP_THEME_MAX_BYTES, MAP_THEME_MAX_UNCOMPRESSED, false);
         } catch (Throwable $e) {
             map_theme_http_fail('map_invalid', 'Результат оформления не прошёл проверку: ' . $e->getMessage(), 400);
         }
@@ -776,7 +795,7 @@ try {
         while (count($previewFiles) > 8) @unlink(array_shift($previewFiles));
         $previewToken = bin2hex(random_bytes(32));
         $previewTemp = @tempnam($previewDir, '.preview-');
-        if (!is_string($previewTemp) || @file_put_contents($previewTemp, $result['bytes'], LOCK_EX) !== strlen($result['bytes'])) {
+        if (!is_string($previewTemp) || @file_put_contents($previewTemp, $previewBytes, LOCK_EX) !== strlen($previewBytes)) {
             if (is_string($previewTemp)) @unlink($previewTemp);
             throw new EditorUserError('Не удалось записать файл предпросмотра.');
         }
@@ -789,14 +808,15 @@ try {
             'ok' => true,
             'preview_token' => $previewToken,
             'preview_url' => 'api/map-theme.php?action=preview-file&token=' . $previewToken,
-            'changed' => hash('sha256', $result['bytes']) !== hash('sha256', $bytes),
+            'changed' => hash('sha256', $previewBytes) !== hash('sha256', $bytes),
             'sha256' => hash('sha256', $bytes),
             'changes' => $result['changes'],
             'warnings' => $result['warnings'],
             'baseline_reset' => (bool)$result['baseline_reset'],
             'gameplay_preserved' => (bool)$result['gameplay_preserved'],
             'gameplay_changed' => (bool)$result['gameplay_changed'],
-            'bytes' => strlen($result['bytes']),
+            'base_size' => strlen($bytes),
+            'bytes' => strlen($previewBytes),
         ]);
     }
 

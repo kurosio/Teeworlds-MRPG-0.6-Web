@@ -1052,14 +1052,14 @@ function structureGameLayer(data) {
   return payload;
 }
 
-function structureGroup(numLayers) {
+function structureGroup(numLayers, { start = 0, parallaxX = 100, parallaxY = 100 } = {}) {
   const payload = Buffer.alloc(28);
   payload.writeUInt32LE(2, 0);
   payload.writeInt32LE(0, 4);
   payload.writeInt32LE(0, 8);
-  payload.writeInt32LE(100, 12);
-  payload.writeInt32LE(100, 16);
-  payload.writeUInt32LE(0, 20);
+  payload.writeInt32LE(parallaxX, 12);
+  payload.writeInt32LE(parallaxY, 16);
+  payload.writeUInt32LE(start, 20);
   payload.writeUInt32LE(numLayers, 24);
   return payload;
 }
@@ -1083,47 +1083,59 @@ function structurePoint(time, curve, values) {
 
 /**
  * A base map whose game zone is 2×1 tiles at the origin ([0,0]..[64,32] in
- * world units). Layer order: mixed quad layer (behind game), doomed quad
- * layer (behind game), game layer, front quad layer — plus five envelopes:
- * orphan (referenced only by a culled quad), keep (moves a far quad into the
- * zone), bzier (bezier curve, must be kept unread), tile (game colour env),
- * rot (rotation circle reaches the zone while the static quad does not).
+ * world units). A p=100 layer's visibility window spans [-3584,3648] ×
+ * [-3584,3616] (camera margin 1024 + view half-extent 2560), so decoration
+ * beyond that range is culled; a p=30 group narrows its window to [-2867,2886]
+ * on X. Layer order: mixed quad layer (behind game), doomed quad layer
+ * (behind game), game layer, front quad layer, then a p=30 layer in its own
+ * group — plus five envelopes: orphan (referenced only by a culled quad),
+ * keep (animation travel pulls a far quad into the window), bezier (bezier
+ * curve, must be kept unread), tile (game colour env), rot (rotation circle
+ * reaches the window while the static quad does not).
  */
 function structureFixture() {
   const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
   const mixed = Buffer.concat([
     structureQuad(box(0, 0, 32, 32), [16, 16], { colorEnv: 1 }), // inside → kept
-    structureQuad(box(1000, 0, 1040, 40), [1020, 20], { posEnv: 0 }), // animated, never reaches → culled
-    structureQuad(box(200, 0, 240, 40), [220, 20], { posEnv: 1 }), // animation enters zone → kept
-    structureQuad(box(500, 0, 540, 40), [520, 20], { posEnv: 2 }), // bezier → kept unread
-    structureQuad(box(800, 0, 840, 40), [820, 20]), // static outside → culled
-    structureQuad(box(-200, 16, -100, 116), [-100, 16], { posEnv: 4 }), // rotation circle touches zone → kept
+    structureQuad(box(5000, 0, 5040, 40), [5020, 20], { posEnv: 0 }), // animation never reaches the window → culled
+    structureQuad(box(4000, 0, 4040, 40), [4020, 20], { posEnv: 1 }), // animation enters the window → kept
+    structureQuad(box(6000, 0, 6040, 40), [6020, 20], { posEnv: 2 }), // bezier → kept unread
+    structureQuad(box(-6000, 0, -5960, 40), [-5980, 20]), // static outside the window → culled
+    structureQuad(box(-3840, 16, -3700, 156), [-3700, 16], { posEnv: 4 }), // rotation circle enters the window → kept
+    structureQuad(box(3000, 0, 3040, 40), [3020, 20]), // static inside the p=100 window → kept
   ]);
   const doomed = Buffer.concat([
-    structureQuad(box(900, 0, 940, 40), [920, 20]),
-    structureQuad(box(1200, 0, 1240, 40), [1220, 20]),
-    structureQuad(box(-900, 0, -860, 40), [-880, 20]),
+    structureQuad(box(6500, 0, 6540, 40), [6520, 20]),
+    structureQuad(box(9000, 0, 9040, 40), [9020, 20]),
+    structureQuad(box(-7000, 0, -6960, 40), [-6980, 20]),
   ]);
   const front = Buffer.concat([
-    structureQuad(box(700, 0, 740, 40), [720, 20]),
-    structureQuad(box(-700, 0, -660, 40), [-680, 20]),
+    structureQuad(box(7000, 0, 7040, 40), [7020, 20]),
+    structureQuad(box(-7500, 0, -7460, 40), [-7480, 20]),
+  ]);
+  // The p=30 group's window ends at x≈2886: this quad is culled there while
+  // the identical quad survives in the mixed p=100 layer above.
+  const parallax = Buffer.concat([
+    structureQuad(box(3000, 0, 3040, 40), [3020, 20]),
+    structureQuad(box(1000, 0, 1040, 40), [1020, 20]),
   ]);
   const points = Buffer.concat([
     structurePoint(0, 1, [0, 0, 0, 0]), structurePoint(1000, 1, [10, 0, 0, 0]), // orphan travel +0..+10
-    structurePoint(0, 1, [-200, 0, 0, 0]), structurePoint(1000, 1, [-100, 0, 0, 0]), // keep travel -200..-100
+    structurePoint(0, 1, [-4000, 0, 0, 0]), structurePoint(1000, 1, [-3900, 0, 0, 0]), // keep travel -4000..-3900 pulls 4000 into the window
     structurePoint(0, 5, [50, 0, 0, 0]), structurePoint(1000, 1, [60, 0, 0, 0]), // bezier curve
     structurePoint(0, 1, [0, 0, 0, 0]), structurePoint(1000, 1, [255, 0, 0, 0]), // tile colour
     structurePoint(0, 1, [0, 0, 100, 0]), structurePoint(1000, 1, [0, 0, -100, 0]), // rotation channel
   ]);
-  const raws = [mixed, doomed, Buffer.alloc(8), front];
+  const raws = [mixed, doomed, Buffer.alloc(8), front, parallax];
   const types = [
     { type: 0, items: [{ id: 0, payload: i32(1) }] },
-    { type: 4, items: [{ id: 0, payload: structureGroup(4) }] },
+    { type: 4, items: [{ id: 0, payload: structureGroup(4) }, { id: 1, payload: structureGroup(1, { start: 4, parallaxX: 30 }) }] },
     { type: 5, items: [
-      { id: 0, payload: structureQuadsLayer({ numQuads: 6, data: 0 }) },
+      { id: 0, payload: structureQuadsLayer({ numQuads: 7, data: 0 }) },
       { id: 1, payload: structureQuadsLayer({ numQuads: 3, data: 1 }) },
       { id: 2, payload: structureGameLayer(2) },
       { id: 3, payload: structureQuadsLayer({ numQuads: 2, data: 3 }) },
+      { id: 4, payload: structureQuadsLayer({ numQuads: 2, data: 4 }) },
     ] },
     { type: 3, items: [
       { id: 0, payload: structureEnvelope({ start: 0, num: 2 }) },
@@ -1168,6 +1180,19 @@ test('Structural cleanup is an opt-in optimizer feature with explicit safety gua
   assert.match(structure, /game zone/);
   assert.match(structure, /parallax/);
   assert.match(structure, /map_optimizer_structural_envelopes/);
+  // The visibility model: window = camera range scaled by parallax, offset
+  // and the view half-extent, exactly as DDNet's MapScreenToWorld lays it out.
+  assert.match(structure, /MAP_OPTIMIZER_VIEW_HALF_EXTENT/);
+  assert.match(structure, /MAP_OPTIMIZER_CAMERA_MARGIN/);
+  assert.match(structure, /MapScreenToWorld/);
+  const themeApi = read('api/map-theme.php');
+  assert.match(themeApi, /map_theme_structural_clean/);
+  assert.match(themeApi, /'base_size' => strlen\(\$bytes\)/);
+  const templateApi = read('api/map-template.php');
+  assert.match(templateApi, /map_optimizer_structural_cleanup/);
+  const themePage = read('map-themes-editor.html');
+  assert.match(themePage, /id="preview-sizes"/);
+  assert.match(themePage, /Base map: \{0\} · Current edit: \{1\}/);
   const api = read('api/map-optimizer.php');
   assert.match(api, /map_optimizer_structural_cleanup/);
   assert.match(api, /bool \$cleanup = false/);
@@ -1183,6 +1208,28 @@ test('Structural cleanup is an opt-in optimizer feature with explicit safety gua
   assert.match(js, /storedCleanup/);
   const ru = read('localization/lang_ru.js');
   assert.match(ru, /"Remove quads outside the game zone":/);
+  assert.match(ru, /"Base map: \{0\} · Current edit: \{1\}":/);
+});
+
+test('Theme apply and preview share the structural cleanup helper', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.writeFile('/studio/api/map-theme-test.php', themeTestSource());
+  const fixture = structureFixture();
+  const tileOnly = mapFixture({ properLayer: true });
+  const code = `<?php
+require_once '/studio/api/map-theme-test.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$fixture=base64_decode(${phpString(fixture)});
+$clean=map_theme_structural_clean($fixture);
+$check('helper shrinks the fixture', strlen($clean) < strlen($fixture));
+$check('helper is idempotent', map_theme_structural_clean($clean) === $clean);
+$check('helper reports a real cleanup', map_optimizer_structural_cleanup($fixture)['changed'] === true);
+$tile=base64_decode(${phpString(tileOnly.bytes)});
+$check('tile-only map untouched', map_theme_structural_clean($tile) === $tile);
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 4);
 });
 
 test('Structural cleanup culls animation-aware invisible quads, empty layers and orphaned envelopes', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
@@ -1194,35 +1241,39 @@ $checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(b
 $fixture=base64_decode(${phpString(fixture)});
 $run=map_optimizer_structural_cleanup($fixture);
 $check('changed',$run['changed']===true);
-$check('stats',$run['stats']['quads']===7 && $run['stats']['layers']===1 && $run['stats']['envelopes']===1 && $run['stats']['points']===2);
+$check('stats',$run['stats']['quads']===8 && $run['stats']['layers']===1 && $run['stats']['envelopes']===1 && $run['stats']['points']===2);
 $check('smaller',strlen($run['bytes'])<strlen($fixture));
 $model=map_theme_model_read($run['bytes']); $desc=map_theme_describe_map($model);
 $layers=$desc['layers'];
-$check('three layers left',count($layers)===3);
-$check('mixed layer kept',isset($layers[0]) && $layers[0]['kind']==='quads' && $layers[0]['numQuads']===4);
+$check('four layers left',count($layers)===4);
+$check('mixed layer kept',isset($layers[0]) && $layers[0]['kind']==='quads' && $layers[0]['numQuads']===5);
 $check('game layer moved up',isset($layers[1]) && $layers[1]['role']==='game' && $layers[1]['width']===2 && $layers[1]['height']===1);
 $check('front layer emptied',isset($layers[2]) && $layers[2]['kind']==='quads' && $layers[2]['numQuads']===0);
+$check('parallax layer culled by window',isset($layers[3]) && $layers[3]['kind']==='quads' && $layers[3]['numQuads']===1);
+$parallaxPlain=map_theme_raw_plain($model,$desc['layers'][3]['dataIndex']);
+$check('parallax kept the near quad',ddnet_i32($parallaxPlain,0)===1000*1024 && ddnet_i32($parallaxPlain,136)===-1);
 $envType=map_theme_type_index($model,3);
 $check('orphan envelope removed',count($model['types'][$envType]['items'])===4);
 $starts=[]; foreach($model['types'][$envType]['items'] as $item) $starts[]=ddnet_i32($item['payload'],8);
 $check('points repacked',$starts===[0,2,4,6]);
 $ptType=map_theme_type_index($model,6);
 $pts=$model['types'][$ptType]['items'];
-$check('eight points left',count($pts)===1 && strlen($pts[0]['payload'])===8*24 && ddnet_i32($pts[0]['payload'],8)===-204800);
+$check('eight points left',count($pts)===1 && strlen($pts[0]['payload'])===8*24 && ddnet_i32($pts[0]['payload'],8)===-4096000);
 $gamePayload=(string)$model['types'][map_theme_type_index($model,5)]['items'][1]['payload'];
 $check('tile colour env remapped',ddnet_i32($gamePayload,44)===2);
 $plain=map_theme_raw_plain($model,$desc['layers'][0]['dataIndex']);
-$check('quad raw compacted',strlen($plain)===4*152);
+$check('quad raw compacted',strlen($plain)===5*152);
 $check('inside quad untouched',ddnet_i32($plain,136)===-1 && ddnet_i32($plain,144)===0);
 $check('animated quad env remapped',ddnet_i32($plain,152+136)===0);
 $check('bezier quad kept',ddnet_i32($plain,304+136)===1);
 $check('rotation quad kept',ddnet_i32($plain,456+136)===3);
+$check('static quad inside window kept',ddnet_i32($plain,608+136)===-1 && ddnet_i32($plain,608)===3000*1024);
 $again=map_optimizer_structural_cleanup($run['bytes']);
 $check('idempotent',$again['changed']===false && $again['stats']['quads']===0);
 echo 'OPT_RESULT:'.json_encode($checks);`;
   const checks = phpOutput(await php.run({ code }));
   for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
-  assert.equal(Object.keys(checks).length, 17);
+  assert.equal(Object.keys(checks).length, 20);
 });
 
 test('Cleanup toggle gates the whole job: off rejects, on runs a zero-image job to apply', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
@@ -1247,12 +1298,12 @@ $check('toggle on starts',$start['status']==='running' && $start['steps']===[] &
 $ready=map_optimizer_api_finish($start['token']);
 $s=$ready['result']['structural'] ?? null;
 $check('finish ready',$ready['status']==='ready' && !empty($ready['result']['changed']) && is_array($s));
-$check('structural stats',$s['quads']===7 && $s['layers']===1 && $s['envelopes']===1 && $s['points']===2);
+$check('structural stats',$s['quads']===8 && $s['layers']===1 && $s['envelopes']===1 && $s['points']===2);
 $check('map shrank',$ready['result']['after']<$ready['result']['before'] && $ready['result']['saved']>0 && $ready['result']['embedded']===0);
 $done=map_optimizer_api_apply($start['token']);
 $check('applied',$done['status']==='done' && hash_file('sha256',$path)===$ready['result']['sha256']);
 $desc=map_theme_describe_map(map_theme_model_read(file_get_contents($path)));
-$check('applied structure',count($desc['layers'])===3 && $desc['layers'][1]['role']==='game' && $desc['layers'][2]['numQuads']===0);
+$check('applied structure',count($desc['layers'])===4 && $desc['layers'][1]['role']==='game' && $desc['layers'][2]['numQuads']===0 && $desc['layers'][3]['numQuads']===1);
 $again=map_optimizer_structural_cleanup(file_get_contents($path));
 $check('idempotent on disk',$again['changed']===false);
 echo 'OPT_RESULT:'.json_encode($checks);`;

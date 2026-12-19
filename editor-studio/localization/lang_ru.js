@@ -2855,6 +2855,7 @@ window.EditorCoreLocalization.register({
     "Choose a world to inspect and optimize its base map only.": "Выберите мир, чтобы просмотреть и оптимизировать только его базовую карту.",
     "Base map size": "Размер базовой карты",
     "Base map": "Базовая карта",
+    "Base map: {0} · Current edit: {1}": "Базовая карта: {0} · Текущая редакция: {1}",
     "The live themed map is not optimized. After applying, reload and update the installed theme from the optimized base map.": "Рабочая карта с темой не оптимизируется. После применения перезагрузите и обновите установленную тему из оптимизированной базовой карты.",
     "Only embedded textures in the base map are optimized. External textures are never read or changed; changes are applied only if the base map becomes smaller.": "Оптимизируются только встроенные текстуры базовой карты. Внешние текстуры не читаются и не изменяются; изменения применяются только при уменьшении базовой карты.",
     "The base map changed. Rebuild the installed theme to apply it to the updated base map; the live themed map has not changed.": "Базовая карта изменена. Пересоберите установленную тему по обновлённой базовой карте; рабочая карта с темой не изменилась.",

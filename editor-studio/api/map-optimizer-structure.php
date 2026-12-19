@@ -2,22 +2,26 @@
 // Structural cleanup for the map optimizer (opt-in, UI toggle).
 //
 // The optimizer's image steps only recompress embedded textures; this pass is
-// the structural counterpart. It removes decoration quads that can never
-// appear inside the game zone — including the whole travel of their position
-// animations — drops quad layers that end up empty behind the game layer, and
-// then strips the envelopes/points those quads left unused.
+// the structural counterpart. It removes decoration quads that no player
+// view can ever reach — outside the view window that a camera roams with the
+// group's parallax, offset and animation travel accounted for — drops quad
+// layers that end up empty behind the game layer, and then strips the
+// envelopes/points those quads left unused.
 //
 // Safety rules (the pass must never change what a player can see):
 //   • a quad is culled only when its swept bounding box (the four static
 //     corners expanded by the full envelope travel, plus a full rotation
 //     circle around the pivot when the envelope rotates) does not intersect
-//     the game zone; touching the zone edge keeps the quad;
+//     the layer's visibility window — the game zone widened by the camera
+//     margin and the view half-extent, scaled by the group's parallax and
+//     shifted by its offset (DDNet MapScreenToWorld); touching the window
+//     keeps the quad;
 //   • quads with an unreadable, broken, or bezier position animation are
 //     kept — bezier control points can overshoot, so their travel is not
 //     provably bounded;
-//   • layers with parallax ≠ 100%, shared or corrupt data, or an unknown
-//     group are never rewritten; empty quad layers are removed only behind
-//     the game layer (front layers just get their quad count zeroed);
+//   • layers with parallax outside [0,100], shared or corrupt data, or an
+//     unknown group are never rewritten; empty quad layers are removed only
+//     behind the game layer (front layers just get their quad count zeroed);
 //   • envelope/point cleanup runs only after quads or layers actually
 //     changed, and only when every reference can be proven: no extended
 //     (bezier UUID) items, no envelope version ≥ 3 (unknown point stride),
@@ -26,6 +30,17 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/map-theme-lib.php';
+
+// Visibility envelope for the culling decision. A player's screen has no
+// hard size or zoom bound, so the pass covers a documented envelope instead
+// of an exact one: the view half-extent is 2560 world units (80 tiles — a
+// 4K window at zoom 1 plus ~1.5× zoom-out on 1080p) and the camera margin is
+// 1024 units for the dynamic-camera offset that leads the tee (DDNet caps
+// the server-provided offset at 350×zoom world units). Anything inside the
+// envelope is kept even when the current zoomed window would not show it —
+// the pass only removes what no realistic view can reach.
+const MAP_OPTIMIZER_VIEW_HALF_EXTENT = 2560.0;
+const MAP_OPTIMIZER_CAMERA_MARGIN = 1024.0;
 
 /**
  * Run the structural pass on a datafile.
@@ -47,7 +62,9 @@ function map_optimizer_structural_cleanup(string $bytes): array
     }
 
     // ── Game zone: the union of every game layer's tiles, in world units
-    //    (1 tile = 32). The first game layer marks the behind/front border. ──
+    //    (1 tile = 32). The first game layer marks the behind/front border.
+    //    The zone also bounds the camera: players roam it plus the dynamic
+    //    camera margin, and every view around that range is visible. ──
     $zone = null;
     $gameIndex = null;
     foreach ($desc['layers'] as $ordinal => $layer) {
@@ -137,12 +154,31 @@ function map_optimizer_structural_cleanup(string $bytes): array
         }
 
         $group = map_optimizer_structural_group($model, $layer['groupOrdinal'] ?? null);
-        $canCull = $group !== null
-            && ($rawRefs[$dataIndex] ?? 0) === 1
-            && $group['parallaxX'] === 100
-            && $group['parallaxY'] === 100;
+        // The layer's visibility window in raw quad coordinates — exactly the
+        // rect DDNet's MapScreenToWorld returns: the camera centre scaled by
+        // the group's parallax, the group offset added, plus the view
+        // half-extent on every side. The camera centre itself roams the game
+        // zone plus the dynamic-camera margin, so the window spans the whole
+        // range of what any player can see from that layer's group. Parallax
+        // outside [0,100] is not modelled faithfully (raw coordinates would
+        // mirror); such layers — like unreadable groups and shared data
+        // blocks — are kept whole.
+        $visible = null;
+        if ($group !== null
+            && $group['parallaxX'] >= 0 && $group['parallaxX'] <= 100
+            && $group['parallaxY'] >= 0 && $group['parallaxY'] <= 100) {
+            $parallaxX = $group['parallaxX'] / 100.0;
+            $parallaxY = $group['parallaxY'] / 100.0;
+            $visible = [
+                $group['x'] + ($zone[0] - MAP_OPTIMIZER_CAMERA_MARGIN) * $parallaxX - MAP_OPTIMIZER_VIEW_HALF_EXTENT,
+                $group['y'] + ($zone[1] - MAP_OPTIMIZER_CAMERA_MARGIN) * $parallaxY - MAP_OPTIMIZER_VIEW_HALF_EXTENT,
+                $group['x'] + ($zone[2] + MAP_OPTIMIZER_CAMERA_MARGIN) * $parallaxX + MAP_OPTIMIZER_VIEW_HALF_EXTENT,
+                $group['y'] + ($zone[3] + MAP_OPTIMIZER_CAMERA_MARGIN) * $parallaxY + MAP_OPTIMIZER_VIEW_HALF_EXTENT,
+            ];
+        }
+        $canCull = $visible !== null && ($rawRefs[$dataIndex] ?? 0) === 1;
         // An unreadable group only blocks rewriting (canCull stays false);
-        // the bounding box below is then never used for a drop decision.
+        // the window below is then never used for a drop decision.
         $offsetX = $group['x'] ?? 0.0;
         $offsetY = $group['y'] ?? 0.0;
 
@@ -204,7 +240,7 @@ function map_optimizer_structural_cleanup(string $bytes): array
                             $maxY = max($maxY, $pivotY + $travel['maxY'] + $radius);
                         }
                     }
-                    $drop = $maxX < $zone[0] || $minX > $zone[2] || $maxY < $zone[1] || $minY > $zone[3];
+                    $drop = $maxX < $visible[0] || $minX > $visible[2] || $maxY < $visible[1] || $minY > $visible[3];
                 }
             }
 
