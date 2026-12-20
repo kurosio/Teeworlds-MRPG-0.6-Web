@@ -296,6 +296,13 @@ test('stale applied themes generate persistent universal editor notices from bas
   assert.match(notifications, /Map theme needs rebuilding/);
   assert.match(notifications, /target = '_blank'/);
   assert.doesNotMatch(notifications, /setTimeout\([^)]*remove/);
+  // Одна копия на окно: в iframe-вкладке шелл уже показывает уведомление,
+  // а высота врезки компенсируется внутри не скроллящейся оболочки.
+  assert.match(notifications, /window\.top !== window\.self/);
+  assert.match(notifications, /has-system-notices/);
+  assert.match(notifications, /--system-notices-h/);
+  const noticesCss = fs.readFileSync(path.join(root, 'editor-core/system-notifications.css'), 'utf8');
+  assert.match(noticesCss, /body\.has-system-notices \.studio-app/);
 });
 
 test('optimizer uses mirrored baseline and synchronizes its hash so installed themes go stale', () => {
