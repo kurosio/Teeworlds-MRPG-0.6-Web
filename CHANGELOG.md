@@ -2,19 +2,22 @@
 
 ## Unreleased
 
-- Scenarios: every mode now offers the whole component catalogue. The game server registers a
-  scenario component once and allows it in any kind of scenario, so the editor no longer hides
-  `universal_*` objectives in dungeons or `dungeon_complete` in worlds — the mode only names the
-  scenario and the file it is stored in.
-- Scenarios: the four legacy names (`dungeon_door_control`, `world_group_lives`,
-  `dungeon_complete`, `quest_condition`) are presets of their universal component instead of
-  copies, so a preset cannot drift from the behaviour the server runs. `dungeon_complete` now
-  exposes its `successful` flag, and `quest_condition` the `quest_state`, `step`, `invert`,
-  `check_once` and `show_progress` fields the server already read.
-- Scenarios: a file saved with a name the server dropped (`check_has_item`, `pick_item_task`,
-  `shootmarkers`, `accept_quest`, `reset_quest`, `check_quest_accepted`, `check_quest_finished`,
-  `check_quest_step_finished`, `universal_teleport`, `universal_use_chat`,
-  `dungeon_use_chat_code`) is converted when it is opened: the editor renames the component,
+- Scenarios: a component name now says where the component lives, and the palette of every mode
+  is the same split the server enforces: no prefix — every scenario type and both forms, `group_`
+  — a group only, `dungeon_` — a dungeon only. `universal_door_control` and `dungeon_door_control`
+  are one `door_control`, `world_complete` is `scenario_complete`, `set_group_*` is `group_set_*`,
+  and the item, pick-up and marker objectives lost their `universal_` prefix.
+- Scenarios: the legacy names (`universal_door_control`, `dungeon_door_control`,
+  `universal_condition_item`, `universal_pick_item_task`, `universal_shootmarkers`,
+  `world_complete`, `set_group_flags`, `set_group_lives`, `world_group_lives`, `set_group_spawn`,
+  `quest_condition`) are aliases of the component that replaced them, in the server
+  (`ComponentRegistry::Aliases()`), in the editor and in the PHP side, so an old file keeps its
+  steps. `dungeon_complete` stays a preset and keeps its `successful` flag; the quest gate is the
+  `dynamic_condition` preset to `quest_state` with `step -1` and no progress reminder.
+- Scenarios: a file saved with an older editor name (`check_has_item`, `accept_quest`,
+  `reset_quest`, `check_quest_accepted`, `check_quest_finished`, `check_quest_step_finished`,
+  `universal_teleport`, `universal_use_chat`, `dungeon_use_chat_code`) is converted when it is
+  opened: the editor renames the component,
   moves `chat` to `code` and `condition` to `quest_state`, reports how many components it
   changed and marks the scenario as unsaved. The PHP validation names the replacement in its
   `legacy_component_type` warning, the AI schema returns the same map in `component_aliases`,
@@ -22,7 +25,7 @@
 - Scenarios: every component form shows **Run time (ticks)** (`execution_time`), which the
   server reads for each component, the modal no longer injects that field for three types only,
   and the unused `actionSchemas` table is gone — the components are the only catalogue.
-- Scenarios: `universal_door_control` is described as what the server runs — a door that stops the
+- Scenarios: `door_control` is described as what the server runs — a door that stops the
   players of its own scenario and the mobs it spawned, while everybody else walks through and
   does not see it — instead of a personal door with no effect in practice, and
   `SCENARIO_LOGIC.md` gains the rules that follow from it: two players on one map never share a

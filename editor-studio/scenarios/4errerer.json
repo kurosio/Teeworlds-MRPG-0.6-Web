@@ -44,7 +44,7 @@
                     "text": "Выбери правильное действие и дверь откроется!"
                 },
                 {
-                    "type": "dungeon_door_control",
+                    "type": "door_control",
                     "action": "create",
                     "position": {
                         "x": 1140,
@@ -99,7 +99,7 @@
             "id": "succes_message_condition_1",
             "components": [
                 {
-                    "type": "dungeon_door_control",
+                    "type": "door_control",
                     "action": "remove",
                     "position": {
                         "x": 100,

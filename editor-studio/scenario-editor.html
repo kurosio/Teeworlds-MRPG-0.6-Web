@@ -1485,6 +1485,26 @@
                 return Object.fromEntries(types.filter(type => this.allComponentTypes[type]).map(type => [type, this.allComponentTypes[type]]));
             }
 
+            // The server creates a component only inside its kind and form (scenario_kind.h), so a
+            // stored component the current mode does not allow is reported instead of vanishing.
+            componentAllowedInMode(type, mode = this.currentMode) {
+                const availability = EditorCore.schemas.componentAvailability?.[type];
+                if (!availability) return true;
+                if (availability.kinds && !availability.kinds.includes(mode)) return false;
+                const form = this.scenarioModes[mode]?.form || 'single';
+                return !availability.form || availability.form === form;
+            }
+
+            countComponentsOutsideMode() {
+                let count = 0;
+                this.scenarioData.steps.forEach(step => {
+                    (Array.isArray(step?.components) ? step.components : []).forEach(component => {
+                        if (!this.componentAllowedInMode(component?.type)) count++;
+                    });
+                });
+                return count;
+            }
+
             // The file names its own mode. Only a file written before the mode was stored
             // needs a guess. Only legacy mode-specific names are hints: generic components
             // keep their historical dungeon_, world_ or universal_ JSON names too.
@@ -1497,7 +1517,7 @@
                     return data.scenario_mode;
                 }
 
-                const families = [['dungeon', /^(dungeon_complete|dungeon_door_control)$/], ['world', /^world_group_lives$/]];
+                const families = [['dungeon', /^(dungeon_complete|dungeon_activate_point)$/]];
                 const types = data.steps
                     .flatMap(step => (Array.isArray(step?.components) ? step.components : []))
                     .map(component => String(component?.type || ''));
@@ -2984,11 +3004,11 @@
                 // a preset writes the values that keep the meaning of its legacy name
                 Object.assign(originalComponent, this.allComponentTypes[originalComponent.type]?.preset?.forced || {});
 
-                if (originalComponent.type === 'quest_condition' && originalComponent.quest_state !== 'step_finished') {
+                if (originalComponent.type === 'dynamic_condition' && originalComponent.condition_type === 'quest_state' && originalComponent.quest_state !== 'step_finished') {
                     delete originalComponent.step;
                 }
 
-                if ((originalComponent.type === 'dungeon_door_control' || originalComponent.type === 'universal_door_control') && originalComponent.action === 'remove') {
+                if (originalComponent.type === 'door_control' && originalComponent.action === 'remove') {
                     delete originalComponent.position;
                 }
 
@@ -3295,6 +3315,12 @@
                     this.applyBlueprintBlock(raw, payload, eventStepIdMaps, baseIdMap);
                 }
                 this.applyMode(this.detectModeFromScenarioData(payload));
+
+                const outsideMode = this.countComponentsOutsideMode();
+                if (outsideMode > 0) {
+                    const label = this.scenarioModes[this.currentMode]?.label || this.currentMode;
+                    this.showToast(`${outsideMode} component(s) do not belong to the "${label}" scenario type: the server will not create them. Move the scenario to its own type or replace them.`, 'warning');
+                }
                 this.uiState.collapsedSteps.clear(); // Clear old state on new scenario load
                 this.renderAll();
                 this.dirty.setClean();
@@ -3886,7 +3912,7 @@
                 const keys = new Set();
                 this.scenarioData.steps.forEach(step => {
                     (step.components || []).forEach(data => {
-                        if (data.type === 'dungeon_door_control' && data.action === 'create' && data.key) {
+                        if (data.type === 'door_control' && data.action === 'create' && data.key) {
                             keys.add(data.key);
                         }
                     });
@@ -3939,14 +3965,13 @@
                     switch (data.type) {
                         case 'message': return `"${E(String(data.text || '').substring(0, 50))}..."`;
                         case 'branch_random': return T('Random branch: <b>{0}%</b> (T → <b>{1}</b>, F → <b>{2}</b>)', [E(data.chance_percent ?? 50), E(data.true_step_id || '?'), E(data.false_step_id || '?')]);
-                        case 'dungeon_door_control': return T('Action: <b>{0}</b>, Key: <b>{1}</b>', [E(data.action), E(data.key || T('none'))]);
+                        case 'door_control': return T('Action: <b>{0}</b>, Key: <b>{1}</b>', [E(data.action), E(data.key || T('none'))]);
                         case 'use_chat_code': return T('Code: "<b>{0}</b>", go to → <b>{1}</b>', [E(data.code), E(data.next_step_id || '?')]);
                         case 'restore_resources': return T('Resources: HP <b>{0}</b>, MP <b>{1}</b>, Ammo <b>{2}</b>', [data.restore_hp ? 'ON' : 'OFF', data.restore_mp ? 'ON' : 'OFF', data.restore_ammo ? 'ON' : 'OFF']);
-                        case 'set_group_lives': return T('Group lives: <b>{0}</b> → <b>{1}</b>', [E(data.action || 'set'), E(data.value ?? 0)]);
-                        case 'set_group_spawn': return T('Group respawn (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.enable_spawn ? T('on') : T('off')]);
-                        case 'universal_condition_item': return T('Item: <b>{0}</b>, required: <b>{1}</b>', [E(data.item_id || '?'), E(data.required || 1)]);
+                        case 'group_set_lives': return T('Group lives: <b>{0}</b> → <b>{1}</b>', [E(data.action || 'set'), E(data.value ?? 0)]);
+                        case 'group_set_spawn': return T('Group respawn (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.enable_spawn ? T('on') : T('off')]);
+                        case 'item_condition': return T('Item: <b>{0}</b>, required: <b>{1}</b>', [E(data.item_id || '?'), E(data.required || 1)]);
                         case 'quest_action': return T('Quest: <b>{0}</b>, action: <b>{1}</b>', [E(data.quest_id || '?'), E(data.action || '?')]);
-                        case 'quest_condition': return T('Quest: <b>{0}</b>, state: <b>{1}</b>{2}', [E(data.quest_id || '?'), E(data.quest_state || 'accepted'), data.entire_group ? T(', the whole group') : '']) + this.formatBranchSuffix(data);
                         case 'dynamic_condition': {
                             const labels = {
                                 players_count: T('participants'),
@@ -3959,14 +3984,13 @@
                             if (data.condition_type === 'quest_state') return T('Condition: <b>quest {0}</b>, state <b>{1}</b>{2}', [E(data.quest_id || '?'), E(data.quest_state || 'accepted'), data.entire_group ? T(', the whole group') : '']) + suffix;
                             return T('Condition: <b>{0}</b> {1} <b>{2}</b>{3}', [E(labels[data.condition_type] || data.condition_type || 'players_count'), E(data.compare || '>='), E(data.value ?? 1), data.invert ? T(', inverted') : '']) + suffix;
                         }
-                        case 'universal_pick_item_task': return T('Pick up item: <b>{0}</b> x <b>{1}</b>', [E(data.item?.id || '?'), E(data.item?.value || 0)]);
-                        case 'universal_shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
+                        case 'pick_item_task': return T('Pick up item: <b>{0}</b> x <b>{1}</b>', [E(data.item?.id || '?'), E(data.item?.value || 0)]);
+                        case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
                         case 'defeat_mobs': return T('Mode: <b>{0}</b>, {1} group(s)', [E(data.mode || 'annihilation'), E(data.mobs?.length || 0)]);
                         case 'wait': return T('Wait: <b>{0}</b> sec.', [E(data.duration)]);
                         case 'follow_camera': return T('To the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.smooth ? T('smoothly') : T('instantly')]);
                         case 'condition_movement': return T('Reach the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.entire_group ? T('the whole group') : T('one player')]) + this.formatBranchSuffix(data);
                         case 'teleport': return T('To the point (<b>{0}, {1}</b>)', [E(data.position?.x), E(data.position?.y)]);
-                        case 'universal_door_control': return T('Action: <b>{0}</b>, Key: <b>{1}</b>', [E(data.action), E(data.key || T('none'))]);
                         case 'dungeon_activate_point': return T('Text: "<b>{0}</b>", Time: <b>{1}</b> sec.', [E(data.action_text || ''), E(data.duration)]);
                         case 'dungeon_complete': return T('Dungeon completion');
                         default: return ``;
@@ -4414,11 +4438,11 @@
                     return `${type} ${info.name} ${info.desc || ''}`.toLowerCase().includes(q);
                 });
                 const categories = [
-                    ['Logic & conditions', ['branch_random', 'dynamic_condition', 'quest_condition', 'condition_movement', 'defeat_mobs', 'use_chat_code', 'universal_condition_item', 'universal_pick_item_task', 'universal_shootmarkers']],
+                    ['Logic & conditions', ['branch_random', 'dynamic_condition', 'condition_movement', 'defeat_mobs', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers']],
                     ['Messages & presentation', ['message', 'wait', 'follow_camera', 'emote']],
                     ['Player & quests', ['teleport', 'moving_disable', 'quest_action', 'restore_resources']],
-                    ['Scenario actions', ['dungeon_activate_point', 'universal_door_control', 'world_complete']],
-                    ['Group & dungeon', ['set_group_flags', 'set_group_lives', 'set_group_spawn', 'dungeon_complete']]
+                    ['Scenario actions', ['dungeon_activate_point', 'door_control', 'scenario_complete']],
+                    ['Group & dungeon', ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']]
                 ];
                 const assigned = new Set(categories.flatMap(([, types]) => types));
                 categories.push(['Other', entries.map(([type]) => type).filter(type => !assigned.has(type))]);
