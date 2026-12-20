@@ -3,7 +3,9 @@
 **Map editors → Map optimizer** is an administrator-only editor. It lists the
 map files assigned to `tw_worlds`, including world ID `0`. It optimizes **base
 maps only** and only processes **embedded** DDNet image data. Lossless is the
-default; three opt-in modes can reduce RGB colors with bounded visual error.
+default; three opt-in modes plus a custom degree can reduce RGB colors with
+bounded visual error. Any uploaded `.map` file can be optimized the same way
+and downloaded without touching a world map.
 It never reads, optimizes, embeds, or changes external PNGs. The preview may
 still display existing external textures through the normal map renderer.
 
@@ -22,6 +24,23 @@ still display existing external textures through the normal map renderer.
   copies atomically; if they differ (for example after gameplay edits), only the
   stored base is updated. The distinct live map is never overwritten.
 
+## Uploaded maps
+
+- **Upload a .map file** sends any `.map` as base64 JSON to `action=upload`.
+  The bytes become a private snapshot in the session's job store and run
+  through the same inspection, preflight and step/finish drive as world maps —
+  same modes, same custom degree, same structural cleanup option.
+- An upload job carries `world: null`, `upload: true` and the sanitized file
+  name, and stores an empty `target_file`, so it never collides with the active
+  world job lookup. `finish` skips the live/theme/hash guards because the
+  private snapshot is the only source of truth.
+- The outcome is **downloaded**, not applied: `action=download` streams the
+  verified candidate as an attachment with a UTF-8 filename, while `apply`
+  refuses upload jobs (`job_upload`). The original bytes stay readable through
+  `action=source` for the side-by-side preview while the job is running or
+  ready and are removed together with the job (cancel/expire). Apache
+  `post_max_size` is 70M so a 48 MiB map fits into the base64 JSON body.
+
 ## Compression modes
 
 | Mode | RGB palette target | Maximum channel error | Maximum RGB RMS | Notes |
@@ -30,6 +49,7 @@ still display existing external textures through the normal map renderer.
 | `high` | 256 | 8 / 255 | 2.5 / 255 | Recommended opt-in mode for minimal visible change. |
 | `balanced` | 128 | 14 / 255 | 5 / 255 | Stronger reduction with controlled color differences. |
 | `maximum` | 64 | 24 / 255 | 9 / 255 | Strongest reduction; compare the preview before applying. |
+| `custom` | degree-driven, 16…256 | 8…32 / 255 | 2.5…10 / 255 | Slider 0–100 picks the middle ground: color cutting plus block pixelation. |
 
 - The palette is a target, not a hard cap for every texture. Weighted median-cut
   groups similar colors, including close colors in art already below the target.
@@ -53,6 +73,16 @@ still display existing external textures through the normal map renderer.
   actually changes visible colors. The selected mode is remembered per world;
   a running/ready job cannot switch modes. The API defaults to `lossless` when
   `mode` is omitted and rejects unknown modes or a mode conflict.
+- `custom` is driven by the **degree** slider (0–100, remembered globally).
+  The degree derives the palette target (`max(16, round(16 + 240·(1−s/100)^1.6))`,
+  so 0 → 256 and 100 → 16), the error gates (max 8→32, RMS 2.5→10), the
+  palette search box (6→16), the bit depths (always 6/5/4/3) and box
+  pixelation (off below 20, then 2, 4 and 8 px blocks). Degree 0 behaves like
+  lossless plus invisible cleanup. Pixelated candidates are averaged per block
+  over visible pixels only, hidden RGB is zeroed, alpha stays byte-exact, and
+  every candidate must still pass its measured error against the original
+  pixels before it can win on bytes. The API accepts `strength` only together
+  with `mode: custom` (integer 0–100, otherwise `bad_options`).
 
 ## Workflow and safety
 

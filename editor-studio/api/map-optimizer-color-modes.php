@@ -18,7 +18,41 @@ const MAP_OPTIMIZER_COLOR_MODES = [
     'high' => ['palette' => 256, 'bits' => [6, 5], 'maxError' => 8, 'rmse' => 2.5, 'boxRange' => 6, 'paletteSweep' => [192, 160, 128]],
     'balanced' => ['palette' => 128, 'bits' => [5, 4], 'maxError' => 14, 'rmse' => 5.0, 'boxRange' => 10, 'paletteSweep' => [96, 80, 64]],
     'maximum' => ['palette' => 64, 'bits' => [4, 3], 'maxError' => 24, 'rmse' => 9.0, 'boxRange' => 16, 'paletteSweep' => [48, 40, 32]],
+    // The custom mode is driven by a strength (0-100) instead of fixed numbers:
+    // map_optimizer_color_strength_config() derives palette, gates and pixelation.
+    'custom' => ['palette' => null, 'bits' => [], 'maxError' => 0, 'rmse' => 0.0],
 ];
+
+/** Validate the user-facing compression degree of the custom mode (0-100). */
+function map_optimizer_color_strength(mixed $strength): int
+{
+    if (!is_int($strength) || $strength < 0 || $strength > 100) map_optimizer_fail('bad_options', 'Choose a compression degree between 0 and 100.', 400);
+    return $strength;
+}
+
+/**
+ * Derive the full custom-mode config from the compression degree.
+ * Degree 0 stays visually untouched (only invisible cleanup can win); higher
+ * degrees shrink the palette target, relax the maxError/rmse gates in step,
+ * and switch on box pixelation (2, 4 then 8 px) so every image gets smaller
+ * while the gates still bound what the user sees.
+ */
+function map_optimizer_color_strength_config(int $strength): array
+{
+    $s = max(0, min(100, $strength));
+    if ($s === 0) return ['palette' => null, 'bits' => [], 'maxError' => 0, 'rmse' => 0.0, 'boxRange' => 6, 'paletteSweep' => [], 'pixel' => 1];
+    $palette = max(16, (int)round(16 + 240 * pow(1 - $s / 100, 1.6)));
+    $pixel = $s < 20 ? 1 : ($s < 45 ? 2 : ($s < 70 ? 4 : 8));
+    return [
+        'palette' => $palette,
+        'bits' => [6, 5, 4, 3],
+        'maxError' => 8 + (int)round($s * 0.24),
+        'rmse' => round(2.5 + $s * 0.075, 4),
+        'boxRange' => 6 + (int)round($s * 0.1),
+        'paletteSweep' => array_values(array_unique([(int)round($palette * 0.75), (int)round($palette * 0.625), (int)round($palette * 0.5)])),
+        'pixel' => $pixel,
+    ];
+}
 
 function map_optimizer_mode(mixed $mode): string
 {

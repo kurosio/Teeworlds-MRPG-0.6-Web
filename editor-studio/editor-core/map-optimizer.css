@@ -68,3 +68,16 @@ body[data-editor="map-optimizer"]{--editor-accent:#5cc6b0;}
 @media(max-width:900px){.map-optimizer-layout{grid-template-columns:minmax(0,1fr);}.map-optimizer-images,.map-optimizer-preview{grid-column:auto;}}
 @media(max-width:520px){.map-optimizer-stats,.map-optimizer-sizes{grid-template-columns:minmax(0,1fr);}.map-optimizer-heading{gap:8px;}.map-optimizer-heading p{font-size:.78rem;}}
 @media(prefers-reduced-motion:reduce){.map-optimizer-progress::-webkit-progress-value{transition:none;}}
+/* Custom compression degree: range input inline with its label and a live
+   percentage output, shown only while the "custom" mode is selected. */
+.map-optimizer-strength{display:grid;gap:4px;margin-top:10px;}
+.map-optimizer-strength-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.map-optimizer-strength-row .editor-label{margin:0;flex:0 0 auto;}
+.map-optimizer-strength-row input[type="range"]{flex:1 1 160px;min-width:120px;padding:0;accent-color:var(--editor-accent,#5cc6b0);}
+.map-optimizer-strength-row output{flex:0 0 auto;font:600 12px/1 var(--editor-font,sans-serif);min-width:4ch;text-align:right;font-variant-numeric:tabular-nums;}
+.map-optimizer-strength #strength-help{margin:0;}
+/* Upload row: file picker plus the currently chosen file. */
+.map-optimizer-upload{margin-top:12px;display:grid;gap:6px;}
+.map-optimizer-upload input[type="file"]{padding:6px;}
+.map-optimizer-upload #upload-current{margin:0;overflow-wrap:anywhere;}
+.map-optimizer-decision #download{text-decoration:none;}
