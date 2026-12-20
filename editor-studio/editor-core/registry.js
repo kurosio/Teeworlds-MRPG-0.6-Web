@@ -24,9 +24,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Message',
       class: 'info',
       icon: 'fa-solid fa-comment-dots',
-      desc: 'Show text to the player',
+      desc: 'Send text to all participants in chat, broadcast, or both.',
       fields: {
-        execution_time: createField('number', 'Run time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
+        execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         text: createField('text', 'Text', 'New message', { ui: { placeholder: 'Enter the message text', format: 'textarea' } }),
         mode: createField('text', 'Mode', 'full', {
           ui: { type: 'select', options: ['full', 'broadcast', 'chat'] }
@@ -37,16 +37,16 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Wait',
       class: 'info',
       icon: 'fa-solid fa-clock',
-      desc: 'Scenario pause',
+      desc: 'Wait the specified number of seconds before completing.',
       fields: {
-        duration: createField('number', 'Duration', 5, { ui: { min: 1, max: 9999 } })
+        duration: createField('number', 'Duration (seconds)', 0, { ui: { min: 0, max: 9999 } })
       }
     },
     branch_random: {
       name: 'Random branch',
       class: 'logic',
       icon: 'fa-solid fa-shuffle',
-      desc: 'Branch by probability',
+      desc: 'Choose the true or false step once using the configured percentage.',
       fields: {
         chance_percent: createField('number', 'Chance true (%)', 50, { ui: { min: 0, max: 100 } }),
         true_step_id: createField('text', 'TRUE branch', '', { ui: { placeholder: 'Step ID on success' } }),
@@ -58,7 +58,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Chat code',
       class: 'interactive',
       icon: 'fa-solid fa-key',
-      desc: 'Chat text condition',
+      desc: 'Wait for any participant to write the exact code in chat; optionally show a hint.',
       fields: {
         code: createField('text', 'Code', 'secret', { ui: { placeholder: 'Enter the code word' } }),
         next_step_id: createField('text', 'Next step', ''),
@@ -69,7 +69,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Restore resources',
       class: 'logic',
       icon: 'fa-solid fa-heart-circle-plus',
-      desc: 'Restores HP/MP/Ammo for the scenario players',
+      desc: 'Restore the selected health, mana and ammo for participants with a character.',
       fields: {
         restore_hp: createField('boolean', 'Restore HP', true),
         restore_mp: createField('boolean', 'Restore MP', true),
@@ -80,7 +80,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'World: finish scenario',
       class: 'interactive',
       icon: 'fa-solid fa-flag-checkered',
-      desc: 'Force-finish a world scenario',
+      desc: 'Complete the scenario; play a result sound and grant configured rewards on success.',
       fields: {
         successful: createField('boolean', 'Success', true)
       }
@@ -89,7 +89,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Set group flags',
       class: 'logic',
       icon: 'fa-solid fa-flag',
-      desc: 'Set base flags for group scenarios only',
+      desc: 'Replace the scenario interaction flags for participant damage, collision, hook and PvP.',
       fields: {
         disable_group_damage: createField('boolean', 'No friendly fire', false),
         disable_group_collision: createField('boolean', 'No collision between allies', false),
@@ -101,7 +101,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Group lives control',
       class: 'logic',
       icon: 'fa-solid fa-earth-europe',
-      desc: 'Set / add / remove group lives in a scenario',
+      desc: 'Set, add or subtract scenario lives; the result cannot be negative.',
       fields: {
         action: createField('text', 'Operation', 'set', {
           ui: {
@@ -116,7 +116,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Group respawn point',
       class: 'logic',
       icon: 'fa-solid fa-flag',
-      desc: 'Configure the group respawn point',
+      desc: 'Set the scenario respawn position or reset it to the default.',
       fields: {
         enable_spawn: createField('boolean', 'Enable respawn at the given position', true),
         position: createField('vec2', 'Position', { x: 100, y: 100 }, { ui: { min: -99999, max: 99999, step: 0.1 } })
@@ -127,7 +127,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Universal: door control',
       class: 'interactive',
       icon: 'fa-solid fa-door-open',
-      desc: 'Door of the scenario: it stops its players and its mobs',
+      desc: 'Create or remove a scenario door by key; it blocks scenario participants and mobs.',
       fields: {
         action: createField('text', 'Action', 'create', {
           ui: { type: 'select', options: ['create', 'remove'] }
@@ -142,7 +142,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Universal: item check',
       class: 'condition',
       icon: 'fa-solid fa-box-open',
-      desc: 'Item presence check',
+      desc: 'Wait until every participant has the required item quantity; optionally remove it from each.',
       fields: {
         item_id: createDbSelect('Item', 0, 'item', { ui: { placeholder: '— select an item —' } }),
         required: createField('number', 'Quantity', 1, { ui: { min: 1, max: 9999 } }),
@@ -154,10 +154,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Quest action',
       class: 'quest',
       icon: 'fa-solid fa-clipboard-check',
-      desc: 'Accept or reset a quest for scenario players',
+      desc: 'Accept or reset a quest for every participant; accepting an active quest resets it first.',
       fields: {
         quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } }),
-        action: createField('text', 'Action', 'accept', {
+        action: createField('text', 'Action', 'reset', {
           ui: { type: 'select', options: ['accept', 'reset'] }
         })
       }
@@ -166,7 +166,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Universal: collect objective',
       class: 'interactive',
       icon: 'fa-solid fa-hand',
-      desc: 'Collect-item objective',
+      desc: 'Create a personal item drop for each eligible participant and wait for all pickups.',
       fields: {
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
         item: createField('item', 'Item', { id: 0, value: 0 }, { ui: { datasource: 'items', placeholder: '— select an item —', min: 0, max: 999999 } }),
@@ -178,7 +178,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Universal: shooting markers',
       class: 'combat',
       icon: 'fa-solid fa-bullseye',
-      desc: 'Destroy markers by shooting',
+      desc: 'Create targets and wait until participants destroy every marker with projectiles.',
       fields: {
         markers: createField('list', 'Markers', [], {
           itemFields: {
@@ -193,7 +193,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Kill mobs',
       class: 'combat',
       icon: 'fa-solid fa-skull-crossbones',
-      desc: 'Combat trial',
+      desc: 'Spawn mobs and wait for all to be defeated, a kill target, or a survival timer.',
       fields: {
         mode: createField('text', 'Mode', 'annihilation', {
           ui: { type: 'select', options: ['annihilation', 'wave', 'survival'] }
@@ -217,7 +217,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         kill_target: createField('number', 'Kill goal', 10, { 
           ui: { min: 1, max: 9999, showWhen: { path: 'mode', equals: 'wave' } } 
         }),
-        duration: createField('number', 'Duration', 60, { 
+        duration: createField('number', 'Duration (seconds)', 60, {
           ui: { min: 1, max: 99999, showWhen: { path: 'mode', equals: 'survival' } } 
         }),
         mobs: createField('list', 'Mobs', [{ bot_id: 0, level: 1, power: 1, count: 5, boss: false, Behavior: [], Debuffs: [], drops: [] }], {
@@ -257,10 +257,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Camera follow',
       class: 'camera',
       icon: 'fa-solid fa-video',
-      desc: 'Move the camera to a point',
+      desc: 'Lock participant cameras on a point for the configured execution time, then release them.',
       fields: {
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-        execution_time: createField('number', 'Run time (ticks)', 300, { ui: { min: 0, max: 600000 } }),
+        execution_time: createField('number', 'Minimum completion time (ticks)', 300, { ui: { min: 0, max: 600000 } }),
         smooth: createField('boolean', 'Smooth', true)
       }
     },
@@ -269,7 +269,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Universal condition',
       class: 'condition',
       icon: 'fa-solid fa-sliders',
-      desc: 'Dynamic condition: players, items, quests, world. Works in single/group/world scenarios',
+      desc: 'Check participant counts, item counts or quest state; wait, branch once, or time out.',
       fields: {
         condition_type: createField('text', 'Which condition', 'players_count', {
           ui: {
@@ -352,7 +352,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Condition: Movement',
       class: 'interactive',
       icon: 'fa-solid fa-person-running',
-      desc: 'Transition on reaching the point',
+      desc: 'Wait for one or all participants to reach an area; optionally branch on success or timeout.',
       fields: {
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
         entire_group: createField('boolean', 'Whole group', false),
@@ -366,7 +366,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Teleport',
       class: 'interactive',
       icon: 'fa-solid fa-bolt',
-      desc: 'Instant movement',
+      desc: 'Teleport all participants once every participant has a character.',
       fields: {
         position: createField('vec2', 'Position', { x: 1497, y: 529 }, { ui: { min: -99999, max: 99999, step: 0.1 } })
       }
@@ -375,7 +375,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Disable movement',
       class: 'interactive',
       icon: 'fa-solid fa-person-walking-dashed-line-arrow-right',
-      desc: 'Enable or disable movement',
+      desc: 'Enable or disable movement for participants with a character.',
       fields: {
         state: createField('boolean', 'Movement disabled', true)
       }
@@ -384,9 +384,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Emotion',
       class: 'interactive',
       icon: 'fa-solid fa-face-smile',
-      desc: 'Show an emote and icon',
+      desc: 'Set an emote and optionally show an emoticon for participants with a character.',
       fields: {
-        execution_time: createField('number', 'Run time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
+        execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         emote_type: createField('number', 'Emote type', 0, { ui: { min: 0, max: 6 } }),
         emoticon_type: createField('number', 'Icon type', -1, { ui: { min: -1, max: 999 } })
       }
@@ -395,10 +395,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Dungeon: activation point',
       class: 'interactive',
       icon: 'fa-solid fa-location-dot',
-      desc: 'Activation point of a dungeon scenario',
+      desc: 'Wait for one or all participants to hold a point; leaving interrupts the capture.',
       fields: {
         position: createField('vec2', 'Position', { x: 400, y: 3000 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-        duration: createField('number', 'Duration', 5, { ui: { min: 0, max: 9999 } }),
+        duration: createField('number', 'Duration (seconds)', 5, { ui: { min: 0, max: 9999 } }),
         entire_group: createField('boolean', 'Whole group', false),
         action_text: createField('text', 'Action text', 'Main reactor overload', { ui: { placeholder: 'Action description', format: 'textarea' } })
       }
@@ -439,7 +439,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   componentSchemas.quest_condition = makePreset(
     'dynamic_condition',
     'Quest condition',
-    'Preset of the universal condition: the state of a quest',
+    'Check a quest state for one or all participants; supports branching and timeout.',
     {
       icon: 'fa-solid fa-list-check',
       forced: { condition_type: 'quest_state' },
@@ -469,17 +469,17 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   componentSchemas.dungeon_door_control = makePreset(
     'universal_door_control',
     'Dungeon: door control',
-    'Door control inside a dungeon blueprint (the universal door component)'
+    'Create or remove a scenario door by key; identical to universal door control.'
   );
   componentSchemas.world_group_lives = makePreset(
     'set_group_lives',
     'World: group lives control',
-    'Group lives inside a world scenario (the plain group lives component)'
+    'Set, add or subtract scenario lives; identical to group lives control.'
   );
   componentSchemas.dungeon_complete = makePreset(
     'world_complete',
     'Dungeon: finish the dungeon',
-    'Completes the scenario silently: no sound and no rewards, the mode hands out the loot',
+    'Complete the scenario without this component playing sounds or granting rewards.',
     { forced: { successful: true } }
   );
 
@@ -487,7 +487,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   Object.values(componentSchemas).forEach((schema) => {
     if (!schema.fields.execution_time) {
       schema.fields = {
-        execution_time: createField('number', 'Run time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
+        execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         ...schema.fields
       };
     }
@@ -542,6 +542,18 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       });
 
       changed = true;
+    }
+
+    // The server accepts these older dynamic-condition keys as fallbacks. Move them before
+    // applying form defaults, otherwise the defaults mask the values read by the server.
+    if (component.type === 'dynamic_condition') {
+      for (const [oldKey, newKey] of [['required', 'value'], ['condition', 'quest_state']]) {
+        if (component[oldKey] !== undefined) {
+          if (component[newKey] === undefined) component[newKey] = component[oldKey];
+          delete component[oldKey];
+          changed = true;
+        }
+      }
     }
 
     // the quest gate stored its state under `condition` before it became a preset

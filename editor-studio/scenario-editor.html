@@ -2323,7 +2323,7 @@
                 if (this.componentTypes[component.type]?.fields?.execution_time) {
                     const delayWrapper = document.createElement('div');
                     delayWrapper.className = 'mt-2 flex items-center gap-2';
-                    delayWrapper.innerHTML = `<label class="text-xs font-medium editor-muted-text">Run time (ticks):</label>
+                    delayWrapper.innerHTML = `<label class="text-xs font-medium editor-muted-text">Minimum completion time (ticks):</label>
                                             <input type="number" class="component-delay-input editor-input form-input w-24 text-sm" value="${this.escapeHtml(component.execution_time || 0)}">`;
                     item.querySelector('.component-text-wrapper').appendChild(delayWrapper);
                 }
@@ -4409,7 +4409,7 @@
                     const group = entries.filter(([type]) => types.includes(type));
                     if (!group.length) return '';
                     const rows = group.map(([type, info]) =>
-                        `<div class="context-menu-item flex items-center gap-3 p-2 rounded-md editor-hover cursor-pointer" data-type="${escape(type)}"><i class="${escape(info.icon)} w-5 text-center editor-text"></i><div class="min-w-0"><div class="font-semibold editor-text">${escape(info.name)}</div><div class="text-xs editor-muted-text truncate">${escape(info.desc || '')}</div></div></div>`
+                        `<div class="context-menu-item flex items-center gap-3 p-2 rounded-md editor-hover cursor-pointer" data-type="${escape(type)}"><i class="${escape(info.icon)} w-5 text-center editor-text"></i><div class="min-w-0"><div class="font-semibold editor-text">${escape(info.name)}</div><div class="text-xs editor-muted-text whitespace-normal">${escape(info.desc || '')}</div></div></div>`
                     ).join('');
                     return `<details ${q ? 'open' : ''}><summary class="p-2 cursor-pointer font-semibold editor-text">${escape(label)} (${group.length})</summary>${rows}</details>`;
                 }).join('') || `<div class="px-2 py-4 text-sm editor-muted-text text-center">Nothing found</div>`;
