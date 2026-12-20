@@ -901,7 +901,7 @@
         row.dataset.componentId = comp.component_id;
         row.style.setProperty('--bp-comp-color', color);
 
-        const broken = links.some(l => !allIds.has(l.targetId));
+        const broken = links.some(l => l.targetId !== '::end' && !allIds.has(l.targetId));
         if (broken) row.classList.add('is-broken');
         // Links pointing into another event block: they are in the data, but
         // never drawn and never executed. Flag the row so the dead link can be
@@ -1104,7 +1104,7 @@
     stepHasExplicitOut(step) {
       const key = this.eventKeyOfStep(step.id);
       return (step.components || []).some(c => (this.editor.getComponentLinks(c) || [])
-        .some(l => this.eventKeyOfStep(l.targetId) === key));
+        .some(l => l.targetId === '::end' || this.eventKeyOfStep(l.targetId) === key));
     }
 
     // `crossEvent` edges exist in the data but are never drawn: the two steps
@@ -1115,6 +1115,7 @@
         const fromKey = this.eventKeyOfStep(step.id);
         (step.components || []).filter(Boolean).forEach(comp => {
           (this.editor.getComponentLinks(comp) || []).forEach(link => {
+            if (link.targetId === '::end') return;
             edges.push({
               from: step.id, to: link.targetId, comp, field: link.field,
               crossEvent: this.eventKeyOfStep(link.targetId) !== fromKey

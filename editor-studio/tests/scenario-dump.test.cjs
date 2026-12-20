@@ -1,0 +1,127 @@
+'use strict';
+// SCENARIO_SQL_DUMP=/path/to/mrpg_shared.sql node --test tests/scenario-dump.test.cjs
+// Read-only audit of a MySQL dump. No database or user data is written by this test.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const dump = process.env.SCENARIO_SQL_DUMP;
+
+function rowsFromDump(sql, table) {
+  const match = new RegExp('INSERT INTO `' + table + '`\\s*\\(([^)]*)\\)\\s*VALUES\\s*', 'g').exec(sql);
+  assert.ok(match, `missing ${table} INSERT`);
+  const columns = [...match[1].matchAll(/`([^`]*)`/g)].map(m => m[1]);
+  let i = match.index + match[0].length;
+  const rows = [];
+  const space = () => { while (/\s/.test(sql[i] || '')) i++; };
+  while (true) {
+    space();
+    if (sql[i] === ';') break;
+    assert.equal(sql[i++], '(');
+    const row = [];
+    while (true) {
+      space();
+      let value = '';
+      if (sql[i] === "'") {
+        i++;
+        while (i < sql.length) {
+          const c = sql[i++];
+          if (c === "'") {
+            if (sql[i] === "'") { value += "'"; i++; continue; }
+            break;
+          }
+          if (c === '\\') {
+            const escaped = sql[i++];
+            value += ({n:'\n', r:'\r', t:'\t', 0:'\0', b:'\b', Z:'\x1a'})[escaped] ?? escaped;
+          } else value += c;
+        }
+      } else {
+        const start = i;
+        while (i < sql.length && sql[i] !== ',' && sql[i] !== ')') i++;
+        value = sql.slice(start, i).trim();
+        if (value === 'NULL') value = null;
+      }
+      row.push(value); space();
+      if (sql[i] === ',') { i++; continue; }
+      assert.equal(sql[i++], ')');
+      break;
+    }
+    assert.equal(row.length, columns.length);
+    rows.push(Object.fromEntries(columns.map((key, index) => [key, row[index]])));
+    space();
+    if (sql[i] === ',') { i++; continue; }
+    assert.equal(sql[i], ';');
+    break;
+  }
+  return rows;
+}
+
+const canonicalJson = value => JSON.stringify(value, (key, v) =>
+  v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
+
+test('SQL dump scenarios round-trip through the editor without changing component data', {skip: !dump && 'Set SCENARIO_SQL_DUMP to a server SQL dump'}, t => {
+  const {JSDOM} = require('jsdom');
+  const dom = new JSDOM('', {runScripts:'outside-only'});
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  for (const f of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-events']) {
+    w.eval(fs.readFileSync(path.join(root, 'editor-core', f + '.js'), 'utf8'));
+  }
+  const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');
+  const Editor = w.eval(html.slice(html.indexOf('class ScenarioEditor {'), html.indexOf('const ScenarioApp =')) + '\nScenarioEditor');
+  const schemas = w.EditorCore.schemas;
+  const sql = fs.readFileSync(dump, 'utf8');
+  let count = 0, blocks = 0, steps = 0, components = 0, placeholders = 0;
+  for (const [table, field, mode] of [['tw_bots_quest', 'ScenarioData', 'universal'], ['tw_dungeons', 'Scenario', 'dungeon'], ['tw_items_list', 'ScenarioData', null]]) {
+    for (const row of rowsFromDump(sql, table)) {
+      if (!row[field]) continue;
+      let original;
+      try { original = JSON.parse(row[field]); }
+      catch (err) {
+        // Some legacy item rows contain the item's own name instead of JSON.
+        if (table === 'tw_items_list' && row[field] === row.Name) { placeholders++; continue; }
+        assert.fail(`${table}/${row.ID}: invalid JSON: ${err.message}`);
+      }
+      const scenarioMode = mode || row.ScenarioMode;
+      const editor = Object.create(Editor.prototype);
+      Object.assign(editor, {
+        scenarioEvents: Object.fromEntries(Object.keys(w.EditorCore.ScenarioEvents.COLORS).map(k => [k,k])),
+        scenarioModes: schemas.scenarioModeSchemas, allComponentTypes: schemas.componentSchemas,
+        currentMode: scenarioMode, componentTypes: schemas.componentSchemas, embed: {enabled:true, mode:scenarioMode},
+        uiState: {collapsedSteps:new Set()}, renderAll(){}, resetHistory(){},
+        dirty:{markDirty(){}, setClean(){}}, showToast(){}
+      });
+      editor.loadScenarioData(w.JSON.parse(JSON.stringify(original)), row.ID);
+      assert.equal(editor.countComponentsOutsideMode(), 0, `${table}/${row.ID}: incompatible type`);
+      const saved = JSON.parse(JSON.stringify(editor.buildScenarioContent()));
+      const eventBlocks = doc => Object.entries({base:doc, ...doc}).filter(([,v]) => Array.isArray(v?.steps) && v.steps.length);
+      const before = eventBlocks(original), after = eventBlocks(saved);
+      assert.deepEqual(after.map(([key]) => key), before.map(([key]) => key), `${table}/${row.ID}: event blocks`);
+      for (let i = 0; i < before.length; i++) {
+        const a = before[i][1].steps, b = after[i][1].steps;
+        assert.deepEqual(b.map(s => s.id), a.map(s => s.id), `${table}/${row.ID}: step order`);
+        for (let j = 0; j < a.length; j++) {
+          const first = a[j].components || [], second = b[j].components || [];
+          assert.equal(second.length, first.length, `${table}/${row.ID}/${a[j].id}: component count`);
+          const normalize = component => {
+            const c = w.JSON.parse(JSON.stringify(component));
+            editor.applyComponentDefaults(c);
+            delete c.component_id; delete c.delay;
+            if (!c.timeout || Number(c.timeout) <= 0) delete c.timeout;
+            if (!c.execution_time) delete c.execution_time;
+            for (const f of editor.getComponentLinkFields(c)) if (!c[f]) delete c[f];
+            return canonicalJson(c);
+          };
+          first.forEach((component, k) => assert.equal(normalize(second[k]), normalize(component), `${table}/${row.ID}/${a[j].id}: component ${k}`));
+          components += first.length;
+        }
+        blocks++; steps += a.length;
+      }
+      count++;
+    }
+  }
+  assert.ok(count > 0, 'no JSON scenarios found in dump');
+  t.diagnostic(`${count} scenarios, ${blocks} event blocks, ${steps} steps, ${components} components; ${placeholders} item-name placeholder(s)`);
+});

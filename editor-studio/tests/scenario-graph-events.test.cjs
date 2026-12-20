@@ -237,3 +237,12 @@ test('graph drags share one offset helper instead of a copy per handler', () => 
   assert.equal((js.match(/const startGroupRect = new Map\(\)/g) || []).length, 1);
   assert.ok((js.match(/drag\.delta\(ev\)/g) || []).length >= 5, 'все жесты считают смещение помощником');
 });
+
+test('stop-scenario target is neither broken nor a cross-event wire', { skip: SKIP }, () => {
+  const { window, view } = renderGraph({ step_a: '::end' });
+  try {
+    assert.equal(view.getEdges().some(edge => edge.to === '::end'), false);
+    assert.equal(view.stepHasExplicitOut(view.editor.findStep('step_a')), true);
+    assert.equal(window.document.querySelector('.bp-node[data-step-id="step_a"] .bp-comp.is-broken'), null);
+  } finally { window.close(); }
+});

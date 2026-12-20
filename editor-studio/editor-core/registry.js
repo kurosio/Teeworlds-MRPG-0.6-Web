@@ -29,7 +29,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         text: createField('text', 'Text', 'New message', { ui: { placeholder: 'Enter the message text', format: 'textarea' } }),
         mode: createField('text', 'Mode', 'full', {
-          ui: { type: 'select', options: ['full', 'broadcast', 'chat'] }
+          ui: { type: 'select', options: [{ value: '', label: 'No message (server default)' }, 'full', 'broadcast', 'chat'] }
         })
       }
     },
@@ -394,7 +394,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         emoticon_type: createField('number', 'Icon type', -1, { ui: { min: -1, max: 999 } })
       }
     },
-    dungeon_activate_point: {
+    activate_point: {
       name: 'Capture point',
       class: 'interactive',
       icon: 'fa-solid fa-location-dot',
@@ -468,6 +468,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     // the names from before the name said where a component lives (server: ComponentRegistry::Aliases)
     universal_door_control: { type: 'door_control' },
     dungeon_door_control: { type: 'door_control' },
+    dungeon_activate_point: { type: 'activate_point' },
     universal_condition_item: { type: 'item_condition' },
     universal_pick_item_task: { type: 'pick_item_task' },
     universal_shootmarkers: { type: 'shootmarkers' },
@@ -500,7 +501,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     }
 
     let changed = false;
-    const alias = componentAliases[component.type];
+    const alias = Object.prototype.hasOwnProperty.call(componentAliases, component.type) ? componentAliases[component.type] : null;
     if (alias) {
       component.type = alias.type;
 
@@ -525,6 +526,13 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     // The server accepts these older dynamic-condition keys as fallbacks. Move them before
     // applying form defaults, otherwise the defaults mask the values read by the server.
     if (component.type === 'dynamic_condition') {
+      // The server interprets the historical all_players scope as per-player + All,
+      // even when entire_group was explicitly false.
+      if (component.item_scope === 'all_players') {
+        component.item_scope = 'any_player';
+        component.entire_group = true;
+        changed = true;
+      }
       for (const [oldKey, newKey] of [['required', 'value'], ['condition', 'quest_state']]) {
         if (component[oldKey] !== undefined) {
           if (component[newKey] === undefined) component[newKey] = component[oldKey];
@@ -553,7 +561,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   // their own targeted types. All registered schemas stay available for loading and editing
   // existing files, including the legacy presets that are not offered in the add menu.
   const groupComponentTypes = ['group_set_flags', 'group_set_lives', 'group_set_spawn'];
-  const dungeonOnlyComponentTypes = ['dungeon_complete', 'dungeon_activate_point'];
+  const dungeonOnlyComponentTypes = ['dungeon_complete'];
   // no world-only type is left: the world names were group state and the plain completion
   const worldOnlyComponentTypes = [];
   const universalComponentTypes = Object.keys(componentSchemas).filter(type =>
@@ -567,7 +575,6 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   // editor can warn about a stored component the current mode would lose.
   const componentAvailability = {
     dungeon_complete: { kinds: ['dungeon'], form: 'group' },
-    dungeon_activate_point: { kinds: ['dungeon'], form: 'group' },
     group_set_flags: { kinds: null, form: 'group' },
     group_set_lives: { kinds: null, form: 'group' },
     group_set_spawn: { kinds: null, form: 'group' }

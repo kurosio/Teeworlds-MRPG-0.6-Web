@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const studio = path.join(__dirname, '..');
-const repo = path.resolve(studio, '../..');
+const repo = process.env.MRPG_SERVER_ROOT || path.resolve(studio, '../..');
 const read = file => fs.readFileSync(path.join(studio, file), 'utf8');
 const sqlPath = path.join(repo, 'mrpg_shared.sql');
 const hasMainRepo = fs.existsSync(sqlPath);
@@ -187,8 +187,8 @@ mainRepoTest('scenario branch components, component defaults, completion_logic, 
   assert.equal(componentSchemas.use_chat_code.fields.hidden.default, true);
   assert.equal(componentSchemas.group_set_spawn.fields.enable_spawn.default, true);
   assert.equal(componentSchemas.condition_movement.fields.entire_group.default, false);
-  assert.equal(componentSchemas.dungeon_activate_point.fields.entire_group.default, false);
-  assert.equal(componentSchemas.dungeon_activate_point.fields.duration.ui.min, 0);
+  assert.equal(componentSchemas.activate_point.fields.entire_group.default, false);
+  assert.equal(componentSchemas.activate_point.fields.duration.ui.min, 0);
 
   const scenarioFilesPhp = read('api/scenario-files.php');
   const aiSchemaPhp = read('api/ai-schema.php');

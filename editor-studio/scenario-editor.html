@@ -1449,7 +1449,7 @@
                     const fromKey = this.getStepEventKey(step.id);
                     (step.components || []).filter(Boolean).forEach((comp) => {
                         this.getComponentLinks(comp).forEach((link) => {
-                            if (this.getStepEventKey(link.targetId) !== fromKey) {
+                            if (link.targetId !== '::end' && this.getStepEventKey(link.targetId) !== fromKey) {
                                 broken.push({
                                     stepId: step.id, componentId: comp.component_id,
                                     field: link.field, targetId: link.targetId,
@@ -1526,7 +1526,7 @@
                     return data.scenario_mode;
                 }
 
-                const families = [['dungeon', /^(dungeon_complete|dungeon_activate_point)$/]];
+                const families = [['dungeon', /^(dungeon_complete)$/]];
                 const types = data.steps
                     .flatMap(step => (Array.isArray(step?.components) ? step.components : []))
                     .map(component => String(component?.type || ''));
@@ -1611,6 +1611,7 @@
             }
 
             normalizeExternalScenarioData(raw) {
+                this.embed.invalidSource = false;
                 if (raw == null) {
                     return { scenario_mode: this.embed.mode || this.currentMode || 'universal', steps: [], editor_data: { groups: [] } };
                 }
@@ -1624,12 +1625,14 @@
                     try {
                         parsed = JSON.parse(text);
                     } catch (err) {
+                        this.embed.invalidSource = true;
                         this.showToast('The input scenario is damaged; an empty state was loaded.', 'warning');
                         return { scenario_mode: this.embed.mode || this.currentMode || 'universal', steps: [], editor_data: { groups: [] } };
                     }
                 }
 
-                if (!parsed || typeof parsed !== 'object') {
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    this.embed.invalidSource = true;
                     return { scenario_mode: this.embed.mode || this.currentMode || 'universal', steps: [], editor_data: { groups: [] } };
                 }
 
@@ -1674,6 +1677,10 @@
             }
 
             applyEmbeddedScenario() {
+                if (this.embed.invalidSource && !this.scenarioData.steps.length) {
+                    this.showToast('The original value is not a scenario. Add a step before replacing it.', 'error');
+                    return;
+                }
                 if (!this.validateAllStepIds() || !this.validateComponentsForSave()) return;
                 const scenarioText = JSON.stringify(this.buildScenarioContent(), null, 2);
                 if (window.parent && window.parent !== window) {
@@ -2574,7 +2581,7 @@
                     compLi.dataset.componentId = comp.component_id;
                     const links = this.getComponentLinks(comp);
                     const linksText = links.map((link) => {
-                        const isBroken = !allStepIds.has(link.targetId);
+                        const isBroken = link.targetId !== '::end' && !allStepIds.has(link.targetId);
                         const tag = link.label ? `${this.escapeHtml(link.label)}: ` : '';
                         return `<span class="text-[11px] font-normal text-purple-300 break-all text-right">${isBroken ? '⚠️' : '→'} ${tag}${this.escapeHtml(link.targetId)}</span>`;
                     }).join('');
@@ -2876,7 +2883,12 @@
                         const stepIndex = this.scenarioData.steps.findIndex(s => s.id === stepId);
                         const newStep = EditorCore.utils.cloneData(step);
                         newStep.id = this.generateUniqueId(step.id);
-                        (newStep.components || []).forEach(c => c.component_id = this.generateUUID());
+                        (newStep.components || []).forEach(c => {
+                            c.component_id = this.generateUUID();
+                            this.getComponentLinkFields(c).forEach(field => {
+                                if (c[field] === step.id) c[field] = newStep.id;
+                            });
+                        });
                         this.scenarioData.steps.splice(stepIndex + 1, 0, newStep);
                         this.addStepToViewState(newStep.id, stepId);
                     }
@@ -2936,6 +2948,16 @@
                 else delete body.dataset.mapWorldId;
                 const scrollTop = body.scrollTop;
                 body.innerHTML = this.buildModalForm(data, step);
+                const markerPreview = body.querySelector('[data-marker-progress]');
+                if (markerPreview) {
+                    const updatePreview = () => {
+                        const health = [...body.querySelectorAll('input[name^="markers."][name$=".health"]')];
+                        const hits = health.reduce((sum, input) => sum + Math.max(0, Number(input.value) || 0), 0);
+                        markerPreview.textContent = `Targets: ${health.length} · Hits required: ${hits}`;
+                    };
+                    body.querySelector('form')?.addEventListener('input', updatePreview);
+                    updatePreview();
+                }
                 if (scrollTop) body.scrollTop = scrollTop;
                 // PositionPicker lives inside dynamic modal forms: refresh its world setting.
                 window.EditorCore?.PositionPicker?.scan?.(body);
@@ -3020,7 +3042,7 @@
                         delete originalComponent.quest_id;
                         delete originalComponent.quest_state;
                         delete originalComponent.step;
-                        delete originalComponent.entire_group;
+                        if (type !== 'item_count') delete originalComponent.entire_group;
                     } else if (originalComponent.quest_state !== 'step_finished') {
                         delete originalComponent.step;
                     }
@@ -3154,9 +3176,16 @@
                 });
 
                 Object.entries(filteredFields).forEach(([path, field]) => {
+                    const group = this.scenarioModes[this.currentMode]?.form === 'group';
+                    if (!group && (path === 'entire_group' || path === 'item_scope')) return;
+                    // Keep the stored JSON boolean while presenting the two choices explicitly.
+                    const displayField = path === 'entire_group' ? {
+                        ...field, type: 'text', label: 'Participants', ui: { ...field.ui, type: 'select', valueType: 'boolean',
+                            options: [{ value: false, label: 'Any' }, { value: true, label: 'All participants' }] }
+                    } : field;
                     const html = window.EditorCore.FieldRenderer.renderField({
                         path,
-                        field,
+                        field: displayField,
                         data,
                         options: renderOptions
                     });
@@ -3164,7 +3193,8 @@
                 });
 
                 const navHtml = navRows.length ? `<div class="sc-modal-nav">${navRows.join('')}</div>` : '';
-                return `<form class="sc-modal-form" onsubmit="return false;">${navHtml}<div class="sc-modal-fields">${fields.join('')}</div></form>`;
+                const markerPreview = data.type === 'shootmarkers' ? '<p data-marker-progress aria-live="polite"></p>' : '';
+                return `<form class="sc-modal-form" onsubmit="return false;">${navHtml}${markerPreview}<div class="sc-modal-fields">${fields.join('')}</div></form>`;
             }
 
             async loadScenarioList() {
@@ -3293,6 +3323,7 @@
                             });
                         });
 
+                        const eventIds = new Set(eventSteps.map(step => step.id));
                         const sourceGroups = Array.isArray(safeEventPayload.editor_data?.groups) ? safeEventPayload.editor_data.groups : [];
                         sourceGroups.forEach((group) => {
                             const normalizedGroup = this.normalizeGroup(group);
@@ -3302,13 +3333,21 @@
                             normalizedGroup.event_key = eventKey;
                             normalizedGroup.steps = normalizedGroup.steps
                                 .map((stepId) => idMap.get(stepId) || stepId)
-                                .filter((stepId) => seenIds.has(stepId));
+                                .filter((stepId) => eventIds.has(stepId));
                             mergedGroups.push(normalizedGroup);
                         });
+                        // Hand-written server blueprints need no editor groups. Without one,
+                        // these steps would be exported into the base block instead of the event.
+                        const grouped = new Set(mergedGroups.filter(group => group.event_key === eventKey)
+                            .flatMap(group => group.steps));
+                        const missing = eventSteps.map(step => step.id).filter(id => !grouped.has(id));
+                        if (missing.length) {
+                            mergedGroups.push(this.normalizeGroup({event_key: eventKey, name: eventKey, steps: missing}));
+                        }
                     });
 
                     payload = {
-                        scenario_mode: basePayload.scenario_mode || eventEntries[0]?.[1]?.scenario_mode || this.currentMode,
+                        scenario_mode: basePayload.scenario_mode || eventEntries[0]?.[1]?.scenario_mode || null,
                         steps: mergedSteps,
                         editor_data: {
                             ...(basePayload.editor_data || {}),
@@ -3760,9 +3799,12 @@
                     return;
                 }
 
-                const safeImportedSteps = importedSteps
-                    .filter(step => step && typeof step === 'object')
-                    .map(step => EditorCore.utils.cloneData(step));
+                if (importedSteps.some(step => !step || typeof step !== 'object' || Array.isArray(step) ||
+                    (step.components !== undefined && !Array.isArray(step.components)))) {
+                    this.showToast('Import cancelled: each step must be an object with a component array.', 'error');
+                    return;
+                }
+                const safeImportedSteps = importedSteps.map(step => EditorCore.utils.cloneData(step));
 
                 if (safeImportedSteps.length === 0) {
                     this.showToast('Import cancelled: the step list is empty.', 'warning');
@@ -3809,9 +3851,8 @@
                     step.components = step.components.filter(component => component && typeof component === 'object');
                     step.components.forEach(component => {
                         this.applyComponentDefaults(component);
-                        if (!component.component_id) {
-                            component.component_id = this.generateUUID();
-                        }
+                        // Component IDs are editor-only and must never collide with the open document.
+                        component.component_id = this.generateUUID();
                     });
                 });
 
@@ -3951,7 +3992,7 @@
                     const style = this.getStepEventStyle(stepId);
                     return style.isEvent ? `${stepId} · ${style.label}` : stepId;
                 };
-                select.innerHTML = `<option value="">-- Not selected --</option>` + options
+                select.innerHTML = `<option value="">-- Not selected --</option><option value="::end" ${selectedValue === '::end' ? 'selected' : ''}>Stop scenario (::end)</option>` + options
                     .map((s) => {
                         const foreign = eventKey !== null && this.getStepEventKey(s.id) !== eventKey;
                         return `<option value="${EditorCore.utils.escapeHtml(s.id)}" ${s.id === selectedValue ? 'selected' : ''}>${EditorCore.utils.escapeHtml(optionLabel(s.id))}${foreign ? ' ⚠ other event' : ''}</option>`;
@@ -3992,6 +4033,28 @@
 
                 const schema = this.componentTypes[component.type] || this.allComponentTypes[component.type];
                 if (schema?.fields) {
+                    // Form defaults for newly created components are deliberately convenient.
+                    // Loaded blueprints must instead retain the server meaning of omitted fields.
+                    const zeroPosition = { x: 0, y: 0 };
+                    const loadDefaults = {
+                        message: { text: '', mode: '' },
+                        follow_camera: { execution_time: 0 },
+                        door_control: { position: zeroPosition },
+                        group_set_spawn: { position: zeroPosition },
+                        group_set_lives: { value: 0 },
+                        teleport: { position: zeroPosition },
+                        use_chat_code: { code: '' },
+                        activate_point: { position: zeroPosition, duration: 0, action_text: 'Activating Point' },
+                        defeat_mobs: { mobs: [], kill_target: 0, duration: 0 }
+                    };
+                    for (const [key, value] of Object.entries(loadDefaults[component.type] || {})) {
+                        if (component[key] === undefined) component[key] = EditorCore.utils.cloneData(value);
+                    }
+                    if (component.type === 'defeat_mobs' && Array.isArray(component.mobs)) {
+                        for (const mob of component.mobs) {
+                            if (mob && typeof mob === 'object' && mob.count === undefined) mob.count = 1;
+                        }
+                    }
                     EditorCore.schemas.applyDefaults(component, schema.fields);
                 }
                 return component;
@@ -4055,7 +4118,7 @@
                         case 'follow_camera': return T('To the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.smooth ? T('smoothly') : T('instantly')]);
                         case 'condition_movement': return T('Reach the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.entire_group ? T('the whole group') : T('one player')]) + this.formatBranchSuffix(data);
                         case 'teleport': return T('To the point (<b>{0}, {1}</b>)', [E(data.position?.x), E(data.position?.y)]);
-                        case 'dungeon_activate_point': return T('Text: "<b>{0}</b>", Time: <b>{1}</b> sec.', [E(data.action_text || ''), E(data.duration)]);
+                        case 'activate_point': return T('Text: "<b>{0}</b>", Time: <b>{1}</b> sec.', [E(data.action_text || ''), E(data.duration)]);
                         case 'dungeon_complete': return T('Dungeon completion');
                         default: return ``;
                     }
@@ -4510,7 +4573,7 @@
                     ['Logic & conditions', ['branch_random', 'dynamic_condition', 'condition_movement', 'defeat_mobs', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers']],
                     ['Messages & presentation', ['message', 'wait', 'follow_camera', 'emote']],
                     ['Player & quests', ['teleport', 'moving_disable', 'quest_action', 'restore_resources']],
-                    ['Scenario actions', ['dungeon_activate_point', 'door_control', 'scenario_complete']],
+                    ['Scenario actions', ['activate_point', 'door_control', 'scenario_complete']],
                     ['Group & dungeon', ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']]
                 ];
                 const assigned = new Set(categories.flatMap(([, types]) => types));

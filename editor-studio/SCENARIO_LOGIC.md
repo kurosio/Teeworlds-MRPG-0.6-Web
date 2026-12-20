@@ -17,12 +17,11 @@ so the palette below is a rule, not only an authoring aid.
 | Default | any | universal types (a scenario without a dungeon or world binding) |
 
 - **universal types** work everywhere: the actions, the conditions, the objectives (doors,
-  markers, drops, mobs), and `world_complete` — the completion with the sound and the rewards.
+  markers, drops, mobs, capture points), and `world_complete` — the completion with the sound and the rewards.
 - **group types** need several participants: `set_group_flags`, `set_group_lives`,
   `set_group_spawn`.
-- **dungeon types**: `dungeon_complete` (the silent dungeon finish), `dungeon_activate_point`
-  (the capture point) and the legacy preset `dungeon_door_control`. They belong to a dungeon and
-  are not offered anywhere else.
+- **dungeon types**: `dungeon_complete` (the silent dungeon finish). Capture points are universal;
+  `dungeon_activate_point` is a legacy alias for `activate_point`.
 - **world types**: the legacy preset `world_group_lives`. The world mode itself is a group mode,
   so it also gets the group types.
 
@@ -35,15 +34,17 @@ or removed. JSON preview remains available for recovering the original data.
 In the standalone editor select the scenario type in the header; embedded editors use the
 type supplied by the parent record and keep the selector disabled.
 
-Components use the scenario participants in every mode. Who has to pass is always the
-`entire_group` switch: `false` — one participant is enough, `true` — every participant. Actions
+Components use the scenario participants in every mode. Per-participant conditions use
+`entire_group`: `false` — one participant is enough, `true` — every participant. The dynamic
+condition's participant counts are numeric comparisons; its item-count condition can also compare
+the sum across the group. Actions
 (`message`, `emote`, `follow_camera`, `teleport`, `moving_disable`, `restore_resources`) apply
 to all participants and have no switch; `teleport` additionally waits until everybody has a
 character, so a group is not split.
 
 ## Component catalogue
 
-The following describes the server behaviour (source: `impl/components/`, revision `26a9971`).
+The following describes the server behaviour (source: `impl/components/`, revision `9c41e3a`).
 The common completion-time and transition fields below also apply. A component finishing does
 not necessarily end its step: the step completion logic, other components and step delay apply.
 
@@ -71,7 +72,7 @@ not necessarily end its step: the step completion logic, other components and st
 | `pick_item_task` | Creates personal drops for eligible participants and waits for the pickups (all of them with `entire_group`); unused drops are cleaned up at step end. |
 | `shootmarkers` | Creates markers and waits until participants destroy all of them with projectiles; remaining markers are cleaned up at step end. |
 | `defeat_mobs` | Spawns configured mobs. Annihilation waits until none remain, wave counts kills, and survival waits for a timer; scenario mobs are cleaned up at step end. |
-| `dungeon_activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
+| `activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
 
 ## Doors
 
@@ -203,3 +204,23 @@ timeout", or on the graph.
 To replay a step use transitions between different steps. Avoid endless loops without a wait
 and an exit. An empty or invalid transition assignment can end the scenario: check the links
 on the graph and with the editor validation.
+
+## Offline compatibility checks
+
+With a checkout of the game server and its SQL dump, run:
+
+```sh
+cd editor-studio
+npm ci
+MRPG_SERVER_ROOT=/path/to/server SCENARIO_SQL_DUMP=/path/to/server/mrpg_shared.sql \
+  node --test tests/scenario*.test.cjs
+```
+
+The SQL test is read-only. It loads each scenario through the editor and compares event,
+step and normalized component data after export; item-name placeholders are reported
+separately. It does not test the C++ loader or a live database or multiplayer session.
+
+The checked server source (`9c41e3a`) shares shootmarker progress and updates participant
+masks. Its marker tick does not validate a projectile owner before passing it to the mask
+bit shift, and does not stop consuming projectiles immediately when target health reaches
+zero. These server-side edge cases require a fix and game-level tests in the C++ repository.

@@ -93,3 +93,153 @@ test('import rejects ambiguous duplicate IDs without modifying the current docum
   e.applyJsonImport();
   assert.equal(e.scenarioData.steps, original);
 });
+
+test('server defaults are preserved when loading existing components', () => {
+  const e = editor();
+  const load = c => e.applyComponentDefaults(c);
+  const camera = load({type:'follow_camera'});
+  assert.equal(camera.execution_time, 0);
+  const point = load({type:'dungeon_activate_point'});
+  assert.equal(point.type, 'activate_point');
+  assert.equal(point.duration, 0);
+  assert.equal(point.position.x, 0);
+  assert.equal(point.action_text, 'Activating Point');
+  const message = load({type:'message'});
+  assert.equal(message.mode, '');
+  assert.equal(message.text, '');
+  const mobs = load({type:'defeat_mobs', mode:'wave', mobs:[{bot_id:1}]});
+  assert.equal(mobs.kill_target, 0);
+  assert.equal(mobs.mobs[0].count, 1);
+  assert.equal(load({type:'defeat_mobs'}).mobs.length, 0);
+  assert.equal(e.createComponentDefaults('follow_camera').execution_time, 300);
+});
+
+test('legacy all_players scope becomes server-equivalent per-player All', () => {
+  const e = editor();
+  const c = e.applyComponentDefaults({type:'dynamic_condition', condition_type:'item_count', item_scope:'all_players', entire_group:false});
+  assert.equal(c.item_scope, 'any_player');
+  assert.equal(c.entire_group, true);
+});
+
+test('item condition save keeps its All participants setting', () => {
+  const e = editor();
+  const component = {type:'dynamic_condition', condition_type:'item_count', item_scope:'any_player', entire_group:true};
+  e.modal = {context: {stepId:'s', componentId:'c'}};
+  e.findComponent = () => component;
+  e.collectModalFormData = () => ({...component});
+  e.closeModal = () => {};
+  // saveModalChanges uses window for optional validation.
+  const sourceWithWindow = vm.runInNewContext(`${source}\nScenarioEditor`, {
+    window: {EditorCore: {}}, EditorCore: {schemas, utils:{cloneData:x => JSON.parse(JSON.stringify(x))}}
+  });
+  sourceWithWindow.prototype.saveModalChanges.call(e);
+  assert.equal(component.entire_group, true);
+});
+
+test('invalid embedded scenario is not silently replaced with an empty document', () => {
+  const e = editor();
+  e.embed = {enabled:true, mode:'universal'};
+  e.normalizeExternalScenarioData('EIDOL Box');
+  assert.equal(e.embed.invalidSource, true);
+  let validated = false;
+  e.validateAllStepIds = () => { validated = true; return true; };
+  e.applyEmbeddedScenario();
+  assert.equal(validated, false);
+  e.normalizeExternalScenarioData('');
+  assert.equal(e.embed.invalidSource, false);
+});
+
+test('participant controls show Any/All only for group scenarios and round-trip booleans', () => {
+  const {JSDOM} = require('jsdom');
+  const dom = new JSDOM('', {runScripts:'outside-only'});
+  const w = dom.window;
+  try {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer']) {
+      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+    }
+    const Editor = w.eval(source + '\nScenarioEditor');
+    const e = Object.create(Editor.prototype);
+    const sc = w.EditorCore.schemas;
+    Object.assign(e, {scenarioModes:sc.scenarioModeSchemas, allComponentTypes:sc.componentSchemas,
+      currentMode:'world', scenarioData:{steps:[]}, embed:{enabled:false}});
+    e.componentTypes = e.getComponentTypesByMode('world');
+    const data = sc.buildDefaults(sc.componentSchemas.dynamic_condition.fields);
+    data.type = 'dynamic_condition'; data.condition_type = 'item_count'; data.item_id = 1; data.entire_group = true;
+    const body = w.document.createElement('div');
+    body.innerHTML = e.buildModalForm(data);
+    const select = body.querySelector('[name="entire_group"]');
+    assert.ok(select);
+    assert.equal(select.value, 'true');
+    assert.equal(select.options[0].textContent, 'Any');
+    assert.equal(select.options[1].textContent, 'All participants');
+    select.value = 'false';
+    e.modal = {formContainer:body, context:{data}};
+    assert.equal(e.collectModalFormData().entire_group, false);
+    e.currentMode = 'universal';
+    e.componentTypes = e.getComponentTypesByMode('universal');
+    body.innerHTML = e.buildModalForm(data);
+    assert.equal(body.querySelector('[name="entire_group"]'), null);
+    assert.equal(e.collectModalFormData().entire_group, true);
+  } finally { w.close(); }
+});
+
+test('shootmarker preview counts targets and updates their required hits', () => {
+  const {JSDOM} = require('jsdom');
+  const dom = new JSDOM('', {runScripts:'outside-only'});
+  const w = dom.window;
+  try {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer']) {
+      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+    }
+    const Editor = w.eval(source + '\nScenarioEditor');
+    const e = Object.create(Editor.prototype), sc = w.EditorCore.schemas;
+    Object.assign(e, {scenarioModes:sc.scenarioModeSchemas, allComponentTypes:sc.componentSchemas,
+      currentMode:'world', scenarioData:{steps:[]}, embed:{enabled:false}});
+    e.componentTypes = e.getComponentTypesByMode('world');
+    const data = {type:'shootmarkers', markers:[{position:{x:0,y:0},health:2},{position:{x:1,y:1},health:3}]};
+    const body = w.document.createElement('div');
+    e.modal = {formContainer:body, context:{data}};
+    e.renderModalForm(data);
+    assert.equal(body.querySelector('[data-marker-progress]').textContent, 'Targets: 2 · Hits required: 5');
+    const health = body.querySelector('[name="markers.1.health"]');
+    health.value = '4';
+    health.dispatchEvent(new w.Event('input', {bubbles:true}));
+    assert.equal(body.querySelector('[data-marker-progress]').textContent, 'Targets: 2 · Hits required: 6');
+  } finally { w.close(); }
+});
+
+test('event steps without editor groups remain in their event on export', () => {
+  const e = editor();
+  e.scenarioEvents = {general:'General', on_end:'End'};
+  e.uiState = {collapsedSteps:new Set()};
+  e.dirty.setClean = () => {};
+  e.resetHistory = () => {};
+  e.buildBlueprintBlock = () => null;
+  const doc = {on_end:{steps:[{id:'first', components:[{type:'wait'}]}, {id:'second', components:[]}]}};
+  e.loadScenarioData(doc, 'test.json');
+  const result = e.buildScenarioContent();
+  assert.equal(result.steps.length, 0);
+  assert.equal(result.on_end.steps.map(step => step.id).join(','), 'first,second');
+});
+
+test('duplicating a step redirects its self-links to the copy', () => {
+  const e = editor();
+  const step = {id:'a', components:[{type:'wait', component_id:'old', next_step_id:'a'}]};
+  e.scenarioData.steps = [step];
+  e.findStep = () => step;
+  e.generateUniqueId = () => 'a_1';
+  e.addStepToViewState = () => {};
+  e.handleDuplicate('a');
+  assert.equal(e.scenarioData.steps[1].components[0].next_step_id, 'a_1');
+  assert.equal(step.components[0].next_step_id, 'a');
+});
+
+test('event-only legacy scenario infers the mode from its targeted completion', () => {
+  const e = editor();
+  e.scenarioEvents = {general:'General', on_end:'End'};
+  e.uiState = {collapsedSteps:new Set()};
+  e.dirty.setClean = () => {};
+  e.resetHistory = () => {};
+  e.loadScenarioData({on_end:{steps:[{id:'finish',components:[{type:'dungeon_complete'}]}]}}, 'legacy.json');
+  assert.equal(e.currentMode, 'dungeon');
+});
