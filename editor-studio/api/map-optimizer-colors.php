@@ -104,6 +104,20 @@ function map_optimizer_color_compress(string $plain, int $channels, string $comp
                 $candidate = map_optimizer_color_transform($plain, $channels, $palette, null, $config['maxError'], $config['rmse']);
                 if ($candidate !== null) { $paletteSafe = true; if ($candidate['changedPixels'] > 0) $consider($candidate['plain'], 'palette', $candidate); }
             }
+            // Stronger candidates while the texture still holds more colors than the mode
+            // target: SSE median-cut + bounded Lloyd palettes at the target and at the
+            // smaller sweep caps. Same gates, same minimum-gain floor, paletteTarget
+            // stays the ceiling — only the search space grows, and every candidate
+            // still has to beat the current best by real bytes.
+            if ($info['colors'] > $config['palette']) {
+                $limits = array_values(array_unique(array_filter(array_merge([$config['palette']], $config['paletteSweep'] ?? []), static fn($limit): bool => is_int($limit) && $limit >= 16 && $limit <= $config['palette'])));
+                foreach ($limits as $limit) {
+                    $sweepPalette = map_optimizer_color_palette_refined($info['histogram'], $limit, $config['boxRange']);
+                    if (!$sweepPalette) continue;
+                    $candidate = map_optimizer_color_transform($plain, $channels, $sweepPalette, null, $config['maxError'], $config['rmse']);
+                    if ($candidate !== null && $candidate['changedPixels'] > 0) $consider($candidate['plain'], 'palette', $candidate);
+                }
+            }
             // An unchanged, safe palette is already stable; fixed quantization must not perturb it on the next pass.
             if ($info['colors'] > $config['palette'] || !$paletteSafe) foreach ($config['bits'] as $depth) {
                 $candidate = map_optimizer_color_transform($plain, $channels, null, $depth, $config['maxError'], $config['rmse']);

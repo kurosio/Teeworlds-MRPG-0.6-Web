@@ -228,3 +228,148 @@ function map_optimizer_color_fixed(int $value, int $bits): int
     $step = 1 << $shift;
     return min(255, intdiv($value + intdiv($step, 2), $step) * $step);
 }
+
+/**
+ * A stronger palette build for the compress candidate search: variance-driven
+ * (SSE) median-cut splitting followed by a bounded, fully deterministic Lloyd
+ * refinement over the histogram. It keeps every guard rail of
+ * map_optimizer_color_palette — box selection by weighted score, the
+ * box-range gate, the final close-cluster merge — so results stay comparable
+ * and byte-stable; the caller still gates every candidate on the mode's
+ * maxError/rmse before it can win.
+ */
+function map_optimizer_color_palette_refined(array $histogram, int $limit, int $maxRange = 0): array
+{
+    if (!$histogram || $limit < 1) return [];
+    $boxes = [map_optimizer_color_box($histogram)];
+    while (count($boxes) < $limit) {
+        $best = -1;
+        $score = 0.0;
+        foreach ($boxes as $i => $box) if (count($box['items']) > 1 && $box['range'] > $maxRange && $box['score'] > $score) { $score = $box['score']; $best = $i; }
+        if ($best < 0) break;
+        $box = $boxes[$best];
+        $items = $box['items'];
+        $channel = $box['channel'];
+        usort($items, static function (array $a, array $b) use ($channel): int {
+            $result = $a[$channel] <=> $b[$channel];
+            if ($result !== 0) return $result;
+            for ($c = 0; $c < 3; $c++) { $result = $a[$c] <=> $b[$c]; if ($result !== 0) return $result; }
+            return 0;
+        });
+        $cut = map_optimizer_color_cut($items);
+        $boxes[$best] = map_optimizer_color_box(array_slice($items, 0, $cut));
+        $boxes[] = map_optimizer_color_box(array_slice($items, $cut));
+    }
+    $palette = [];
+    $weights = [];
+    foreach ($boxes as $box) {
+        $sums = [0, 0, 0];
+        $weight = 0;
+        foreach ($box['items'] as $entry) { $weight += $entry[3]; for ($c = 0; $c < 3; $c++) $sums[$c] += $entry[$c] * $entry[3]; }
+        if ($weight < 1) continue;
+        $color = [intdiv($sums[0] + intdiv($weight, 2), $weight), intdiv($sums[1] + intdiv($weight, 2), $weight), intdiv($sums[2] + intdiv($weight, 2), $weight)];
+        $key = map_optimizer_color_key($color[0], $color[1], $color[2]);
+        $palette[$key] = $color;
+        $weights[$key] = ($weights[$key] ?? 0) + $weight;
+    }
+    ksort($palette);
+    ksort($weights);
+
+    // Bounded deterministic Lloyd refinement; skipped when entries×centers
+    // would exceed the cost cap (the variance cut alone still applies).
+    $entries = count($histogram);
+    if (count($palette) > 1 && $entries * count($palette) <= 2000000) {
+        $centers = array_values($palette);
+        for ($iteration = 0; $iteration < 3; $iteration++) {
+            $sums = array_fill(0, count($centers), [0, 0, 0, 0]);
+            foreach ($histogram as $entry) {
+                $best = 0;
+                $bestDistance = null;
+                foreach ($centers as $index => $center) {
+                    $distance = map_optimizer_color_distance($entry[0], $entry[1], $entry[2], $center);
+                    if ($bestDistance === null || $distance < $bestDistance) { $bestDistance = $distance; $best = $index; }
+                }
+                $sums[$best][0] += $entry[0] * $entry[3];
+                $sums[$best][1] += $entry[1] * $entry[3];
+                $sums[$best][2] += $entry[2] * $entry[3];
+                $sums[$best][3] += $entry[3];
+            }
+            $moved = false;
+            foreach ($centers as $index => $center) {
+                if ($sums[$index][3] <= 0) continue;
+                $weight = $sums[$index][3];
+                $new = [intdiv($sums[$index][0] + intdiv($weight, 2), $weight), intdiv($sums[$index][1] + intdiv($weight, 2), $weight), intdiv($sums[$index][2] + intdiv($weight, 2), $weight)];
+                if ($new !== $center) { $moved = true; $centers[$index] = $new; }
+            }
+            if (!$moved) break;
+        }
+        // Final assignment pass: cluster weights for the close-merge step.
+        $keyed = [];
+        foreach ($centers as $center) {
+            $key = map_optimizer_color_key($center[0], $center[1], $center[2]);
+            if (!isset($keyed[$key])) $keyed[$key] = $center;
+        }
+        $finalWeights = array_fill_keys(array_keys($keyed), 0);
+        $values = array_values($keyed);
+        foreach ($histogram as $entry) {
+            $best = 0;
+            $bestDistance = null;
+            foreach ($values as $index => $center) {
+                $distance = map_optimizer_color_distance($entry[0], $entry[1], $entry[2], $center);
+                if ($bestDistance === null || $distance < $bestDistance) { $bestDistance = $distance; $best = $index; }
+            }
+            $finalWeights[map_optimizer_color_key($values[$best][0], $values[$best][1], $values[$best][2])] += $entry[3];
+        }
+        ksort($keyed);
+        ksort($finalWeights);
+        $palette = $keyed;
+        $weights = $finalWeights;
+    }
+
+    $palette = array_values($palette);
+    usort($palette, static fn(array $a, array $b): int => map_optimizer_color_key($a[0], $a[1], $a[2]) <=> map_optimizer_color_key($b[0], $b[1], $b[2]));
+    if ($maxRange > 0 && count($palette) > 1) $palette = map_optimizer_color_merge_close($palette, $weights, $maxRange);
+    return $palette;
+}
+
+/** SSE-optimal split position along the box's channel order (deterministic, first minimum wins). */
+function map_optimizer_color_cut(array $items): int
+{
+    $count = count($items);
+    if ($count < 2) return 1;
+    $weight = 0.0;
+    $sum = [0.0, 0.0, 0.0];
+    $square = [0.0, 0.0, 0.0];
+    $prefixWeight = [0.0];
+    $prefixSum = [[0.0, 0.0, 0.0]];
+    $prefixSquare = [[0.0, 0.0, 0.0]];
+    foreach ($items as $entry) {
+        $weight += $entry[3];
+        for ($c = 0; $c < 3; $c++) {
+            $value = $entry[$c];
+            $sum[$c] += $value * $entry[3];
+            $square[$c] += $value * $value * $entry[3];
+        }
+        $prefixWeight[] = $weight;
+        $prefixSum[] = $sum;
+        $prefixSquare[] = $square;
+    }
+    $sse = static function (int $from, int $to) use ($prefixWeight, $prefixSum, $prefixSquare): float {
+        $weight = $prefixWeight[$to] - $prefixWeight[$from];
+        if ($weight <= 0) return 0.0;
+        $total = 0.0;
+        for ($c = 0; $c < 3; $c++) {
+            $sum = $prefixSum[$to][$c] - $prefixSum[$from][$c];
+            $square = $prefixSquare[$to][$c] - $prefixSquare[$from][$c];
+            $total += $square - ($sum * $sum) / $weight;
+        }
+        return $total;
+    };
+    $best = 1;
+    $bestScore = null;
+    for ($cut = 1; $cut < $count; $cut++) {
+        $score = $sse(0, $cut) + $sse($cut, $count);
+        if ($bestScore === null || $score < $bestScore) { $bestScore = $score; $best = $cut; }
+    }
+    return $best;
+}

@@ -861,7 +861,7 @@ test('noisy textures fall back to bounded bit-depth reduction when a small palet
 require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
 $checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
 $raw=base64_decode(${phpString(texture)}); $step=['variants'=>[['width'=>64,'height'=>64,'format'=>1]]]; $original=gzcompress($raw,9); $lossless=map_optimizer_embedded_compress($original,strlen($raw),$step); $high=map_optimizer_embedded_compress($original,strlen($raw),$step,'high'); $maximum=map_optimizer_embedded_compress($original,strlen($raw),$step,'maximum');
-$check('high fallback',$high['method']==='quantized' && $high['bits']===6 && $high['changed'] && $high['after']<$lossless['after'] && $high['maxError']<=2 && $high['colorsAfter']<$high['colorsBefore']); $check('maximum stronger',$maximum['method']==='quantized' && $maximum['after']<=$high['after'] && $maximum['maxError']<=16); $check('alpha exact',gzuncompress($high['compressed'])[3]===chr(255) && gzuncompress($maximum['compressed'])[3]===chr(255)); $highAgain=map_optimizer_embedded_compress($high['compressed'],strlen($raw),$step,'high'); $maxAgain=map_optimizer_embedded_compress($maximum['compressed'],strlen($raw),$step,'maximum'); $check('fixed stable',!$highAgain['changed'] && !$maxAgain['changed'] && gzuncompress($highAgain['compressed'])===gzuncompress($high['compressed']) && gzuncompress($maxAgain['compressed'])===gzuncompress($maximum['compressed']));
+$check('high fallback',$high['method']==='quantized' && in_array($high['bits'],[6,5],true) && $high['changed'] && $high['after']<$lossless['after'] && $high['maxError']<=4 && $high['colorsAfter']<$high['colorsBefore']); $check('maximum stronger',$maximum['method']==='quantized' && $maximum['after']<=$high['after'] && $maximum['maxError']<=16); $check('alpha exact',gzuncompress($high['compressed'])[3]===chr(255) && gzuncompress($maximum['compressed'])[3]===chr(255)); $highAgain=map_optimizer_embedded_compress($high['compressed'],strlen($raw),$step,'high'); $maxAgain=map_optimizer_embedded_compress($maximum['compressed'],strlen($raw),$step,'maximum'); $check('fixed stable',!$highAgain['changed'] && !$maxAgain['changed'] && gzuncompress($highAgain['compressed'])===gzuncompress($high['compressed']) && gzuncompress($maxAgain['compressed'])===gzuncompress($maximum['compressed']));
 echo 'OPT_RESULT:'.json_encode($checks);`;
   const checks = phpOutput(await php.run({ code }));
   for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
@@ -1005,6 +1005,62 @@ test('unsafe below-target palettes fall back safely without accepting negligible
 require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php'; $raw=base64_decode(${phpString(raw)}); $step=['variants'=>[['width'=>128,'height'=>128,'format'=>1]]]; $original=gzcompress($raw,9); $info=map_optimizer_color_info($raw,4); $palette=map_optimizer_color_palette($info['histogram'],256,6); $candidate=map_optimizer_color_transform($raw,4,$palette,null,8,2.5); $stage=map_optimizer_embedded_compress($original,strlen($raw),$step,'high'); $fixed=map_optimizer_color_transform($raw,4,null,6,8,2.5); $fixedBlob=map_optimizer_zlib_best($fixed['plain'],$original); echo 'OPT_RESULT:'.json_encode(['colors'=>$info['colors'],'paletteSafe'=>$candidate!==null,'method'=>$stage['method'],'changed'=>$stage['changed'],'before'=>$stage['before'],'after'=>$stage['after'],'fixed'=>strlen($fixedBlob),'fixedChanged'=>$fixed['changedPixels'],'fixedMax'=>$fixed['maxError'],'fixedRms'=>$fixed['rmse'],'visual'=>$stage['visualChanged'],'max'=>$stage['maxError'],'rms'=>$stage['rmse']]);`;
   const report = phpOutput(await php.run({ code }));
   assert.equal(report.colors, 128); assert.equal(report.paletteSafe, false); assert.ok(report.fixedChanged > 0 && report.fixedMax <= 8 && report.fixedRms <= 2.5); assert.equal(report.method, 'zlib'); assert.equal(report.visual, false); assert.ok(report.after < report.before && report.fixed <= report.after && report.after - report.fixed < 8);
+});
+
+// ── Stronger candidates: sweep + refined palettes and deeper bits win bytes ──
+
+test('stronger candidates shrink textures well beyond the old search with the same gates', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const gradient = Buffer.alloc(128 * 128 * 4);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+    const at = (y * 128 + x) * 4;
+    gradient[at] = Math.round(x * 255 / 127);
+    gradient[at + 1] = Math.round(y * 255 / 127);
+    gradient[at + 2] = Math.round((x + y) * 255 / 254);
+    gradient[at + 3] = 255;
+  }
+  const clusters = Buffer.alloc(96 * 96 * 4);
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+    const at = (y * 96 + x) * 4;
+    const id = ((x >> 2) + (y >> 2) * 24) % 400;
+    const n = ((Math.imul(x + id, 2654435761) >>> 0) % 5) - 2;
+    clusters[at] = Math.max(0, Math.min(255, (id * 37) % 256 + n));
+    clusters[at + 1] = Math.max(0, Math.min(255, (id * 61) % 256 + n));
+    clusters[at + 2] = Math.max(0, Math.min(255, (id * 97) % 256 + n));
+    clusters[at + 3] = 255;
+  }
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$gradient=base64_decode(${phpString(gradient)}); $clusters=base64_decode(${phpString(clusters)});
+$gStep=['variants'=>[['width'=>128,'height'=>128,'format'=>1]]];
+$cStep=['variants'=>[['width'=>96,'height'=>96,'format'=>1]]];
+$gOriginal=gzcompress($gradient,9); $cOriginal=gzcompress($clusters,9);
+$lossless=map_optimizer_embedded_compress($gOriginal,strlen($gradient),$gStep);
+$high=map_optimizer_embedded_compress($gOriginal,strlen($gradient),$gStep,'high');
+$gOut=gzuncompress($high['compressed']);
+$alpha=true; for($i=3;$i<strlen($gradient);$i+=4) if($gradient[$i]!==$gOut[$i]) $alpha=false;
+$check('gradient high wins on deeper bits',$high['method']==='quantized' && $high['bits']===5 && $high['after']<8000 && $high['after']<$lossless['after'] && $high['paletteTarget']===256);
+$check('gradient high keeps the gates',$high['maxError']<=8 && $high['rmse']<=2.5 && $high['visualChanged'] && $alpha && $high['alphaPreserved']);
+$balanced=map_optimizer_embedded_compress($gOriginal,strlen($gradient),$gStep,'balanced');
+$bOut=gzuncompress($balanced['compressed']);
+$bAlpha=true; for($i=3;$i<strlen($gradient);$i+=4) if($gradient[$i]!==$bOut[$i]) $bAlpha=false;
+$check('gradient balanced wins on deeper bits',$balanced['method']==='quantized' && $balanced['bits']===4 && $balanced['after']<4000 && $balanced['maxError']<=14 && $balanced['rmse']<=5.0 && $bAlpha && $balanced['paletteTarget']===128);
+$maximum=map_optimizer_embedded_compress($gOriginal,strlen($gradient),$gStep,'maximum');
+$check('gradient maximum keeps palette gates',$maximum['method']==='palette' && $maximum['colorsAfter']<=$maximum['paletteTarget'] && $maximum['maxError']<=24 && $maximum['rmse']<=9.0 && $maximum['after']<$balanced['after']);
+$again=map_optimizer_embedded_compress($high['compressed'],strlen($gradient),$gStep,'high');
+$check('gradient high rerun is a no-op',!$again['changed'] && gzuncompress($again['compressed'])===$gOut);
+$paletteStage=map_optimizer_embedded_compress($cOriginal,strlen($clusters),$cStep,'high');
+$pOut=gzuncompress($paletteStage['compressed']);
+$pAlpha=true; for($i=3;$i<strlen($clusters);$i+=4) if($clusters[$i]!==$pOut[$i]) $pAlpha=false;
+$check('refined palette beats the old fallback',$paletteStage['method']==='palette' && $paletteStage['colorsAfter']<=256 && $paletteStage['after']<1800 && $paletteStage['paletteTarget']===256);
+$check('refined palette keeps the gates',$paletteStage['maxError']<=8 && $paletteStage['rmse']<=2.5 && $paletteStage['visualChanged'] && $pAlpha && $paletteStage['alphaPreserved']);
+$pAgain=map_optimizer_embedded_compress($paletteStage['compressed'],strlen($clusters),$cStep,'high');
+$check('palette rerun is a no-op',!$pAgain['changed'] && gzuncompress($pAgain['compressed'])===$pOut);
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 8);
 });
 
 // ── Structural cleanup: animation-aware quad culling (opt-in toggle) ────────

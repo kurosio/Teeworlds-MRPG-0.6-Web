@@ -1,5 +1,11 @@
 <?php
-/** Compression modes and shared color-analysis limits for DDNet embedded textures. */
+/** Compression modes and shared color-analysis limits for DDNet embedded textures.
+ * Every lossy mode carries paletteTarget (hard ceiling), bitDepths[] (competing
+ * fixed-depth candidates), maxError/rmse gates, boxRange and paletteSweep[] —
+ * smaller palette caps the candidate search may also try below the target.
+ * The gates and paletteTarget are unchanged; the sweep only adds candidates
+ * that must still pass them before they can win on bytes.
+ */
 declare(strict_types=1);
 
 require_once __DIR__ . '/map-optimizer-core.php';
@@ -9,9 +15,9 @@ const MAP_OPTIMIZER_COLOR_SAMPLE_LIMIT = 262144;
 const MAP_OPTIMIZER_STAGE_METRICS = ['method', 'bits', 'colorsBefore', 'colorsAfter', 'paletteTarget', 'visualChanged', 'alphaPreserved', 'changedPixels', 'hiddenPixelsChanged', 'maxError', 'rmse', 'errorSquares', 'visiblePixels'];
 const MAP_OPTIMIZER_COLOR_MODES = [
     'lossless' => ['palette' => null, 'bits' => [], 'maxError' => 0, 'rmse' => 0.0],
-    'high' => ['palette' => 256, 'bits' => [6], 'maxError' => 8, 'rmse' => 2.5, 'boxRange' => 6],
-    'balanced' => ['palette' => 128, 'bits' => [5], 'maxError' => 14, 'rmse' => 5.0, 'boxRange' => 10],
-    'maximum' => ['palette' => 64, 'bits' => [4, 3], 'maxError' => 24, 'rmse' => 9.0, 'boxRange' => 16],
+    'high' => ['palette' => 256, 'bits' => [6, 5], 'maxError' => 8, 'rmse' => 2.5, 'boxRange' => 6, 'paletteSweep' => [192, 160, 128]],
+    'balanced' => ['palette' => 128, 'bits' => [5, 4], 'maxError' => 14, 'rmse' => 5.0, 'boxRange' => 10, 'paletteSweep' => [96, 80, 64]],
+    'maximum' => ['palette' => 64, 'bits' => [4, 3], 'maxError' => 24, 'rmse' => 9.0, 'boxRange' => 16, 'paletteSweep' => [48, 40, 32]],
 ];
 
 function map_optimizer_mode(mixed $mode): string
