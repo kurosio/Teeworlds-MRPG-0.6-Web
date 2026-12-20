@@ -637,6 +637,13 @@
             </div>
             <label for="scenario-select" class="scenario-control-label text-sm font-medium editor-text">Scenario:</label>
             <select id="scenario-select" title="Scenario" class="form-input w-full sm:w-56 min-w-[130px] max-w-[210px]"></select>
+            <label for="scenario-mode-select" class="scenario-control-label text-sm font-medium editor-text">Scenario type:</label>
+            <select id="scenario-mode-select" title="Scenario type" aria-label="Scenario type" class="form-input w-full sm:w-56 min-w-[130px] max-w-[210px]">
+                <option value="default">Default</option>
+                <option value="dungeon">Dungeon</option>
+                <option value="universal">Universal</option>
+                <option value="world">World</option>
+            </select>
             <button id="delete-scenario-btn" title="Delete the current scenario" class="editor-btn editor-btn-danger editor-btn--icon" aria-label="Delete the current scenario">
                 <i class="fa-solid fa-trash-can"></i>
             </button>
@@ -911,6 +918,7 @@
                 this.addStepButton = document.getElementById('add-step-button');
                 this.addGroupButton = document.getElementById('add-group-btn');
                 this.scenarioSelect = document.getElementById('scenario-select');
+                this.scenarioModeSelect = document.getElementById('scenario-mode-select');
                 this.previewJsonButton = document.getElementById('preview-json-button');
                 this.importJsonButton = document.getElementById('import-json-button');
                 this.deleteScenarioBtn = document.getElementById('delete-scenario-btn');
@@ -1470,36 +1478,38 @@
                 return broken.length;
             }
 
-            // The server registers a component once and a blueprint may use it in any kind of
-            // scenario, so the mode never filters the catalogue: it only names the scenario.
-            getComponentTypesByMode() {
-                return this.allComponentTypes;
+            // Only the add menu is filtered. Existing components still use allComponentTypes
+            // for display, editing and saving, even after changing mode or loading older files.
+            getComponentTypesByMode(mode) {
+                const types = this.scenarioModes[mode]?.componentTypes || this.scenarioModes.default?.componentTypes || [];
+                return Object.fromEntries(types.filter(type => this.allComponentTypes[type]).map(type => [type, this.allComponentTypes[type]]));
             }
 
             // The file names its own mode. Only a file written before the mode was stored
-            // needs a guess, and then the component families are the hint: `dungeon_*`,
-            // `world_*` and `universal_*` still tell which scenario the author meant.
+            // needs a guess. Only legacy mode-specific names are hints: generic components
+            // keep their historical dungeon_, world_ or universal_ JSON names too.
             detectModeFromScenarioData(data) {
                 if (!data || !Array.isArray(data.steps)) {
-                    return this.currentMode || 'default';
+                    return this.embed?.enabled ? (this.embed.mode || 'default') : 'default';
                 }
 
                 if (data.scenario_mode && this.scenarioModes[data.scenario_mode]) {
                     return data.scenario_mode;
                 }
 
-                const families = [['dungeon', /^dungeon_/], ['world', /^world_/], ['universal', /^universal_/]];
+                const families = [['dungeon', /^(dungeon_complete|dungeon_door_control)$/], ['world', /^world_group_lives$/]];
                 const types = data.steps
                     .flatMap(step => (Array.isArray(step?.components) ? step.components : []))
                     .map(component => String(component?.type || ''));
                 const family = families.find(([, pattern]) => types.some(type => pattern.test(type)));
 
-                return family ? family[0] : (this.currentMode || 'default');
+                return family ? family[0] : (this.embed?.enabled ? (this.embed.mode || 'default') : 'default');
             }
 
             applyMode(mode, { markDirty = false } = {}) {
                 const normalizedMode = this.scenarioModes[mode] ? mode : 'default';
                 this.currentMode = normalizedMode;
+                if (this.scenarioModeSelect) this.scenarioModeSelect.value = normalizedMode;
                 this.componentTypes = this.getComponentTypesByMode(normalizedMode);
                 this.scenarioData.scenario_mode = normalizedMode;
                 if (markDirty) {
@@ -1554,6 +1564,7 @@
 
                 document.body.classList.add('scenario-editor-embedded');
                 if (this.scenarioSelect) this.scenarioSelect.disabled = true;
+                if (this.scenarioModeSelect) this.scenarioModeSelect.disabled = true;
                 if (this.saveAsInput) this.saveAsInput.disabled = true;
 
                 if (this.deleteScenarioBtn) this.deleteScenarioBtn.classList.add('hidden');
@@ -1676,6 +1687,12 @@
                 this.saveButton.addEventListener('click', () => {
                     if (this.embed.enabled) this.applyEmbeddedScenario();
                     else this.saveScenario();
+                });
+                this.scenarioModeSelect?.addEventListener('change', () => {
+                    if (this.scenarioModeSelect.value === this.currentMode) return;
+                    this.applyMode(this.scenarioModeSelect.value, { markDirty: true });
+                    this.hideAddComponentMenu();
+                    this.renderAll();
                 });
                 this.scenarioSelect.addEventListener('change', async () => {
                     const nextFile = this.scenarioSelect.value;
@@ -2304,7 +2321,7 @@
                 item.id = `component-item-${component.component_id}`;
                 item.dataset.componentId = component.component_id;
                 
-                const info = this.componentTypes[component.type] || { class: 'info', name: component.type, icon: 'fa-solid fa-question-circle' };
+                const info = this.allComponentTypes[component.type] || { class: 'info', name: component.type, icon: 'fa-solid fa-question-circle' };
                 item.querySelector('.component-icon').className = `component-icon ${info.icon}`;
                 item.querySelector('.component-type').textContent = info.name;
                 item.querySelector('.component-summary').innerHTML = this.getComponentSummary(component);
@@ -2320,7 +2337,7 @@
                     item.querySelector('.component-info').prepend(orderSpan);
                 }
 
-                if (this.componentTypes[component.type]?.fields?.execution_time) {
+                if (this.allComponentTypes[component.type]?.fields?.execution_time) {
                     const delayWrapper = document.createElement('div');
                     delayWrapper.className = 'mt-2 flex items-center gap-2';
                     delayWrapper.innerHTML = `<label class="text-xs font-medium editor-muted-text">Minimum completion time (ticks):</label>
@@ -2852,7 +2869,7 @@
                 if (!component) return;
                 const step = this.findStep(stepId);
                 this.modal.context = { stepId, componentId, data: EditorCore.utils.cloneData(component) };
-                const componentInfo = this.componentTypes[component.type] || { name: component.type };
+                const componentInfo = this.allComponentTypes[component.type] || { name: component.type };
                 this.modal.title.textContent = `Editing: ${componentInfo.name}`;
                 const modalIcon = this.modal.backdrop?.querySelector('#modal-icon');
                 if (modalIcon) modalIcon.className = `editor-modal-icon ${componentInfo.icon || 'fa-solid fa-puzzle-piece'}`;
@@ -2965,7 +2982,7 @@
                 }
 
                 // a preset writes the values that keep the meaning of its legacy name
-                Object.assign(originalComponent, this.componentTypes[originalComponent.type]?.preset?.forced || {});
+                Object.assign(originalComponent, this.allComponentTypes[originalComponent.type]?.preset?.forced || {});
 
                 if (originalComponent.type === 'quest_condition' && originalComponent.quest_state !== 'step_finished') {
                     delete originalComponent.step;
@@ -2983,7 +3000,7 @@
             collectModalFormData() {
                 const form = this.modal.formContainer.querySelector('form');
                 const editedData = EditorCore.utils.cloneData(this.modal.context.data);
-                const schemaFields = this.componentTypes[editedData.type]?.fields || {};
+                const schemaFields = this.allComponentTypes[editedData.type]?.fields || {};
                 Object.entries(schemaFields).forEach(([key, field]) => {
                     if (field.type === 'list') editedData[key] = [];
                 });
@@ -4400,7 +4417,8 @@
                     ['Logic & conditions', ['branch_random', 'dynamic_condition', 'quest_condition', 'condition_movement', 'defeat_mobs', 'use_chat_code', 'universal_condition_item', 'universal_pick_item_task', 'universal_shootmarkers']],
                     ['Messages & presentation', ['message', 'wait', 'follow_camera', 'emote']],
                     ['Player & quests', ['teleport', 'moving_disable', 'quest_action', 'restore_resources']],
-                    ['World & dungeon', ['set_group_flags', 'set_group_lives', 'set_group_spawn', 'dungeon_door_control', 'dungeon_activate_point', 'dungeon_complete', 'universal_door_control', 'world_group_lives', 'world_complete']]
+                    ['Scenario actions', ['dungeon_activate_point', 'universal_door_control', 'world_complete']],
+                    ['Group & dungeon', ['set_group_flags', 'set_group_lives', 'set_group_spawn', 'dungeon_complete']]
                 ];
                 const assigned = new Set(categories.flatMap(([, types]) => types));
                 categories.push(['Other', entries.map(([type]) => type).filter(type => !assigned.has(type))]);

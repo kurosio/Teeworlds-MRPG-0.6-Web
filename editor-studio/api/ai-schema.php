@@ -313,31 +313,37 @@ function ai_schema_scenario_definitions(): array
         return $cache;
     }
 
-    // Сервер регистрирует компонент один раз и разрешает его в любом виде сценария,
-    // поэтому все режимы предлагают один и тот же перечень: режим задаёт файл и смысл
-    // сценария, а не набор доступных компонентов.
-    $components = scenario_known_component_types();
+    // The server accepts every registered type in every mode. These mode lists describe
+    // the editor's recommended add palette, not validation or loading restrictions.
+    $groupComponents = ['set_group_flags', 'set_group_lives', 'set_group_spawn'];
+    $hiddenPresets = ['dungeon_door_control', 'world_group_lives', 'quest_condition'];
+    $commonComponents = array_values(array_diff(
+        scenario_known_component_types(),
+        $groupComponents,
+        $hiddenPresets,
+        ['dungeon_complete']
+    ));
     $cache = [
         'modes' => [
             'default' => [
                 'label' => 'Default',
                 'description' => 'A scenario without a group, dungeon or world binding',
-                'components' => $components,
+                'components' => $commonComponents,
             ],
             'dungeon' => [
                 'label' => 'Dungeon',
                 'description' => 'A group scenario started by a dungeon',
-                'components' => $components,
+                'components' => array_merge($commonComponents, $groupComponents, ['dungeon_complete']),
             ],
             'universal' => [
                 'label' => 'Universal',
                 'description' => 'A scenario of one player',
-                'components' => $components,
+                'components' => $commonComponents,
             ],
             'world' => [
                 'label' => 'World',
                 'description' => 'A scenario for every player in the world',
-                'components' => $components,
+                'components' => array_merge($commonComponents, $groupComponents),
             ],
         ],
         'events' => [
@@ -350,7 +356,7 @@ function ai_schema_scenario_definitions(): array
         'legacy_components' => scenario_legacy_component_types(),
         // старое имя => компонент, который его заменил (редактор переименовывает при загрузке)
         'component_aliases' => scenario_component_aliases(),
-        'component_scope' => 'every component works in every scenario mode',
+        'component_scope' => 'Mode lists are recommended editor palettes; all registered components remain valid in every scenario mode.',
         'timing_unit' => 'ticks (50 ticks ≈ 1 second in Teeworlds/DDNet)',
     ];
     return $cache;

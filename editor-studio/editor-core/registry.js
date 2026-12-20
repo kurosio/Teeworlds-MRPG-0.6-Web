@@ -77,7 +77,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },
     world_complete: {
-      name: 'World: finish scenario',
+      name: 'Finish scenario',
       class: 'interactive',
       icon: 'fa-solid fa-flag-checkered',
       desc: 'Complete the scenario; play a result sound and grant configured rewards on success.',
@@ -124,7 +124,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     },
 
     universal_door_control: {
-      name: 'Universal: door control',
+      name: 'Door control',
       class: 'interactive',
       icon: 'fa-solid fa-door-open',
       desc: 'Create or remove a scenario door by key; it blocks scenario participants and mobs.',
@@ -139,7 +139,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },
     universal_condition_item: {
-      name: 'Universal: item check',
+      name: 'Item check',
       class: 'condition',
       icon: 'fa-solid fa-box-open',
       desc: 'Wait until every participant has the required item quantity; optionally remove it from each.',
@@ -163,7 +163,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },
     universal_pick_item_task: {
-      name: 'Universal: collect objective',
+      name: 'Collect item objective',
       class: 'interactive',
       icon: 'fa-solid fa-hand',
       desc: 'Create a personal item drop for each eligible participant and wait for all pickups.',
@@ -175,7 +175,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },
     universal_shootmarkers: {
-      name: 'Universal: shooting markers',
+      name: 'Shooting markers',
       class: 'combat',
       icon: 'fa-solid fa-bullseye',
       desc: 'Create targets and wait until participants destroy every marker with projectiles.',
@@ -392,7 +392,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },
     dungeon_activate_point: {
-      name: 'Dungeon: activation point',
+      name: 'Capture point',
       class: 'interactive',
       icon: 'fa-solid fa-location-dot',
       desc: 'Wait for one or all participants to hold a point; leaving interrupts the capture.',
@@ -579,31 +579,34 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   // Scenario modes
   // -------------------------------------------------------
 
-  // The server keeps one implementation per behaviour and no longer binds a component to a
-  // scenario kind, so every mode offers the whole catalogue; the mode only picks the file the
-  // editor edits and the wording of the scenario.
-  const scenarioComponentTypes = Object.keys(componentSchemas);
+  // This is an authoring palette, not a server validation rule. All registered schemas stay
+  // available for loading and editing existing files, including legacy presets.
+  const groupComponentTypes = ['set_group_flags', 'set_group_lives', 'set_group_spawn'];
+  const hiddenPresets = ['dungeon_door_control', 'world_group_lives', 'quest_condition'];
+  const commonComponentTypes = Object.keys(componentSchemas).filter(type =>
+    !groupComponentTypes.includes(type) && !hiddenPresets.includes(type) && type !== 'dungeon_complete'
+  );
 
   const scenarioModeSchemas = {
     default: {
       label: 'Default',
       description: 'A scenario without a group, dungeon or world binding',
-      componentTypes: [...scenarioComponentTypes]
+      componentTypes: [...commonComponentTypes]
     },
     dungeon: {
       label: 'Dungeon',
       description: 'A group scenario started by a dungeon',
-      componentTypes: [...scenarioComponentTypes]
+      componentTypes: [...commonComponentTypes, ...groupComponentTypes, 'dungeon_complete']
     },
     universal: {
       label: 'Universal',
       description: 'A scenario of one player',
-      componentTypes: [...scenarioComponentTypes]
+      componentTypes: [...commonComponentTypes]
     },
     world: {
       label: 'World',
       description: 'A scenario for every player in the world',
-      componentTypes: [...scenarioComponentTypes]
+      componentTypes: [...commonComponentTypes, ...groupComponentTypes]
     }
   };
 

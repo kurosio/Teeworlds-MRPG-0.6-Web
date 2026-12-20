@@ -39,7 +39,9 @@ test('scenario catalogue matches the game server checkout', { skip: !server && '
     [...fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/static constexpr std::string_view Name = "([^"]+)";/g)].map(match => match[1]));
   const sort = list => Array.from(list).sort();
   assert.deepEqual(sort(Object.keys(componentSchemas)), sort(names));
-  for (const mode of Object.values(scenarioModeSchemas)) assert.deepEqual(sort(mode.componentTypes), sort(names));
+  for (const mode of Object.values(scenarioModeSchemas)) {
+    for (const type of mode.componentTypes) assert.ok(names.includes(type), `${type} must be registered by the server`);
+  }
   const actions = fs.readFileSync(path.join(dir, 'actions.h'), 'utf8');
   const conditions = fs.readFileSync(path.join(dir, 'conditions.h'), 'utf8');
   assert.match(actions, /j\.value\("action", "reset"\)/);

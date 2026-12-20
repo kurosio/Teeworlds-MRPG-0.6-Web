@@ -2,14 +2,22 @@
 
 The components in the add menu are grouped by purpose; the search looks through all groups.
 
-## One catalogue for every mode
+## Component palette by scenario mode
 
-The game server registers each scenario component once and allows it in any kind of scenario,
-so the add menu offers the whole catalogue in **Default**, **Dungeon**, **Universal** and
-**World** alike. `universal_pick_item_task` may be placed in a dungeon, `dungeon_complete` in a
-world scenario, `set_group_lives` in a universal one — the server reads the same component and
-the same JSON fields. The mode only names the scenario, picks the file the editor edits and
-tells the server who runs it.
+The server can load every registered component in every mode, but the editor's **add menu**
+shows components by their intended use. General components appear in every mode; group flags,
+lives and spawn appear in **Dungeon** and **World**; the silent dungeon completion action
+appears only in **Dungeon**. The general completion action is available in all modes and has
+different sound and reward behaviour from the dungeon action.
+
+The door, capture point, item objectives and condition checks work in all modes despite their
+historical JSON names. Each general behaviour appears once in the palette: legacy duplicate
+presets `dungeon_door_control`, `world_group_lives` and `quest_condition` are not offered for
+new components. Use the door, group lives or universal condition instead. Existing components
+of every registered type remain visible, editable and serializable in any mode; changing mode
+does not convert or remove them. The filter is an authoring aid, not a server restriction.
+In the standalone editor select the scenario type in the header; embedded editors use the
+type supplied by the parent record and keep the selector disabled.
 
 Components use the scenario participants in every mode. Depending on the component and its
 fields, a check may require one participant, every participant, or a total across the group.

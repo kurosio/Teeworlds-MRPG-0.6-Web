@@ -233,6 +233,20 @@ async function createPhpSandbox(withSqliteMocks = false) {
   return php;
 }
 
+test('scenario mode palettes match between AI schema and editor', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await createPhpSandbox(false);
+  try {
+    const { text } = await php.run({ code: `<?php require '/studio/api/ai-schema.php'; echo json_encode(ai_schema_scenario_definitions()['modes']);` });
+    const modes = JSON.parse(text);
+    const { Schemas } = loadRegistryAndEvents();
+    for (const [mode, schema] of Object.entries(Schemas.scenarioModeSchemas)) {
+      assert.deepEqual([...modes[mode].components].sort(), [...schema.componentTypes].sort(), mode);
+    }
+  } finally {
+    try { php.exit(0); } catch {}
+  }
+});
+
 const TEST_HARNESS_PHP = `
 if (!class_exists('TestMysqliResult')) {
 class TestMysqliResult extends mysqli_result {
@@ -409,6 +423,9 @@ test('паритет ai-schema.php, scenario-files.php и ai-lib.php с mrpg_sha
     const jsModes = Object.keys(Schemas.scenarioModeSchemas || {}).sort();
     const phpModes = Object.keys(phpData.scenarioDefs.modes || {}).sort();
     assert.deepEqual(phpModes, jsModes, 'список режимов сценариев разошёлся с registry.js');
+    for (const mode of jsModes) {
+      assert.deepEqual([...phpData.scenarioDefs.modes[mode].components].sort(), [...Schemas.scenarioModeSchemas[mode].componentTypes].sort(), `палитра режима ${mode} разошлась с registry.js`);
+    }
 
     const jsEventTypes = Object.keys(ScenarioEvents.COLORS || {}).sort();
     const phpEventTypes = [...phpData.scenarioDefs.events].sort();

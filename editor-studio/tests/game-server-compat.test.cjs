@@ -82,9 +82,9 @@ mainRepoTest('editor can represent every registered server scenario component', 
   assert.deepEqual(sorted(Object.keys(componentSchemas)), sorted(names),
     'componentSchemas must be exactly the components the server registers');
 
-  // The server allows every component in every kind of scenario, so no mode filters the list.
+  // The palette is an editor convenience, not a server restriction.
   for (const [mode, config] of Object.entries(scenarioModeSchemas)) {
-    assert.deepEqual(sorted(config.componentTypes), sorted(names), `mode ${mode} must offer the whole catalogue`);
+    for (const type of config.componentTypes) assert.ok(names.includes(type), `${mode}: unknown type ${type}`);
   }
 
   // The four legacy names are presets of a universal component, not separate implementations.
