@@ -323,20 +323,19 @@ function scenario_known_component_types(): array
         'pick_item_task',
         'shootmarkers',
         'scenario_complete',
+        'activate_point',
         // group_: the group form only
         'group_set_flags',
         'group_set_lives',
         'group_set_spawn',
         // dungeon_: the dungeon only
-        'dungeon_activate_point',
         'dungeon_complete',
     ];
 }
 
 /**
  * Старые имена компонентов и компонент, который их заменил.
- * Сервер эти имена больше не знает, поэтому сценарий с ними молча теряет компонент;
- * редактор переименовывает их при загрузке, а валидация предупреждает о замене.
+ * Сервер поддерживает основные старые имена как алиасы; редактор нормализует их при загрузке.
  *
  * @return array<string, string> старое имя => актуальное имя
  */
@@ -346,6 +345,7 @@ function scenario_component_aliases(): array
         // the names from before the name said where a component lives (server: ComponentRegistry::Aliases)
         'universal_door_control' => 'door_control',
         'dungeon_door_control' => 'door_control',
+        'dungeon_activate_point' => 'activate_point',
         'universal_condition_item' => 'item_condition',
         'universal_pick_item_task' => 'pick_item_task',
         'universal_shootmarkers' => 'shootmarkers',
@@ -625,11 +625,14 @@ function scenario_validate_content(
     $knownTypes = array_flip(scenario_known_component_types());
     $legacyTypes = array_flip(scenario_legacy_component_types());
     $componentAliases = scenario_component_aliases();
+    // A missing mode is common in older database records: do not guess its host.
+    $mode = $content['scenario_mode'] ?? null;
 
     $validateStepGroup = static function (array $steps, string $scopePrefix) use (
         $knownTypes,
         $legacyTypes,
         $componentAliases,
+        $mode,
         &$errors,
         &$warnings
     ): void {
@@ -653,6 +656,9 @@ function scenario_validate_content(
                     'field' => "{$stepPath}.id",
                     'message' => 'Каждый шаг сценария должен иметь непустой строковый id.',
                 ];
+            } elseif ($sid === '::end') {
+                $errors[] = ['code' => 'reserved_step_id', 'field' => "{$stepPath}.id",
+                    'message' => 'Имя ::end зарезервировано для завершения сценария.'];
             } elseif (isset($stepIds[$sid])) {
                 $errors[] = [
                     'code' => 'duplicate_step_id',
@@ -705,7 +711,7 @@ function scenario_validate_content(
                             $warnings[] = [
                                 'code' => 'legacy_component_type',
                                 'field' => "{$cPath}.type",
-                                'message' => "Компонент «{$cType}» устарел: сервер его не знает, используйте «{$replacement}» (редактор переименует его при загрузке).",
+                                'message' => "Компонент «{$cType}» устарел: используйте «{$replacement}» (редактор переименует его при загрузке).",
                                 'allowed' => [$replacement],
                                 'replacement' => $replacement,
                             ];
@@ -715,6 +721,22 @@ function scenario_validate_content(
                                 'field' => "{$cPath}.type",
                                 'message' => "Неизвестный тип компонента «{$cType}» — проверьте схему компонентов.",
                             ];
+                        }
+
+                        // Apply the same kind/form restrictions as the C++ registry when the
+                        // scenario explicitly declares its mode. Legacy aliases use the target's scope.
+                        $canonical = is_string($cType) ? ($componentAliases[$cType] ?? $cType) : '';
+                        if (is_string($mode) && in_array($mode, ['default', 'universal', 'dungeon', 'world'], true)) {
+                            $isGroup = in_array($mode, ['dungeon', 'world'], true);
+                            if (($canonical === 'dungeon_complete' && $mode !== 'dungeon') ||
+                                (in_array($canonical, ['group_set_flags', 'group_set_lives', 'group_set_spawn'], true) && !$isGroup)) {
+                                $errors[] = ['code' => 'incompatible_component', 'field' => "{$cPath}.type",
+                                    'message' => 'Компонент недоступен для выбранного типа сценария.'];
+                            }
+                        }
+                        if (array_key_exists('entire_group', $comp) && !is_bool($comp['entire_group'])) {
+                            $errors[] = ['code' => 'invalid_field_type', 'field' => "{$cPath}.entire_group",
+                                'message' => 'Поле entire_group должно быть логическим значением.'];
                         }
 
                         foreach (['delay', 'execution_time'] as $tickCol) {
@@ -746,7 +768,7 @@ function scenario_validate_content(
         }
 
         foreach ($linkChecks as $link) {
-            if (!isset($stepIds[$link['target']])) {
+            if ($link['target'] !== '::end' && !isset($stepIds[$link['target']])) {
                 $errors[] = [
                     'code' => 'broken_step_link',
                     'field' => $link['field'],

@@ -29,8 +29,8 @@ test('palette offers common actions once and scopes group and dungeon components
       assert.ok(items[type], `${mode}: missing shared ${type}`);
     }
     // a dungeon type is offered by the dungeon only, and it is the same door/lives/finish elsewhere
-    assert.equal(Boolean(items.dungeon_activate_point), mode === 'dungeon');
-    for (const type of ['dungeon_door_control', 'world_group_lives', 'quest_condition']) {
+    assert.ok(items.activate_point, `${mode}: capture point is universal`);
+    for (const type of ['dungeon_door_control', 'dungeon_activate_point', 'world_group_lives', 'quest_condition']) {
       assert.equal(items[type], undefined, `${mode}: the old name is an alias ${type}`);
       assert.equal(componentSchemas[type], undefined, `${type} is not a component of its own`);
       assert.ok(componentAliases[type], `${type} still loads through its alias`);
@@ -64,7 +64,7 @@ test('generic historical names do not imply a targeted mode', () => {
   assert.equal(e.detectModeFromScenarioData({ steps: [{ components: [{ type: 'dungeon_complete' }] }] }), 'dungeon');
   assert.equal(e.detectModeFromScenarioData({ scenario_mode: 'world', steps: [{ components: [{ type: 'dungeon_complete' }] }] }), 'world');
   e.currentMode = 'dungeon';
-  assert.equal(e.detectModeFromScenarioData({ steps: [{ components: [{ type: 'dungeon_activate_point' }] }] }), 'dungeon');
+  assert.equal(e.detectModeFromScenarioData({ steps: [{ components: [{ type: 'dungeon_activate_point' }] }] }), 'default');
   assert.equal(e.detectModeFromScenarioData({ steps: [{ components: [{ type: 'scenario_complete' }] }] }), 'default');
 });
 
@@ -113,5 +113,5 @@ test('rendered add menu reflects the selected mode, including search', { skip: !
   e._renderAddComponentList('');
   assert.ok(e.addComponentMenu.element.querySelector('[data-type="dungeon_complete"]'));
   assert.ok(e.addComponentMenu.element.querySelector('[data-type="group_set_lives"]'));
-  assert.equal(e.addComponentMenu.element.querySelector('[data-type="dungeon_activate_point"]') === null, false);
+  assert.ok(e.addComponentMenu.element.querySelector('[data-type="activate_point"]'));
 });

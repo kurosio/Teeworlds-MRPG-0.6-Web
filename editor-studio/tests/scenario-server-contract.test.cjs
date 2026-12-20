@@ -49,3 +49,35 @@ test('scenario catalogue matches the game server checkout', { skip: !server && '
   assert.match(conditions, /j\.value\("value", j\.value\("required", 1\)\)/);
   assert.match(conditions, /j\.value\("quest_state", j\.value\("condition", "accepted"\)\)/);
 });
+
+test('capture point alias and availability match the checked-out server', { skip: !server && 'Set MRPG_SERVER_ROOT to a server checkout' }, () => {
+  const base = path.join(server, 'src/game/server/core/scenarios');
+  const registry = fs.readFileSync(path.join(base, 'base/component_registry.h'), 'utf8');
+  const objectives = fs.readFileSync(path.join(base, 'impl/components/objectives.h'), 'utf8');
+  assert.match(registry, /\{"dungeon_activate_point",\s*"activate_point"\}/);
+  const capture = objectives.slice(objectives.indexOf('class ActivatePointComponent'));
+  assert.match(capture, /Name = "activate_point"/);
+  assert.doesNotMatch(capture, /SceneKinds\s*=/);
+  for (const mode of Object.values(scenarioModeSchemas)) assert.ok(mode.componentTypes.includes('activate_point'));
+});
+
+test('PHP rejects incompatible types, validates booleans and accepts stop links', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $make = fn($mode, $comp) => ['scenario_mode' => $mode, 'steps' => [['id' => 'a', 'components' => [$comp]]]];
+    $cases = [
+      $make('universal', ['type'=>'group_set_lives']),
+      $make('world', ['type'=>'dungeon_complete']),
+      $make('universal', ['type'=>'activate_point', 'entire_group'=>'false']),
+      $make('universal', ['type'=>'dungeon_activate_point', 'next_step_id'=>'::end']),
+    ];
+    echo json_encode(array_map(fn($c) => array_column(scenario_validate_content($c)['errors'], 'code'), $cases));
+  `], {cwd:studio, encoding:'utf8'});
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const codes = JSON.parse(result.stdout);
+  assert.ok(codes[0].includes('incompatible_component'));
+  assert.ok(codes[1].includes('incompatible_component'));
+  assert.ok(codes[2].includes('invalid_field_type'));
+  assert.equal(codes[3].length, 0);
+});

@@ -27,9 +27,10 @@ test('picker groups are searchable and preserve input focus when clearing search
   assert.match(html, /return knownFields;/);
 });
 
-const serverComponentPath = '../../src/game/server/core/scenarios/base/component.h';
-const serverConditionsPath = '../../src/game/server/core/scenarios/impl/components/conditions.h';
-const serverGateBasePath = '../../src/game/server/core/scenarios/impl/components/base.h';
+const serverRoot = path.relative(root, process.env.MRPG_SERVER_ROOT || path.resolve(root, '../..'));
+const serverComponentPath = serverRoot + '/src/game/server/core/scenarios/base/component.h';
+const serverConditionsPath = serverRoot + '/src/game/server/core/scenarios/impl/components/conditions.h';
+const serverGateBasePath = serverRoot + '/src/game/server/core/scenarios/impl/components/base.h';
 test('one-shot branch survives serialization and server resets transient jumps on re-entry', {
   skip: !fs.existsSync(path.join(root, serverComponentPath)) || !fs.existsSync(path.join(root, serverConditionsPath)),
 }, () => {

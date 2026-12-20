@@ -58,6 +58,9 @@
     if (input.type === 'number') {
       return input.value === '' ? 0 : parseFloat(input.value);
     }
+    if (input.tagName === 'SELECT' && input.dataset?.valueType === 'boolean') {
+      return input.value === 'true';
+    }
     // Select with numeric IDs
     if (input.tagName === 'SELECT' && input.dataset?.valueType === 'number') {
       return input.value === '' ? 0 : Number(input.value);

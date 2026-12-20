@@ -317,7 +317,7 @@ function ai_schema_scenario_definitions(): array
     // universal types work everywhere, group types need a group, the dungeon and the world keep
     // their own targeted types. A type outside its mode is not created by the server.
     $groupComponents = ['group_set_flags', 'group_set_lives', 'group_set_spawn'];
-    $dungeonOnlyComponents = ['dungeon_complete', 'dungeon_activate_point'];
+    $dungeonOnlyComponents = ['dungeon_complete'];
     // the prefix of a type is its scope: none — every mode, group_ — the group form, dungeon_ — the dungeon
     $universalComponents = array_values(array_diff(
         scenario_known_component_types(),
