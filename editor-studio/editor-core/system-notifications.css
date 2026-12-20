@@ -9,3 +9,9 @@
 .editor-system-notice-copy span{color:var(--editor-text-muted,#9ca3af)}
 .editor-system-notice-action{flex:0 0 auto;text-decoration:none}
 @media(max-width:640px){.editor-system-notice{align-items:flex-start;flex-direction:column}.editor-system-notice-action{align-self:flex-start}}
+
+/* Оболочка студии не скроллится (body overflow:hidden, .studio-app на всю
+   высоту окна), поэтому врезка сверху выталкивает приложение за нижний край.
+   Уменьшаем приложение на измеренную высоту уведомления; на самостоятельных
+   страницах редактора правило не действует (.studio-app там нет). */
+body.has-system-notices .studio-app{height:calc(100vh - var(--system-notices-h,0px));height:calc(100dvh - var(--system-notices-h,0px));}

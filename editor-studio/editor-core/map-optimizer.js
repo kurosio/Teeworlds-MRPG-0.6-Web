@@ -28,8 +28,21 @@
     high: 'Target: 256 RGB colors. Minimal color change; a finer fallback preserves quality when a small palette is unsafe.',
     balanced: 'Target: 128 RGB colors. Stronger compression with controlled color differences; alpha is never changed.',
     maximum: 'Target: 64 RGB colors. Strongest compression; visible color changes are possible. Preview before applying.',
+    custom: 'Your own degree: 0% keeps the original pixels, 100% cuts colors and pixelates textures for the smallest file. Pick the middle ground that suits you.',
   };
   const validMode = (mode) => Object.hasOwn(MODES, mode) ? mode : 'lossless';
+  const STRENGTH_STORAGE_KEY = 'map-optimizer:strength';
+  const UPLOAD_STORAGE_KEY = 'map-optimizer:upload';
+  const UPLOAD_MODE_KEY = 'map-optimizer:upload:mode';
+  const UPLOAD_CLEANUP_KEY = 'map-optimizer:upload:cleanup';
+  const DEFAULT_STRENGTH = 40;
+  const clampStrength = (value) => { const n = Math.round(Number(value)); return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : DEFAULT_STRENGTH; };
+  const readStrength = () => { try { const raw = sessionStorage.getItem(STRENGTH_STORAGE_KEY); return raw === null ? DEFAULT_STRENGTH : clampStrength(raw); } catch { return DEFAULT_STRENGTH; } };
+  const rememberStrength = (value) => { try { sessionStorage.setItem(STRENGTH_STORAGE_KEY, String(value)); } catch { /* private mode */ } };
+  const storedUploadToken = () => { try { const raw = sessionStorage.getItem(UPLOAD_STORAGE_KEY); return raw || ''; } catch { return ''; } };
+  const rememberUploadToken = (token) => { try { if (token) sessionStorage.setItem(UPLOAD_STORAGE_KEY, token); else sessionStorage.removeItem(UPLOAD_STORAGE_KEY); } catch { /* private mode */ } };
+  const rememberUploadMode = (value) => { try { sessionStorage.setItem(UPLOAD_MODE_KEY, validMode(value)); } catch { /* private mode */ } };
+  const rememberUploadCleanup = (value) => { try { sessionStorage.setItem(UPLOAD_CLEANUP_KEY, value ? '1' : '0'); } catch { /* private mode */ } };
   const key = (id) => `map-optimizer:job:${id}`;
   const modeKey = (id) => `map-optimizer:mode:${id}`;
   const stored = (id) => { try { return sessionStorage.getItem(key(id)) || ''; } catch { return ''; } };
@@ -46,8 +59,29 @@
   const post = (action, body) => request(action, { method: 'POST', body, timeout: 180000 });
   const node = (tag, className, text) => { const el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; };
 
-  const state = { worlds: [], selected: '', map: null, job: null, mode: 'lossless', cleanup: false, busy: false, loading: false, phase: '', message: '', messageKind: '', mapSequence: 0, controller: null, driveId: 0, resumeAfterCancelFailure: false, preview: null, previewMode: 'original', previewKey: '', previewStatus: '', previewStatusKind: '' };
+  const state = { worlds: [], selected: '', map: null, job: null, mode: 'lossless', cleanup: false, source: 'world', uploadFile: null, strength: readStrength(), busy: false, loading: false, phase: '', message: '', messageKind: '', mapSequence: 0, controller: null, driveId: 0, resumeAfterCancelFailure: false, preview: null, previewMode: 'original', previewKey: '', previewStatus: '', previewStatusKind: '' };
 
+  function uploadSummaryFromJob(job) {
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    return {
+      worldId: null, sha256: job.baseSha256 || '', size: number(job.sourceBytes) ?? 0,
+      images: steps.flatMap((step) => (Array.isArray(step.ordinals) && step.ordinals.length ? step.ordinals : [step.index]).map((ordinal) => ({ ordinal, name: step.name || '', external: false, compressedBytes: null }))),
+      external: 0, embedded: steps.length, writable: false, source: 'upload',
+      baseTarget: 'upload', baseIsLive: false, liveSha256: null, fileName: job.fileName || '',
+      theme: false, themeId: '', themeName: '', themeRefreshRequired: false, themeError: null, themeMessage: null,
+    };
+  }
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(reader.error || new Error('read'));
+      reader.onload = () => {
+        const raw = String(reader.result || '');
+        resolve(raw.startsWith('data:') ? raw.slice(raw.indexOf(',') + 1) : raw);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
   function setMessage(message = '', kind = '') { state.message = message; state.messageKind = kind; }
   function selectedWorld() { return state.worlds.find((world) => String(world.id) === state.selected) || null; }
   function isBusy() { return state.busy || ['starting', 'applying', 'cancelling', 'refreshing'].includes(state.phase); }
@@ -79,36 +113,65 @@
     const jobRunning = state.job?.status === 'running';
     const jobReady = state.job?.status === 'ready';
     const map = state.map || selected;
-    const writable = !!(map?.writable && state.map?.sha256 && !state.map?.themeError);
+    const uploadSource = state.source === 'upload';
+    const writable = uploadSource ? Boolean(state.uploadFile || state.map?.sha256) : !!(map?.writable && state.map?.sha256 && !state.map?.themeError);
     const pending = themePending();
     $('world').disabled = isBusy();
     $('refresh').disabled = isBusy() || state.loading;
     $('optimize').disabled = isBusy() || jobReady || !writable || state.loading;
     $('optimize').setAttribute('aria-busy', String(isBusy()));
     const mode = $('compression-mode');
-    mode.value = state.mode; mode.disabled = isBusy() || jobReady || jobRunning || state.loading || !selected;
+    mode.value = state.mode; mode.disabled = isBusy() || jobReady || jobRunning || state.loading || (!uploadSource && !selected);
     $('mode-help').textContent = t(MODES[state.mode]);
     $('mode-warning').hidden = state.mode === 'lossless';
+    const strengthRow = $('strength-row');
+    if (strengthRow) {
+      strengthRow.hidden = state.mode !== 'custom';
+      const strengthInput = $('compression-strength');
+      if (strengthInput) {
+        if (document.activeElement !== strengthInput) strengthInput.value = String(state.strength);
+        strengthInput.disabled = isBusy() || jobReady || jobRunning || state.loading;
+        strengthInput.setAttribute('aria-valuenow', String(state.strength));
+      }
+      const strengthOutput = $('strength-value');
+      if (strengthOutput) strengthOutput.textContent = `${state.strength} %`;
+    }
     const cleanup = $('structural-cleanup');
     if (cleanup) {
       cleanup.checked = state.cleanup;
-      cleanup.disabled = isBusy() || jobReady || jobRunning || state.loading || !selected;
+      cleanup.disabled = isBusy() || jobReady || jobRunning || state.loading || (!uploadSource && !selected);
     }
     const label = jobRunning ? 'Resume optimization' : state.job?.status === 'failed' ? 'Retry optimization' : 'Optimize';
     $('optimize-label').textContent = t(label);
     $('optimize-label').dataset.i18n = label;
     $('decision').hidden = !jobRunning && !jobReady;
-    $('apply').hidden = !jobReady;
+    $('apply').hidden = !jobReady || uploadSource;
     $('apply').disabled = !jobReady || isBusy() || state.loading || !writable || !!(state.job?.baseSha256 && state.map?.sha256 !== state.job.baseSha256);
+    const download = $('download');
+    if (download) {
+      download.hidden = !jobReady || !uploadSource;
+      if (!download.hidden && state.job?.token) download.href = `api/map-optimizer.php?action=download&token=${encodeURIComponent(state.job.token)}`;
+    }
     $('cancel').disabled = (!jobRunning && !jobReady) || state.phase === 'cancelling' || state.phase === 'applying' || state.phase === 'starting' || state.loading;
-    $('decision-help').hidden = !jobReady;
-    $('preview-original').disabled = state.selected === '';
+    const decisionHelp = $('decision-help');
+    if (decisionHelp) {
+      const helpKey = uploadSource ? 'The optimized file is ready. Preview it, then download it; no world map was changed.' : 'The base map has not changed. Preview the result, then apply or cancel it.';
+      decisionHelp.dataset.i18n = helpKey;
+      decisionHelp.textContent = t(helpKey);
+      decisionHelp.hidden = !jobReady;
+    }
+    $('preview-original').disabled = uploadSource ? !state.map?.sha256 : state.selected === '';
     $('preview-optimized').disabled = !hasOptimizedPreview() || state.phase === 'applying' || state.phase === 'cancelling';
     const source = $('map-source');
     const sourceKey = map?.source;
     source.hidden = !sourceKey || sourceKey === 'unavailable';
-    source.textContent = sourceKey === 'local' ? t('Local map') : sourceKey === 'remote' ? t('Remote · read only') : '';
+    source.textContent = sourceKey === 'local' ? t('Local map') : sourceKey === 'remote' ? t('Remote · read only') : sourceKey === 'upload' ? t('Uploaded file') : '';
     source.dataset.kind = sourceKey === 'remote' || (sourceKey === 'local' && !map?.writable) ? 'warning' : '';
+    const uploadCurrent = $('upload-current');
+    if (uploadCurrent) {
+      uploadCurrent.hidden = !state.uploadFile;
+      uploadCurrent.textContent = state.uploadFile ? `${state.uploadFile.name} · ${formatBytes(state.uploadFile.size)}` : '';
+    }
     const size = number(map?.size);
     $('map-size').textContent = formatBytes(size);
     $('map-size-exact').textContent = exactBytes(size);
@@ -260,14 +323,19 @@
     $('preview-original').setAttribute('aria-pressed', String(active === 'original'));
     $('preview-optimized').setAttribute('aria-pressed', String(active === 'optimized'));
     let url = '';
-    if (state.selected !== '' && selected?.path && state.map?.sha256) {
+    if (state.source === 'upload') {
+      if (state.job?.token && state.map?.sha256) {
+        if (optimized && state.job.status === 'ready') url = `../../${API}?action=preview&token=${encodeURIComponent(state.job.token)}`;
+        else url = `../../${API}?action=source&token=${encodeURIComponent(state.job.token)}`;
+      }
+    } else if (state.selected !== '' && selected?.path && state.map?.sha256) {
       if (optimized && state.job.status === 'ready') url = `../../${API}?action=preview&token=${encodeURIComponent(state.job.token)}`;
       else if (state.map.baseTarget === 'baseline') url = `../../${API}?action=base&world=${encodeURIComponent(state.selected)}&v=${encodeURIComponent(state.map.sha256)}`;
       else url = `../../api/map.php?action=file&world=${encodeURIComponent(state.selected)}&v=${encodeURIComponent(state.map.sha256)}`;
     }
     const language = Page.locale?.() || 'en';
     const theme = namespace.theme?.get?.() === 'light' ? 'light' : 'dark';
-    const worldName = selected?.name || (state.selected !== '' ? state.selected : '');
+    const worldName = state.source === 'upload' ? (state.uploadFile?.name || state.map?.fileName || '') : selected?.name || (state.selected !== '' ? state.selected : '');
     const key = JSON.stringify([url, worldName, language, theme]);
     if (state.preview && key !== state.previewKey) {
       state.previewKey = key;
@@ -339,12 +407,21 @@
   }
 
   function accept(job) {
-    if (!job?.token || (job.world !== undefined && String(job.world) !== state.selected)) return;
+    if (!job?.token) return;
+    const uploadJob = job.upload === true;
+    if (uploadJob) state.source = 'upload';
+    else if (job.world !== undefined && job.world !== null && String(job.world) !== state.selected) return;
     if (state.job?.token === job.token && ['cancelled', 'done', 'failed'].includes(state.job.status) && ['running', 'ready'].includes(job.status)) return;
     state.job = job;
-    if (job.mode) { state.mode = validMode(job.mode); rememberMode(state.selected, state.mode); }
-    if (typeof job.cleanup === 'boolean') { state.cleanup = job.cleanup; rememberCleanup(state.selected, state.cleanup); }
-    remember(state.selected, job.status === 'cancelled' ? '' : job.token);
+    if (uploadJob) {
+      state.map = uploadSummaryFromJob(job);
+      if (job.fileName) state.uploadFile = state.uploadFile instanceof File ? state.uploadFile : { name: job.fileName, size: number(job.sourceBytes) ?? 0 };
+      rememberUploadToken(job.status === 'cancelled' ? '' : job.token);
+    }
+    if (job.mode) { state.mode = validMode(job.mode); if (uploadJob) rememberUploadMode(state.mode); else rememberMode(state.selected, state.mode); }
+    if (typeof job.cleanup === 'boolean') { state.cleanup = job.cleanup; if (uploadJob) rememberUploadCleanup(state.cleanup); else rememberCleanup(state.selected, state.cleanup); }
+    if (typeof job.strength === 'number') { state.strength = clampStrength(job.strength); rememberStrength(state.strength); }
+    if (!uploadJob) remember(state.selected, job.status === 'cancelled' ? '' : job.token);
   }
 
   async function recover(token, index) {
@@ -439,12 +516,39 @@
     }
   }
 
+  async function upload() {
+    const file = state.uploadFile;
+    if (!(file instanceof File) || !file.size) { notify(t('Choose a .map file to optimize.')); return; }
+    if (isBusy()) return;
+    state.driveId++; state.job = null; state.previewMode = 'original'; state.previewKey = ''; state.phase = 'starting'; setMessage(''); render();
+    let data;
+    try { data = await fileToBase64(file); }
+    catch { state.phase = ''; notify(t('Could not read the selected file.')); render(); return; }
+    const body = { name: file.name, data, mode: state.mode, cleanup: state.cleanup };
+    if (state.mode === 'custom') body.strength = state.strength;
+    const result = await post('upload', body);
+    if (!result.ok || !result.data?.job) {
+      state.phase = '';
+      if (result.cancelled && result.status > 0) {
+        const reason = t(result.error || 'No images can be optimized safely. The map was not changed.');
+        const suffix = result.code === 'nothing_to_optimize' ? '' : ` ${t('The map was not changed.')}`;
+        notify(`${t('Optimization cancelled before it started.')} ${reason}${suffix}`);
+      } else setMessage(t(result.error || 'Could not upload the map.'), 'error');
+      render(); return;
+    }
+    state.phase = ''; accept(result.data.job);
+    await drive(state.job);
+  }
+
   async function optimize() {
+    if (state.source === 'upload') { await upload(); return; }
     if (isBusy() || !state.map?.writable || !state.map?.sha256 || state.map?.themeError || state.job?.status === 'ready') return;
     if (state.job?.status === 'running') { await drive(state.job); return; }
     remember(state.selected, '');
     state.driveId++; state.job = null; state.previewMode = 'original'; state.phase = 'starting'; setMessage(''); render();
-    const result = await post('start', { world: Number(state.selected), base_sha256: state.map.sha256, mode: state.mode, cleanup: state.cleanup });
+    const startBody = { world: Number(state.selected), base_sha256: state.map.sha256, mode: state.mode, cleanup: state.cleanup };
+    if (state.mode === 'custom') startBody.strength = state.strength;
+    const result = await post('start', startBody);
     if (!result.ok || !result.data?.job) {
       state.phase = '';
       if (result.cancelled && result.status > 0) {
@@ -549,21 +653,66 @@
     } finally { if (state.selected === world) state.phase = ''; render(); }
   }
 
+  async function resumeUpload() {
+    const token = storedUploadToken();
+    if (!token) return;
+    if (state.job && state.job.upload !== true && ['running', 'ready'].includes(state.job.status)) return;
+    const result = await request('status', { query: { token } });
+    const job = result.ok ? result.data?.job : null;
+    if (!job || job.upload !== true || [403, 404, 410].includes(result.status) || ['cancelled', 'failed'].includes(job.status)) {
+      rememberUploadToken('');
+      if (state.source === 'upload' && !(state.uploadFile instanceof File)) {
+        state.source = 'world'; state.map = null; state.job = null; state.previewKey = '';
+        if (state.selected) await loadMap(state.selected); else render();
+      }
+      return;
+    }
+    if (state.job?.token === job.token) { render(); return; }
+    accept(job);
+    render();
+    if (job.status === 'running') await drive(job);
+    else if (job.status === 'ready') { state.previewMode = 'optimized'; setMessage(t('Optimization complete. The base map has not changed; apply or cancel the result.'), 'success'); render(); }
+  }
+
   function init() {
     if (!$('world') || $('world').dataset.optimizerMounted) return;
     $('world').dataset.optimizerMounted = '1';
-    $('world').addEventListener('change', () => { state.driveId++; state.selected = $('world').value; rememberWorld(state.selected); if (state.selected !== '') loadMap(state.selected); else { state.map = null; state.job = null; state.phase = ''; state.previewMode = 'original'; setMessage(''); render(); } });
+    $('world').addEventListener('change', () => {
+      state.driveId++; state.selected = $('world').value;
+      if (state.source === 'upload') {
+        state.source = 'world'; state.uploadFile = null; state.map = null; state.job = null; state.previewKey = '';
+        rememberUploadToken('');
+        const fileInput = $('upload-file'); if (fileInput) fileInput.value = '';
+        state.mode = storedMode(state.selected); state.cleanup = storedCleanup(state.selected);
+      }
+      rememberWorld(state.selected);
+      if (state.selected !== '') loadMap(state.selected); else { state.map = null; state.job = null; state.phase = ''; state.previewMode = 'original'; setMessage(''); render(); }
+    });
     $('refresh').addEventListener('click', () => loadList());
     $('optimize').addEventListener('click', optimize);
-    $('compression-mode').addEventListener('change', () => { if ($('compression-mode').disabled) return; state.mode = validMode($('compression-mode').value); rememberMode(state.selected, state.mode); if (state.job && !['running', 'ready'].includes(state.job.status)) { state.job = null; state.previewMode = 'original'; remember(state.selected, ''); setMessage(''); } render(); });
-    $('structural-cleanup')?.addEventListener('change', () => { const box = $('structural-cleanup'); if (box.disabled) return; state.cleanup = box.checked; rememberCleanup(state.selected, state.cleanup); if (state.job && !['running', 'ready'].includes(state.job.status)) { state.job = null; state.previewMode = 'original'; remember(state.selected, ''); setMessage(''); } render(); });
+    $('compression-mode').addEventListener('change', () => { if ($('compression-mode').disabled) return; state.mode = validMode($('compression-mode').value); if (state.source === 'upload') rememberUploadMode(state.mode); else rememberMode(state.selected, state.mode); if (state.job && !['running', 'ready'].includes(state.job.status)) { state.job = null; state.previewMode = 'original'; if (state.source === 'upload') rememberUploadToken(''); else remember(state.selected, ''); setMessage(''); } render(); });
+    $('structural-cleanup')?.addEventListener('change', () => { const box = $('structural-cleanup'); if (box.disabled) return; state.cleanup = box.checked; if (state.source === 'upload') rememberUploadCleanup(state.cleanup); else rememberCleanup(state.selected, state.cleanup); if (state.job && !['running', 'ready'].includes(state.job.status)) { state.job = null; state.previewMode = 'original'; if (state.source === 'upload') rememberUploadToken(''); else remember(state.selected, ''); setMessage(''); } render(); });
+    const strengthInput = $('compression-strength');
+    if (strengthInput) {
+      strengthInput.addEventListener('input', () => { state.strength = clampStrength(strengthInput.value); const out = $('strength-value'); if (out) out.textContent = `${state.strength} %`; strengthInput.setAttribute('aria-valuenow', String(state.strength)); });
+      strengthInput.addEventListener('change', () => { state.strength = clampStrength(strengthInput.value); rememberStrength(state.strength); if (state.job && !['running', 'ready'].includes(state.job.status)) { state.job = null; state.previewMode = 'original'; if (state.source === 'upload') rememberUploadToken(''); else remember(state.selected, ''); setMessage(''); } render(); });
+    }
+    const fileInput = $('upload-file');
+    if (fileInput) fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0] || null;
+      state.driveId++; state.job = null; state.phase = ''; state.previewMode = 'original'; state.previewKey = ''; state.map = null; setMessage('');
+      state.uploadFile = file;
+      state.source = file ? 'upload' : 'world';
+      if (file) render();
+      else { rememberUploadToken(''); state.mode = storedMode(state.selected); state.cleanup = storedCleanup(state.selected); if (state.selected !== '') loadMap(state.selected); else render(); }
+    });
     $('apply').addEventListener('click', apply);
     $('cancel').addEventListener('click', cancel);
     $('refresh-theme').addEventListener('click', refreshTheme);
     $('preview-original').addEventListener('click', () => { state.previewMode = 'original'; renderPreview(); renderControls(); });
     $('preview-optimized').addEventListener('click', () => { if (hasOptimizedPreview()) { state.previewMode = 'optimized'; renderPreview(); renderControls(); } });
     namespace.I18n?.onChange?.(() => { renderWorlds(); render(); });
-    loadList();
+    loadList().finally(() => { resumeUpload().catch(() => { /* the stored job expires harmlessly */ }); });
   }
 
   namespace.MapOptimizer = { API, formatBytes, exactBytes, init };

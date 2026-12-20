@@ -106,6 +106,10 @@ function map_optimizer_job_read(string $root, string $token, string $owner): arr
     foreach ($job['steps'] as $step) if (($step['kind'] ?? '') !== 'embedded') map_optimizer_fail('job_invalid', 'Only embedded images can be optimized.', 400);
     $mode = map_optimizer_mode($job['mode'] ?? 'lossless');
     foreach ($job['steps'] as $step) if (isset($step['mode']) && map_optimizer_mode($step['mode']) !== $mode) map_optimizer_fail('job_invalid', 'The optimization job has inconsistent compression modes.', 400);
+    if ($mode === 'custom') {
+        $strength = map_optimizer_color_strength($job['strength'] ?? null);
+        foreach ($job['steps'] as $step) if (($step['strength'] ?? null) !== $strength) map_optimizer_fail('job_invalid', 'The optimization job has an inconsistent compression degree.', 400);
+    }
     if (time() - (int)($job['updated_at'] ?? 0) > MAP_OPTIMIZER_JOB_TTL) map_optimizer_fail('job_missing', 'The optimization job expired or was not found.', 404);
     return $job;
 }
@@ -332,11 +336,13 @@ function map_optimizer_job_public(array $job): array
         ];
     }
     return [
-        'token' => $job['token'], 'world' => $job['world'], 'baseSha256' => $job['base_sha256'], 'status' => $job['status'],
+        'token' => $job['token'], 'world' => $job['world'] ?? null, 'baseSha256' => $job['base_sha256'], 'status' => $job['status'],
         'baseTarget' => $job['base_target'] ?? 'world', 'baseIsLive' => (bool)($job['sync_live'] ?? true), 'liveSha256' => $job['live_sha256'] ?? null,
         'theme' => (bool)($job['theme_active'] ?? false), 'themeId' => $job['theme_id'] ?? '', 'themeName' => $job['theme_name'] ?? '',
         'themeRefreshRequired' => $job['status'] === 'done' && (bool)($job['theme_refresh_required'] ?? false),
-        'embedded' => true, 'mode' => map_optimizer_mode($job['mode'] ?? 'lossless'), 'cleanup' => (bool)($job['cleanup'] ?? false), 'steps' => $steps, 'completed' => $completed, 'total' => count($steps),
+        'embedded' => true, 'mode' => map_optimizer_mode($job['mode'] ?? 'lossless'), 'strength' => $job['strength'] ?? null, 'cleanup' => (bool)($job['cleanup'] ?? false),
+        'upload' => !empty($job['upload']), 'fileName' => is_string($job['file_name'] ?? null) ? $job['file_name'] : null, 'sourceBytes' => $job['source_bytes'] ?? null,
+        'steps' => $steps, 'completed' => $completed, 'total' => count($steps),
         'error' => $job['error'] ?? null, 'code' => $job['code'] ?? null, 'result' => $job['result'] ?? null,
         'preview' => $job['status'] === 'ready' && isset($job['result']['sha256']) && ($job['result']['after'] ?? 0) < ($job['result']['before'] ?? 0),
     ];

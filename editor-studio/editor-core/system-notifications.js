@@ -9,6 +9,27 @@
   let inFlight = false;
   let lastNotices = [];
 
+  /**
+   * Notices are editor-wide: index.html (the studio shell) already mounts this
+   * block, so a page opened inside a shell iframe must not mount a second copy
+   * — the duplicate pushed the tab content down and read as a double message.
+   * Standalone (top-level) editor pages keep their own copy.
+   */
+  const framed = () => { try { return window.top !== window.self; } catch { return true; } };
+
+  /**
+   * The shell never scrolls (body overflow:hidden, .studio-app viewport-high),
+   * so the in-flow aside would push the app past the window bottom. Shrink the
+   * app by the measured notice height; standalone pages are unaffected.
+   */
+  function syncLayout() {
+    try {
+      const visible = Boolean(root?.isConnected && !root.hidden);
+      document.documentElement.style.setProperty('--system-notices-h', `${visible ? root.offsetHeight : 0}px`);
+      document.body.classList.toggle('has-system-notices', visible);
+    } catch { /* layout is cosmetic; the notices themselves stay visible */ }
+  }
+
   const text = (tag, className, value) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -59,7 +80,7 @@
     const host = mount();
     host.replaceChildren();
     host.hidden = lastNotices.length === 0;
-    if (!lastNotices.length) return;
+    if (!lastNotices.length) { syncLayout(); return; }
 
     const heading = text('strong', 'editor-system-notices-heading', t('Important editor notices'));
     const list = document.createElement('div');
@@ -99,9 +120,11 @@
       list.appendChild(row);
     }
     host.append(heading, list);
+    syncLayout();
   }
 
   async function refresh() {
+    if (framed()) return lastNotices;
     if (inFlight || document.visibilityState === 'hidden') return lastNotices;
     inFlight = true;
     try {
@@ -116,8 +139,11 @@
 
   core.SystemNotifications = Object.freeze({ refresh, get current() { return [...lastNotices]; } });
   const start = () => {
+    if (framed()) return;
     mount();
     refresh();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => syncLayout()).observe(root);
+    else window.addEventListener('resize', syncLayout);
     window.setInterval(refresh, 60000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   };

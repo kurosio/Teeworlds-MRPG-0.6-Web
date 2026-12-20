@@ -130,7 +130,13 @@ test('Map optimizer is registered as an administrator-only map editor and expose
   const item = group.items.find((entry) => entry.key === 'map_optimizer');
   assert.equal(item.title, 'Map optimizer'); assert.equal(item.adminOnly, true); assert.equal(item.src, 'map-optimizer-editor.html');
   const page = read('map-optimizer-editor.html');
-  for (const id of ['world', 'map-size', 'optimize', 'progress', 'images', 'apply', 'cancel', 'refresh-theme', 'theme-refresh-prompt', 'result-before', 'result-after', 'result-structural', 'structural-cleanup', 'map-preview-host', 'preview-original', 'preview-optimized']) assert.match(page, new RegExp(`id="${id}"`));
+  for (const id of ['world', 'map-size', 'optimize', 'progress', 'images', 'apply', 'cancel', 'refresh-theme', 'theme-refresh-prompt', 'result-before', 'result-after', 'result-structural', 'structural-cleanup', 'map-preview-host', 'preview-original', 'preview-optimized', 'upload-file', 'upload-current', 'compression-strength', 'strength-row', 'strength-value', 'download']) assert.match(page, new RegExp(`id="${id}"`));
+  assert.match(page, /type="range"[^>]*id="compression-strength"|id="compression-strength"[^>]*type="range"/);
+  assert.match(page, /value="custom"/);
+  assert.match(read('api/map-optimizer.php'), /\$action === 'upload'/);
+  assert.match(read('api/map-optimizer.php'), /\$action === 'download'/);
+  assert.match(read('api/map-optimizer.php'), /\$action === 'source'/);
+  assert.match(read('editor-core/map-optimizer.js'), /action=download/);
   assert.match(page, /<progress[^>]*id="progress"[^>]*max="100"[^>]*aria-labelledby/);
   assert.match(page, /data-i18n="Optimize"/);
   assert.match(page, /data-i18n="Apply changes"/);
@@ -426,7 +432,7 @@ function uiHarness(responder) {
   const translate = (key, args) => String(key).replace(/\{(\d+)\}/g, (_, n) => String(args?.[Number(n)] ?? ''));
   const api = async (endpoint, action, options = {}) => { const call = { endpoint, action, options }; calls.push(call); return responder(call); };
   w.EditorCore = { Page: { api, t: translate, locale: () => 'en-US', toast: (message, kind) => toasts.push({ message, kind }) }, theme: { get: () => 'dark' } };
-  const context = vm.createContext({ window: w, document: w.document, console, sessionStorage: w.sessionStorage, setTimeout, clearTimeout, AbortController, Intl, URL: w.URL, EditorCore: w.EditorCore });
+  const context = vm.createContext({ window: w, document: w.document, console, sessionStorage: w.sessionStorage, setTimeout, clearTimeout, AbortController, Intl, URL: w.URL, EditorCore: w.EditorCore, File: w.File, FileReader: w.FileReader });
   vm.runInContext(read('editor-core/map-preview.js'), context);
   vm.runInContext(read('editor-core/map-optimizer.js'), context);
   w.EditorCore.MapOptimizer.init();
@@ -825,7 +831,7 @@ test('UI exposes modes, reports color quality and confirms visible color reducti
   try {
     await settle(); await settle();
     const select = ui.w.document.getElementById('compression-mode');
-    assert.deepEqual([...select.options].map((option) => option.value), ['lossless', 'high', 'balanced', 'maximum']);
+    assert.deepEqual([...select.options].map((option) => option.value), ['lossless', 'high', 'balanced', 'maximum', 'custom']);
     assert.equal(select.value, 'lossless');
     assert.equal(ui.w.document.getElementById('mode-warning').hidden, true);
     select.value = 'high'; select.dispatchEvent(new ui.w.Event('change'));
@@ -845,6 +851,87 @@ test('UI exposes modes, reports color quality and confirms visible color reducti
   } finally { ui.close(); }
 });
 
+test('UI includes the compression degree in a custom-mode world start', { skip: !JSDOM ? 'jsdom not installed' : false }, async () => {
+  const ui = uiHarness(({ action }) => {
+    if (action === 'list') return { ok: true, data: { worlds: [world()] } };
+    if (action === 'map') return { ok: true, data: map() };
+    if (action === 'start') return { ok: true, data: { job: { ...job(), mode: 'custom', strength: 70 } } };
+    if (action === 'step') return { ok: true, data: { job: job('running', 1) } };
+    if (action === 'finish') return { ok: true, data: { job: job('ready', 1) } };
+    return { ok: true, data: {} };
+  });
+  try {
+    await settle(); await settle();
+    const doc = ui.w.document;
+    assert.equal(doc.getElementById('strength-row').hidden, true);
+    const select = doc.getElementById('compression-mode');
+    select.value = 'custom'; select.dispatchEvent(new ui.w.Event('change'));
+    assert.equal(doc.getElementById('strength-row').hidden, false);
+    const strength = doc.getElementById('compression-strength');
+    strength.value = '70'; strength.dispatchEvent(new ui.w.Event('input')); strength.dispatchEvent(new ui.w.Event('change'));
+    assert.equal(doc.getElementById('strength-value').textContent, '70 %');
+    assert.equal(ui.w.sessionStorage.getItem('map-optimizer:strength'), '70');
+    doc.getElementById('optimize').click(); await settle(); await settle();
+    const body = ui.calls.find((call) => call.action === 'start').options.body;
+    assert.deepEqual(JSON.parse(JSON.stringify(body)), { world: 0, base_sha256: 'a'.repeat(64), mode: 'custom', cleanup: false, strength: 70 });
+  } finally { ui.close(); }
+});
+
+test('UI uploads a chosen .map, streams it and offers download instead of apply', { skip: !JSDOM ? 'jsdom not installed' : false }, async () => {
+  const base = { token: 'b'.repeat(32), world: null, upload: true, fileName: 'mymap.map', sourceBytes: 12, baseSha256: 'c'.repeat(64), embedded: true, baseTarget: 'upload', baseIsLive: false, liveSha256: null, theme: false, themeId: '', themeName: '', themeRefreshRequired: false, preview: false, completed: 0, total: 1, steps: [{ index: 0, kind: 'embedded', name: 'tex', ordinals: [0], status: 'pending', compressedBefore: 128, compressedBytes: 128, changed: null }] };
+  const uploadJob = (status = 'running', completed = 0) => ({ ...base, status, completed, steps: [{ ...base.steps[0], status: completed ? 'done' : 'pending', compressedBytes: completed ? 80 : 128, changed: completed ? true : null }], ...(status === 'ready' ? { result: { ...result, sha256: 'd'.repeat(64) } } : {}) });
+  const ui = uiHarness(({ action, options }) => {
+    if (action === 'list') return { ok: true, data: { worlds: [world()] } };
+    if (action === 'map') return { ok: true, data: map() };
+    if (action === 'upload') return { ok: true, data: { job: { ...uploadJob(), mode: options.body.mode, strength: options.body.strength ?? null, cleanup: !!options.body.cleanup }, map: { worldId: null, sha256: 'c'.repeat(64), size: 12, images: [{ ordinal: 0, name: 'tex', external: false, compressedBytes: 128 }], external: 0, embedded: 1, writable: false, source: 'upload', baseTarget: 'upload', baseIsLive: false, liveSha256: null, fileName: 'mymap.map', theme: false, themeId: '', themeName: '', themeRefreshRequired: false, themeError: null, themeMessage: null } } };
+    if (action === 'step') return { ok: true, data: { job: uploadJob('running', 1) } };
+    if (action === 'finish') return { ok: true, data: { job: uploadJob('ready', 1) } };
+    if (action === 'cancel') return { ok: true, data: { job: uploadJob('cancelled', 1) } };
+    return { ok: true, data: {} };
+  });
+  try {
+    await settle(); await settle();
+    const doc = ui.w.document;
+    assert.equal(doc.getElementById('strength-row').hidden, true);
+    const select = doc.getElementById('compression-mode');
+    select.value = 'custom'; select.dispatchEvent(new ui.w.Event('change'));
+    const strength = doc.getElementById('compression-strength');
+    strength.value = '65'; strength.dispatchEvent(new ui.w.Event('input')); strength.dispatchEvent(new ui.w.Event('change'));
+    assert.equal(doc.getElementById('strength-value').textContent, '65 %');
+    const fileInput = doc.getElementById('upload-file');
+    const file = new ui.w.File(['placeholder'], 'mymap.map', { type: 'application/octet-stream' });
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] });
+    fileInput.dispatchEvent(new ui.w.Event('change'));
+    await settle(); await settle();
+    assert.match(doc.getElementById('upload-current').textContent, /^mymap\.map · /);
+    assert.equal(doc.getElementById('optimize').disabled, false);
+    doc.getElementById('optimize').click();
+    for (let i = 0; i < 8; i++) await settle();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 8; i++) await settle();
+    const call = ui.calls.find((entry) => entry.action === 'upload');
+    assert.ok(call, 'upload POST issued');
+    assert.equal(call.options.body.name, 'mymap.map');
+    assert.equal(call.options.body.mode, 'custom');
+    assert.equal(call.options.body.strength, 65);
+    assert.equal(typeof call.options.body.data, 'string');
+    assert.ok(call.options.body.data.length > 0);
+    assert.equal(doc.getElementById('apply').hidden, true);
+    const download = doc.getElementById('download');
+    assert.equal(download.hidden, false);
+    assert.match(download.getAttribute('href'), new RegExp(`action=download&token=${'b'.repeat(32)}`));
+    assert.match(doc.getElementById('decision-help').textContent, /download it/);
+    const frame = () => doc.querySelector('#map-preview-host iframe');
+    assert.match(new URL(frame().src).searchParams.get('map') || '', /action=source&token=/);
+    assert.equal(doc.getElementById('cancel').disabled, false);
+    doc.getElementById('cancel').click(); await settle(); await settle();
+    assert.equal(ui.calls.filter((entry) => entry.action === 'cancel').length, 1);
+    assert.equal(doc.getElementById('decision').hidden, true);
+    assert.equal(doc.getElementById('download').hidden, true);
+    assert.match(ui.w.sessionStorage.getItem('map-optimizer:upload') || '', /^$/);
+  } finally { ui.close(); }
+});
+
 function noisyTexture(width = 64, height = 64) {
   const raw = Buffer.alloc(width * height * 4); let seed = 0x12345678;
   for (let i = 0; i < raw.length; i += 4) {
@@ -861,11 +948,82 @@ test('noisy textures fall back to bounded bit-depth reduction when a small palet
 require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
 $checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
 $raw=base64_decode(${phpString(texture)}); $step=['variants'=>[['width'=>64,'height'=>64,'format'=>1]]]; $original=gzcompress($raw,9); $lossless=map_optimizer_embedded_compress($original,strlen($raw),$step); $high=map_optimizer_embedded_compress($original,strlen($raw),$step,'high'); $maximum=map_optimizer_embedded_compress($original,strlen($raw),$step,'maximum');
-$check('high fallback',$high['method']==='quantized' && $high['bits']===6 && $high['changed'] && $high['after']<$lossless['after'] && $high['maxError']<=2 && $high['colorsAfter']<$high['colorsBefore']); $check('maximum stronger',$maximum['method']==='quantized' && $maximum['after']<=$high['after'] && $maximum['maxError']<=16); $check('alpha exact',gzuncompress($high['compressed'])[3]===chr(255) && gzuncompress($maximum['compressed'])[3]===chr(255)); $highAgain=map_optimizer_embedded_compress($high['compressed'],strlen($raw),$step,'high'); $maxAgain=map_optimizer_embedded_compress($maximum['compressed'],strlen($raw),$step,'maximum'); $check('fixed stable',!$highAgain['changed'] && !$maxAgain['changed'] && gzuncompress($highAgain['compressed'])===gzuncompress($high['compressed']) && gzuncompress($maxAgain['compressed'])===gzuncompress($maximum['compressed']));
+$check('high fallback',$high['method']==='quantized' && in_array($high['bits'],[6,5],true) && $high['changed'] && $high['after']<$lossless['after'] && $high['maxError']<=4 && $high['colorsAfter']<$high['colorsBefore']); $check('maximum stronger',$maximum['method']==='quantized' && $maximum['after']<=$high['after'] && $maximum['maxError']<=16); $check('alpha exact',gzuncompress($high['compressed'])[3]===chr(255) && gzuncompress($maximum['compressed'])[3]===chr(255)); $highAgain=map_optimizer_embedded_compress($high['compressed'],strlen($raw),$step,'high'); $maxAgain=map_optimizer_embedded_compress($maximum['compressed'],strlen($raw),$step,'maximum'); $check('fixed stable',!$highAgain['changed'] && !$maxAgain['changed'] && gzuncompress($highAgain['compressed'])===gzuncompress($high['compressed']) && gzuncompress($maxAgain['compressed'])===gzuncompress($maximum['compressed']));
 echo 'OPT_RESULT:'.json_encode($checks);`;
   const checks = phpOutput(await php.run({ code }));
   for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
   assert.equal(Object.keys(checks).length, 4);
+});
+
+test('custom compression degree derives bounded gates, pixelates blocks and stays stable', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const texture = artTexture(64, 64, 4);
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$c0=map_optimizer_color_strength_config(0); $c40=map_optimizer_color_strength_config(40); $c100=map_optimizer_color_strength_config(100);
+$check('degree zero skips color reduction',$c0['palette']===null && $c0['bits']===[] && $c0['pixel']===1 && $c0['paletteSweep']===[]);
+$check('palette shrinks as the degree grows',$c40['palette']<256 && $c40['palette']>16 && $c100['palette']===16 && max($c40['paletteSweep'])<=$c40['palette'] && max($c100['paletteSweep'])<=$c100['palette']);
+$check('gates and pixel blocks grow',$c40['maxError']>$c0['maxError'] && $c100['maxError']>$c40['maxError'] && $c100['rmse']>$c40['rmse'] && $c100['boxRange']>$c40['boxRange'] && $c40['pixel']===2 && $c100['pixel']===8);
+$check('bit depths deepen',$c40['bits']===[6,5,4,3] && end($c100['bits'])===3);
+$check('degree is bounded',map_optimizer_color_strength(0)===0 && map_optimizer_color_strength(100)===100);
+$bad=0; foreach ([-1,101,'x',40.5,null] as $v) { try { map_optimizer_color_strength($v); } catch (MapOptimizerException $e) { if ($e->codeName==='bad_options') $bad++; } }
+$check('bad degrees refused',$bad===5);
+$mk=static fn(int $r,int $g,int $b,int $a): string => chr($r).chr($g).chr($b).chr($a);
+$raw=''; for($y=0;$y<4;$y++) for($x=0;$x<4;$x++) $raw.=($x===0&&$y===0)?$mk(7,7,7,0):($x<2?$mk(200,50,50,255):$mk(50,200,50,255));
+$px=map_optimizer_color_pixelate($raw,4,2,4,4);
+$alphaOk=true; for($i=3;$i<strlen($raw);$i+=4) $alphaOk=$alphaOk && $px[$i]===$raw[$i];
+$check('pixelate keeps alpha byte-exact',$alphaOk && $px!==$raw);
+$check('pixelate zeroes hidden rgb',$px[0]==="\0" && $px[1]==="\0" && $px[2]==="\0" && $px[3]==="\0");
+$check('pixelate averages visible blocks',substr($px,4,4)===$mk(200,50,50,255) && substr($px,8,4)===$mk(50,200,50,255) && substr($px,16,4)===$mk(200,50,50,255) && substr($px,32,4)===$mk(200,50,50,255));
+$check('pixelate is idempotent',map_optimizer_color_pixelate($px,4,2,4,4)===$px);
+$check('dims guard returns input',map_optimizer_color_pixelate($raw,4,2,8,4)===$raw);
+$raw64=base64_decode(${phpString(texture)});
+$step=['strength'=>60,'variants'=>[['width'=>64,'height'=>64,'format'=>1]]];
+$original=gzcompress($raw64,9);
+$custom=map_optimizer_embedded_compress($original,strlen($raw64),$step,'custom',60);
+$check('custom compress runs',$custom['mode']==='custom' && $custom['strength']===60 && in_array($custom['method'],['zlib','transparent','palette','quantized','pixelated'],true) && $custom['after']>0);
+$check('custom respects its gates',$custom['maxError']<=8+round(60*0.24) && $custom['rmse']<=2.5+60*0.075+0.001);
+$again=map_optimizer_embedded_compress($custom['compressed'],strlen($raw64),$step,'custom',60);
+$check('custom repeat is a no-op',!$again['changed'] && gzuncompress($again['compressed'])===gzuncompress($custom['compressed']));
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 14);
+});
+
+test('uploaded maps run a private job that downloads the candidate and refuses apply', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  php.writeFile('/studio/api/map-optimizer-test.php', apiTestSource());
+  const fixture = mapFixture({ properLayer: true });
+  const code = `<?php
+require_once '/studio/api/map-optimizer-test.php'; putenv('EDITOR_STUDIO_TEST=1'); putenv('EDITOR_MAPS_DIR=/fixture'); $_SESSION['editor_studio_user']='admin';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$map=base64_decode(${phpString(fixture.bytes)}); $b64=base64_encode($map);
+$up=map_optimizer_api_upload('my map.map',$b64,'lossless'); $job=$up['job'];
+$check('running without a world',$job['status']==='running' && $job['world']===null && $job['upload']===true && $job['fileName']==='my map.map' && $job['sourceBytes']===strlen($map) && $job['baseTarget']==='upload');
+$check('upload summary',$up['map']['source']==='upload' && $up['map']['writable']===false && is_array($up['map']['images']) && count($up['map']['images'])>0 && $up['map']['theme']===false && $up['map']['fileName']==='my map.map');
+$check('original stays readable',map_optimizer_api_source($job['token'])['bytes']===$map);
+foreach ($job['steps'] as $i=>$step) map_optimizer_api_step($job['token'],$i);
+$ready=map_optimizer_api_finish($job['token']);
+$check('finished',$ready['status']==='ready' && !empty($ready['result']['changed']) && $ready['world']===null && !is_file('/fixture/main.map'));
+$dl=map_optimizer_api_download($job['token']);
+$check('download carries the candidate',hash('sha256',$dl['bytes'])===$ready['result']['sha256'] && $dl['name']==='my map.map' && $dl['ascii']==='my_map.map' && strlen($dl['bytes'])>0);
+try { map_optimizer_api_apply($job['token']); $check('apply refused',false); } catch (MapOptimizerException $e) { $check('apply refused',$e->codeName==='job_upload'); }
+map_optimizer_api_cancel($job['token']);
+try { map_optimizer_api_download($job['token']); $check('download gone after cancel',false); } catch (MapOptimizerException $e) { $check('download gone after cancel',$e->codeName==='job_preview'); }
+try { map_optimizer_api_source($job['token']); $check('source gone after cancel',false); } catch (MapOptimizerException $e) { $check('source gone after cancel',$e->codeName==='job_preview'); }
+$conflicts=0; foreach ([['high',40],['lossless',0],['custom',null],['custom',150],['custom','x']] as $pair) { try { map_optimizer_api_mode_strength($pair[0],$pair[1]); } catch (MapOptimizerException $e) { if ($e->codeName==='bad_options') $conflicts++; } }
+$check('strength conflicts refused',$conflicts===5 && map_optimizer_api_mode_strength('custom',60)===60 && map_optimizer_api_mode_strength('lossless',null)===null);
+$up2=map_optimizer_api_upload('custom.map',$b64,'custom',70);
+$check('custom upload carries degree',$up2['job']['strength']===70 && $up2['job']['mode']==='custom');
+foreach ($up2['job']['steps'] as $i=>$step) map_optimizer_api_step($up2['job']['token'],$i);
+$check('custom upload finishes',map_optimizer_api_finish($up2['job']['token'])['status']==='ready');
+try { map_optimizer_api_upload('bad.map',$b64,'custom'); $check('missing degree refused',false); } catch (MapOptimizerException $e) { $check('missing degree refused',$e->codeName==='bad_options'); }
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 12);
 });
 
 test('color modes never optimize a raw block referenced by an external image', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
@@ -1005,6 +1163,62 @@ test('unsafe below-target palettes fall back safely without accepting negligible
 require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php'; $raw=base64_decode(${phpString(raw)}); $step=['variants'=>[['width'=>128,'height'=>128,'format'=>1]]]; $original=gzcompress($raw,9); $info=map_optimizer_color_info($raw,4); $palette=map_optimizer_color_palette($info['histogram'],256,6); $candidate=map_optimizer_color_transform($raw,4,$palette,null,8,2.5); $stage=map_optimizer_embedded_compress($original,strlen($raw),$step,'high'); $fixed=map_optimizer_color_transform($raw,4,null,6,8,2.5); $fixedBlob=map_optimizer_zlib_best($fixed['plain'],$original); echo 'OPT_RESULT:'.json_encode(['colors'=>$info['colors'],'paletteSafe'=>$candidate!==null,'method'=>$stage['method'],'changed'=>$stage['changed'],'before'=>$stage['before'],'after'=>$stage['after'],'fixed'=>strlen($fixedBlob),'fixedChanged'=>$fixed['changedPixels'],'fixedMax'=>$fixed['maxError'],'fixedRms'=>$fixed['rmse'],'visual'=>$stage['visualChanged'],'max'=>$stage['maxError'],'rms'=>$stage['rmse']]);`;
   const report = phpOutput(await php.run({ code }));
   assert.equal(report.colors, 128); assert.equal(report.paletteSafe, false); assert.ok(report.fixedChanged > 0 && report.fixedMax <= 8 && report.fixedRms <= 2.5); assert.equal(report.method, 'zlib'); assert.equal(report.visual, false); assert.ok(report.after < report.before && report.fixed <= report.after && report.after - report.fixed < 8);
+});
+
+// ── Stronger candidates: sweep + refined palettes and deeper bits win bytes ──
+
+test('stronger candidates shrink textures well beyond the old search with the same gates', { skip: !PHP ? '@php-wasm/node not installed' : false }, async () => {
+  const php = await phpRuntime();
+  const gradient = Buffer.alloc(128 * 128 * 4);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+    const at = (y * 128 + x) * 4;
+    gradient[at] = Math.round(x * 255 / 127);
+    gradient[at + 1] = Math.round(y * 255 / 127);
+    gradient[at + 2] = Math.round((x + y) * 255 / 254);
+    gradient[at + 3] = 255;
+  }
+  const clusters = Buffer.alloc(96 * 96 * 4);
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 96; x++) {
+    const at = (y * 96 + x) * 4;
+    const id = ((x >> 2) + (y >> 2) * 24) % 400;
+    const n = ((Math.imul(x + id, 2654435761) >>> 0) % 5) - 2;
+    clusters[at] = Math.max(0, Math.min(255, (id * 37) % 256 + n));
+    clusters[at + 1] = Math.max(0, Math.min(255, (id * 61) % 256 + n));
+    clusters[at + 2] = Math.max(0, Math.min(255, (id * 97) % 256 + n));
+    clusters[at + 3] = 255;
+  }
+  const code = `<?php
+require_once '/studio/api/db-core.php'; require_once '/studio/api/map-optimizer-lib.php';
+$checks=[]; $check=static function($name,$ok) use (&$checks) { $checks[$name]=(bool)$ok; };
+$gradient=base64_decode(${phpString(gradient)}); $clusters=base64_decode(${phpString(clusters)});
+$gStep=['variants'=>[['width'=>128,'height'=>128,'format'=>1]]];
+$cStep=['variants'=>[['width'=>96,'height'=>96,'format'=>1]]];
+$gOriginal=gzcompress($gradient,9); $cOriginal=gzcompress($clusters,9);
+$lossless=map_optimizer_embedded_compress($gOriginal,strlen($gradient),$gStep);
+$high=map_optimizer_embedded_compress($gOriginal,strlen($gradient),$gStep,'high');
+$gOut=gzuncompress($high['compressed']);
+$alpha=true; for($i=3;$i<strlen($gradient);$i+=4) if($gradient[$i]!==$gOut[$i]) $alpha=false;
+$check('gradient high wins on deeper bits',$high['method']==='quantized' && $high['bits']===5 && $high['after']<8000 && $high['after']<$lossless['after'] && $high['paletteTarget']===256);
+$check('gradient high keeps the gates',$high['maxError']<=8 && $high['rmse']<=2.5 && $high['visualChanged'] && $alpha && $high['alphaPreserved']);
+$balanced=map_optimizer_embedded_compress($gOriginal,strlen($gradient),$gStep,'balanced');
+$bOut=gzuncompress($balanced['compressed']);
+$bAlpha=true; for($i=3;$i<strlen($gradient);$i+=4) if($gradient[$i]!==$bOut[$i]) $bAlpha=false;
+$check('gradient balanced wins on deeper bits',$balanced['method']==='quantized' && $balanced['bits']===4 && $balanced['after']<4000 && $balanced['maxError']<=14 && $balanced['rmse']<=5.0 && $bAlpha && $balanced['paletteTarget']===128);
+$maximum=map_optimizer_embedded_compress($gOriginal,strlen($gradient),$gStep,'maximum');
+$check('gradient maximum keeps palette gates',$maximum['method']==='palette' && $maximum['colorsAfter']<=$maximum['paletteTarget'] && $maximum['maxError']<=24 && $maximum['rmse']<=9.0 && $maximum['after']<$balanced['after']);
+$again=map_optimizer_embedded_compress($high['compressed'],strlen($gradient),$gStep,'high');
+$check('gradient high rerun is a no-op',!$again['changed'] && gzuncompress($again['compressed'])===$gOut);
+$paletteStage=map_optimizer_embedded_compress($cOriginal,strlen($clusters),$cStep,'high');
+$pOut=gzuncompress($paletteStage['compressed']);
+$pAlpha=true; for($i=3;$i<strlen($clusters);$i+=4) if($clusters[$i]!==$pOut[$i]) $pAlpha=false;
+$check('refined palette beats the old fallback',$paletteStage['method']==='palette' && $paletteStage['colorsAfter']<=256 && $paletteStage['after']<1800 && $paletteStage['paletteTarget']===256);
+$check('refined palette keeps the gates',$paletteStage['maxError']<=8 && $paletteStage['rmse']<=2.5 && $paletteStage['visualChanged'] && $pAlpha && $paletteStage['alphaPreserved']);
+$pAgain=map_optimizer_embedded_compress($paletteStage['compressed'],strlen($clusters),$cStep,'high');
+$check('palette rerun is a no-op',!$pAgain['changed'] && gzuncompress($pAgain['compressed'])===$pOut);
+echo 'OPT_RESULT:'.json_encode($checks);`;
+  const checks = phpOutput(await php.run({ code }));
+  for (const [name, ok] of Object.entries(checks)) assert.equal(ok, true, name);
+  assert.equal(Object.keys(checks).length, 8);
 });
 
 // ── Structural cleanup: animation-aware quad culling (opt-in toggle) ────────

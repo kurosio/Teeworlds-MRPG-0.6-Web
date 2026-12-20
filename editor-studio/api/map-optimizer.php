@@ -317,20 +317,34 @@ function map_optimizer_api_map(int $world): array
     ];
 }
 
-function map_optimizer_api_existing_job(?array $active, int $world, string $expected, string $mode, ?bool $cleanup = null): ?array
+/** The custom mode requires an explicit degree; the preset modes never carry one. */
+function map_optimizer_api_mode_strength(string $mode, mixed $raw): ?int
+{
+    if ($raw === null) {
+        if ($mode === 'custom') map_optimizer_fail('bad_options', 'Choose a compression degree between 0 and 100.', 400);
+        return null;
+    }
+    if (!is_int($raw) || $raw < 0 || $raw > 100) map_optimizer_fail('bad_options', 'Choose a compression degree between 0 and 100.', 400);
+    if ($mode !== 'custom') map_optimizer_fail('bad_options', 'The compression degree applies only to the custom mode.', 400);
+    return $raw;
+}
+
+function map_optimizer_api_existing_job(?array $active, int $world, string $expected, string $mode, ?bool $cleanup = null, ?int $strength = null): ?array
 {
     if ($active === null) return null;
     if ($active['owner'] !== map_optimizer_job_owner() || $active['world'] !== $world) map_optimizer_fail('map_busy', 'Another optimization is already active for this map. Finish or cancel it before starting another.', 409);
     if ($active['base_sha256'] !== $expected) map_optimizer_fail('map_conflict', 'Карта изменилась после открытия. Обновите её и повторите оптимизацию.', 409);
     if (map_optimizer_mode($active['mode'] ?? 'lossless') !== $mode) map_optimizer_fail('job_mode_conflict', 'An optimization with another compression mode is already active. Cancel it before choosing a different mode.', 409);
     if ($cleanup !== null && (bool)($active['cleanup'] ?? false) !== $cleanup) map_optimizer_fail('job_options_conflict', 'An optimization with other settings is already active. Cancel it before changing the options.', 409);
+    if ($mode === 'custom' && ($active['strength'] ?? null) !== $strength) map_optimizer_fail('job_options_conflict', 'An optimization with another compression degree is already active. Cancel it before changing the degree.', 409);
     map_optimizer_api_theme_guard($active, $active['result']['sha256'] ?? null);
     return map_optimizer_api_public_job($active);
 }
 
-function map_optimizer_api_start(int $world, string $expected, bool $embedded = true, string $mode = 'lossless', bool $cleanup = false): array
+function map_optimizer_api_start(int $world, string $expected, bool $embedded = true, string $mode = 'lossless', bool $cleanup = false, mixed $strength = null): array
 {
     $mode = map_optimizer_mode($mode);
+    $strength = map_optimizer_api_mode_strength($mode, $strength);
     if (!$embedded) map_optimizer_fail('bad_options', 'Only embedded images can be optimized.', 400);
     if (preg_match('/^[a-f0-9]{64}$/D', $expected) !== 1) map_optimizer_fail('map_hash', 'Не передана контрольная сумма текущей карты.', 400);
     $info = map_optimizer_api_world_info($world);
@@ -350,12 +364,12 @@ function map_optimizer_api_start(int $world, string $expected, bool $embedded = 
         $bytes = $base['bytes'];
         if (!hash_equals($expected, hash('sha256', $bytes))) map_optimizer_fail('map_conflict', 'Карта изменилась после открытия. Обновите её и повторите оптимизацию.', 409);
         // The map lock serializes starts for this file; the global queue lock is never held while compressing.
-        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup);
+        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup, $strength);
         if ($existing !== null) return $existing;
         $jobsLock = map_optimizer_jobs_lock($root);
         $count = map_optimizer_jobs_prune($root);
         if ($count + map_optimizer_jobs_workspace_count($root) >= MAP_OPTIMIZER_JOB_LIMIT) map_optimizer_fail('job_limit', 'Too many optimization jobs are active. Try again after an existing job expires.', 429);
-        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup);
+        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup, $strength);
         if ($existing !== null) return $existing;
         $token = bin2hex(random_bytes(16));
         $workspace = map_optimizer_job_workspace($root, $token);
@@ -366,11 +380,11 @@ function map_optimizer_api_start(int $world, string $expected, bool $embedded = 
         // no image savings at all can still start; finish re-runs it on the
         // patched candidate.
         $structuralPlan = $cleanup ? map_optimizer_structural_cleanup($bytes) : null;
-        $steps = map_optimizer_preflight($bytes, $inspection, $mode, static function (int $index, string $compressed) use ($workspace): void { map_optimizer_stage_write($workspace, $index, $compressed); }, !empty($structuralPlan['changed']));
+        $steps = map_optimizer_preflight($bytes, $inspection, $mode, static function (int $index, string $compressed) use ($workspace): void { map_optimizer_stage_write($workspace, $index, $compressed); }, !empty($structuralPlan['changed']), $strength);
         $jobsLock = map_optimizer_jobs_lock($root);
         $count = map_optimizer_jobs_prune($root, $workspace);
         if ($count + map_optimizer_jobs_workspace_count($root, $workspace) >= MAP_OPTIMIZER_JOB_LIMIT) map_optimizer_fail('job_limit', 'Too many optimization jobs are active. Try again after an existing job expires.', 429);
-        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup);
+        $existing = map_optimizer_api_existing_job(map_optimizer_jobs_active($root, $target['file']), $world, $expected, $mode, $cleanup, $strength);
         if ($existing !== null) return $existing;
         foreach ($steps as &$step) $step['status'] = 'pending';
         unset($step);
@@ -379,7 +393,7 @@ function map_optimizer_api_start(int $world, string $expected, bool $embedded = 
             'base_sha256' => $expected, 'map_path' => $info['path'], 'target_file' => $target['file'], 'base_target' => $base['base_target'], 'base_file' => $base['base_file'],
             'live_sha256' => $base['live_sha256'], 'sync_live' => $base['base_is_live'], 'theme_signature' => $theme['signature'], 'theme_baseline_sha256' => $theme['baseline'],
             'theme_entry' => $theme['entry'], 'theme_active' => $theme['active'], 'theme_id' => $theme['active'] ? (string)($theme['entry']['theme'] ?? '') : '',
-            'theme_name' => $theme['active'] ? (string)($theme['entry']['themeName'] ?? $theme['entry']['theme'] ?? '') : '', 'status' => 'running', 'embedded' => true, 'mode' => $mode, 'cleanup' => (bool)$cleanup, 'steps' => $steps,
+            'theme_name' => $theme['active'] ? (string)($theme['entry']['themeName'] ?? $theme['entry']['theme'] ?? '') : '', 'status' => 'running', 'embedded' => true, 'mode' => $mode, 'strength' => $strength, 'cleanup' => (bool)$cleanup, 'steps' => $steps,
             'source_bytes' => strlen($bytes), 'created_at' => time(), 'updated_at' => time(),
         ];
         map_optimizer_job_unlock($workspaceLock); $workspaceLock = null;
@@ -390,6 +404,68 @@ function map_optimizer_api_start(int $world, string $expected, bool $embedded = 
         map_optimizer_job_unlock($workspaceLock);
         if ($workspace !== null) map_optimizer_job_cleanup($workspace, true);
         map_optimizer_job_unlock($jobsLock); map_theme_unlock($lock);
+    }
+}
+
+/**
+ * Optimize an uploaded .map file without ever touching a world map: the bytes
+ * become the job's private snapshot, the same preflight plans the steps, and
+ * the finished candidate is downloaded instead of applied.
+ */
+function map_optimizer_api_upload(string $name, string $data, string $mode = 'lossless', mixed $strength = null, bool $cleanup = false): array
+{
+    $mode = map_optimizer_mode($mode);
+    $strength = map_optimizer_api_mode_strength($mode, $strength);
+    if (!is_bool($cleanup)) map_optimizer_fail('bad_options', 'Invalid structural cleanup option.', 400);
+    $name = str_replace(["\r", "\n", '"', '\\'], '', basename(trim($name)));
+    if ($name === '' || strlen($name) > 200) map_optimizer_fail('bad_options', 'Choose a .map file to optimize.', 400);
+    if (!is_string($data) || $data === '') map_optimizer_fail('bad_options', 'Choose a .map file to optimize.', 400);
+    $bytes = base64_decode($data, true);
+    if ($bytes === false || $bytes === '') map_optimizer_fail('bad_options', 'The uploaded file is not valid base64 data.', 400);
+    if (strlen($bytes) > MAP_OPTIMIZER_MAX_BYTES) map_optimizer_fail('map_too_large', 'Карта превышает лимит 48 МиБ.', 413);
+    $root = map_optimizer_jobs_root();
+    $jobsLock = null;
+    $workspace = null;
+    $workspaceLock = null;
+    try {
+        $jobsLock = map_optimizer_jobs_lock($root);
+        $count = map_optimizer_jobs_prune($root);
+        if ($count + map_optimizer_jobs_workspace_count($root) >= MAP_OPTIMIZER_JOB_LIMIT) map_optimizer_fail('job_limit', 'Too many optimization jobs are active. Try again after an existing job expires.', 429);
+        $token = bin2hex(random_bytes(16));
+        $workspace = map_optimizer_job_workspace($root, $token);
+        $workspaceLock = map_optimizer_job_lock($workspace);
+        map_optimizer_job_unlock($jobsLock); $jobsLock = null;
+        $inspection = map_optimizer_inspect($bytes);
+        $structuralPlan = $cleanup ? map_optimizer_structural_cleanup($bytes) : null;
+        $steps = map_optimizer_preflight($bytes, $inspection, $mode, static function (int $index, string $compressed) use ($workspace): void { map_optimizer_stage_write($workspace, $index, $compressed); }, !empty($structuralPlan['changed']), $strength);
+        $jobsLock = map_optimizer_jobs_lock($root);
+        $count = map_optimizer_jobs_prune($root, $workspace);
+        if ($count + map_optimizer_jobs_workspace_count($root, $workspace) >= MAP_OPTIMIZER_JOB_LIMIT) map_optimizer_fail('job_limit', 'Too many optimization jobs are active. Try again after an existing job expires.', 429);
+        foreach ($steps as &$step) $step['status'] = 'pending';
+        unset($step);
+        $job = [
+            'version' => MAP_OPTIMIZER_JOB_VERSION, 'token' => $token, 'owner' => map_optimizer_job_owner(), 'world' => null,
+            'upload' => true, 'file_name' => $name, 'base_sha256' => hash('sha256', $bytes), 'target_file' => '',
+            'base_target' => 'upload', 'sync_live' => false, 'live_sha256' => null,
+            'status' => 'running', 'embedded' => true, 'mode' => $mode, 'strength' => $strength, 'cleanup' => (bool)$cleanup, 'steps' => $steps,
+            'source_bytes' => strlen($bytes), 'created_at' => time(), 'updated_at' => time(),
+        ];
+        map_optimizer_job_unlock($workspaceLock); $workspaceLock = null;
+        $dir = map_optimizer_job_create($root, $job, $bytes, $workspace);
+        $images = map_optimizer_public_images($inspection);
+        $external = count(array_filter($images, static fn(array $image): bool => $image['external']));
+        $summary = [
+            'worldId' => null, 'sha256' => $job['base_sha256'], 'size' => strlen($bytes), 'images' => $images,
+            'external' => $external, 'embedded' => count($images) - $external, 'writable' => false, 'source' => 'upload',
+            'baseTarget' => 'upload', 'baseIsLive' => false, 'liveSha256' => null, 'fileName' => $name,
+            'theme' => false, 'themeId' => '', 'themeName' => '', 'themeRefreshRequired' => false, 'themeError' => null, 'themeMessage' => null,
+        ];
+        if (is_dir($dir) && function_exists('editor_audit')) editor_audit('map.optimizer.upload', '', ['images' => count($steps), 'mode' => $mode, 'strength' => $strength, 'structural' => (bool)$cleanup]);
+        return ['job' => map_optimizer_api_public_job($job), 'map' => $summary];
+    } finally {
+        map_optimizer_job_unlock($workspaceLock);
+        if ($workspace !== null) map_optimizer_job_cleanup($workspace, true);
+        map_optimizer_job_unlock($jobsLock);
     }
 }
 
@@ -521,18 +597,24 @@ function map_optimizer_api_finish(string $token): array
         if ($job['status'] !== 'running') map_optimizer_fail('job_closed', 'Это задание оптимизации уже завершено.', 409);
         foreach ($job['steps'] as $step) if ($step['status'] !== 'done') map_optimizer_fail('job_incomplete', 'Ещё не все изображения обработаны.', 409);
         try {
-            $context = map_optimizer_api_job_target($job);
-            $file = $context['target']['file'];
-            $data = map_optimizer_api_data_dir();
-            $mapLock = map_theme_lock($data . '/map-locks', $file);
-            $latestTarget = map_optimizer_api_target($context['info'], true);
-            if ($latestTarget['file'] !== $file) map_optimizer_fail('map_conflict', 'Путь карты мира изменился. Обновите карту и повторите оптимизацию.', 409);
-            $current = $context['base']['bytes'];
-            if (!hash_equals($job['base_sha256'], hash('sha256', $current))) map_optimizer_fail('map_conflict', 'Карта изменилась после начала оптимизации. Обновите её и повторите.', 409);
-            map_optimizer_api_live_guard($job, $context['base']);
-            map_optimizer_api_theme_guard($job);
-            unset($current);
-            $bytes = map_optimizer_job_source($dir, $job['base_sha256']);
+            if (!empty($job['upload'])) {
+                // Uploaded maps have no world file: the private snapshot is the
+                // only source of truth, so no live/theme/hash guards apply.
+                $bytes = map_optimizer_job_source($dir, $job['base_sha256']);
+            } else {
+                $context = map_optimizer_api_job_target($job);
+                $file = $context['target']['file'];
+                $data = map_optimizer_api_data_dir();
+                $mapLock = map_theme_lock($data . '/map-locks', $file);
+                $latestTarget = map_optimizer_api_target($context['info'], true);
+                if ($latestTarget['file'] !== $file) map_optimizer_fail('map_conflict', 'Путь карты мира изменился. Обновите карту и повторите оптимизацию.', 409);
+                $current = $context['base']['bytes'];
+                if (!hash_equals($job['base_sha256'], hash('sha256', $current))) map_optimizer_fail('map_conflict', 'Карта изменилась после начала оптимизации. Обновите её и повторите.', 409);
+                map_optimizer_api_live_guard($job, $context['base']);
+                map_optimizer_api_theme_guard($job);
+                unset($current);
+                $bytes = map_optimizer_job_source($dir, $job['base_sha256']);
+            }
             $inspection = map_optimizer_inspect($bytes);
             $stages = [];
             foreach ($job['steps'] as $index => $step) {
@@ -602,6 +684,39 @@ function map_optimizer_api_preview(string $token): array
     } finally { map_optimizer_job_unlock($lock); }
 }
 
+/** The verified candidate as a download; session-owned like preview, never a world file. */
+function map_optimizer_api_download(string $token): array
+{
+    $root = map_optimizer_jobs_root();
+    $owner = map_optimizer_job_owner();
+    $dir = map_optimizer_job_dir($root, $token);
+    $lock = map_optimizer_job_lock($dir);
+    try {
+        $job = map_optimizer_job_read($root, $token, $owner);
+        if ($job['status'] !== 'ready' || empty($job['result']['changed']) || $job['result']['after'] >= $job['result']['before']) map_optimizer_fail('job_preview', 'The optimized map is not available. Finish optimization first.', 409);
+        $bytes = map_optimizer_job_candidate($dir, $job['result']['sha256'], $job['result']['after']);
+        $name = is_string($job['file_name'] ?? null) && $job['file_name'] !== '' ? $job['file_name'] : 'optimized.map';
+        $ascii = preg_replace('/[^A-Za-z0-9._-]+/', '_', $name);
+        if (!is_string($ascii) || $ascii === '') $ascii = 'optimized.map';
+        return ['bytes' => $bytes, 'name' => $name, 'ascii' => $ascii, 'sha256' => $job['result']['sha256']];
+    } finally { map_optimizer_job_unlock($lock); }
+}
+
+/** The uploaded original for the side-by-side preview; never leaves the session. */
+function map_optimizer_api_source(string $token): array
+{
+    $root = map_optimizer_jobs_root();
+    $owner = map_optimizer_job_owner();
+    $dir = map_optimizer_job_dir($root, $token);
+    $lock = map_optimizer_job_lock($dir);
+    try {
+        $job = map_optimizer_job_read($root, $token, $owner);
+        if (!empty($job['upload']) && !in_array($job['status'], ['running', 'ready'], true)) map_optimizer_fail('job_preview', 'The uploaded map preview is not available.', 409);
+        $bytes = map_optimizer_job_source($dir, $job['base_sha256']);
+        return ['bytes' => $bytes, 'sha256' => $job['base_sha256']];
+    } finally { map_optimizer_job_unlock($lock); }
+}
+
 /** Only explicit apply can back up and atomically replace the base (never an active themed live map). */
 function map_optimizer_api_apply(string $token): array
 {
@@ -612,6 +727,7 @@ function map_optimizer_api_apply(string $token): array
     $mapLock = null;
     try {
         $job = map_optimizer_job_read($root, $token, $owner);
+        if (!empty($job['upload'])) map_optimizer_fail('job_upload', 'Uploaded maps are downloaded instead of applied.', 409);
         if ($job['status'] === 'done') return map_optimizer_api_public_job($job);
         if ($job['status'] !== 'ready' || empty($job['result']['changed'])) map_optimizer_fail('job_closed', 'Finish optimization before applying the map.', 409);
         $out = map_optimizer_job_candidate($dir, $job['result']['sha256'], $job['result']['after']);
@@ -753,20 +869,54 @@ try {
             echo $preview['bytes'];
             exit;
         }
+        if ($action === 'download') {
+            $file = map_optimizer_api_download((string)($_GET['token'] ?? ''));
+            header_remove('Pragma');
+            header('Content-Type: application/octet-stream');
+            header('Content-Length: ' . (string)strlen($file['bytes']));
+            header('Cache-Control: private, no-store');
+            header('Content-Disposition: attachment; filename="' . $file['ascii'] . '"; filename*=UTF-8\'\'' . rawurlencode($file['name']));
+            header('ETag: "' . $file['sha256'] . '"');
+            echo $file['bytes'];
+            exit;
+        }
+        if ($action === 'source') {
+            $source = map_optimizer_api_source((string)($_GET['token'] ?? ''));
+            header_remove('Pragma');
+            header('Content-Type: application/octet-stream');
+            header('Content-Length: ' . (string)strlen($source['bytes']));
+            header('Cache-Control: private, no-store');
+            header('Content-Disposition: inline');
+            header('ETag: "' . $source['sha256'] . '"');
+            echo $source['bytes'];
+            exit;
+        }
         map_optimizer_fail('bad_action', 'Неизвестное действие.', 400);
     }
     if ($method !== 'POST') map_optimizer_fail('method_not_allowed', 'Метод запроса не поддерживается.', 405);
     require_same_origin_json_post();
     editor_release_session_lock();
-    $body = editor_read_json_body(65536);
-    if (!in_array($action, ['start', 'step', 'finish', 'apply', 'cancel'], true)) map_optimizer_fail('bad_action', 'Неизвестное действие.', 400);
+    // The upload action carries a base64 map, so it gets the full body budget.
+    $bodyLimit = $action === 'upload' ? (int)(MAP_OPTIMIZER_MAX_BYTES / 3 * 4) + 65536 : 65536;
+    $body = editor_read_json_body($bodyLimit);
+    if (!in_array($action, ['start', 'upload', 'step', 'finish', 'apply', 'cancel'], true)) map_optimizer_fail('bad_action', 'Неизвестное действие.', 400);
     if ($action === 'start') {
         $embedded = $body['embedded'] ?? true;
         if (!is_bool($embedded) || !$embedded) map_optimizer_fail('bad_options', 'Only embedded images can be optimized.', 400);
         $mode = map_optimizer_mode(array_key_exists('mode', $body) ? $body['mode'] : 'lossless');
         $cleanup = $body['cleanup'] ?? false;
         if (!is_bool($cleanup)) map_optimizer_fail('bad_options', 'Invalid structural cleanup option.', 400);
-        respond(['ok' => true, 'job' => map_optimizer_api_start(map_optimizer_api_world($body['world'] ?? null), strtolower(trim((string)($body['base_sha256'] ?? ''))), $embedded, $mode, $cleanup)]);
+        $strength = map_optimizer_api_mode_strength($mode, $body['strength'] ?? null);
+        respond(['ok' => true, 'job' => map_optimizer_api_start(map_optimizer_api_world($body['world'] ?? null), strtolower(trim((string)($body['base_sha256'] ?? ''))), $embedded, $mode, $cleanup, $strength)]);
+    }
+    if ($action === 'upload') {
+        $mode = map_optimizer_mode(array_key_exists('mode', $body) ? $body['mode'] : 'lossless');
+        $cleanup = $body['cleanup'] ?? false;
+        if (!is_bool($cleanup)) map_optimizer_fail('bad_options', 'Invalid structural cleanup option.', 400);
+        $name = $body['name'] ?? null;
+        $data = $body['data'] ?? null;
+        if (!is_string($name) || !is_string($data)) map_optimizer_fail('bad_options', 'Choose a .map file to optimize.', 400);
+        respond(['ok' => true] + map_optimizer_api_upload($name, $data, $mode, $body['strength'] ?? null, $cleanup));
     }
     $token = (string)($body['token'] ?? '');
     if ($action === 'step') {
@@ -779,13 +929,13 @@ try {
     if ($action === 'apply') respond(['ok' => true, 'job' => map_optimizer_api_apply($token)]);
     respond(['ok' => true, 'job' => map_optimizer_api_cancel($token)]);
 } catch (MapOptimizerException $e) {
-    if ($action === 'preview' || $action === 'base') header('X-Map-Error: ' . $e->codeName);
-    $cancelled = $action === 'start' && in_array($e->codeName, ['nothing_to_optimize', 'image_dimensions', 'image_format', 'image_data', 'map_invalid', 'map_too_large', 'too_many_images', 'map_shared', 'theme_state_invalid', 'theme_baseline_invalid', 'theme_baseline_missing', 'theme_conflict'], true);
+    if (in_array($action, ['preview', 'base', 'download', 'source'], true)) header('X-Map-Error: ' . $e->codeName);
+    $cancelled = in_array($action, ['start', 'upload'], true) && in_array($e->codeName, ['nothing_to_optimize', 'image_dimensions', 'image_format', 'image_data', 'map_invalid', 'map_too_large', 'too_many_images', 'map_shared', 'theme_state_invalid', 'theme_baseline_invalid', 'theme_baseline_missing', 'theme_conflict'], true);
     respond(['ok' => false, 'code' => $e->codeName, 'error' => $e->getMessage(), 'cancelled' => $cancelled], $e->httpStatus);
 } catch (EditorUserError $e) {
-    if ($action === 'preview' || $action === 'base') header('X-Map-Error: map_write');
+    if (in_array($action, ['preview', 'base', 'download', 'source'], true)) header('X-Map-Error: map_write');
     respond(['ok' => false, 'code' => 'map_write', 'error' => $e->getMessage()], 400);
 } catch (Throwable $e) {
-    if ($action === 'preview' || $action === 'base') header('X-Map-Error: optimizer_error');
+    if (in_array($action, ['preview', 'base', 'download', 'source'], true)) header('X-Map-Error: optimizer_error');
     editor_internal_error($e, 'Не удалось выполнить оптимизацию карты. Попробуйте ещё раз; если ошибка повторится — сообщите администратору.');
 }
