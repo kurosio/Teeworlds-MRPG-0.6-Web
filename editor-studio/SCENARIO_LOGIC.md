@@ -11,8 +11,43 @@ world scenario, `set_group_lives` in a universal one — the server reads the sa
 the same JSON fields. The mode only names the scenario, picks the file the editor edits and
 tells the server who runs it.
 
-A component that needs a group adapts by itself: a participant check means "the one player" in a
-universal scenario and "the whole group" in a dungeon or a world one.
+Components use the scenario participants in every mode. Depending on the component and its
+fields, a check may require one participant, every participant, or a total across the group.
+
+## Component catalogue
+
+The following describes the server behaviour (source: `impl/components/`, revision `26a9971`).
+The common completion-time and transition fields below also apply. A component finishing does
+not necessarily end its step: the step completion logic, other components and step delay apply.
+
+| Component | Behaviour |
+| --- | --- |
+| `message` | Sends text to participants in chat, broadcast, or both. The broadcast lasts at least one second or the configured `execution_time`, whichever is longer. |
+| `emote` | Sets an emote and optionally sends an emoticon for participants with a character. |
+| `follow_camera` | Locks participant cameras to a position while its execution-time counter is positive; resets the view when the component ends. A zero duration does not lock the camera. |
+| `teleport` | Waits until all participants have characters, then teleports them to the position. |
+| `moving_disable` | Enables or disables movement on participants with a character. |
+| `restore_resources` | Restores selected health, mana and ammunition for participants with a character. |
+| `quest_action` | Accepts or resets a quest for each participant. Accepting an already accepted quest resets it first. |
+| `universal_door_control` | Creates or removes a scenario-owned door by key. Creation uses the position; an empty key does nothing. |
+| `dungeon_door_control` | Same door behaviour and fields as `universal_door_control`. |
+| `set_group_flags` | Replaces the scenario's participant-interaction flags for damage, collision, hooking and PvP. |
+| `set_group_lives` | Sets, adds or subtracts scenario lives. The resulting count is clamped to zero or higher. |
+| `world_group_lives` | Same lives behaviour and fields as `set_group_lives`. |
+| `set_group_spawn` | Sets the scenario respawn position, or resets it when `enable_spawn` is false. |
+| `world_complete` | Completes the scenario and plays a success or failure sound; on success it also grants any configured completion rewards. |
+| `dungeon_complete` | Completes the scenario without this component playing a sound or granting rewards; the surrounding mode may award its own rewards. |
+| `wait` | Waits `duration` seconds from component start; zero or less finishes on the next active update. |
+| `dynamic_condition` | Checks participant count, alive count, item count or quest state. It can wait, decide once, invert the result, and branch on success or timeout. |
+| `quest_condition` | The quest-state variant of `dynamic_condition`; it defaults to step -1 and no progress reminder. |
+| `condition_movement` | Waits for any participant within 128 units or, with `entire_group`, all within 256 units. It supports success and timeout branches. |
+| `branch_random` | Rolls once using `chance_percent` and selects the true or false step. |
+| `use_chat_code` | Waits for an exact chat message from any participant. `hidden` hides the objective reminder, not the chat message itself. |
+| `universal_condition_item` | Waits until every participant has the required quantity, optionally removing that quantity from each. |
+| `universal_pick_item_task` | Creates personal drops for eligible participants and waits for all pickups; unused drops are cleaned up at step end. |
+| `universal_shootmarkers` | Creates markers and waits until participants destroy all of them with projectiles; remaining markers are cleaned up at step end. |
+| `defeat_mobs` | Spawns configured mobs. Annihilation waits until none remain, wave counts kills, and survival waits for a timer; scenario mobs are cleaned up at step end. |
+| `dungeon_activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
 
 ## Doors
 
