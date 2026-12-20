@@ -731,7 +731,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         'set_group_spawn',
         'dungeon_door_control',
         'dungeon_activate_point',
-        'dungeon_complete'
+        'dungeon_complete',
+        // universal objectives shared with group scenarios (collect items, shoot markers)
+        'universal_pick_item_task',
+        'universal_shootmarkers'
       ]
     },
     universal: {
@@ -754,7 +757,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         'set_group_lives',
         'set_group_spawn',
         'world_group_lives',
-        'world_complete'
+        'world_complete',
+        // universal objectives shared with group scenarios (collect items, shoot markers)
+        'universal_pick_item_task',
+        'universal_shootmarkers'
       ]
     }
   };

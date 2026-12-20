@@ -325,6 +325,8 @@ function ai_schema_scenario_definitions(): array
                 'components' => array_merge($defaultComponents, [
                     'set_group_flags', 'set_group_lives', 'set_group_spawn',
                     'dungeon_door_control', 'dungeon_activate_point', 'dungeon_complete',
+                    // universal objectives shared with group scenarios
+                    'universal_pick_item_task', 'universal_shootmarkers',
                 ]),
             ],
             'universal' => [
@@ -339,6 +341,8 @@ function ai_schema_scenario_definitions(): array
                 'components' => array_merge($defaultComponents, [
                     'set_group_flags', 'set_group_lives', 'set_group_spawn',
                     'world_group_lives', 'world_complete',
+                    // universal objectives shared with group scenarios
+                    'universal_pick_item_task', 'universal_shootmarkers',
                 ]),
             ],
         ],

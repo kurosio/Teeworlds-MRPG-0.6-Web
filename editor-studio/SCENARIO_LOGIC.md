@@ -13,6 +13,25 @@ The universal condition checks one of the following:
 
 The comparison, the counting scope and the inversion change the meaning of the check.
 
+## Universal objectives in group scenarios
+
+`universal_pick_item_task` (collect the item) and `universal_shootmarkers` (destroy the
+targets) used to be available only in the `universal` mode. On the server side they are no
+longer bound to a single-player universal scenario: the components work with any scenario
+base, so the same names are now offered in the `dungeon` and `world` modes as well.
+
+- **Collecting items.** In a group every participant gets a personal dropped item, so the
+  objective ends only when all of them are collected. A participant that already owns a
+  non-stackable item is skipped; if every participant already owns it, the step completes
+  at once.
+- **Shooting markers.** A marker is destroyed by projectiles of the scenario participants;
+  the step completes when all markers are destroyed. Markers accept the whole group, they do
+  not belong to one player.
+- **Step lifetime.** Markers and uncollected drops are removed when the step ends, so an
+  aborted or finished objective never leaves entities for the next step.
+- Old `universal` scenarios keep the previous single-player behaviour, the JSON fields did
+  not change.
+
 ## Transitions
 
 Transitions are configured in the fields "Transition on completion" and "Transition on
