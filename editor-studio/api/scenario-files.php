@@ -295,12 +295,16 @@ function scenario_remap_references(mixed $content, array $idMap): mixed
 
 /**
  * Канонический перечень типов компонентов сценария (из editor-core/registry.js).
- * Сервер регистрирует каждый компонент один раз и разрешает его в любом виде сценария,
- * поэтому перечень совпадает с componentSchemas редактора один в один.
+ * Сервер регистрирует каждый компонент один раз, а доступность решает по двум осям:
+ * вид сценария (kind) и вид участников (form) — см. scenario_kind.h. Перечень совпадает с
+ * componentSchemas редактора один в один, а раскладка по режимам — с scenarioModeSchemas.
+ * Префикс имени — область существования: без префикса — везде, group_ — только в группе,
+ * dungeon_ — только в подземелье.
  */
 function scenario_known_component_types(): array
 {
     return [
+        // no prefix: created in every kind and every form
         'branch_random',
         'use_chat_code',
         'message',
@@ -312,21 +316,20 @@ function scenario_known_component_types(): array
         'moving_disable',
         'emote',
         'quest_action',
-        'quest_condition',
         'defeat_mobs',
         'restore_resources',
-        'set_group_flags',
-        'set_group_lives',
-        'set_group_spawn',
-        'dungeon_door_control',
+        'door_control',
+        'item_condition',
+        'pick_item_task',
+        'shootmarkers',
+        'scenario_complete',
+        // group_: the group form only
+        'group_set_flags',
+        'group_set_lives',
+        'group_set_spawn',
+        // dungeon_: the dungeon only
         'dungeon_activate_point',
         'dungeon_complete',
-        'universal_door_control',
-        'universal_condition_item',
-        'universal_pick_item_task',
-        'universal_shootmarkers',
-        'world_group_lives',
-        'world_complete',
     ];
 }
 
@@ -340,14 +343,25 @@ function scenario_known_component_types(): array
 function scenario_component_aliases(): array
 {
     return [
-        'check_has_item' => 'universal_condition_item',
-        'pick_item_task' => 'universal_pick_item_task',
-        'shootmarkers' => 'universal_shootmarkers',
+        // the names from before the name said where a component lives (server: ComponentRegistry::Aliases)
+        'universal_door_control' => 'door_control',
+        'dungeon_door_control' => 'door_control',
+        'universal_condition_item' => 'item_condition',
+        'universal_pick_item_task' => 'pick_item_task',
+        'universal_shootmarkers' => 'shootmarkers',
+        'world_complete' => 'scenario_complete',
+        'set_group_flags' => 'group_set_flags',
+        'set_group_lives' => 'group_set_lives',
+        'world_group_lives' => 'group_set_lives',
+        'set_group_spawn' => 'group_set_spawn',
+        'quest_condition' => 'dynamic_condition',
+        // older editor names
+        'check_has_item' => 'item_condition',
         'reset_quest' => 'quest_action',
         'accept_quest' => 'quest_action',
-        'check_quest_accepted' => 'quest_condition',
-        'check_quest_finished' => 'quest_condition',
-        'check_quest_step_finished' => 'quest_condition',
+        'check_quest_accepted' => 'dynamic_condition',
+        'check_quest_finished' => 'dynamic_condition',
+        'check_quest_step_finished' => 'dynamic_condition',
         'universal_teleport' => 'teleport',
         'universal_use_chat' => 'use_chat_code',
         'dungeon_use_chat_code' => 'use_chat_code',

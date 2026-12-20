@@ -78,7 +78,7 @@ mainRepoTest('editor can represent every registered server scenario component', 
     .flatMap(file => [...fs.readFileSync(path.join(repo, dir, file), 'utf8')
       .matchAll(/static constexpr std::string_view Name = "([^"]+)";/g)].map(m => m[1]));
 
-  assert.equal(names.length, 26, 'the server registers 26 components');
+  assert.equal(names.length, 23, 'the server registers 23 components');
   assert.deepEqual(sorted(Object.keys(componentSchemas)), sorted(names),
     'componentSchemas must be exactly the components the server registers');
 
@@ -87,12 +87,19 @@ mainRepoTest('editor can represent every registered server scenario component', 
     for (const type of config.componentTypes) assert.ok(names.includes(type), `${mode}: unknown type ${type}`);
   }
 
-  // The four legacy names are presets of a universal component, not separate implementations.
-  assert.equal(componentSchemas.dungeon_door_control.preset.of, 'universal_door_control');
-  assert.equal(componentSchemas.world_group_lives.preset.of, 'set_group_lives');
-  assert.equal(componentSchemas.dungeon_complete.preset.of, 'world_complete');
-  assert.equal(componentSchemas.quest_condition.preset.of, 'dynamic_condition');
-  assert.deepEqual(plain(componentSchemas.quest_condition.preset.forced), { condition_type: 'quest_state' });
+  // The dungeon finish is a preset; the other legacy names are aliases of a component that exists once.
+  assert.equal(componentSchemas.dungeon_complete.preset.of, 'scenario_complete');
+  for (const alias of ['universal_door_control', 'dungeon_door_control', 'universal_condition_item',
+    'universal_pick_item_task', 'universal_shootmarkers', 'world_complete', 'set_group_flags',
+    'set_group_lives', 'world_group_lives', 'set_group_spawn', 'quest_condition']) {
+    assert.equal(componentSchemas[alias], undefined, `${alias} is not a component of its own`);
+  }
+  // A name says where a component lives: no prefix is every mode, group_ and dungeon_ are scoped.
+  for (const [type, schema] of Object.entries(componentSchemas)) {
+    if (type.startsWith('group_')) assert.ok(true, type);
+    assert.doesNotMatch(type, /^universal_|^set_group_|^world_/, `${type} keeps a legacy scope prefix`);
+    assert.ok(schema, type);
+  }
 
   // Every component reads `execution_time` and `next_step_id`; the forms show them.
   for (const [type, schema] of Object.entries(componentSchemas)) {
@@ -118,11 +125,17 @@ mainRepoTest('editor can represent every registered server scenario component', 
     return component;
   };
   assert.deepEqual(plain(convert({ type: 'check_has_item', item_id: 3, required: 1 })),
-    { type: 'universal_condition_item', item_id: 3, required: 1 });
+    { type: 'item_condition', item_id: 3, required: 1 });
+  assert.deepEqual(plain(convert({ type: 'universal_door_control', key: 'a' })), { type: 'door_control', key: 'a' });
+  assert.deepEqual(plain(convert({ type: 'dungeon_door_control', key: 'a' })), { type: 'door_control', key: 'a' });
+  assert.deepEqual(plain(convert({ type: 'world_group_lives', action: 'add', value: 2 })),
+    { type: 'group_set_lives', action: 'add', value: 2 });
   assert.deepEqual(plain(convert({ type: 'universal_use_chat', chat: '/rules' })),
     { type: 'use_chat_code', code: '/rules' });
-  assert.deepEqual(plain(convert({ type: 'check_quest_finished', quest_id: 7 })),
-    { type: 'quest_condition', quest_id: 7, quest_state: 'finished', condition_type: 'quest_state' });
+  assert.deepEqual(plain(convert({ type: 'check_quest_finished', quest_id: 7 })), {
+    type: 'dynamic_condition', quest_id: 7, quest_state: 'finished',
+    condition_type: 'quest_state', step: -1, show_progress: false
+  });
 });
 
 mainRepoTest('scenario timing uses server ticks and saves execution_time for every component', () => {
@@ -134,9 +147,13 @@ mainRepoTest('scenario timing uses server ticks and saves execution_time for eve
   // a negative delay means "no timer at all", so a step without `delay` never waits
   assert.match(step, /m_DelayTicks < 0/);
   assert.match(step, /\(CurrentTick - m_StartTick\) >= m_DelayTicks/);
-  assert.doesNotMatch(html + registry, /(?:Delay|Run time) \(ms\)/);
+  assert.doesNotMatch(html + registry, /(?:Delay|Run time|Minimum completion time) \(ms\)/);
   assert.match(html, /Delay \(ticks\)/);
-  assert.match(registry, /Run time \(ticks\)/);
+  const context = { window: {} };
+  vm.runInNewContext(registry, context);
+  for (const [type, schema] of Object.entries(context.window.EditorCore.schemas.componentSchemas)) {
+    assert.match(schema.fields.execution_time.label, /\(ticks\)$/, `${type}: execution time uses server ticks`);
+  }
   const method = html.slice(html.indexOf('            buildScenarioContent() {'), html.indexOf('            // Build the standalone'));
   assert.ok(method.includes('buildScenarioContent()'));
   // the method clones the steps through the shared helper, so the sandbox needs it
@@ -158,7 +175,7 @@ mainRepoTest('scenario branch components, component defaults, completion_logic, 
   vm.runInNewContext(read('editor-core/registry.js'), context);
   const { componentSchemas } = context.window.EditorCore.schemas;
 
-  for (const type of ['quest_condition', 'condition_movement']) {
+  for (const type of ['dynamic_condition', 'condition_movement']) {
     const schema = componentSchemas[type];
     assert.ok(schema, `missing schema ${type}`);
     assert.deepEqual(plain(schema.linkTargets), ['pass_step_id', 'fail_step_id'], `${type} must expose pass/fail linkTargets`);
@@ -168,7 +185,7 @@ mainRepoTest('scenario branch components, component defaults, completion_logic, 
   }
 
   assert.equal(componentSchemas.use_chat_code.fields.hidden.default, true);
-  assert.equal(componentSchemas.set_group_spawn.fields.enable_spawn.default, true);
+  assert.equal(componentSchemas.group_set_spawn.fields.enable_spawn.default, true);
   assert.equal(componentSchemas.condition_movement.fields.entire_group.default, false);
   assert.equal(componentSchemas.dungeon_activate_point.fields.entire_group.default, false);
   assert.equal(componentSchemas.dungeon_activate_point.fields.duration.ui.min, 0);

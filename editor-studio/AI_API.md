@@ -527,7 +527,7 @@ automatically assigns a deterministic `tempId`, performs the substitution and re
               "id": "start",
               "components": [
                 { "type": "message", "delay": 0, "chat": "Take the key and open the gate!" },
-                { "type": "universal_condition_item", "item_id": "$guard_key", "required": 1, "remove": false }
+                { "type": "item_condition", "item_id": "$guard_key", "required": 1, "remove": false }
               ]
             }
           ]

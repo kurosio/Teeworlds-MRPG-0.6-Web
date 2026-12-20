@@ -4,23 +4,41 @@ The components in the add menu are grouped by purpose; the search looks through 
 
 ## Component palette by scenario mode
 
-The server can load every registered component in every mode, but the editor's **add menu**
-shows components by their intended use. General components appear in every mode; group flags,
-lives and spawn appear in **Dungeon** and **World**; the silent dungeon completion action
-appears only in **Dungeon**. The general completion action is available in all modes and has
-different sound and reward behaviour from the dungeon action.
+The server and the editor share one split of the components, on two axes (`scenario_kind.h`):
+the **kind** (universal, dungeon, world) and the **form** (one participant or a group). A type
+outside its kind or form is not created by the server — the step keeps the entry and logs it —
+so the palette below is a rule, not only an authoring aid.
 
-The door, capture point, item objectives and condition checks work in all modes despite their
-historical JSON names. Each general behaviour appears once in the palette: legacy duplicate
-presets `dungeon_door_control`, `world_group_lives` and `quest_condition` are not offered for
-new components. Use the door, group lives or universal condition instead. Existing components
-of every registered type remain visible, editable and serializable in any mode; changing mode
-does not convert or remove them. The filter is an authoring aid, not a server restriction.
+| mode | form | palette |
+| --- | --- | --- |
+| Universal | single player | universal types |
+| Dungeon | group | universal types + group types + dungeon types |
+| World | group | universal types + group types + world types |
+| Default | any | universal types (a scenario without a dungeon or world binding) |
+
+- **universal types** work everywhere: the actions, the conditions, the objectives (doors,
+  markers, drops, mobs), and `world_complete` — the completion with the sound and the rewards.
+- **group types** need several participants: `set_group_flags`, `set_group_lives`,
+  `set_group_spawn`.
+- **dungeon types**: `dungeon_complete` (the silent dungeon finish), `dungeon_activate_point`
+  (the capture point) and the legacy preset `dungeon_door_control`. They belong to a dungeon and
+  are not offered anywhere else.
+- **world types**: the legacy preset `world_group_lives`. The world mode itself is a group mode,
+  so it also gets the group types.
+
+Legacy duplicate presets (`dungeon_door_control`, `world_group_lives`, `quest_condition`) are
+not offered for new components: the general behaviour appears once (`universal_door_control`,
+`set_group_lives`, `universal_condition_item`). Existing components of every registered type
+remain visible, editable and serializable in any mode; changing mode does not convert or remove
+them, and the editor warns when a stored component does not belong to the selected mode.
 In the standalone editor select the scenario type in the header; embedded editors use the
 type supplied by the parent record and keep the selector disabled.
 
-Components use the scenario participants in every mode. Depending on the component and its
-fields, a check may require one participant, every participant, or a total across the group.
+Components use the scenario participants in every mode. Who has to pass is always the
+`entire_group` switch: `false` — one participant is enough, `true` — every participant. Actions
+(`message`, `emote`, `follow_camera`, `teleport`, `moving_disable`, `restore_resources`) apply
+to all participants and have no switch; `teleport` additionally waits until everybody has a
+character, so a group is not split.
 
 ## Component catalogue
 
@@ -37,23 +55,20 @@ not necessarily end its step: the step completion logic, other components and st
 | `moving_disable` | Enables or disables movement on participants with a character. |
 | `restore_resources` | Restores selected health, mana and ammunition for participants with a character. |
 | `quest_action` | Accepts or resets a quest for each participant. Accepting an already accepted quest resets it first. |
-| `universal_door_control` | Creates or removes a scenario-owned door by key. Creation uses the position; an empty key does nothing. |
-| `dungeon_door_control` | Same door behaviour and fields as `universal_door_control`. |
-| `set_group_flags` | Replaces the scenario's participant-interaction flags for damage, collision, hooking and PvP. |
-| `set_group_lives` | Sets, adds or subtracts scenario lives. The resulting count is clamped to zero or higher. |
-| `world_group_lives` | Same lives behaviour and fields as `set_group_lives`. |
-| `set_group_spawn` | Sets the scenario respawn position, or resets it when `enable_spawn` is false. |
-| `world_complete` | Completes the scenario and plays a success or failure sound; on success it also grants any configured completion rewards. |
+| `door_control` | Creates or removes a scenario-owned door by key in every scenario type. Creation uses the position; an empty key does nothing. |
+| `group_set_flags` | Replaces the scenario's participant-interaction flags for damage, collision, hooking and PvP. |
+| `group_set_lives` | Sets, adds or subtracts scenario lives. The resulting count is clamped to zero or higher. |
+| `group_set_spawn` | Sets the scenario respawn position, or resets it when `enable_spawn` is false. |
+| `scenario_complete` | Completes the scenario and plays a success or failure sound; on success it also grants any configured completion rewards. |
 | `dungeon_complete` | Completes the scenario without this component playing a sound or granting rewards; the surrounding mode may award its own rewards. |
 | `wait` | Waits `duration` seconds from component start; zero or less finishes on the next active update. |
 | `dynamic_condition` | Checks participant count, alive count, item count or quest state. It can wait, decide once, invert the result, and branch on success or timeout. |
-| `quest_condition` | The quest-state variant of `dynamic_condition`; it defaults to step -1 and no progress reminder. |
 | `condition_movement` | Waits for any participant within 128 units or, with `entire_group`, all within 256 units. It supports success and timeout branches. |
 | `branch_random` | Rolls once using `chance_percent` and selects the true or false step. |
 | `use_chat_code` | Waits for an exact chat message from any participant. `hidden` hides the objective reminder, not the chat message itself. |
-| `universal_condition_item` | Waits until every participant has the required quantity, optionally removing that quantity from each. |
-| `universal_pick_item_task` | Creates personal drops for eligible participants and waits for all pickups; unused drops are cleaned up at step end. |
-| `universal_shootmarkers` | Creates markers and waits until participants destroy all of them with projectiles; remaining markers are cleaned up at step end. |
+| `item_condition` | Waits until the participants (one of them, or all of them with `entire_group`) have the required quantity, optionally removing that quantity from each. |
+| `pick_item_task` | Creates personal drops for eligible participants and waits for the pickups (all of them with `entire_group`); unused drops are cleaned up at step end. |
+| `shootmarkers` | Creates markers and waits until participants destroy all of them with projectiles; remaining markers are cleaned up at step end. |
 | `defeat_mobs` | Spawns configured mobs. Annihilation waits until none remain, wave counts kills, and survival waits for a timer; scenario mobs are cleaned up at step end. |
 | `dungeon_activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
 
@@ -84,31 +99,37 @@ Every component reads these fields; the form exposes group selection where the s
   actions such as teleportation; use a separate `wait` component in a sequential step for that.
 - **Go to step (if needed)** — `next_step_id`: where the scenario continues after the component
   finishes; an empty value keeps the normal order.
-- **Require for the whole group** — `entire_group` controls the quest-state, movement and
-  activation-point checks. Other components may ignore it. In particular, `universal_condition_item`
-  always requires every participant to have the items, regardless of this flag.
+- **Require for the whole group** — `entire_group` is the single switch every participant check
+  reads: `false` needs one participant, `true` needs all of them. The item and pick-up objectives
+  default to `true`, because that is what their names always meant.
 
 ## Legacy names
 
-A few JSON names are older than the components they produce. Each of them is a **preset** of the
-universal component in the server and in the editor, so both always behave the same:
+A component name carries its scope, so a name only says where the component lives: no prefix —
+every scenario type and both forms, `group_` — a group only, `dungeon_` — a dungeon only. The names
+from before that rule are aliases of the current components, in the server
+(`ComponentRegistry::Aliases()`) and in the editor (`componentAliases`), so an old file keeps its
+steps:
 
-| Legacy name | Component behind it | Difference |
-| ----------- | ------------------- | ---------- |
-| `dungeon_door_control` | `universal_door_control` | none |
-| `world_group_lives` | `set_group_lives` | none |
-| `dungeon_complete` | `world_complete` | completes silently: no sound, no rewards |
-| `quest_condition` | `dynamic_condition` | pinned to `quest_state`, silent unless asked |
+| Old name | Current component | Note |
+| -------- | ----------------- | ---- |
+| `universal_door_control`, `dungeon_door_control` | `door_control` | one door for every scenario type |
+| `universal_condition_item` | `item_condition` | every participant unless `entire_group` is false |
+| `universal_pick_item_task` | `pick_item_task` | same |
+| `universal_shootmarkers` | `shootmarkers` | same |
+| `world_complete` | `scenario_complete` | the completion of every scenario type |
+| `set_group_flags`, `set_group_lives`, `set_group_spawn` | `group_set_flags`, `group_set_lives`, `group_set_spawn` | the prefix comes first |
+| `world_group_lives` | `group_set_lives` | group state, not a world type |
+| `quest_condition` | `dynamic_condition` | `condition_type: quest_state`, `step: -1`, no progress reminder |
+| `dungeon_complete` | `dungeon_complete` | a preset: completes silently, no sound and no rewards |
 
-Names that the server dropped entirely are converted when a file is opened:
+Older names that only the editor knew are converted the same way:
 
 | Old name | Becomes |
 | -------- | ------- |
-| `check_has_item` | `universal_condition_item` |
-| `pick_item_task` | `universal_pick_item_task` |
-| `shootmarkers` | `universal_shootmarkers` |
+| `check_has_item` | `item_condition` |
 | `accept_quest`, `reset_quest` | `quest_action` with `action` |
-| `check_quest_accepted`, `check_quest_finished`, `check_quest_step_finished` | `quest_condition` with `quest_state` |
+| `check_quest_accepted`, `check_quest_finished`, `check_quest_step_finished` | `dynamic_condition` with `quest_state` |
 | `universal_teleport` | `teleport` |
 | `universal_use_chat`, `dungeon_use_chat_code` | `use_chat_code` (`chat` becomes `code`) |
 

@@ -58,9 +58,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Chat code',
       class: 'interactive',
       icon: 'fa-solid fa-key',
-      desc: 'Wait for any participant to write the exact code in chat; optionally show a hint.',
+      desc: 'Wait for a participant to write the exact code in chat; optionally show a hint.',
       fields: {
         code: createField('text', 'Code', 'secret', { ui: { placeholder: 'Enter the code word' } }),
+        entire_group: createField('boolean', 'Every participant has to write it', false),
         next_step_id: createField('text', 'Next step', ''),
         hidden: createField('boolean', 'Hide', true)
       }
@@ -76,7 +77,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         restore_ammo: createField('boolean', 'Restore Ammo', true)
       }
     },
-    world_complete: {
+    scenario_complete: {
       name: 'Finish scenario',
       class: 'interactive',
       icon: 'fa-solid fa-flag-checkered',
@@ -85,7 +86,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         successful: createField('boolean', 'Success', true)
       }
     },
-    set_group_flags: {
+    group_set_flags: {
       name: 'Set group flags',
       class: 'logic',
       icon: 'fa-solid fa-flag',
@@ -97,7 +98,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         disable_group_pvp: createField('boolean', 'No PvP between allies', false)
       }
     },
-	set_group_lives: {
+	group_set_lives: {
       name: 'Group lives control',
       class: 'logic',
       icon: 'fa-solid fa-earth-europe',
@@ -112,7 +113,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         value: createField('number', 'Lives amount', 1, { ui: { min: 0, max: 9999 } })
       }
     },	
-	set_group_spawn: {
+	group_set_spawn: {
       name: 'Group respawn point',
       class: 'logic',
       icon: 'fa-solid fa-flag',
@@ -123,7 +124,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },
 
-    universal_door_control: {
+    door_control: {
       name: 'Door control',
       class: 'interactive',
       icon: 'fa-solid fa-door-open',
@@ -138,14 +139,15 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         key: createField('text', 'Key', '', { ui: { placeholder: 'Enter the door key' } })
       }
     },
-    universal_condition_item: {
+    item_condition: {
       name: 'Item check',
       class: 'condition',
       icon: 'fa-solid fa-box-open',
-      desc: 'Wait until every participant has the required item quantity; optionally remove it from each.',
+      desc: 'Wait until the participants have the required item quantity; optionally remove it from each.',
       fields: {
         item_id: createDbSelect('Item', 0, 'item', { ui: { placeholder: '— select an item —' } }),
         required: createField('number', 'Quantity', 1, { ui: { min: 1, max: 9999 } }),
+        entire_group: createField('boolean', 'Every participant has to own it', true),
         remove: createField('boolean', 'Remove after check', false),
         show_progress: createField('boolean', 'Show progress', false)
       }
@@ -162,19 +164,20 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         })
       }
     },
-    universal_pick_item_task: {
+    pick_item_task: {
       name: 'Collect item objective',
       class: 'interactive',
       icon: 'fa-solid fa-hand',
-      desc: 'Create a personal item drop for each eligible participant and wait for all pickups.',
+      desc: 'Create a personal item drop for each eligible participant and wait for the pickups.',
       fields: {
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
         item: createField('item', 'Item', { id: 0, value: 0 }, { ui: { datasource: 'items', placeholder: '— select an item —', min: 0, max: 999999 } }),
+        entire_group: createField('boolean', 'Every participant has to collect it', true),
         chat: createField('text', 'Chat', '', { ui: { placeholder: 'Enter chat text', format: 'textarea' } }),
         broadcast: createField('text', 'Broadcast to everyone', '', { ui: { placeholder: 'Enter the announcement text', format: 'textarea' } })
       }
     },
-    universal_shootmarkers: {
+    shootmarkers: {
       name: 'Shooting markers',
       class: 'combat',
       icon: 'fa-solid fa-bullseye',
@@ -309,10 +312,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           ui: {
             type: 'select',
             options: [
-              { value: 'any_player', label: 'Enough for any player' },
-              { value: 'all_players', label: 'Required for every player' },
+              { value: 'any_player', label: 'Each participant on his own' },
               { value: 'total', label: 'Sum over all participants' }
             ],
+            help: 'Who has to pass is the "whole group" switch below, not this field.',
             showWhen: { path: 'condition_type', equals: 'item_count' }
           }
         }),
@@ -337,7 +340,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           ui: { min: 0, max: 9999, showWhen: (data) => data.condition_type === 'quest_state' && data.quest_state === 'step_finished' }
         }),
         entire_group: createField('boolean', 'Require for the whole group', false, {
-          ui: { showWhen: { path: 'condition_type', equals: 'quest_state' } }
+          ui: { showWhen: { path: 'condition_type', in: ['quest_state', 'item_count'] } }
         }),
         invert: createField('boolean', 'Invert the result', false),
         check_once: createField('boolean', 'Decide immediately', false, { ui: { help: 'Check once and take the failure path immediately if false; otherwise wait until success or timeout.' } }),
@@ -433,51 +436,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     };
   };
 
-  // The server's quest gate is the universal condition pinned to `quest_state`: it keeps the
-  // server's own defaults, so the blueprint behaves the same whichever name it uses.
-  const dynamicFields = componentSchemas.dynamic_condition.fields;
-  componentSchemas.quest_condition = makePreset(
-    'dynamic_condition',
-    'Quest condition',
-    'Check a quest state for one or all participants; supports branching and timeout.',
-    {
-      icon: 'fa-solid fa-list-check',
-      forced: { condition_type: 'quest_state' },
-      fields: {
-        // the fields of the universal gate, copied so the two forms cannot affect each other
-        quest_id: { ...dynamicFields.quest_id },
-        quest_state: { ...dynamicFields.quest_state, ui: { ...dynamicFields.quest_state.ui, showWhen: null } },
-        step: {
-          type: 'number',
-          label: 'Quest step number (from)',
-          default: -1,
-          validate: null,
-          ui: { min: -1, max: 9999, showWhen: (data) => data.quest_state === 'step_finished' }
-        },
-        entire_group: { ...dynamicFields.entire_group, ui: { ...dynamicFields.entire_group.ui, showWhen: null } },
-        invert: { ...dynamicFields.invert },
-        check_once: { ...dynamicFields.check_once },
-        timeout: { ...dynamicFields.timeout },
-        pass_step_id: { ...dynamicFields.pass_step_id },
-        fail_step_id: { ...dynamicFields.fail_step_id },
-        show_progress: { ...dynamicFields.show_progress, default: false }
-      }
-    }
-  );
-
-  // These legacy names differ from their universal component only in presentation.
-  componentSchemas.dungeon_door_control = makePreset(
-    'universal_door_control',
-    'Dungeon: door control',
-    'Create or remove a scenario door by key; identical to universal door control.'
-  );
-  componentSchemas.world_group_lives = makePreset(
-    'set_group_lives',
-    'World: group lives control',
-    'Set, add or subtract scenario lives; identical to group lives control.'
-  );
+  // The dungeon finish is the completion of every mode with the sound and the rewards switched
+  // off; the server reads the same `successful` field, so the preset writes it.
   componentSchemas.dungeon_complete = makePreset(
-    'world_complete',
+    'scenario_complete',
     'Dungeon: finish the dungeon',
     'Complete the scenario without this component playing sounds or granting rewards.',
     { forced: { successful: true } }
@@ -499,17 +461,29 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
 
   /**
    * Old editor and server names mapped to the component that replaced them. `rename` moves a
-   * stored value to the key the current server reads, `set` fills in what the old name implied.
+   * stored value to the key the current server reads, `set` writes what the old name implied and
+   * `defaults` writes it only when the blueprint does not set the field itself.
    */
   const componentAliases = {
-    check_has_item: { type: 'universal_condition_item' },
-    pick_item_task: { type: 'universal_pick_item_task' },
-    shootmarkers: { type: 'universal_shootmarkers' },
+    // the names from before the name said where a component lives (server: ComponentRegistry::Aliases)
+    universal_door_control: { type: 'door_control' },
+    dungeon_door_control: { type: 'door_control' },
+    universal_condition_item: { type: 'item_condition' },
+    universal_pick_item_task: { type: 'pick_item_task' },
+    universal_shootmarkers: { type: 'shootmarkers' },
+    world_complete: { type: 'scenario_complete' },
+    set_group_flags: { type: 'group_set_flags' },
+    set_group_lives: { type: 'group_set_lives' },
+    world_group_lives: { type: 'group_set_lives' },
+    set_group_spawn: { type: 'group_set_spawn' },
+    quest_condition: { type: 'dynamic_condition', defaults: { condition_type: 'quest_state', step: -1, show_progress: false } },
+    // older editor names
+    check_has_item: { type: 'item_condition' },
     reset_quest: { type: 'quest_action', set: { action: 'reset' } },
     accept_quest: { type: 'quest_action', set: { action: 'accept' } },
-    check_quest_accepted: { type: 'quest_condition', set: { quest_state: 'accepted' } },
-    check_quest_finished: { type: 'quest_condition', set: { quest_state: 'finished' } },
-    check_quest_step_finished: { type: 'quest_condition', set: { quest_state: 'step_finished' } },
+    check_quest_accepted: { type: 'dynamic_condition', defaults: { condition_type: 'quest_state', quest_state: 'accepted', step: -1, show_progress: false } },
+    check_quest_finished: { type: 'dynamic_condition', defaults: { condition_type: 'quest_state', quest_state: 'finished', step: -1, show_progress: false } },
+    check_quest_step_finished: { type: 'dynamic_condition', defaults: { condition_type: 'quest_state', quest_state: 'step_finished', step: -1, show_progress: false } },
     universal_teleport: { type: 'teleport' },
     universal_use_chat: { type: 'use_chat_code', rename: { chat: 'code' } },
     dungeon_use_chat_code: { type: 'use_chat_code' }
@@ -541,6 +515,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         component[key] = value;
       });
 
+      Object.entries(alias.defaults || {}).forEach(([key, value]) => {
+        if (component[key] === undefined) component[key] = value;
+      });
+
       changed = true;
     }
 
@@ -554,15 +532,6 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           changed = true;
         }
       }
-    }
-
-    // the quest gate stored its state under `condition` before it became a preset
-    if (component.type === 'quest_condition' && component.condition !== undefined) {
-      if (component.quest_state === undefined) {
-        component.quest_state = component.condition;
-      }
-      delete component.condition;
-      changed = true;
     }
 
     Object.entries(componentSchemas[component.type]?.preset?.forced || {}).forEach(([key, value]) => {
@@ -579,34 +548,55 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   // Scenario modes
   // -------------------------------------------------------
 
-  // This is an authoring palette, not a server validation rule. All registered schemas stay
-  // available for loading and editing existing files, including legacy presets.
-  const groupComponentTypes = ['set_group_flags', 'set_group_lives', 'set_group_spawn'];
-  const hiddenPresets = ['dungeon_door_control', 'world_group_lives', 'quest_condition'];
-  const commonComponentTypes = Object.keys(componentSchemas).filter(type =>
-    !groupComponentTypes.includes(type) && !hiddenPresets.includes(type) && type !== 'dungeon_complete'
+  // The palette of each scenario mode is the same split the server enforces (scenario_kind.h):
+  // universal types work in every mode, group types need a group, the dungeon and the world keep
+  // their own targeted types. All registered schemas stay available for loading and editing
+  // existing files, including the legacy presets that are not offered in the add menu.
+  const groupComponentTypes = ['group_set_flags', 'group_set_lives', 'group_set_spawn'];
+  const dungeonOnlyComponentTypes = ['dungeon_complete', 'dungeon_activate_point'];
+  // no world-only type is left: the world names were group state and the plain completion
+  const worldOnlyComponentTypes = [];
+  const universalComponentTypes = Object.keys(componentSchemas).filter(type =>
+    !groupComponentTypes.includes(type) &&
+    !dungeonOnlyComponentTypes.includes(type) &&
+    !worldOnlyComponentTypes.includes(type)
   );
+
+  // The rule behind the palette, one entry per type that is not universal: the kinds it belongs
+  // to (null = every kind) and the form it needs. The server refuses everything else, so the
+  // editor can warn about a stored component the current mode would lose.
+  const componentAvailability = {
+    dungeon_complete: { kinds: ['dungeon'], form: 'group' },
+    dungeon_activate_point: { kinds: ['dungeon'], form: 'group' },
+    group_set_flags: { kinds: null, form: 'group' },
+    group_set_lives: { kinds: null, form: 'group' },
+    group_set_spawn: { kinds: null, form: 'group' }
+  };
 
   const scenarioModeSchemas = {
     default: {
       label: 'Default',
       description: 'A scenario without a group, dungeon or world binding',
-      componentTypes: [...commonComponentTypes]
+      form: 'single',
+      componentTypes: [...universalComponentTypes]
     },
     dungeon: {
       label: 'Dungeon',
       description: 'A group scenario started by a dungeon',
-      componentTypes: [...commonComponentTypes, ...groupComponentTypes, 'dungeon_complete']
+      form: 'group',
+      componentTypes: [...universalComponentTypes, ...groupComponentTypes, ...dungeonOnlyComponentTypes]
     },
     universal: {
       label: 'Universal',
       description: 'A scenario of one player',
-      componentTypes: [...commonComponentTypes]
+      form: 'single',
+      componentTypes: [...universalComponentTypes]
     },
     world: {
       label: 'World',
       description: 'A scenario for every player in the world',
-      componentTypes: [...commonComponentTypes, ...groupComponentTypes]
+      form: 'group',
+      componentTypes: [...universalComponentTypes, ...groupComponentTypes, ...worldOnlyComponentTypes]
     }
   };
 
@@ -649,6 +639,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   window.EditorCore.schemas = {
     componentSchemas,
     scenarioModeSchemas,
+    componentAvailability,
     componentAliases,
     normalizeComponent,
     applyDefaults,

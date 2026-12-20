@@ -313,37 +313,42 @@ function ai_schema_scenario_definitions(): array
         return $cache;
     }
 
-    // The server accepts every registered type in every mode. These mode lists describe
-    // the editor's recommended add palette, not validation or loading restrictions.
-    $groupComponents = ['set_group_flags', 'set_group_lives', 'set_group_spawn'];
-    $hiddenPresets = ['dungeon_door_control', 'world_group_lives', 'quest_condition'];
-    $commonComponents = array_values(array_diff(
+    // The palette of each mode is the same split the server enforces (scenario_kind.h):
+    // universal types work everywhere, group types need a group, the dungeon and the world keep
+    // their own targeted types. A type outside its mode is not created by the server.
+    $groupComponents = ['group_set_flags', 'group_set_lives', 'group_set_spawn'];
+    $dungeonOnlyComponents = ['dungeon_complete', 'dungeon_activate_point'];
+    // the prefix of a type is its scope: none — every mode, group_ — the group form, dungeon_ — the dungeon
+    $universalComponents = array_values(array_diff(
         scenario_known_component_types(),
         $groupComponents,
-        $hiddenPresets,
-        ['dungeon_complete']
+        $dungeonOnlyComponents
     ));
     $cache = [
         'modes' => [
             'default' => [
                 'label' => 'Default',
                 'description' => 'A scenario without a group, dungeon or world binding',
-                'components' => $commonComponents,
+                'form' => 'single',
+                'components' => $universalComponents,
             ],
             'dungeon' => [
                 'label' => 'Dungeon',
                 'description' => 'A group scenario started by a dungeon',
-                'components' => array_merge($commonComponents, $groupComponents, ['dungeon_complete']),
+                'form' => 'group',
+                'components' => array_merge($universalComponents, $groupComponents, $dungeonOnlyComponents),
             ],
             'universal' => [
                 'label' => 'Universal',
                 'description' => 'A scenario of one player',
-                'components' => $commonComponents,
+                'form' => 'single',
+                'components' => $universalComponents,
             ],
             'world' => [
                 'label' => 'World',
                 'description' => 'A scenario for every player in the world',
-                'components' => array_merge($commonComponents, $groupComponents),
+                'form' => 'group',
+                'components' => array_merge($universalComponents, $groupComponents),
             ],
         ],
         'events' => [
@@ -973,7 +978,7 @@ function ai_schema_examples(): array
                             [
                                 'id' => 'step_reward',
                                 'components' => [
-                                    ['type' => 'universal_condition_item', 'item_id' => 1, 'required' => 1, 'remove' => false],
+                                    ['type' => 'item_condition', 'item_id' => 1, 'required' => 1, 'remove' => false],
                                 ],
                             ],
                         ],
