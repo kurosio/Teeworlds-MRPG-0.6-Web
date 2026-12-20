@@ -3070,7 +3070,7 @@ function ai_find_similar_records(mysqli $db, string $resource, string $query, in
 function ai_scenario_component_inventory(array $content): array
 {
     $known = array_flip(scenario_known_component_types());
-    $legacy = array_flip(scenario_legacy_component_types());
+    $legacy = scenario_component_aliases();
     $inventory = [];
     $total = 0;
     $steps = $content['steps'] ?? [];
@@ -3101,6 +3101,8 @@ function ai_scenario_component_inventory(array $content): array
                         'count' => 0,
                         'steps' => [],
                         'status' => isset($known[$type]) ? 'known' : (isset($legacy[$type]) ? 'legacy' : 'unknown'),
+                        // устаревшее имя: компонент, который его заменил
+                        'replacement' => $legacy[$type] ?? null,
                     ];
                 }
                 $inventory[$type]['count']++;
@@ -3336,13 +3338,14 @@ function ai_analyze_scenario_corpus(mysqli $db, string $role, ?array $guestPages
     }
 
     $knownTypes = scenario_known_component_types();
-    $legacyTypes = scenario_legacy_component_types();
+    $legacyTypes = scenario_component_aliases();
     $components = [];
     foreach ($componentUsage as $type => $scenariosCount) {
         $components[] = [
             'type' => $type,
             'scenarios' => $scenariosCount,
-            'status' => in_array($type, $knownTypes, true) ? 'known' : (in_array($type, $legacyTypes, true) ? 'legacy' : 'unknown'),
+            'status' => in_array($type, $knownTypes, true) ? 'known' : (isset($legacyTypes[$type]) ? 'legacy' : 'unknown'),
+            'replacement' => $legacyTypes[$type] ?? null,
         ];
     }
     usort($components, static fn(array $a, array $b): int => $b['scenarios'] <=> $a['scenarios'] ?: strcmp($a['type'], $b['type']));

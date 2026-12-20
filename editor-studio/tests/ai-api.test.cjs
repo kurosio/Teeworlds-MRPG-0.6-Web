@@ -1184,8 +1184,13 @@ test('безопасность AI API: OpenAPI, полные схемы manifest
     assert.deepEqual(corpusAnalyze.body.invalid, []);
     const msgCompCorpus = corpusAnalyze.body.components.find((c) => c.type === 'message');
     assert.ok(msgCompCorpus && msgCompCorpus.scenarios >= 2, 'гистограмма компонентов должна учитывать tutorial_data.json и 4errerer.json');
-    const legacyComp = corpusAnalyze.body.components.find((c) => c.type === 'universal_teleport');
-    assert.ok(legacyComp && legacyComp.status === 'legacy', 'устаревшие типы должны помечаться status=legacy');
+    // Поставка использует только актуальные имена: устаревших компонентов в ней не осталось,
+    // а сам статус legacy проверяется на валидации отдельного сценария ниже.
+    assert.deepEqual(
+      corpusAnalyze.body.components.filter((c) => c.status === 'legacy'),
+      [],
+      'в сценариях поставки не должно быть устаревших имён компонентов'
+    );
     const knownComp = corpusAnalyze.body.components.find((c) => c.type === 'message');
     assert.equal(knownComp.status, 'known');
     assert.ok(corpusAnalyze.body.missing_total >= 3, 'несуществующие item/quest ID должны попасть в missing_references');

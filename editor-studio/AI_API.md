@@ -113,7 +113,10 @@ After login (with a Bearer token or a guest session) it returns the current stat
   (`auto_discovered: true`). If only a compact header without schemas is needed, pass
   `?include_schemas=0`.
 - `scenario_schema` and `map_schema`: allowed `components`, `on_*` events, the rules of
-  delays/text/coordinates, DDNet v4 tile identifiers (`tile * 32 + 16`).
+  delays/text/coordinates, DDNet v4 tile identifiers (`tile * 32 + 16`). `known_components` is
+  the whole catalogue; every mode in `modes` offers the same list, because the server allows
+  every component in every kind of scenario. `component_aliases` maps the legacy names to the
+  component that replaced them — never write a legacy name into a new blueprint.
 
 ---
 
@@ -467,7 +470,8 @@ and revising it after the administrator's remark.
    - `GET api/ai.php?action=analyze&resource=scenarios` — the summary for the whole directory
      (histogram of components, `missing_references` for bots/items/worlds/quests, invalid JSON);
    - `GET api/ai.php?action=analyze&resource=scenarios&id=guard_intro.json` — a deep analysis of
-     one file (the inventory `components` with the statuses `known/legacy/unknown`, the allowed
+     one file (the inventory `components` with the statuses `known/legacy/unknown` and the
+     `replacement` of a legacy name, the allowed
      `references`, `dependencies` with `missing`, the incoming `inbound`, `reuse` — scenarios
      with the same components). Use the found components instead of creating new ones from
      scratch.
@@ -523,7 +527,7 @@ automatically assigns a deterministic `tempId`, performs the substitution and re
               "id": "start",
               "components": [
                 { "type": "message", "delay": 0, "chat": "Take the key and open the gate!" },
-                { "type": "check_has_item", "item_id": "$guard_key", "required": 1, "remove": false }
+                { "type": "universal_condition_item", "item_id": "$guard_key", "required": 1, "remove": false }
               ]
             }
           ]

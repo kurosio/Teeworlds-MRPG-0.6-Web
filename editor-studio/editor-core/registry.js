@@ -19,162 +19,6 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     ...rest
   });
 
-  const actionSchemas = {
-    group_header: {
-      name: 'Group title',
-      icon: 'fa-layer-group',
-      fields: {
-        name: createField('text', 'Name', 'New group', {
-          ui: { placeholder: 'Enter the group name' }
-        })
-      }
-    },
-    message: {
-      name: 'Message',
-      icon: 'fa-comment',
-      fields: {
-        delay: createField('number', 'Delay', 0, { ui: { min: 0, max: 600000 } }),
-        chat: createField('text', 'Chat', '', { ui: { placeholder: 'Enter chat text', format: 'textarea' } }),
-        broadcast: createField('text', 'Broadcast to everyone', '', { ui: { placeholder: 'Enter the announcement text', format: 'textarea' } }),
-        full: createField('text', 'Full message', '', { ui: { placeholder: 'Enter the full message', format: 'textarea' } })
-      }
-    },
-    movement_task: {
-      name: 'Movement objective',
-      icon: 'fa-person-running',
-      fields: {
-        delay: createField('number', 'Delay', 0, { ui: { min: 0, max: 600000 } }),
-        position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-        target_lock_text: createField('text', 'Target lock text', '', { ui: { placeholder: 'e.g. Follow the marker' } }),
-        target_look: createField('boolean', 'Look at the target', false),
-        chat: createField('text', 'Chat', '', { ui: { placeholder: 'Enter chat text', format: 'textarea' } }),
-        broadcast: createField('text', 'Broadcast to everyone', '', { ui: { placeholder: 'Enter the announcement text', format: 'textarea' } }),
-        full: createField('text', 'Full message', '', { ui: { placeholder: 'Enter the full message', format: 'textarea' } })
-      }
-    },
-    check_has_item: {
-      name: 'Check the item',
-      icon: 'fa-box',
-      fields: {
-        item_id: createDbSelect('Item', 0, 'item', { ui: { placeholder: '— select an item —' } }),
-        required: createField('number', 'Quantity', 1, { ui: { min: 1, max: 9999 } }),
-        remove: createField('boolean', 'Remove after check', false),
-        show_progress: createField('boolean', 'Show progress', false)
-      }
-    },
-    reset_quest: {
-      name: 'Reset quest',
-      icon: 'fa-undo',
-      fields: {
-        quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } })
-      }
-    },
-    accept_quest: {
-      name: 'Accept quest',
-      icon: 'fa-check-double',
-      fields: {
-        quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } })
-      }
-    },
-    new_door: {
-      name: 'Create door',
-      icon: 'fa-door-closed',
-      fields: {
-        key: createField('door_key', 'Key', '', { ui: { placeholder: 'Enter or pick a key' } }),
-        follow: createField('boolean', 'Follow the player', false),
-        position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } })
-      }
-    },
-    remove_door: {
-      name: 'Remove door',
-      icon: 'fa-door-open',
-      fields: {
-        key: createField('door_key', 'Key', '', { ui: { placeholder: 'Enter or pick a key' } }),
-        follow: createField('boolean', 'Follow the player', false)
-      }
-    },
-    pick_item_task: {
-      name: 'Collect objective',
-      icon: 'fa-hand-sparkles',
-      fields: {
-        position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-        item: createField('item', 'Item', { id: 0, value: 0 }, { ui: { datasource: 'items', placeholder: '— select an item —', min: 0, max: 999999 } }),
-        chat: createField('text', 'Chat', '', { ui: { placeholder: 'Enter chat text', format: 'textarea' } }),
-        broadcast: createField('text', 'Broadcast to everyone', '', { ui: { placeholder: 'Enter the announcement text', format: 'textarea' } }),
-        full: createField('text', 'Full message', '', { ui: { placeholder: 'Enter the full message', format: 'textarea' } })
-      }
-    },
-    emote: {
-      name: 'Emotion',
-      icon: 'fa-smile',
-      fields: {
-        emote_type: createField('number', 'Emote type', 0, { ui: { min: 0, max: 999 } }),
-        emoticon_type: createField('number', 'Emote type (icon)', 0, { ui: { min: 0, max: 999 } })
-      }
-    },
-    teleport: {
-      name: 'Teleport',
-      icon: 'fa-plane-departure',
-      fields: {
-        // Телепорт сценария: карта открывается в мире записи и показывает
-        // игровой слой; запрет тайлов здесь не нужен (точка может быть любой).
-        position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1, mapWorldPath: 'world_id', showTiles: true } }),
-        world_id: createDbSelect('World', 0, 'world', { ui: { placeholder: '— select a world —' } })
-      }
-    },
-    fix_cam: {
-      name: 'Lock the camera',
-      icon: 'fa-camera',
-      fields: {
-        delay: createField('number', 'Delay', 0, { ui: { min: 0, max: 600000 } }),
-        position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } })
-      }
-    },
-    freeze_movements: {
-      name: 'Freeze movement',
-      icon: 'fa-snowflake',
-      fields: {
-        state: createField('boolean', 'Enable', false)
-      }
-    },
-    check_quest_accepted: {
-      name: 'Check: quest accepted',
-      icon: 'fa-question-circle',
-      fields: {
-        quest_id: createField('db_select', 'Quest', 0, { datasource: 'quests', ui: { placeholder: '— select a quest —' } })
-      }
-    },
-    check_quest_finished: {
-      name: 'Check: quest completed',
-      icon: 'fa-flag-checkered',
-      fields: {
-        quest_id: createField('db_select', 'Quest', 0, { datasource: 'quests', ui: { placeholder: '— select a quest —' } })
-      }
-    },
-    check_quest_step_finished: {
-      name: 'Check: quest step completed',
-      icon: 'fa-list-check',
-      fields: {
-        quest_id: createField('db_select', 'Quest', 0, { datasource: 'quests', ui: { placeholder: '— select a quest —' } }),
-        step: createField('number', 'Step number', 0, { ui: { min: 0, max: 9999 } }),
-        entire_group: createField('boolean', 'Require for the whole group', false)
-      }
-    },
-    shootmarkers: {
-      name: 'Shooting at markers',
-      icon: 'fa-crosshairs',
-      fields: {
-        markers: createField('list', 'Markers', [], {
-          itemFields: {
-            position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-            health: createField('number', 'Health', 1, { ui: { min: 1, max: 9999 } })
-          },
-          ui: { layout: 'row', placeholder: 'Add a marker' }
-        })
-      }
-    }
-  };
-
   const componentSchemas = {
     message: {
       name: 'Message',
@@ -209,21 +53,6 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         false_step_id: createField('text', 'FALSE branch', '', { ui: { placeholder: 'Step ID on failure' } })
       },
       linkTargets: ['true_step_id', 'false_step_id']
-    },
-    dungeon_door_control: {
-      name: 'Dungeon: door control',
-      class: 'interactive',
-      icon: 'fa-solid fa-door-open',
-      desc: 'Door control for a dungeon scenario',
-      fields: {
-        action: createField('text', 'Action', 'create', {
-          ui: { type: 'select', options: ['create', 'remove'] }
-        }),
-        position: createField('vec2', 'Position', { x: 100, y: 100 }, { 
-          ui: { min: -99999, max: 99999, step: 0.1, showWhen: { path: 'action', equals: 'create' } } 
-        }),
-        key: createField('text', 'Key', '', { ui: { placeholder: 'Enter the door key' } })
-      }
     },
     use_chat_code: {
       name: 'Chat code',
@@ -293,98 +122,12 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         position: createField('vec2', 'Position', { x: 100, y: 100 }, { ui: { min: -99999, max: 99999, step: 0.1 } })
       }
     },
-    check_has_item: {
-      name: 'Check the item',
-      class: 'condition',
-      icon: 'fa-solid fa-box-open',
-      desc: 'Check for an item in the inventory',
-      fields: {
-        item_id: createDbSelect('Item', 0, 'item', { ui: { placeholder: '— select an item —' } }),
-        required: createField('number', 'Quantity', 1, { ui: { min: 1, max: 9999 } }),
-        remove: createField('boolean', 'Remove after check', false),
-        show_progress: createField('boolean', 'Show progress', false)
-      }
-    },
-    reset_quest: {
-      name: 'Reset quest',
-      class: 'quest',
-      icon: 'fa-solid fa-rotate-left',
-      desc: 'Reset quest state',
-      fields: {
-        quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } })
-      }
-    },
-    accept_quest: {
-      name: 'Accept quest',
-      class: 'quest',
-      icon: 'fa-solid fa-clipboard-check',
-      desc: 'Give the player a quest',
-      fields: {
-        quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } })
-      }
-    },
-    check_quest_accepted: {
-      name: 'Quest accepted',
-      class: 'condition',
-      icon: 'fa-solid fa-circle-check',
-      desc: 'Check quest acceptance',
-      fields: {
-        quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } })
-      }
-    },
-    check_quest_finished: {
-      name: 'Quest completed',
-      class: 'condition',
-      icon: 'fa-solid fa-flag-checkered',
-      desc: 'Check quest completion',
-      fields: {
-        quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } })
-      }
-    },
-    check_quest_step_finished: {
-      name: 'Quest step completed',
-      class: 'condition',
-      icon: 'fa-solid fa-list-check',
-      desc: 'Check quest step progress',
-      fields: {
-        quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } }),
-        step: createField('number', 'Step number', 0, { ui: { min: 0, max: 9999 } }),
-        entire_group: createField('boolean', 'Require for the whole group', false)
-      }
-    },
-    pick_item_task: {
-      name: 'Collect-item objective',
-      class: 'interactive',
-      icon: 'fa-solid fa-hand',
-      desc: 'Create a collect-item objective',
-      fields: {
-        position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-        item: createField('item', 'Item', { id: 0, value: 0 }, { ui: { datasource: 'items', placeholder: '— select an item —', min: 0, max: 999999 } }),
-        chat: createField('text', 'Chat', '', { ui: { placeholder: 'Enter chat text', format: 'textarea' } }),
-        broadcast: createField('text', 'Broadcast to everyone', '', { ui: { placeholder: 'Enter the announcement text', format: 'textarea' } })
-      }
-    },
-    shootmarkers: {
-      name: 'Shooting markers',
-      class: 'combat',
-      icon: 'fa-solid fa-bullseye',
-      desc: 'Destroy markers by shooting',
-      fields: {
-        markers: createField('list', 'Markers', [], {
-          itemFields: {
-            position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-            health: createField('number', 'Health', 1, { ui: { min: 1, max: 9999 } })
-          },
-          ui: { layout: 'row', placeholder: 'Add a marker' }
-        })
-      }
-    },
 
     universal_door_control: {
       name: 'Universal: door control',
       class: 'interactive',
       icon: 'fa-solid fa-door-open',
-      desc: 'Personal door control in a universal scenario',
+      desc: 'Door of the scenario: it stops its players and its mobs',
       fields: {
         action: createField('text', 'Action', 'create', {
           ui: { type: 'select', options: ['create', 'remove'] }
@@ -418,26 +161,6 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           ui: { type: 'select', options: ['accept', 'reset'] }
         })
       }
-    },
-    quest_condition: {
-      name: 'Quest condition',
-      class: 'condition',
-      icon: 'fa-solid fa-list-check',
-      desc: 'Check quest state for scenario players',
-      fields: {
-        quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } }),
-        condition: createField('text', 'Condition', 'accepted', {
-          ui: { type: 'select', options: ['accepted', 'finished', 'step_finished'] }
-        }),
-        step: createField('number', 'Step number', 0, { 
-          ui: { min: 0, max: 9999, showWhen: { path: 'condition', equals: 'step_finished' } } 
-        }),
-        entire_group: createField('boolean', 'Require for the whole group', false),
-        timeout: createField('number', 'Timeout (seconds; 0 = wait)', 0, { ui: { min: 0, max: 999999 } }),
-        pass_step_id: createField('text', 'Step on success', ''),
-        fail_step_id: createField('text', 'Step on failure or timeout', '')
-      },
-      linkTargets: ['pass_step_id', 'fail_step_id']
     },
     universal_pick_item_task: {
       name: 'Universal: collect objective',
@@ -680,88 +403,195 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         action_text: createField('text', 'Action text', 'Main reactor overload', { ui: { placeholder: 'Action description', format: 'textarea' } })
       }
     },
-    dungeon_complete: {
-      name: 'Dungeon: finish the dungeon',
-      class: 'interactive',
-      icon: 'fa-solid fa-flag-checkered',
-      desc: 'Force-finish a dungeon scenario',
-      fields: {}
-    }
   };
 
+  // -------------------------------------------------------
+  // Presets and shared fields
+  // -------------------------------------------------------
 
-
-  // The world-specific server component is a legacy alias with identical fields.
-  componentSchemas.world_group_lives = {
-    ...componentSchemas.set_group_lives,
-    name: 'World: group lives control',
-    desc: 'Set / add / remove group lives in a world scenario'
+  /**
+   * The legacy JSON name of a component that already has one implementation. A preset copies
+   * the fields of its universal component instead of repeating them, so the editor can never
+   * offer a shape the server would ignore.
+   *
+   * @param {string} of universal component the preset is built on.
+   * @param {string} name label in the add menu.
+   * @param {string} desc one line for the add menu.
+   * @param {object} [options.icon] icon of the preset.
+   * @param {object} [options.forced] field values the preset always carries.
+   * @param {object} [options.fields] complete field map, when the preset shows a subset.
+   */
+  const makePreset = (of, name, desc, { icon = null, forced = {}, fields = null } = {}) => {
+    const base = componentSchemas[of];
+    return {
+      ...base,
+      name,
+      desc,
+      ...(icon ? { icon } : {}),
+      fields: fields ? { ...fields } : { ...base.fields },
+      preset: { of, forced }
+    };
   };
 
-  const defaultScenarioComponentTypes = [
-    'branch_random',
-    'use_chat_code',
-    'message',
-    'wait',
-    'follow_camera',
+  // The server's quest gate is the universal condition pinned to `quest_state`: it keeps the
+  // server's own defaults, so the blueprint behaves the same whichever name it uses.
+  const dynamicFields = componentSchemas.dynamic_condition.fields;
+  componentSchemas.quest_condition = makePreset(
     'dynamic_condition',
-    'condition_movement',
-    'teleport',
-    'moving_disable',
-    'emote',
-    'quest_action',
-    'quest_condition',
-    'defeat_mobs',
-    'restore_resources'
-  ];
+    'Quest condition',
+    'Preset of the universal condition: the state of a quest',
+    {
+      icon: 'fa-solid fa-list-check',
+      forced: { condition_type: 'quest_state' },
+      fields: {
+        // the fields of the universal gate, copied so the two forms cannot affect each other
+        quest_id: { ...dynamicFields.quest_id },
+        quest_state: { ...dynamicFields.quest_state, ui: { ...dynamicFields.quest_state.ui, showWhen: null } },
+        step: {
+          type: 'number',
+          label: 'Quest step number (from)',
+          default: -1,
+          validate: null,
+          ui: { min: -1, max: 9999, showWhen: (data) => data.quest_state === 'step_finished' }
+        },
+        entire_group: { ...dynamicFields.entire_group, ui: { ...dynamicFields.entire_group.ui, showWhen: null } },
+        invert: { ...dynamicFields.invert },
+        check_once: { ...dynamicFields.check_once },
+        timeout: { ...dynamicFields.timeout },
+        pass_step_id: { ...dynamicFields.pass_step_id },
+        fail_step_id: { ...dynamicFields.fail_step_id },
+        show_progress: { ...dynamicFields.show_progress, default: false }
+      }
+    }
+  );
+
+  // These legacy names differ from their universal component only in presentation.
+  componentSchemas.dungeon_door_control = makePreset(
+    'universal_door_control',
+    'Dungeon: door control',
+    'Door control inside a dungeon blueprint (the universal door component)'
+  );
+  componentSchemas.world_group_lives = makePreset(
+    'set_group_lives',
+    'World: group lives control',
+    'Group lives inside a world scenario (the plain group lives component)'
+  );
+  componentSchemas.dungeon_complete = makePreset(
+    'world_complete',
+    'Dungeon: finish the dungeon',
+    'Completes the scenario silently: no sound and no rewards, the mode hands out the loot',
+    { forced: { successful: true } }
+  );
+
+  // `execution_time` is read by every server component, so the editor shows it everywhere.
+  Object.values(componentSchemas).forEach((schema) => {
+    if (!schema.fields.execution_time) {
+      schema.fields = {
+        execution_time: createField('number', 'Run time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
+        ...schema.fields
+      };
+    }
+  });
+
+  // -------------------------------------------------------
+  // Legacy JSON names
+  // -------------------------------------------------------
+
+  /**
+   * Old editor and server names mapped to the component that replaced them. `rename` moves a
+   * stored value to the key the current server reads, `set` fills in what the old name implied.
+   */
+  const componentAliases = {
+    check_has_item: { type: 'universal_condition_item' },
+    pick_item_task: { type: 'universal_pick_item_task' },
+    shootmarkers: { type: 'universal_shootmarkers' },
+    reset_quest: { type: 'quest_action', set: { action: 'reset' } },
+    accept_quest: { type: 'quest_action', set: { action: 'accept' } },
+    check_quest_accepted: { type: 'quest_condition', set: { quest_state: 'accepted' } },
+    check_quest_finished: { type: 'quest_condition', set: { quest_state: 'finished' } },
+    check_quest_step_finished: { type: 'quest_condition', set: { quest_state: 'step_finished' } },
+    universal_teleport: { type: 'teleport' },
+    universal_use_chat: { type: 'use_chat_code', rename: { chat: 'code' } },
+    dungeon_use_chat_code: { type: 'use_chat_code' }
+  };
+
+  /**
+   * Rewrites a loaded component to the name and the fields the server reads today.
+   *
+   * @returns {boolean} whether anything changed, so the editor can tell the author.
+   */
+  const normalizeComponent = (component) => {
+    if (!component || typeof component !== 'object') {
+      return false;
+    }
+
+    let changed = false;
+    const alias = componentAliases[component.type];
+    if (alias) {
+      component.type = alias.type;
+
+      Object.entries(alias.rename || {}).forEach(([from, to]) => {
+        if (component[from] !== undefined && component[to] === undefined) {
+          component[to] = component[from];
+        }
+        delete component[from];
+      });
+
+      Object.entries(alias.set || {}).forEach(([key, value]) => {
+        component[key] = value;
+      });
+
+      changed = true;
+    }
+
+    // the quest gate stored its state under `condition` before it became a preset
+    if (component.type === 'quest_condition' && component.condition !== undefined) {
+      if (component.quest_state === undefined) {
+        component.quest_state = component.condition;
+      }
+      delete component.condition;
+      changed = true;
+    }
+
+    Object.entries(componentSchemas[component.type]?.preset?.forced || {}).forEach(([key, value]) => {
+      if (component[key] === undefined) {
+        component[key] = value;
+        changed = true;
+      }
+    });
+
+    return changed;
+  };
+
+  // -------------------------------------------------------
+  // Scenario modes
+  // -------------------------------------------------------
+
+  // The server keeps one implementation per behaviour and no longer binds a component to a
+  // scenario kind, so every mode offers the whole catalogue; the mode only picks the file the
+  // editor edits and the wording of the scenario.
+  const scenarioComponentTypes = Object.keys(componentSchemas);
 
   const scenarioModeSchemas = {
     default: {
-      label: 'Default (components/default.h)',
-      description: 'Base components from default.h',
-      componentTypes: [...defaultScenarioComponentTypes]
+      label: 'Default',
+      description: 'A scenario without a group, dungeon or world binding',
+      componentTypes: [...scenarioComponentTypes]
     },
     dungeon: {
-      label: 'Dungeon (scenario_dungeon.h)',
-      description: 'Components of a group dungeon scenario',
-      componentTypes: [
-        ...defaultScenarioComponentTypes,
-        'set_group_flags',
-        'set_group_lives',
-        'set_group_spawn',
-        'dungeon_door_control',
-        'dungeon_activate_point',
-        'dungeon_complete',
-        // universal objectives shared with group scenarios (collect items, shoot markers)
-        'universal_pick_item_task',
-        'universal_shootmarkers'
-      ]
+      label: 'Dungeon',
+      description: 'A group scenario started by a dungeon',
+      componentTypes: [...scenarioComponentTypes]
     },
     universal: {
-      label: 'Universal (scenario_universal.h)',
-      description: 'Components and legacy adapters of a universal scenario',
-      componentTypes: [
-        ...defaultScenarioComponentTypes,
-        'universal_door_control',
-        'universal_condition_item',
-        'universal_pick_item_task',
-        'universal_shootmarkers'
-      ]
+      label: 'Universal',
+      description: 'A scenario of one player',
+      componentTypes: [...scenarioComponentTypes]
     },
     world: {
-      label: 'World (scenario_world.h)',
-      description: 'A world scenario for every player in the current world',
-      componentTypes: [
-        ...defaultScenarioComponentTypes,
-        'set_group_flags',
-        'set_group_lives',
-        'set_group_spawn',
-        'world_group_lives',
-        'world_complete',
-        // universal objectives shared with group scenarios (collect items, shoot markers)
-        'universal_pick_item_task',
-        'universal_shootmarkers'
-      ]
+      label: 'World',
+      description: 'A scenario for every player in the world',
+      componentTypes: [...scenarioComponentTypes]
     }
   };
 
@@ -802,9 +632,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   window.EditorCore = window.EditorCore || {};
   window.EditorCore.registry = { register, get, list };
   window.EditorCore.schemas = {
-    actionSchemas,
     componentSchemas,
     scenarioModeSchemas,
+    componentAliases,
+    normalizeComponent,
     applyDefaults,
     buildDefaults
   };

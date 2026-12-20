@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Scenarios: every mode now offers the whole component catalogue. The game server registers a
+  scenario component once and allows it in any kind of scenario, so the editor no longer hides
+  `universal_*` objectives in dungeons or `dungeon_complete` in worlds — the mode only names the
+  scenario and the file it is stored in.
+- Scenarios: the four legacy names (`dungeon_door_control`, `world_group_lives`,
+  `dungeon_complete`, `quest_condition`) are presets of their universal component instead of
+  copies, so a preset cannot drift from the behaviour the server runs. `dungeon_complete` now
+  exposes its `successful` flag, and `quest_condition` the `quest_state`, `step`, `invert`,
+  `check_once` and `show_progress` fields the server already read.
+- Scenarios: a file saved with a name the server dropped (`check_has_item`, `pick_item_task`,
+  `shootmarkers`, `accept_quest`, `reset_quest`, `check_quest_accepted`, `check_quest_finished`,
+  `check_quest_step_finished`, `universal_teleport`, `universal_use_chat`,
+  `dungeon_use_chat_code`) is converted when it is opened: the editor renames the component,
+  moves `chat` to `code` and `condition` to `quest_state`, reports how many components it
+  changed and marks the scenario as unsaved. The PHP validation names the replacement in its
+  `legacy_component_type` warning, the AI schema returns the same map in `component_aliases`,
+  and the bundled scenarios use the current names.
+- Scenarios: every component form shows **Run time (ticks)** (`execution_time`), which the
+  server reads for each component, the modal no longer injects that field for three types only,
+  and the unused `actionSchemas` table is gone — the components are the only catalogue.
+- Scenarios: `universal_door_control` is described as what the server runs — a door that stops the
+  players of its own scenario and the mobs it spawned, while everybody else walks through and
+  does not see it — instead of a personal door with no effect in practice, and
+  `SCENARIO_LOGIC.md` gains the rules that follow from it: two players on one map never share a
+  door (single-player scenarios stay independent), the same wall may hold the doors of both, and a
+  mob cannot leave the arena through a closed door.
 - Editor Studio UI/UX pass: the menu is now grouped by the user's task
   (*Game content*, *Characters and creatures*, *Quests and progression*,
   *World and maps*, *Administration*) while every editor key, permission and

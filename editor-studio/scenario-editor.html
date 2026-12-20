@@ -1003,7 +1003,7 @@
                     on_unequip: 'On item unequipped'
                 };
                 this.componentTypes = this.getComponentTypesByMode(this.currentMode);
-                this.executionTimeComponentTypes = new Set(['follow_camera', 'message', 'emote']);
+                this.convertedComponentCount = 0;
                 this.debouncedUpdate = EditorCore.utils.debounce((step, newId) => this.updateStepId(step, newId), 400);
                 this.sortableInstances = [];
                 this.isTicking = false; // For scroll throttling
@@ -1470,58 +1470,31 @@
                 return broken.length;
             }
 
-            getComponentTypesByMode(mode) {
-                const modeConfig = this.scenarioModes[mode];
-                if (!modeConfig || !Array.isArray(modeConfig.componentTypes)) {
-                    return this.allComponentTypes;
-                }
-
-                return modeConfig.componentTypes.reduce((acc, type) => {
-                    const schema = this.allComponentTypes[type];
-                    if (schema) {
-                        acc[type] = schema;
-                    }
-                    return acc;
-                }, {});
+            // The server registers a component once and a blueprint may use it in any kind of
+            // scenario, so the mode never filters the catalogue: it only names the scenario.
+            getComponentTypesByMode() {
+                return this.allComponentTypes;
             }
 
+            // The file names its own mode. Only a file written before the mode was stored
+            // needs a guess, and then the component families are the hint: `dungeon_*`,
+            // `world_*` and `universal_*` still tell which scenario the author meant.
             detectModeFromScenarioData(data) {
                 if (!data || !Array.isArray(data.steps)) {
                     return this.currentMode || 'default';
                 }
 
-                const modePriority = ['universal', 'dungeon', 'world'];
-                const modeTypes = Object.fromEntries(
-                    Object.entries(this.scenarioModes).map(([mode, config]) => [mode, new Set(config.componentTypes || [])])
-                );
-
-                for (const mode of modePriority) {
-                    const availableTypes = modeTypes[mode];
-                    if (!availableTypes) {
-                        continue;
-                    }
-
-                    const hasExclusiveType = data.steps.some(step =>
-                        Array.isArray(step.components) && step.components.some(comp => {
-                            const type = comp?.type;
-                            if (!type || !availableTypes.has(type)) {
-                                return false;
-                            }
-
-                            return !Object.entries(modeTypes)
-                                .filter(([otherMode]) => otherMode !== mode)
-                                .some(([, otherTypes]) => otherTypes.has(type));
-                        })
-                    );
-
-                    if (hasExclusiveType) {
-                        return mode;
-                    }
+                if (data.scenario_mode && this.scenarioModes[data.scenario_mode]) {
+                    return data.scenario_mode;
                 }
 
-                return data.scenario_mode && this.scenarioModes[data.scenario_mode]
-                    ? data.scenario_mode
-                    : (this.currentMode || 'default');
+                const families = [['dungeon', /^dungeon_/], ['world', /^world_/], ['universal', /^universal_/]];
+                const types = data.steps
+                    .flatMap(step => (Array.isArray(step?.components) ? step.components : []))
+                    .map(component => String(component?.type || ''));
+                const family = families.find(([, pattern]) => types.some(type => pattern.test(type)));
+
+                return family ? family[0] : (this.currentMode || 'default');
             }
 
             applyMode(mode, { markDirty = false } = {}) {
@@ -2347,7 +2320,7 @@
                     item.querySelector('.component-info').prepend(orderSpan);
                 }
 
-                if (this.executionTimeComponentTypes.has(component.type) || component.execution_time != null) {
+                if (this.componentTypes[component.type]?.fields?.execution_time) {
                     const delayWrapper = document.createElement('div');
                     delayWrapper.className = 'mt-2 flex items-center gap-2';
                     delayWrapper.innerHTML = `<label class="text-xs font-medium editor-muted-text">Run time (ticks):</label>
@@ -2991,10 +2964,11 @@
                     }
                 }
 
-                if (originalComponent.type === 'quest_condition') {
-                    if (originalComponent.condition !== 'step_finished') {
-                        delete originalComponent.step;
-                    }
+                // a preset writes the values that keep the meaning of its legacy name
+                Object.assign(originalComponent, this.componentTypes[originalComponent.type]?.preset?.forced || {});
+
+                if (originalComponent.type === 'quest_condition' && originalComponent.quest_state !== 'step_finished') {
+                    delete originalComponent.step;
                 }
 
                 if ((originalComponent.type === 'dungeon_door_control' || originalComponent.type === 'universal_door_control') && originalComponent.action === 'remove') {
@@ -3105,9 +3079,9 @@
                 };
                 pushNavRow('next_step_id', 'Go to step (if needed)', data.next_step_id);
 
-                // Show execution time only for components where it is used by gameplay logic.
-                const shouldShowExecutionTime = this.executionTimeComponentTypes.has(data.type) || data.execution_time != null;
-                const componentSchema = this.componentTypes[data.type] || {};
+                // `execution_time` and `next_step_id` are fields of every server component;
+                // the run time is rendered from the schema, the jump from the nav rows.
+                const componentSchema = this.componentTypes[data.type] || this.allComponentTypes[data.type] || {};
                 const componentFields = componentSchema.fields || {};
                 const componentLinkFields = Array.isArray(componentSchema.linkTargets) ? componentSchema.linkTargets : [];
                 const filteredFields = Object.fromEntries(Object.entries(componentFields).filter(([key]) => key !== 'next_step_id' && key !== 'delay' && !componentLinkFields.includes(key)));
@@ -3116,11 +3090,6 @@
                 componentLinkFields.forEach((field) => {
                     pushNavRow(field, this.formatLinkFieldLabel(field), data[field], step?.id);
                 });
-
-                if (shouldShowExecutionTime && !filteredFields.execution_time) {
-                    const executionTimeField = { type: 'number', label: 'Run time (ticks)', ui: { min: 0, max: 600000 } };
-                    pushField(window.EditorCore.FieldRenderer.renderField({ path: 'execution_time', field: executionTimeField, data, options: renderOptions }), 'narrow');
-                }
 
                 Object.entries(filteredFields).forEach(([path, field]) => {
                     const html = window.EditorCore.FieldRenderer.renderField({
@@ -3286,6 +3255,7 @@
                                 .filter(Boolean)
                         }
                     };
+                    this.convertedComponentCount = 0;
                     this.scenarioData.steps.forEach((step, index) => {
                         if (!step || typeof step !== 'object') {
                             step = { id: `invalid_step_${index}`, components: [] };
@@ -3311,6 +3281,12 @@
                 this.uiState.collapsedSteps.clear(); // Clear old state on new scenario load
                 this.renderAll();
                 this.dirty.setClean();
+
+                // A converted file differs from the one on disk, so it has to be saved again.
+                if (this.convertedComponentCount > 0) {
+                    this.showToast(`${this.convertedComponentCount} legacy component(s) were updated to the current format. Save the scenario to keep them.`, 'warning');
+                    this.dirty.markDirty();
+                }
                 this.resetHistory();
             }
             buildScenarioContent() {
@@ -3900,17 +3876,24 @@
                 });
                 return Array.from(keys);
             }
+            // A loaded blueprint may still use a name the server dropped; normalisation turns it
+            // into the component that replaced it before the defaults of that component apply.
             applyComponentDefaults(component) {
-                const schema = this.componentTypes[component.type];
+                if (EditorCore.schemas.normalizeComponent(component)) {
+                    this.convertedComponentCount = (this.convertedComponentCount || 0) + 1;
+                }
+
+                const schema = this.componentTypes[component.type] || this.allComponentTypes[component.type];
                 if (schema?.fields) {
                     EditorCore.schemas.applyDefaults(component, schema.fields);
                 }
                 return component;
             }
             createComponentDefaults(type) {
-                const schema = this.componentTypes[type];
+                const schema = this.componentTypes[type] || this.allComponentTypes[type];
                 const defaults = schema?.fields ? EditorCore.schemas.buildDefaults(schema.fields) : {};
-                return { type, ...defaults };
+                // a preset always carries the values that keep its old meaning
+                return { type, ...defaults, ...(schema?.preset?.forced || {}) };
             }
             escapeHtml(value) {
                 return EditorCore.utils.escapeHtml(value ?? '');
@@ -3944,15 +3927,9 @@
                         case 'restore_resources': return T('Resources: HP <b>{0}</b>, MP <b>{1}</b>, Ammo <b>{2}</b>', [data.restore_hp ? 'ON' : 'OFF', data.restore_mp ? 'ON' : 'OFF', data.restore_ammo ? 'ON' : 'OFF']);
                         case 'set_group_lives': return T('Group lives: <b>{0}</b> → <b>{1}</b>', [E(data.action || 'set'), E(data.value ?? 0)]);
                         case 'set_group_spawn': return T('Group respawn (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.enable_spawn ? T('on') : T('off')]);
-                        case 'check_has_item': return T('Item: <b>{0}</b>, required: <b>{1}</b>', [E(data.item_id || '?'), E(data.required || 1)]);
                         case 'universal_condition_item': return T('Item: <b>{0}</b>, required: <b>{1}</b>', [E(data.item_id || '?'), E(data.required || 1)]);
-                        case 'reset_quest': return T('Quest reset: <b>{0}</b>', [E(data.quest_id || '?')]);
-                        case 'accept_quest': return T('Accept quest: <b>{0}</b>', [E(data.quest_id || '?')]);
                         case 'quest_action': return T('Quest: <b>{0}</b>, action: <b>{1}</b>', [E(data.quest_id || '?'), E(data.action || '?')]);
-                        case 'check_quest_accepted': return T('Check quest accepted: <b>{0}</b>', [E(data.quest_id || '?')]);
-                        case 'check_quest_finished': return T('Check quest finished: <b>{0}</b>', [E(data.quest_id || '?')]);
-                        case 'check_quest_step_finished': return T('Quest: <b>{0}</b>, step > <b>{1}</b>', [E(data.quest_id || '?'), E(data.step ?? 0)]);
-                        case 'quest_condition': return T('Quest: <b>{0}</b>, condition: <b>{1}</b>{2}', [E(data.quest_id || '?'), E(data.condition || '?'), data.entire_group ? T(', the whole group') : '']) + this.formatBranchSuffix(data);
+                        case 'quest_condition': return T('Quest: <b>{0}</b>, state: <b>{1}</b>{2}', [E(data.quest_id || '?'), E(data.quest_state || 'accepted'), data.entire_group ? T(', the whole group') : '']) + this.formatBranchSuffix(data);
                         case 'dynamic_condition': {
                             const labels = {
                                 players_count: T('participants'),
@@ -3965,9 +3942,7 @@
                             if (data.condition_type === 'quest_state') return T('Condition: <b>quest {0}</b>, state <b>{1}</b>{2}', [E(data.quest_id || '?'), E(data.quest_state || 'accepted'), data.entire_group ? T(', the whole group') : '']) + suffix;
                             return T('Condition: <b>{0}</b> {1} <b>{2}</b>{3}', [E(labels[data.condition_type] || data.condition_type || 'players_count'), E(data.compare || '>='), E(data.value ?? 1), data.invert ? T(', inverted') : '']) + suffix;
                         }
-                        case 'pick_item_task': return T('Pick up item: <b>{0}</b> x <b>{1}</b>', [E(data.item?.id || '?'), E(data.item?.value || 0)]);
                         case 'universal_pick_item_task': return T('Pick up item: <b>{0}</b> x <b>{1}</b>', [E(data.item?.id || '?'), E(data.item?.value || 0)]);
-                        case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
                         case 'universal_shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
                         case 'defeat_mobs': return T('Mode: <b>{0}</b>, {1} group(s)', [E(data.mode || 'annihilation'), E(data.mobs?.length || 0)]);
                         case 'wait': return T('Wait: <b>{0}</b> sec.', [E(data.duration)]);

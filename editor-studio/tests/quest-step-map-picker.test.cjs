@@ -85,7 +85,10 @@ test('PositionPicker is wired into the editor core and every quest position', ()
   assert.match(field, /grid: ui\.grid/);
   assert.match(read('editor-core/form-runtime.js'), /PositionPicker\?\.scan/);
   assert.match(read('scenario-editor.html'), /PositionPicker\?\.scan/);
-  assert.match(read('editor-core/registry.js'), /mapWorldPath: 'world_id'/);
+  // Scenario components have no world column: their positions open the map of the
+  // record, and the server only reads `position`.
+  assert.match(read('editor-core/registry.js'), /linkedTiles: true/);
+  assert.doesNotMatch(read('editor-core/registry.js'), /world_id/);
   assert.match(pointMap, /editor-map:applied/);
   assert.match(pointMap, /editor-map:world/);
   assert.match(pointMap, /editor-map:closed/);

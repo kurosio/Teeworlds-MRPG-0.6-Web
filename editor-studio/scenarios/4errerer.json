@@ -70,13 +70,13 @@
             "completion_logic": "any_of",
             "components": [
                 {
-                    "type": "dungeon_use_chat_code",
+                    "type": "use_chat_code",
                     "code": "hello!",
                     "next_step_id": "fail_message_condition_1",
                     "hidden": true
                 },
                 {
-                    "type": "dungeon_use_chat_code",
+                    "type": "use_chat_code",
                     "code": "reposka",
                     "next_step_id": "succes_message_condition_1",
                     "hidden": true

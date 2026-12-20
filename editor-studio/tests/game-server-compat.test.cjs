@@ -69,35 +69,79 @@ mainRepoTest('game schema includes server-supported enum values', () => {
 mainRepoTest('editor can represent every registered server scenario component', () => {
   const context = { window: {} };
   vm.runInNewContext(read('editor-core/registry.js'), context);
-  const { componentSchemas, scenarioModeSchemas } = context.window.EditorCore.schemas;
-  const sources = [
-    'src/game/server/core/scenarios/impl/components/default.h',
-    'src/game/server/core/scenarios/impl/scenario_world.cpp',
-    'src/game/server/core/scenarios/impl/scenario_dungeon.cpp',
-    'src/game/server/core/scenarios/impl/scenario_universal.cpp',
-  ];
-  const names = sources.flatMap(file => [...fs.readFileSync(path.join(repo, file), 'utf8').matchAll(/DECLARE_COMPONENT_NAME\("([^"]+)"\)/g)].map(m => m[1]));
-  const offered = new Set(Object.values(scenarioModeSchemas).flatMap(mode => Array.from(mode.componentTypes)));
-  for (const name of names) {
-    assert.ok(componentSchemas[name], `missing component schema ${name}`);
-    assert.ok(offered.has(name), `component ${name} is not offered in any mode`);
+  const { componentSchemas, scenarioModeSchemas, componentAliases } = context.window.EditorCore.schemas;
+
+  // The server registry fills itself from these headers: the JSON `type` of a component is its
+  // `Name` constant, and no list of components is kept on the server side.
+  const dir = 'src/game/server/core/scenarios/impl/components';
+  const names = ['actions.h', 'conditions.h', 'objectives.h']
+    .flatMap(file => [...fs.readFileSync(path.join(repo, dir, file), 'utf8')
+      .matchAll(/static constexpr std::string_view Name = "([^"]+)";/g)].map(m => m[1]));
+
+  assert.equal(names.length, 26, 'the server registers 26 components');
+  assert.deepEqual(sorted(Object.keys(componentSchemas)), sorted(names),
+    'componentSchemas must be exactly the components the server registers');
+
+  // The server allows every component in every kind of scenario, so no mode filters the list.
+  for (const [mode, config] of Object.entries(scenarioModeSchemas)) {
+    assert.deepEqual(sorted(config.componentTypes), sorted(names), `mode ${mode} must offer the whole catalogue`);
   }
-  assert.ok(scenarioModeSchemas.world.componentTypes.includes('world_group_lives'));
+
+  // The four legacy names are presets of a universal component, not separate implementations.
+  assert.equal(componentSchemas.dungeon_door_control.preset.of, 'universal_door_control');
+  assert.equal(componentSchemas.world_group_lives.preset.of, 'set_group_lives');
+  assert.equal(componentSchemas.dungeon_complete.preset.of, 'world_complete');
+  assert.equal(componentSchemas.quest_condition.preset.of, 'dynamic_condition');
+  assert.deepEqual(plain(componentSchemas.quest_condition.preset.forced), { condition_type: 'quest_state' });
+
+  // Every component reads `execution_time` and `next_step_id`; the forms show them.
+  for (const [type, schema] of Object.entries(componentSchemas)) {
+    assert.ok(schema.fields.execution_time, `${type} must expose the shared execution_time`);
+  }
+
+  // The PHP side (validation and the AI schema) keeps exactly the same catalogue.
+  const scenarioFilesPhp = read('api/scenario-files.php');
+  const phpTypes = scenarioFilesPhp.match(/function scenario_known_component_types\(\): array\s*\{[\s\S]*?return \[([\s\S]*?)\];/)[1];
+  assert.deepEqual(sorted([...phpTypes.matchAll(/'([a-z_]+)'/g)].map(m => m[1])), sorted(names),
+    'scenario_known_component_types() must list the components of the server');
+  const phpAliasesBlock = scenarioFilesPhp.match(/function scenario_component_aliases\(\): array\s*\{[\s\S]*?return \[([\s\S]*?)\];/)[1];
+  const phpAliases = Object.fromEntries([...phpAliasesBlock.matchAll(/'([a-z_]+)'\s*=>\s*'([a-z_]+)'/g)].map(m => [m[1], m[2]]));
+  assert.deepEqual(phpAliases, Object.fromEntries(Object.entries(plain(componentAliases)).map(([alias, target]) => [alias, target.type])),
+    'scenario_component_aliases() must match the aliases of the editor');
+
+  // Names the server dropped are only aliases, and the normaliser rewrites them.
+  for (const alias of Object.keys(componentAliases)) {
+    assert.equal(componentSchemas[alias], undefined, `${alias} must not be a component of its own`);
+  }
+  const convert = (component) => {
+    context.window.EditorCore.schemas.normalizeComponent(component);
+    return component;
+  };
+  assert.deepEqual(plain(convert({ type: 'check_has_item', item_id: 3, required: 1 })),
+    { type: 'universal_condition_item', item_id: 3, required: 1 });
+  assert.deepEqual(plain(convert({ type: 'universal_use_chat', chat: '/rules' })),
+    { type: 'use_chat_code', code: '/rules' });
+  assert.deepEqual(plain(convert({ type: 'check_quest_finished', quest_id: 7 })),
+    { type: 'quest_condition', quest_id: 7, quest_state: 'finished', condition_type: 'quest_state' });
 });
 
 mainRepoTest('scenario timing uses server ticks and saves execution_time for every component', () => {
   const html = read('scenario-editor.html');
   const registry = read('editor-core/registry.js');
   const component = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/component.h'), 'utf8');
-  const scenario = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_base.cpp'), 'utf8');
+  const step = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_step.cpp'), 'utf8');
   assert.match(component, /m_ExecutionTimeTick--/);
-  assert.match(scenario, /Server\(\)->Tick\(\) - m_LastStepTimeTick\) >= currentStep.m_DelayTick/);
+  // a negative delay means "no timer at all", so a step without `delay` never waits
+  assert.match(step, /m_DelayTicks < 0/);
+  assert.match(step, /\(CurrentTick - m_StartTick\) >= m_DelayTicks/);
   assert.doesNotMatch(html + registry, /(?:Delay|Run time) \(ms\)/);
   assert.match(html, /Delay \(ticks\)/);
   assert.match(registry, /Run time \(ticks\)/);
   const method = html.slice(html.indexOf('            buildScenarioContent() {'), html.indexOf('            // Build the standalone'));
   assert.ok(method.includes('buildScenarioContent()'));
-  const instance = vm.runInNewContext(`new (class { ${method} })()`);
+  // the method clones the steps through the shared helper, so the sandbox needs it
+  const sandbox = { EditorCore: { utils: { cloneData: (value) => JSON.parse(JSON.stringify(value)) } } };
+  const instance = vm.runInNewContext(`new (class { ${method} })()`, sandbox);
   instance.scenarioData = { steps: [{ id: 'a', delay: 100, components: [{ type: 'teleport', execution_time: 75, position: { x: 1, y: 2 } }] }], editor_data: {} };
   instance.currentMode = 'universal';
   instance.normalizeGroup = value => value;
@@ -131,9 +175,9 @@ mainRepoTest('scenario branch components, component defaults, completion_logic, 
 
   const scenarioFilesPhp = read('api/scenario-files.php');
   const aiSchemaPhp = read('api/ai-schema.php');
-  const scenarioBaseCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_base.cpp'), 'utf8');
+  const scenarioStepCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_step.cpp'), 'utf8');
   for (const logic of ['all_of', 'any_of', 'sequential']) {
-    assert.ok(scenarioBaseCpp.includes(`"${logic}"`), `C++ missing logic ${logic}`);
+    assert.ok(scenarioStepCpp.includes(`"${logic}"`), `C++ missing logic ${logic}`);
     assert.ok(scenarioFilesPhp.includes(`'${logic}'`), `scenario-files.php missing logic ${logic}`);
     assert.ok(aiSchemaPhp.includes(`'${logic}'`), `ai-schema.php missing logic ${logic}`);
   }

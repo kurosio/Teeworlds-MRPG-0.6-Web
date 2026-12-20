@@ -312,38 +312,32 @@ function ai_schema_scenario_definitions(): array
     if ($cache !== null) {
         return $cache;
     }
-    $defaultComponents = [
-        'branch_random', 'use_chat_code', 'message', 'wait', 'follow_camera',
-        'dynamic_condition', 'condition_movement', 'teleport', 'moving_disable',
-        'emote', 'quest_action', 'quest_condition', 'defeat_mobs', 'restore_resources',
-    ];
+
+    // Сервер регистрирует компонент один раз и разрешает его в любом виде сценария,
+    // поэтому все режимы предлагают один и тот же перечень: режим задаёт файл и смысл
+    // сценария, а не набор доступных компонентов.
+    $components = scenario_known_component_types();
     $cache = [
         'modes' => [
-            'default' => ['label' => 'Default', 'components' => $defaultComponents],
+            'default' => [
+                'label' => 'Default',
+                'description' => 'A scenario without a group, dungeon or world binding',
+                'components' => $components,
+            ],
             'dungeon' => [
                 'label' => 'Dungeon',
-                'components' => array_merge($defaultComponents, [
-                    'set_group_flags', 'set_group_lives', 'set_group_spawn',
-                    'dungeon_door_control', 'dungeon_activate_point', 'dungeon_complete',
-                    // universal objectives shared with group scenarios
-                    'universal_pick_item_task', 'universal_shootmarkers',
-                ]),
+                'description' => 'A group scenario started by a dungeon',
+                'components' => $components,
             ],
             'universal' => [
                 'label' => 'Universal',
-                'components' => array_merge($defaultComponents, [
-                    'universal_door_control', 'universal_condition_item',
-                    'universal_pick_item_task', 'universal_shootmarkers',
-                ]),
+                'description' => 'A scenario of one player',
+                'components' => $components,
             ],
             'world' => [
                 'label' => 'World',
-                'components' => array_merge($defaultComponents, [
-                    'set_group_flags', 'set_group_lives', 'set_group_spawn',
-                    'world_group_lives', 'world_complete',
-                    // universal objectives shared with group scenarios
-                    'universal_pick_item_task', 'universal_shootmarkers',
-                ]),
+                'description' => 'A scenario for every player in the world',
+                'components' => $components,
             ],
         ],
         'events' => [
@@ -354,6 +348,9 @@ function ai_schema_scenario_definitions(): array
         'link_fields' => ['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id'],
         'known_components' => scenario_known_component_types(),
         'legacy_components' => scenario_legacy_component_types(),
+        // старое имя => компонент, который его заменил (редактор переименовывает при загрузке)
+        'component_aliases' => scenario_component_aliases(),
+        'component_scope' => 'every component works in every scenario mode',
         'timing_unit' => 'ticks (50 ticks ≈ 1 second in Teeworlds/DDNet)',
     ];
     return $cache;
@@ -970,7 +967,7 @@ function ai_schema_examples(): array
                             [
                                 'id' => 'step_reward',
                                 'components' => [
-                                    ['type' => 'check_has_item', 'item_id' => 1, 'required' => 1, 'remove' => false],
+                                    ['type' => 'universal_condition_item', 'item_id' => 1, 'required' => 1, 'remove' => false],
                                 ],
                             ],
                         ],

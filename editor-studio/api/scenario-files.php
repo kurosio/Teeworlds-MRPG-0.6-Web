@@ -293,7 +293,11 @@ function scenario_remap_references(mixed $content, array $idMap): mixed
     return $walk($content, '');
 }
 
-/** Канонический перечень типов компонентов сценария (из editor-core/registry.js). */
+/**
+ * Канонический перечень типов компонентов сценария (из editor-core/registry.js).
+ * Сервер регистрирует каждый компонент один раз и разрешает его в любом виде сценария,
+ * поэтому перечень совпадает с componentSchemas редактора один в один.
+ */
 function scenario_known_component_types(): array
 {
     return [
@@ -323,25 +327,37 @@ function scenario_known_component_types(): array
         'universal_shootmarkers',
         'world_group_lives',
         'world_complete',
-        'check_has_item',
-        'reset_quest',
-        'accept_quest',
-        'check_quest_accepted',
-        'check_quest_finished',
-        'check_quest_step_finished',
-        'pick_item_task',
-        'shootmarkers',
     ];
 }
 
-/** Legacy типы (предупреждение о возможности устаревания, без ошибки). */
-function scenario_legacy_component_types(): array
+/**
+ * Старые имена компонентов и компонент, который их заменил.
+ * Сервер эти имена больше не знает, поэтому сценарий с ними молча теряет компонент;
+ * редактор переименовывает их при загрузке, а валидация предупреждает о замене.
+ *
+ * @return array<string, string> старое имя => актуальное имя
+ */
+function scenario_component_aliases(): array
 {
     return [
-        'universal_teleport',
-        'universal_use_chat',
-        'dungeon_use_chat_code',
+        'check_has_item' => 'universal_condition_item',
+        'pick_item_task' => 'universal_pick_item_task',
+        'shootmarkers' => 'universal_shootmarkers',
+        'reset_quest' => 'quest_action',
+        'accept_quest' => 'quest_action',
+        'check_quest_accepted' => 'quest_condition',
+        'check_quest_finished' => 'quest_condition',
+        'check_quest_step_finished' => 'quest_condition',
+        'universal_teleport' => 'teleport',
+        'universal_use_chat' => 'use_chat_code',
+        'dungeon_use_chat_code' => 'use_chat_code',
     ];
+}
+
+/** Устаревшие имена (предупреждение с заменой, без ошибки). */
+function scenario_legacy_component_types(): array
+{
+    return array_keys(scenario_component_aliases());
 }
 
 /**
@@ -594,10 +610,12 @@ function scenario_validate_content(
 
     $knownTypes = array_flip(scenario_known_component_types());
     $legacyTypes = array_flip(scenario_legacy_component_types());
+    $componentAliases = scenario_component_aliases();
 
     $validateStepGroup = static function (array $steps, string $scopePrefix) use (
         $knownTypes,
         $legacyTypes,
+        $componentAliases,
         &$errors,
         &$warnings
     ): void {
@@ -668,13 +686,20 @@ function scenario_validate_content(
                                 'field' => "{$cPath}.type",
                                 'message' => 'Каждый компонент должен указывать строковый type.',
                             ];
+                        } elseif (isset($legacyTypes[$cType])) {
+                            $replacement = $componentAliases[$cType];
+                            $warnings[] = [
+                                'code' => 'legacy_component_type',
+                                'field' => "{$cPath}.type",
+                                'message' => "Компонент «{$cType}» устарел: сервер его не знает, используйте «{$replacement}» (редактор переименует его при загрузке).",
+                                'allowed' => [$replacement],
+                                'replacement' => $replacement,
+                            ];
                         } elseif (!isset($knownTypes[$cType])) {
                             $warnings[] = [
-                                'code' => isset($legacyTypes[$cType]) ? 'legacy_component_type' : 'unknown_component_type',
+                                'code' => 'unknown_component_type',
                                 'field' => "{$cPath}.type",
-                                'message' => isset($legacyTypes[$cType])
-                                    ? "Компонент «{$cType}» относится к устаревшему формату сценариев."
-                                    : "Неизвестный тип компонента «{$cType}» — проверьте схему компонентов.",
+                                'message' => "Неизвестный тип компонента «{$cType}» — проверьте схему компонентов.",
                             ];
                         }
 

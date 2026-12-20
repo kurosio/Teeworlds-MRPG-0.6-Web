@@ -1827,7 +1827,7 @@
                                     "chat": "You found the Rune Key!"
                                   },
                                   {
-                                    "type": "check_has_item",
+                                    "type": "universal_condition_item",
                                     "item_id": 2000000101,
                                     "required": 1,
                                     "remove": false

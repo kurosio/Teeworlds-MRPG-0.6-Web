@@ -1489,7 +1489,7 @@ window.EditorCoreLocalization.register({
     "per guest (1–50)": "на одного гостя (1–50)",
     "Personal accounts for “review” edits: each one can have its own editor tabs enabled. A guest never writes to the database — changes apply only after your approval.": "Личные аккаунты для правок «на проверку»: каждому можно включить свои вкладки редакторов. Гость никогда не пишет в базу — его изменения применяются только после вашего подтверждения.",
     "Personal accounts for “review” edits: each one gets its own set of editor tabs. A guest never writes to the database — their changes are applied only after your approval.": "Личные аккаунты для правок «на проверку»: каждому можно включить свои вкладки редакторов. Гость никогда не пишет в базу — его изменения применяются только после вашего подтверждения.",
-    "Personal door control in a universal scenario": "Управление персональной дверью в universal сценарии",
+    "Door of the scenario: it stops its players and its mobs": "Дверь сценария: останавливает своих игроков и своих мобов",
     "Pick a date": "Выбор даты",
     "Pick a record in the list on the left — its fields appear on the right.": "Выберите запись в списке слева — справа откроются её поля.",
     "Pick an editor in the menu": "Выберите редактор в меню",
@@ -3349,5 +3349,14 @@ window.EditorCoreLocalization.register({
     "Alt+Left": "Alt+Влево",
     "Alt+Right": "Alt+Вправо",
     "Unsaved changes. Close without saving?": "Есть несохранённые изменения. Закрыть без сохранения?",
+
+    "{0} legacy component(s) were updated to the current format. Save the scenario to keep them.": "{0} устаревших компонентов заменены актуальными именами. Сохраните сценарий, чтобы закрепить это.",
+    "A group scenario started by a dungeon": "Групповой сценарий, который запускает подземелье",
+    "A scenario for every player in the world": "Сценарий для всех игроков в мире",
+    "A scenario of one player": "Сценарий одного игрока",
+    "A scenario without a group, dungeon or world binding": "Сценарий без привязки к группе, подземелью или миру",
+    "Door control inside a dungeon blueprint (the universal door component)": "Управление дверью внутри blueprint подземелья (тот же компонент, что и universal)",
+    "Group lives inside a world scenario (the plain group lives component)": "Жизни группы внутри сценария мира (обычный компонент жизней группы)",
+    "Quest step number (from)": "Номер шага квеста (начиная с)",
   },
 });
