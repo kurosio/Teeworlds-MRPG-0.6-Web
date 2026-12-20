@@ -29,8 +29,9 @@ so the palette below is a rule, not only an authoring aid.
 Legacy duplicate presets (`dungeon_door_control`, `world_group_lives`, `quest_condition`) are
 not offered for new components: the general behaviour appears once (`universal_door_control`,
 `set_group_lives`, `universal_condition_item`). Existing components of every registered type
-remain visible, editable and serializable in any mode; changing mode does not convert or remove
-them, and the editor warns when a stored component does not belong to the selected mode.
+remain visible and editable in any mode; changing mode does not convert or remove them. The editor
+warns about unknown or incompatible components and blocks saving or applying until they are replaced
+or removed. JSON preview remains available for recovering the original data.
 In the standalone editor select the scenario type in the header; embedded editors use the
 type supplied by the parent record and keep the selector disabled.
 

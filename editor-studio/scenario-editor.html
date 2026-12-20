@@ -1488,6 +1488,7 @@
             // The server creates a component only inside its kind and form (scenario_kind.h), so a
             // stored component the current mode does not allow is reported instead of vanishing.
             componentAllowedInMode(type, mode = this.currentMode) {
+                if (!type || !Object.prototype.hasOwnProperty.call(this.allComponentTypes, type)) return false;
                 const availability = EditorCore.schemas.componentAvailability?.[type];
                 if (!availability) return true;
                 if (availability.kinds && !availability.kinds.includes(mode)) return false;
@@ -1505,6 +1506,13 @@
                 return count;
             }
 
+            validateComponentsForSave() {
+                const count = this.countComponentsOutsideMode();
+                if (!count) return true;
+                this.showToast(`${count} component(s) are unknown or unavailable in this scenario type. Replace or remove them before saving.`, 'error');
+                return false;
+            }
+
             // The file names its own mode. Only a file written before the mode was stored
             // needs a guess. Only legacy mode-specific names are hints: generic components
             // keep their historical dungeon_, world_ or universal_ JSON names too.
@@ -1513,6 +1521,7 @@
                     return this.embed?.enabled ? (this.embed.mode || 'default') : 'default';
                 }
 
+                if (this.embed?.enabled && this.scenarioModes[this.embed.mode]) return this.embed.mode;
                 if (data.scenario_mode && this.scenarioModes[data.scenario_mode]) {
                     return data.scenario_mode;
                 }
@@ -1643,7 +1652,12 @@
                             const incomingWorldId = Number(msg.worldId);
                             if (Number.isSafeInteger(incomingWorldId) && incomingWorldId >= 0) this.embed.worldId = incomingWorldId;
                         }
-                        this.loadScenarioData(payload, 'embedded_scenario.json');
+                        try {
+                            this.loadScenarioData(payload, 'embedded_scenario.json');
+                        } catch (error) {
+                            this.showToast(`Loading the scenario failed: ${error.message}`, 'error');
+                            return;
+                        }
                         const forcedMode = this.embed.mode || payload?.scenario_mode || this.currentMode;
                         if (forcedMode) {
                             this.applyMode(forcedMode, { markDirty: false });
@@ -1660,6 +1674,7 @@
             }
 
             applyEmbeddedScenario() {
+                if (!this.validateAllStepIds() || !this.validateComponentsForSave()) return;
                 const scenarioText = JSON.stringify(this.buildScenarioContent(), null, 2);
                 if (window.parent && window.parent !== window) {
                     window.parent.postMessage({
@@ -1713,6 +1728,8 @@
                     this.applyMode(this.scenarioModeSelect.value, { markDirty: true });
                     this.hideAddComponentMenu();
                     this.renderAll();
+                    const outsideMode = this.countComponentsOutsideMode();
+                    if (outsideMode) this.showToast(`${outsideMode} component(s) are unavailable in this scenario type. Replace or remove them before saving.`, 'warning');
                 });
                 this.scenarioSelect.addEventListener('change', async () => {
                     const nextFile = this.scenarioSelect.value;
@@ -2839,6 +2856,10 @@
                     const step = this.findStep(stepId);
                     const component = this.findComponent(stepId, componentId);
                     if (step && component) {
+                        if (!this.componentAllowedInMode(component.type)) {
+                            this.showToast('This component is not available in the current scenario type.', 'error');
+                            return;
+                        }
                         if (!Array.isArray(step.components)) step.components = [];
                         const componentIndex = step.components.findIndex(c => c && c.component_id === componentId);
                         const newComponent = EditorCore.utils.cloneData(component);
@@ -2848,6 +2869,10 @@
                 } else {
                     const step = this.findStep(stepId);
                     if (step) {
+                        if ((step.components || []).some(c => !this.componentAllowedInMode(c?.type))) {
+                            this.showToast('This step contains components unavailable in the current scenario type.', 'error');
+                            return;
+                        }
                         const stepIndex = this.scenarioData.steps.findIndex(s => s.id === stepId);
                         const newStep = EditorCore.utils.cloneData(step);
                         newStep.id = this.generateUniqueId(step.id);
@@ -3166,11 +3191,24 @@
                     this.showToast(`Scenario "${filename}" loaded.`, 'success');
                 } catch (error) {
                     this.showToast(`Loading the scenario failed: ${error.message}`, 'error');
-                    this.loadScenarioData({ steps: [], editor_data: { groups: [] } }, filename); // Load empty state on error
+                    // Keep the previous document intact when loading fails.
                 }
             }
             loadScenarioData(data, filename) {
                 const raw = data;
+                // Refuse malformed component entries rather than crashing halfway through loading
+                // or silently deleting data on the next save.
+                const blocks = [raw, ...Object.keys(this.scenarioEvents || {}).map(key => raw?.[key])];
+                for (const block of blocks) {
+                    if (!Array.isArray(block?.steps)) continue;
+                    for (const step of block.steps) {
+                        if (!step || typeof step !== 'object' || Array.isArray(step) ||
+                            (step.components !== undefined && (!Array.isArray(step.components) ||
+                            step.components.some(c => !c || typeof c !== 'object' || Array.isArray(c))))) {
+                            throw new Error('Invalid scenario: steps and components must be objects, and components must be an array.');
+                        }
+                    }
+                }
                 this.currentFilename = filename || '';
 
                 const isObjectPayload = raw && typeof raw === 'object' && !Array.isArray(raw);
@@ -3558,6 +3596,7 @@
 
             async saveScenario() {
                 if (!this.validateAllStepIds()) return this.showToast('Some steps have invalid IDs. Fix them!', 'error');
+                if (!this.validateComponentsForSave()) return;
                 let filename = this.saveAsInput.value.trim() || this.scenarioSelect.value;
                 if (!filename) return this.showToast('Enter a file name to save!', 'error');
                 if (!filename.endsWith('.json')) filename += '.json';
@@ -3743,9 +3782,24 @@
                     return candidate;
                 };
 
+                const importedIdMap = new Map();
+                const importedIds = new Set();
+                for (const step of safeImportedSteps) {
+                    const id = typeof step.id === 'string' ? step.id.trim() : '';
+                    if (id && importedIds.has(id)) {
+                        this.showToast(`Import cancelled: duplicate step ID "${id}".`, 'error');
+                        return;
+                    }
+                    if (id) importedIds.add(id);
+                    if (Array.isArray(step.components) && step.components.some(c => !c || typeof c !== 'object' || Array.isArray(c))) {
+                        this.showToast('Import cancelled: each component must be an object.', 'error');
+                        return;
+                    }
+                }
                 safeImportedSteps.forEach((step, index) => {
                     const preferredId = typeof step.id === 'string' ? step.id.trim() : '';
                     step.id = makeUniqueId(preferredId || `imported_step_${index + 1}`);
+                    if (preferredId) importedIdMap.set(preferredId, step.id);
                     existingIds.add(step.id);
 
                     if (!Array.isArray(step.components)) {
@@ -3761,6 +3815,12 @@
                     });
                 });
 
+                safeImportedSteps.forEach(step => (step.components || []).forEach(component => {
+                    this.getComponentLinkFields(component).forEach(field => {
+                        if (importedIdMap.has(component[field])) component[field] = importedIdMap.get(component[field]);
+                    });
+                }));
+
                 this.scenarioData.steps = [...baseSteps, ...safeImportedSteps];
                 this.scenarioData.editor_data = this.scenarioData.editor_data || { groups: [] };
                 this.scenarioData.editor_data.groups = mode === 'append'
@@ -3772,9 +3832,9 @@
                 if (mode === 'replace') {
                     const detectedMode = this.detectModeFromScenarioData({
                         steps: safeImportedSteps,
-                        scenario_mode: importedScenarioMode || this.currentMode
+                        scenario_mode: importedScenarioMode
                     });
-                    this.applyMode(importedScenarioMode || detectedMode, { markDirty: false });
+                    this.applyMode(this.embed?.enabled ? (this.embed.mode || this.currentMode) : (importedScenarioMode || detectedMode), { markDirty: false });
                     if (importedPayload?.editorData && typeof importedPayload.editorData === 'object') {
                         const groups = Array.isArray(importedPayload.editorData.groups) ? importedPayload.editorData.groups : [];
                         this.scenarioData.editor_data = {
@@ -3784,6 +3844,7 @@
                                 if (!normalizedGroup) {
                                     return null;
                                 }
+                                normalizedGroup.steps = normalizedGroup.steps.map(id => importedIdMap.get(id) || id);
                                 if (this.isKnownScenarioEvent(importedPayload?.eventKey)) {
                                     normalizedGroup.event_key = importedPayload.eventKey;
                                 }
@@ -3798,7 +3859,10 @@
                 this.renderAll();
                 this.dirty.markDirty();
                 this.closeJsonImport();
-                this.showToast(`Steps imported: ${safeImportedSteps.length}.`, 'success');
+                const outsideMode = this.countComponentsOutsideMode();
+                this.showToast(outsideMode
+                    ? `Steps imported: ${safeImportedSteps.length}. ${outsideMode} component(s) are unavailable in this scenario type; replace or remove them before saving.`
+                    : `Steps imported: ${safeImportedSteps.length}.`, outsideMode ? 'warning' : 'success');
             }
 
             showToast(message, type = 'success') {
@@ -4102,6 +4166,10 @@
                 if (sourceGroupIndex === -1) return;
 
                 const sourceGroup = groups[sourceGroupIndex];
+                if (sourceGroup.steps.some(id => (this.findStep(id)?.components || []).some(c => !this.componentAllowedInMode(c?.type)))) {
+                    this.showToast('This group contains components unavailable in the current scenario type.', 'error');
+                    return;
+                }
                 const newGroup = EditorCore.utils.cloneData(sourceGroup);
                 
                 newGroup.id = `group_${this.generateUUID()}`;
@@ -4125,7 +4193,7 @@
                 });
 
                 newGroup.steps.forEach(newStepId => {
-                    const newStep = this.findStep(newStepId);
+                    const newStep = this.scenarioData.steps.find(step => step.id === newStepId);
                     (newStep.components || []).forEach(c => {
                         this.getComponentLinkFields(c).forEach((field) => {
                             if (c[field] && idMap.has(c[field])) {
@@ -4137,6 +4205,7 @@
 
                 groups.splice(sourceGroupIndex + 1, 0, newGroup);
                 this.renderAll();
+                this.dirty.markDirty();
             }
 
             toggleGroupCollapse(groupId) {
@@ -4475,7 +4544,7 @@
             hideAddComponentMenu() { this.addComponentMenu.element.classList.add('hidden'); }
             _addComponentOfType(type) {
                 const step = this.findStep(this.addComponentMenu.targetStepId);
-                if (type && step) {
+                if (type && step && Object.prototype.hasOwnProperty.call(this.componentTypes, type)) {
                     const newComponent = this.createComponentDefaults(type);
                     newComponent.component_id = this.generateUUID();
                     step.components = step.components || [];
