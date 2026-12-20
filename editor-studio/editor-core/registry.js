@@ -26,7 +26,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       icon: 'fa-solid fa-comment-dots',
       desc: 'Show text to the player',
       fields: {
-        execution_time: createField('number', 'Run time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
+        execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         text: createField('text', 'Text', 'New message', { ui: { placeholder: 'Enter the message text', format: 'textarea' } }),
         mode: createField('text', 'Mode', 'full', {
           ui: { type: 'select', options: ['full', 'broadcast', 'chat'] }
@@ -39,7 +39,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       icon: 'fa-solid fa-clock',
       desc: 'Scenario pause',
       fields: {
-        duration: createField('number', 'Duration', 5, { ui: { min: 1, max: 9999 } })
+        duration: createField('number', 'Duration (seconds)', 0, { ui: { min: 0, max: 9999 } })
       }
     },
     branch_random: {
@@ -142,7 +142,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Universal: item check',
       class: 'condition',
       icon: 'fa-solid fa-box-open',
-      desc: 'Item presence check',
+      desc: 'Wait until every participant has the required items',
       fields: {
         item_id: createDbSelect('Item', 0, 'item', { ui: { placeholder: '— select an item —' } }),
         required: createField('number', 'Quantity', 1, { ui: { min: 1, max: 9999 } }),
@@ -157,7 +157,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       desc: 'Accept or reset a quest for scenario players',
       fields: {
         quest_id: createDbSelect('Quest', 0, 'quest', { ui: { placeholder: '— select a quest —' } }),
-        action: createField('text', 'Action', 'accept', {
+        action: createField('text', 'Action', 'reset', {
           ui: { type: 'select', options: ['accept', 'reset'] }
         })
       }
@@ -217,7 +217,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         kill_target: createField('number', 'Kill goal', 10, { 
           ui: { min: 1, max: 9999, showWhen: { path: 'mode', equals: 'wave' } } 
         }),
-        duration: createField('number', 'Duration', 60, { 
+        duration: createField('number', 'Duration (seconds)', 60, {
           ui: { min: 1, max: 99999, showWhen: { path: 'mode', equals: 'survival' } } 
         }),
         mobs: createField('list', 'Mobs', [{ bot_id: 0, level: 1, power: 1, count: 5, boss: false, Behavior: [], Debuffs: [], drops: [] }], {
@@ -260,7 +260,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       desc: 'Move the camera to a point',
       fields: {
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-        execution_time: createField('number', 'Run time (ticks)', 300, { ui: { min: 0, max: 600000 } }),
+        execution_time: createField('number', 'Minimum completion time (ticks)', 300, { ui: { min: 0, max: 600000 } }),
         smooth: createField('boolean', 'Smooth', true)
       }
     },
@@ -386,7 +386,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       icon: 'fa-solid fa-face-smile',
       desc: 'Show an emote and icon',
       fields: {
-        execution_time: createField('number', 'Run time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
+        execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         emote_type: createField('number', 'Emote type', 0, { ui: { min: 0, max: 6 } }),
         emoticon_type: createField('number', 'Icon type', -1, { ui: { min: -1, max: 999 } })
       }
@@ -398,7 +398,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       desc: 'Activation point of a dungeon scenario',
       fields: {
         position: createField('vec2', 'Position', { x: 400, y: 3000 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
-        duration: createField('number', 'Duration', 5, { ui: { min: 0, max: 9999 } }),
+        duration: createField('number', 'Duration (seconds)', 5, { ui: { min: 0, max: 9999 } }),
         entire_group: createField('boolean', 'Whole group', false),
         action_text: createField('text', 'Action text', 'Main reactor overload', { ui: { placeholder: 'Action description', format: 'textarea' } })
       }
@@ -487,7 +487,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   Object.values(componentSchemas).forEach((schema) => {
     if (!schema.fields.execution_time) {
       schema.fields = {
-        execution_time: createField('number', 'Run time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
+        execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         ...schema.fields
       };
     }
@@ -542,6 +542,18 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       });
 
       changed = true;
+    }
+
+    // The server accepts these older dynamic-condition keys as fallbacks. Move them before
+    // applying form defaults, otherwise the defaults mask the values read by the server.
+    if (component.type === 'dynamic_condition') {
+      for (const [oldKey, newKey] of [['required', 'value'], ['condition', 'quest_state']]) {
+        if (component[oldKey] !== undefined) {
+          if (component[newKey] === undefined) component[newKey] = component[oldKey];
+          delete component[oldKey];
+          changed = true;
+        }
+      }
     }
 
     // the quest gate stored its state under `condition` before it became a preset

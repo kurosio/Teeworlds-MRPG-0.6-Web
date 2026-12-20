@@ -33,14 +33,17 @@ a closed door, so a step that waits for its death keeps working.
 
 ## Fields shared by every component
 
-Every component reads these fields, so the form shows them everywhere:
+Every component reads these fields; the form exposes group selection where the server uses it:
 
-- **Run time (ticks)** — `execution_time`: the component waits this long before it starts working.
-  Zero means "at once".
+- **Minimum completion time (ticks)** — `execution_time`: the component starts immediately and
+  its active logic runs while the counter counts down. It cannot report completion until both
+  its work is finished and the counter reaches zero. Zero adds no minimum. This does not delay
+  actions such as teleportation; use a separate `wait` component in a sequential step for that.
 - **Go to step (if needed)** — `next_step_id`: where the scenario continues after the component
   finishes; an empty value keeps the normal order.
-- **Require for the whole group** — `entire_group`: whether a participant check needs every
-  participant or just one.
+- **Require for the whole group** — `entire_group` controls the quest-state, movement and
+  activation-point checks. Other components may ignore it. In particular, `universal_condition_item`
+  always requires every participant to have the items, regardless of this flag.
 
 ## Legacy names
 
