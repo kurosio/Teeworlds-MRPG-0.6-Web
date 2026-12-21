@@ -82,6 +82,9 @@ const browser = await chromium.launch();
 try {
   const pageErrors = [];
   const consoleErrors = [];
+  // The page tour (below) visits DB-backed editors without a game DB in CI;
+  // their backend console errors are gated out of the hard console check.
+  let consoleGateIndex = Infinity;
 
   const desktop = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await desktop.newPage();
@@ -229,6 +232,34 @@ try {
     await shot(page, '04-back-to-list.png');
   });
 
+  await step('editor studio page tour (screenshots)', async () => {
+    // Screenshots of EVERY editor-studio page, not just the scenario editor.
+    // DB-backed pages render their error/empty states in CI (no game DB
+    // here) — expected; a JS pageerror while booting a page is not.
+    consoleGateIndex = consoleErrors.length;
+    const pages = [
+      'index', 'accounts-editor', 'aethers-editor', 'bots-info-editor',
+      'bots-npc-editor', 'change-requests', 'crafts-editor', 'database',
+      'db-history', 'dungeons-editor', 'guests-editor', 'items-editor',
+      'map-optimizer-editor', 'map-themes-editor', 'mobs-editor',
+      'nodes-collecting-editor', 'quest-boards-editor', 'quests-editor',
+      'settings', 'ssh-servers', 'vouchers-editor', 'warehouse-editor',
+      'worlds-editor'
+    ];
+    for (const name of pages) {
+      const before = pageErrors.length;
+      try {
+        await page.goto(`${BASE}/${name}.html`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await page.waitForTimeout(1200);
+        await shot(page, `page-${name}.png`);
+        const errs = pageErrors.slice(before).filter((e) => !isExpectedBackendNoise(e));
+        check(errs.length === 0, `page ${name}.html boots without JS errors${errs[0] ? `: ${errs[0].split('\n')[0]}` : ''}`);
+      } catch (err) {
+        check(false, `page ${name}.html tour failed: ${err?.message || err}`);
+      }
+    }
+  });
+
   await step('mobile viewport + graph back-to-list', async () => {
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const mpage = await mobile.newPage();
@@ -258,8 +289,9 @@ try {
   const unexpectedPageErrors = pageErrors.filter((e) => !isExpectedBackendNoise(e));
   check(unexpectedPageErrors.length === 0,
     `no unexpected page errors (${unexpectedPageErrors.length}${unexpectedPageErrors[0] ? `: ${unexpectedPageErrors[0].split('\n')[0]}` : ''})`);
-  const unexpectedConsole = consoleErrors.filter((e) => !isExpectedBackendNoise(e.text, e.url));
-  notes.push(`console errors (expected backend noise filtered): ${consoleErrors.length - unexpectedConsole.length} ignored, ${unexpectedConsole.length} other`);
+  const gatedConsole = consoleErrors.slice(0, consoleGateIndex);
+  const unexpectedConsole = gatedConsole.filter((e) => !isExpectedBackendNoise(e.text, e.url));
+  notes.push(`console errors (expected backend noise filtered): ${gatedConsole.length - unexpectedConsole.length} ignored, ${unexpectedConsole.length} other (${consoleErrors.length - gatedConsole.length} tour-page errors gated out)`);
   unexpectedConsole.slice(0, 10).forEach((e) => notes.push(`  console: ${e.text} (${e.url})`));
   check(unexpectedConsole.length === 0,
     `no unexpected console errors (${unexpectedConsole.length}${unexpectedConsole[0] ? `: ${unexpectedConsole[0].text}` : ''})`);

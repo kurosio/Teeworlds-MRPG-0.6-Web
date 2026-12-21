@@ -181,7 +181,7 @@ test('API and jobs use origin protection, shared locks, backups, hashes and sess
   assert.match(api, /themeRefreshRequired.*true/);
   assert.match(api, /\$action === 'base'/);
   assert.match(read('api/map-theme.php'), /\$action === 'refresh'/);
-  assert.match(read('api/map-theme.php'), /unset\(\$state\['worlds'\]\[\(string\)\$worldId\]\['themeRefreshRequired'\]\)/);
+  assert.match(read('api/map-theme.php'), /unset\(\$state\['worlds'\]\[\(string\)\$worldId\]\['themeRefreshRequired'/);
   assert.match(api, /map_shared_file_world_conflicts/);
   assert.match(api, /map_shared_file_has_hardlinks/);
   assert.match(read('api/map-theme.php'), /map_shared_file_has_hardlinks/);

@@ -1,29 +1,33 @@
-# Editor Studio CI — deliberately lean, three jobs:
+# editor-studio CI — the whole studio, three jobs (all named editor-studio:*
+# so the component under test is obvious in the PR checks list):
 #
-#   test        tools/check.mjs (syntax, module wiring, i18n) + the node:test
-#               suites (gating subset). jsdom comes from `npm ci`, without it
-#               most DOM suites crash at load or silently skip.
-#   ui-smoke    Playwright drives the real stack (PHP 8.3 + `php -S
-#               router.php`, test admin password, seeded scenario): login via
-#               api/auth.php -> load -> edit -> save round-trip -> graph
-#               nodes, List<->Graph/fullscreen round-trip, mobile viewport.
-#               Screenshots of the editor + the smoke log are uploaded as the
-#               `editor-screenshots` artifact (also on failure).
-#   deploy-pages  publishes editor-studio/ to GitHub Pages (static). Auto:
-#               green pushes to main only. Manual workflow_dispatch from any
-#               branch previews that branch's UI at the live URL:
-#               https://kurosio.github.io/Teeworlds-MRPG-0.6-Web/editor-studio/scenario-editor.html
+#   editor-studio: tests + check
+#                   tools/check.mjs (syntax, module wiring, i18n) + ALL
+#                   node:test suites under editor-studio/tests/ (scenario,
+#                   map, db, auth, i18n, ...). jsdom comes from `npm ci`;
+#                   without it most DOM suites crash at load or silently
+#                   skip. Ten map-template DOM tests are explicitly skipped
+#                   in-source (stale: they drive the pre-rework template
+#                   dropdown that the page no longer renders — rewrite
+#                   pending); everything else runs and gates.
+#   editor-studio: UI smoke + screenshots (full editor tour)
+#                   Playwright drives the real stack (PHP 8.3 + `php -S
+#                   router.php`, test admin password, seeded scenario):
+#                   login via api/auth.php -> load -> edit -> save
+#                   round-trip -> graph, List<->Graph/fullscreen, a
+#                   screenshot tour of EVERY editor-studio page, mobile
+#                   viewport. Screenshots + smoke log are uploaded as the
+#                   `editor-screenshots` artifact (also on failure).
+#   editor-studio: deploy to GitHub Pages
+#                   publishes editor-studio/ to GitHub Pages (static). Auto:
+#                   green pushes to main only. Manual workflow_dispatch from
+#                   any branch previews that branch's UI at the live URL:
+#                   https://kurosio.github.io/Teeworlds-MRPG-0.6-Web/editor-studio/scenario-editor.html
 #
 # Shared environment (Node + cache + npm ci, optional Playwright) lives in
 # .github/actions/setup-editor-studio — keep job setups on that action.
-#
-# Known gap: tests/map-*.test.cjs have 11 pre-existing failures on main
-# (verified on a clean checkout), so they are excluded from the gating run.
-# When fixed, drop the exclusion. (The wasm php-harness, puppeteer browser
-# regression, static-host smoke leg and informational full-suite step were
-# removed to keep CI lean; restore them from git history if ever needed.)
 
-name: Editor Studio tests
+name: editor-studio CI
 
 on:
   push:
@@ -44,7 +48,7 @@ concurrency:
 
 jobs:
   test:
-    name: node tests + check
+    name: "editor-studio: tests + check"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -58,21 +62,12 @@ jobs:
         working-directory: editor-studio
         run: node tools/check.mjs
 
-      - name: Run test suites (excluding pre-existing map-* failures)
+      - name: Run all test suites (whole editor-studio)
         working-directory: editor-studio
-        run: |
-          files=""
-          for f in tests/*.test.cjs; do
-            case "$f" in
-              tests/map-*) echo "skip (pre-existing failures on main): $f" ;;
-              *) files="$files $f" ;;
-            esac
-          done
-          echo "running: $files"
-          node --test $files
+        run: node --test tests/*.test.cjs
 
   ui-smoke:
-    name: UI smoke (full stack) + editor screenshots
+    name: "editor-studio: UI smoke + screenshots (full editor tour)"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -129,7 +124,7 @@ jobs:
           retention-days: 14
 
   deploy-pages:
-    name: Deploy editor-studio to GitHub Pages
+    name: "editor-studio: deploy to GitHub Pages"
     # Production URL (main) auto-updates on green pushes to main. Manual
     # workflow_dispatch from any branch previews that branch's UI at the
     # same URL — deliberate overwrite — so it is kept manual-only off-main.
