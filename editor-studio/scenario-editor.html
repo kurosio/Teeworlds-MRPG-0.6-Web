@@ -908,19 +908,20 @@
         :root {
             --sc-cat-logic: #9c87f5; --sc-cat-mobs: #e48a5f; --sc-cat-variables: #41bda6;
             --sc-cat-messages: #6ea7ef; --sc-cat-player: #d3a54c; --sc-cat-scenario: #65b780;
-            --sc-cat-settings: #9b9fb0;
+            --sc-cat-settings: #9b9fb0; --sc-cat-actors: #e07bb5;
             --sc-trigger-color: #8b70e0;
             --sc-timer-color: var(--editor-warning, #e1a64d);
         }
         html[data-editor-theme="light"] {
             --sc-cat-logic: #6d55d6; --sc-cat-mobs: #c25e2e; --sc-cat-variables: #168a76;
             --sc-cat-messages: #2f6fc2; --sc-cat-player: #a87412; --sc-cat-scenario: #2f8a4c;
-            --sc-cat-settings: #6b7083;
+            --sc-cat-settings: #6b7083; --sc-cat-actors: #b4407f;
             --sc-trigger-color: #6d55d6;
             --sc-timer-color: #b7791f;
         }
         :is(.sc-category, .component-item)[data-category="logic"] { --category-color: var(--sc-cat-logic); }
         :is(.sc-category, .component-item)[data-category="mobs"] { --category-color: var(--sc-cat-mobs); }
+        :is(.sc-category, .component-item)[data-category="actors"] { --category-color: var(--sc-cat-actors); }
         :is(.sc-category, .component-item)[data-category="variables"] { --category-color: var(--sc-cat-variables); }
         :is(.sc-category, .component-item)[data-category="messages"] { --category-color: var(--sc-cat-messages); }
         :is(.sc-category, .component-item)[data-category="player"] { --category-color: var(--sc-cat-player); }
@@ -2356,21 +2357,27 @@
                 return this.collectMobTagsByRun(scope).get(scope) || new Set();
             }
 
+            scenarioActorTags(scope) {
+                return this.collectActorTagsByRun(scope).get(scope) || new Set();
+            }
+
             /**
-             * Mob groups for the tag pickers and `@tag` in formulas: only the
-             * run being edited (a component form or the trigger list of a run),
-             * because a group never crosses from one run to another.
+             * Mob groups for the tag pickers and `@tag` in formulas, or the
+             * actors for the actor tag pickers (`kind` 'actor'): only the run
+             * being edited (a component form or the trigger list of a run),
+             * because neither crosses from one run to another.
              * Map(tag -> { spawns, where, keep }).
              */
-            collectScenarioTags() {
+            collectScenarioTags(kind = 'mob') {
                 const stepId = this.modal?.context?.stepId;
                 const scope = stepId ? this.getStepEventKey(stepId)
                     : this.triggerPanel?.open ? (this.triggerScope || '') : undefined;
+                const creators = kind === 'actor' ? ['actor_create'] : ['defeat_mobs', 'spawn_mobs'];
                 const tags = new Map();
                 for (const [index, step] of (this.scenarioData?.steps || []).entries()) {
                     if (scope !== undefined && this.getStepEventKey(step.id) !== scope) continue;
                     for (const component of step.components || []) {
-                        if (!['defeat_mobs', 'spawn_mobs'].includes(component?.type) || !component.tag) continue;
+                        if (!creators.includes(component?.type) || !component.tag) continue;
                         const entry = tags.get(component.tag) || { spawns: 0, where: [], keep: 'step' };
                         entry.spawns++;
                         entry.where.push(`#${index + 1} ${step.id}`);
@@ -2383,12 +2390,21 @@
             }
 
             collectMobTagsByRun(scope) {
+                return this.collectTagsByRun(scope, ['defeat_mobs', 'spawn_mobs']);
+            }
+
+            // an actor lives in the run that created it, like a mob group
+            collectActorTagsByRun(scope) {
+                return this.collectTagsByRun(scope, ['actor_create']);
+            }
+
+            collectTagsByRun(scope, creators) {
                 const runs = new Map();
                 for (const step of this.scenarioData.steps) {
                     const key = this.getStepEventKey(step.id);
                     if (scope !== undefined && key !== scope) continue;
                     for (const component of step.components || []) {
-                        if (!['defeat_mobs', 'spawn_mobs'].includes(component?.type) || !component.tag) continue;
+                        if (!creators.includes(component?.type) || !component.tag) continue;
                         if (!runs.has(key)) runs.set(key, new Set());
                         runs.get(key).add(component.tag);
                     }
@@ -2612,7 +2628,113 @@
                 count.textContent = total || '';
             }
 
-            componentFieldError(component, step, tagsByRun) {
+            // Actors: a tag, a bot, and what the chosen action needs; an action or a removal
+            // needs an actor created in the same run (the server would skip it).
+            actorFieldError(component, step, actorTagsByRun) {
+                if (!['actor_create', 'actor_action', 'actor_remove'].includes(component.type)) return null;
+                const T = (text, value) => this.translateText(text).replace('{0}', () => value);
+                const TAG = /^[A-Za-z0-9_]{1,48}$/;
+                const tag = typeof component.tag === 'string' ? component.tag.trim() : '';
+                if (!tag) return ['tag', T('Enter an actor tag.')];
+                if (!TAG.test(tag)) return ['tag', T('Use up to 48 Latin letters, digits or _ in a tag.')];
+                const scope = this.getStepEventKey(step.id);
+                const known = (actorTagsByRun ? actorTagsByRun.get(scope) : this.scenarioActorTags(scope)) || new Set();
+                const missing = other => T('No actor is created with “{0}” in this run.', other);
+                // another actor named in a line or a target: optional, but it must exist in this run
+                const otherIssue = (key, value) => {
+                    const other = typeof value === 'string' ? value.trim() : '';
+                    if (!other) return null;
+                    return known.has(other) ? null : [key, missing(other)];
+                };
+                const wholeIn = (key, min, max, message) => {
+                    const value = component[key];
+                    return value !== undefined && (!Number.isInteger(value) || value < min || value > max) ? [key, T(message)] : null;
+                };
+                const numberIn = (key, min, max, message) => {
+                    const value = component[key];
+                    return value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) ? [key, T(message)] : null;
+                };
+                const dialogIssue = (lines, needed) => {
+                    if (lines !== undefined && !Array.isArray(lines)) return ['dialog', T('The dialogue must be a list of lines.')];
+                    const list = lines || [];
+                    for (const [index, line] of list.entries()) {
+                        if (!['actor', 'player', 'author'].includes(line?.speaker ?? 'actor'))
+                            return [`dialog.${index}.speaker`, T('Choose who speaks.')];
+                        if (typeof line?.text !== 'string' || !line.text.trim())
+                            return [`dialog.${index}.text`, T('Enter the line or remove it.')];
+                        if ((line.speaker ?? 'actor') === 'actor') {
+                            const issue = otherIssue(`dialog.${index}.tag`, line.tag);
+                            if (issue) return issue;
+                        }
+                    }
+                    return needed && !list.length ? ['dialog', T('Add at least one line.')] : null;
+                };
+                // the target of a walk, a look or a follower: an actor target needs its tag
+                const targetIssue = () => {
+                    const target = component.target ?? 'point';
+                    if (!['point', 'group', 'player', 'actor'].includes(target)) return ['target', T('Choose a target.')];
+                    if (target === 'actor') {
+                        if (!String(component.target_tag ?? '').trim()) return ['target_tag', T('Choose the target actor.')];
+                        return otherIssue('target_tag', component.target_tag);
+                    }
+                    return null;
+                };
+                const behaviorIssue = () => {
+                    const behavior = component.behavior ?? 'idle';
+                    if (!['idle', 'patrol', 'follow'].includes(behavior)) return ['behavior', T('Choose a role.')];
+                    const fightIssue = () => {
+                        if (component.fight !== true) return null;
+                        const fightTag = String(component.fight_tag ?? '').trim();
+                        if (fightTag && !this.scenarioMobTags(scope).has(fightTag))
+                            return ['fight_tag', T('No mob group is tagged “{0}” in this run.', fightTag)];
+                        return numberIn('radius', 64, 3000, 'Enter a radius from 64 to 3000.');
+                    };
+                    if (behavior === 'patrol') {
+                        if (!Array.isArray(component.points) || !component.points.length) return ['points', T('Add at least one patrol point.')];
+                        for (const [index, point] of component.points.entries()) {
+                            if (point?.wait !== undefined && (!Number.isInteger(point.wait) || point.wait < 0 || point.wait > 3600))
+                                return [`points.${index}.wait`, T('Enter whole seconds from 0 to 3600.')];
+                        }
+                    }
+                    if (behavior === 'follow') {
+                        const issue = targetIssue() || numberIn('distance', 24, 2000, 'Enter a distance from 24 to 2000.') ||
+                            numberIn('catch_up', 0, 10000, 'Enter a distance from 0 to 10000.');
+                        if (issue) return issue;
+                    }
+                    return fightIssue();
+                };
+                if (component.type === 'actor_create') {
+                    if (!Number.isInteger(component.bot_id) || component.bot_id < 1) return ['bot_id', T('Choose a bot.')];
+                    return behaviorIssue() || dialogIssue(component.dialog, false);
+                }
+                if (!known.has(tag)) return ['tag', missing(tag)];
+                if (component.type !== 'actor_action') return null;
+                const action = component.action ?? 'move_to';
+                if (!EditorCore.schemas.componentSchemas.actor_action.fields.action.ui.options.some(option => option.value === action))
+                    return ['action', T('Choose an action.')];
+                if (['move_to', 'teleport', 'look_at'].includes(action)) {
+                    const issue = targetIssue() || (action !== 'look_at' ? numberIn('distance', 24, 2000, 'Enter a distance from 24 to 2000.') : null);
+                    if (issue) return issue;
+                }
+                if (action === 'say' && !String(component.text ?? '').trim()) return ['text', T('Enter the text.')];
+                if (action === 'dialog') return dialogIssue(component.dialog, true);
+                if (action === 'behavior') return behaviorIssue();
+                if (action === 'talk') {
+                    if (!Array.isArray(component.lines) || !component.lines.length) return ['lines', T('Add at least one line.')];
+                    for (const [index, line] of component.lines.entries()) {
+                        if (typeof line?.text !== 'string' || !line.text.trim()) return [`lines.${index}.text`, T('Enter the line or remove it.')];
+                        const issue = otherIssue(`lines.${index}.tag`, line.tag);
+                        if (issue) return issue;
+                    }
+                    return wholeIn('interval', 1, 60, 'Enter whole seconds from 1 to 60.');
+                }
+                // 0 or an omitted timeout saves as the server default (10 seconds)
+                if (action === 'move_to') return wholeIn('timeout', 0, EditorCore.schemas.limits?.timeoutSeconds ?? 999999, 'Enter a timeout in whole seconds from 0 to 999999.');
+                if (action === 'emote') return wholeIn('duration', 1, 3600, 'Enter whole seconds from 1 to 3600.');
+                return null;
+            }
+
+            componentFieldError(component, step, tagsByRun, actorTagsByRun) {
                 const fields = this.allComponentTypes[component.type]?.fields || {};
                 const expressionError = EditorCore.FieldRenderer?.expressionError;
                 if (expressionError) {
@@ -2665,6 +2787,8 @@
                         }
                     }
                 }
+                const actorIssue = this.actorFieldError(component, step, actorTagsByRun);
+                if (actorIssue) return actorIssue;
                 if (['mob_condition', 'mob_control'].includes(component.type)) {
                     const scope = this.getStepEventKey(step.id);
                     const tags = tagsByRun ? tagsByRun.get(scope) : this.scenarioMobTags(scope);
@@ -2830,6 +2954,7 @@
                 const ids = new Set(steps.map(step => step.id));
                 this._stepEventKeyCache = null;
                 const tagsByRun = this.collectMobTagsByRun();
+                const actorTagsByRun = this.collectActorTagsByRun();
                 const validTicks = (value, min) => value === undefined ||
                     (Number.isInteger(value) && value >= min && value <= 2147483647);
                 for (const step of steps) {
@@ -2870,7 +2995,7 @@
                     for (const [index, component] of (step.components || []).entries()) {
                         const name = `№${index + 1} (${component?.type})`;
                         if (!this.componentAllowedInMode(component?.type)) return fail(`${name} is unavailable. Replace it or change the scenario type.`);
-                        const issue = this.componentFieldError(component, step, tagsByRun);
+                        const issue = this.componentFieldError(component, step, tagsByRun, actorTagsByRun);
                         if (issue) {
                             fail(`${name} · ${issue[0]} · ${issue[1]}`);
                             if (this.modal && component.component_id) {
@@ -3233,7 +3358,7 @@
                 this.setupTriggers();
                 this.setupVariables();
                 EditorCore.ScenarioExprInput?.setVariableProvider(() => this.collectScenarioVariables());
-                EditorCore.ScenarioExprInput?.setTagProvider?.(() => this.collectScenarioTags());
+                EditorCore.ScenarioExprInput?.setTagProvider?.(kind => this.collectScenarioTags(kind));
                 this.setupStudioChrome();
 
                 const handleEditorEvent = (e) => {
@@ -4939,6 +5064,7 @@
                 });
                 this.bindVariablePanel(body, step);
                 this.fillDatalist(body, 'sc-mob-tags', this.scenarioMobTags(this.getStepEventKey(step?.id)));
+                this.fillDatalist(body, 'sc-actor-tags', this.scenarioActorTags(this.getStepEventKey(step?.id)));
                 const markerPreview = body.querySelector('[data-marker-progress]');
                 if (markerPreview) {
                     const updatePreview = () => {
@@ -4970,9 +5096,14 @@
                     const target = event.target;
                     
                     // Если поле есть в списке триггеров, перерисовываем всю форму
-                    if (!target?.name || !triggerFieldNames.has(target.name)) return;
+                    // (у актёров форма зависит ещё от цели и поведения; `behavior` мобов — теги, их не трогаем)
+                    const actorTrigger = String(this.modal.context.data?.type || '').startsWith('actor_') &&
+                        ['target', 'behavior', 'fight'].includes(target?.name);
+                    if (!target?.name || (!triggerFieldNames.has(target.name) && !actorTrigger)) return;
 
                     const currentData = this.collectModalFormData();
+                    // fields an actor form reveals now (a talk interval, a follower's distance) start at their defaults
+                    if (String(currentData.type || '').startsWith('actor_')) EditorCore.schemas.applyDefaults(currentData, this.allComponentTypes[currentData.type]?.fields || {});
                     this.modal.context.data = currentData;
                     this.renderModalForm(currentData, step);
                     const input = [...this.modal.formContainer.querySelectorAll('[name]')].find(input => input.name === target.name);
@@ -5017,6 +5148,9 @@
                     else if (typeof editedData.invulnerable === 'string') editedData.invulnerable = editedData.invulnerable === 'true';
                     if (editedData.despawn) delete editedData.behavior;
                 }
+                // only the fields the form shows for this action, target and behaviour reach the blueprint
+                EditorCore.schemas.pruneActorComponent(editedData);
+                if (typeof editedData.tag === 'string' && editedData.type?.startsWith('actor_')) editedData.tag = editedData.tag.trim();
                 const issue = this.componentFieldError(editedData, { id: this.modal.context.stepId });
                 if (issue) {
                     this.showComponentFieldError(issue);
@@ -5055,6 +5189,11 @@
                 if (originalComponent.type === 'mob_control') {
                     if (editedData.invulnerable === undefined) delete originalComponent.invulnerable;
                     if (editedData.behavior === undefined) delete originalComponent.behavior;
+                }
+                if (originalComponent.type === 'actor_action' || originalComponent.type === 'actor_create') {
+                    // Object.assign keeps the keys of the action chosen before; drop what the edit pruned
+                    for (const key of Object.keys(this.allComponentTypes[originalComponent.type]?.fields || {}))
+                        if (editedData[key] === undefined) delete originalComponent[key];
                 }
                 if (['spawn_mobs', 'defeat_mobs'].includes(originalComponent.type)) {
                     if (!originalComponent.tag) delete originalComponent.tag;
@@ -5283,7 +5422,7 @@
                     : data.type === 'set_variable' ? '<p class="editor-muted-text">Runs once per visit. Enter a number or choose another variable. To build a loop, set the branches below.</p>' : '';
                 const navHtml = navRows.length ? `<div class="sc-modal-nav">${navRows.join('')}</div>` : '';
                 const markerPreview = data.type === 'shootmarkers' ? '<p data-marker-progress aria-live="polite"></p>' : '';
-                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist>${panel}</form>`;
+                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist><datalist id="sc-actor-tags"></datalist>${panel}</form>`;
             }
 
             async loadScenarioList() {
@@ -6364,7 +6503,7 @@
                 }
 
                 const schema = this.componentTypes[component.type] || this.allComponentTypes[component.type];
-                if (['check', 'spawn_mobs', 'mob_condition', 'mob_control'].includes(component.type)) return component;
+                if (['check', 'spawn_mobs', 'mob_condition', 'mob_control', 'actor_create', 'actor_action', 'actor_remove'].includes(component.type)) return component;
                 if (schema?.fields) {
                     // Form defaults for newly created components are deliberately convenient.
                     // Loaded blueprints must instead retain the server meaning of omitted fields.
@@ -6396,6 +6535,11 @@
                 const schema = this.componentTypes[type] || this.allComponentTypes[type];
                 const defaults = schema?.fields ? EditorCore.schemas.buildDefaults(schema.fields) : {};
                 if (type === 'mob_condition') defaults.all_dead = true;
+                // an actor component starts with the fields of its default action and behaviour only
+                if (type === 'actor_action' || type === 'actor_create') {
+                    const { type: _, ...pruned } = EditorCore.schemas.pruneActorComponent({ type, ...defaults });
+                    return { type, ...pruned };
+                }
                 // a preset always carries the values that keep its old meaning
                 return { type, ...defaults, ...(schema?.preset?.forced || {}) };
             }
@@ -6428,6 +6572,24 @@
                     ? EditorCore.I18n.t(text, vars)
                     : String(text).replace(/\{(\d+)\}/g, (whole, index) => (vars?.[Number(index)] ?? whole)));
                 try {
+                    const actorTag = String(data.tag || '').trim() ? `<b>${E(String(data.tag).trim())}</b> · ` : '';
+                    // what an actor does on its own; on actor_create «stand» is the default and says nothing
+                    const actorBehavior = (data, always = false) => {
+                        const behavior = data.behavior ?? 'idle';
+                        const phrase = {
+                            idle: () => T('Stands'),
+                            patrol: () => T(data.loop === false ? 'Patrols {0} point(s) back and forth' : 'Patrols {0} point(s) around', [data.points?.length || 0]),
+                            follow: () => (data.target === 'actor' ? T('Follows <b>{0}</b>', [E(data.target_tag || '?')])
+                                : data.target === 'player' ? T('Follows the nearest player') : T('Follows the group'))
+                        }[behavior];
+                        if (!phrase) return always ? E(behavior) : '';
+                        const fights = data.fight === true
+                            ? (data.fight_tag ? T('fights <b>{0}</b>', [E(data.fight_tag)]) : T('fights the scenario mobs')) : '';
+                        // on actor_create a plain «stand» is the default and says nothing
+                        const parts = [behavior === 'idle' && !always && fights ? '' : phrase(), fights].filter(Boolean);
+                        if (behavior === 'idle' && !always && !fights) return '';
+                        return always ? parts.join(' · ') : ` · ${parts.join(' · ')}`;
+                    };
                     switch (data.type) {
                         case 'message': {
                             const text = String(data.text || '');
@@ -6471,6 +6633,32 @@
                         case 'teleport': return T('To the point (<b>{0}, {1}</b>)', [E(data.position?.x), E(data.position?.y)]);
                         case 'activate_point': return T('Text: "<b>{0}</b>", Time: <b>{1}</b> sec.', [E(data.action_text || ''), E(data.duration)]);
                         case 'dungeon_complete': return T('Dungeon completion');
+                        // an untagged actor component is flagged by validation; the summary just skips the tag
+                        case 'actor_create': return `${actorTag}${T('Bot <b>{0}</b> at (<b>{1}, {2}</b>)', [E(data.bot_id || '?'), E(data.position?.x), E(data.position?.y)])}${actorBehavior(data)}${data.dialog?.length ? ` · ${T('Dialogue: {0} line(s)', [data.dialog.length])}` : ''}`;
+                        case 'actor_remove': return `${actorTag}${T('Remove actor')}`;
+                        case 'actor_action': {
+                            const at = [E(data.position?.x), E(data.position?.y)];
+                            const target = data.target ?? 'point';
+                            // a point keeps its coordinates; an actor or a player gets its own phrase
+                            const to = (point, actor, player, group) => target === 'actor' ? T(actor, [E(data.target_tag || '?')])
+                                : target === 'player' ? T(player) : target === 'group' ? T(group) : T(point, at);
+                            const what = {
+                                move_to: () => (data.run
+                                    ? to('Runs to (<b>{0}, {1}</b>)', 'Runs to <b>{0}</b>', 'Runs to the nearest player', 'Runs to the group')
+                                    : to('Walks to (<b>{0}, {1}</b>)', 'Walks to <b>{0}</b>', 'Walks to the nearest player', 'Walks to the group'))
+                                    + (data.wait === false ? ` · ${T('in the background')}` : ''),
+                                wait_move: () => T('Waits until it arrives'),
+                                teleport: () => to('Appears at (<b>{0}, {1}</b>)', 'Appears next to <b>{0}</b>', 'Appears next to the nearest player', 'Appears next to the group'),
+                                look_at: () => to('Looks at (<b>{0}, {1}</b>)', 'Looks at <b>{0}</b>', 'Looks at the nearest player', 'Looks at the group'),
+                                say: () => T('Says “{0}”', [E(String(data.text || '').slice(0, 60))]),
+                                talk: () => T('Talk: {0} line(s), every {1} sec.', [data.lines?.length || 0, E(data.interval ?? 3)]),
+                                emote: () => T('Eyes: <b>{0}</b>, {1} sec.', [E(['normal', 'pain', 'happy', 'surprise', 'angry', 'blink'][data.emote_type] ?? data.emote_type), E(data.duration ?? 2)]),
+                                emoticon: () => T('Emoticon <b>{0}</b>', [E(data.emoticon_type ?? 1)]),
+                                dialog: () => T('Dialogue: {0} line(s)', [data.dialog?.length || 0]),
+                                behavior: () => actorBehavior(data, true)
+                            }[data.action || 'move_to'];
+                            return `${actorTag}${what ? what() : E(data.action)}`;
+                        }
                         default: return ``;
                     }
                 } catch { return "Data error"; }

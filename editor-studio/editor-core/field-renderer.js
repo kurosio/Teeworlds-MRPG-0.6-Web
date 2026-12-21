@@ -175,8 +175,10 @@
     if (field?.textVars) attrs.push('data-scenario-text-vars="true"');
     // scenario variable names: picked from a list of the scenario variables
     if (field?.varName) attrs.push('data-scenario-var-name="true" autocomplete="off" spellcheck="false"');
-    // mob tags: «spawn» creates a group, «read» uses one (picker + unknown-tag mark)
+    // mob / actor tags: «spawn» creates one, «read» uses one (picker + unknown-tag mark)
     if (field?.ui?.tagRole) attrs.push(`data-scenario-tag="${escapeAttr(field.ui.tagRole)}" autocomplete="off" spellcheck="false"`);
+    // actor tags are a namespace of their own (mob groups are the default)
+    if (field?.ui?.tagRole && field.ui.tagKind) attrs.push(`data-scenario-tag-kind="${escapeAttr(field.ui.tagKind)}"`);
     if (field?.ui?.min !== undefined) attrs.push(`min="${escapeAttr(field.ui.min)}"`);
     if (field?.ui?.max !== undefined) attrs.push(`max="${escapeAttr(field.ui.max)}"`);
     if (field?.ui?.step !== undefined) attrs.push(`step="${escapeAttr(field.ui.step)}"`);

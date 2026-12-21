@@ -20,11 +20,14 @@
  * 4. Formulas also read groups of tagged mobs: `@boss` (how many are alive)
  *    and `hp(@boss)` (lowest health %). Tag inputs (`data-scenario-tag`:
  *    «spawn» where a group is created, «read» where one is used) list the
- *    groups of the scenario and mark a tag nobody spawns.
+ *    groups of the scenario and mark a tag nobody spawns. Actor tag inputs
+ *    (`data-scenario-tag-kind="actor"`) do the same for the actors of the
+ *    scenario — a namespace of its own: formulas never read actors.
  *
  * The editor supplies the variables with `setVariableProvider(fn)`, where
  * fn() returns Map(name -> { writes, reads, description?, declared? }), and
- * the mob groups with `setTagProvider(fn)`: Map(tag -> { spawns, where?, keep? }).
+ * the tags with `setTagProvider(fn)`, where fn(kind) returns
+ * Map(tag -> { spawns, where?, keep? }) for kind 'mob' (default) or 'actor'.
  */
 (() => {
   const root = typeof window === 'undefined' ? globalThis : window;
@@ -54,6 +57,7 @@
     hp: ['hp(@tag)', 'Lowest health % of a tagged mob group (100 until it spawns)', 'hp(@)']
   };
   const TAG_HINT = 'Tagged mobs alive (and still spawning) in this group';
+  const ACTOR_HINT = 'Actor of this scenario: it stays until «Remove actor» or the end of the scenario';
   const LOGIC = new Set(['&&', '||', '!']);
   const COMPARE = new Set(['==', '!=', '<=', '>=', '<', '>']);
 
@@ -62,8 +66,8 @@
     try { return variableProvider() || new Map(); } catch { return new Map(); }
   };
   let tagProvider = () => new Map();
-  const tags = () => {
-    try { return tagProvider() || new Map(); } catch { return new Map(); }
+  const tags = (kind = 'mob') => {
+    try { return tagProvider(kind) || new Map(); } catch { return new Map(); }
   };
   const TAG_NAME = /^[A-Za-z0-9_]{1,48}$/;
 
@@ -176,12 +180,12 @@
     return cls ? `<span class="${cls}">${body}</span>` : body;
   }
 
-  /** A tag of a mob group: known, created here, or used before anything spawns it. */
-  function highlightTag(value, { caret = -1, role = 'read' } = {}) {
+  /** A tag of a mob group or an actor: known, created here, or used before anything creates it. */
+  function highlightTag(value, { caret = -1, role = 'read', kind = 'mob' } = {}) {
     const text = String(value ?? '');
     const name = text.trim();
     const cls = !name ? '' : !TAG_NAME.test(name) ? 'sx-bad is-error'
-      : tags().has(name) ? 'sx-tag' : role === 'spawn' ? 'sx-tag is-new' : 'sx-tag is-unknown';
+      : tags(kind).has(name) ? 'sx-tag' : role === 'spawn' ? 'sx-tag is-new' : 'sx-tag is-unknown';
     const body = caret >= 0 && caret <= text.length
       ? esc(text.slice(0, caret)) + '<span class="sx-caret"></span>' + esc(text.slice(caret))
       : esc(text);
@@ -229,18 +233,20 @@
     }));
   }
 
-  function tagItems(bare = false) {
-    return [...tags()].sort(([a], [b]) => a.localeCompare(b)).map(([name, info]) => ({
+  function tagItems(bare = false, kind = 'mob') {
+    const actor = kind === 'actor';
+    return [...tags(kind)].sort(([a], [b]) => a.localeCompare(b)).map(([name, info]) => ({
       kind: 'tag', label: bare ? name : `@${name}`, insert: bare ? name : `@${name}`, key: name,
-      desc: info?.where ? t('Spawned in: {0}', [info.where]) : '',
-      hint: info?.keep === 'scenario' ? t('Lives until the end of the scenario') : t(TAG_HINT)
+      desc: info?.where ? t(actor ? 'Created in: {0}' : 'Spawned in: {0}', [info.where]) : '',
+      hint: actor ? t(ACTOR_HINT) : info?.keep === 'scenario' ? t('Lives until the end of the scenario') : t(TAG_HINT)
     }));
   }
 
-  function suggestions(ctx, { mode, event }) {
+  function suggestions(ctx, { mode, event, tagKind = 'mob' }) {
     const prefix = (ctx?.prefix || '').toLowerCase();
     if (ctx?.kind === 'tag') {
-      const items = tagItems(mode === 'tag');
+      // only a tag field can ask for actors; `@` in a formula always means mobs
+      const items = tagItems(mode === 'tag', mode === 'tag' ? tagKind : 'mob');
       if (!prefix) return items;
       return [...items.filter(item => item.key.toLowerCase().startsWith(prefix)),
         ...items.filter(item => !item.key.toLowerCase().startsWith(prefix) && item.key.toLowerCase().includes(prefix))];
@@ -267,6 +273,7 @@
     text: 'Variables are substituted into this text',
     name: 'Scenario variables',
     tag: 'Mob groups of this scenario',
+    actor: 'Actors of this scenario',
     event: 'Formula · numbers, names, functions, variables, event_value',
     expr: 'Formula · numbers, names, functions, variables'
   };
@@ -300,8 +307,11 @@
   function renderPopup() {
     const box = ensurePopup();
     const { items, index, field } = active;
-    const where = t(HEAD[active.ctx?.kind === 'tag' ? 'tag' : field.mode === 'expr' && field.event ? 'event' : field.mode]);
-    const empty = active.ctx?.kind === 'tag'
+    const actor = active.ctx?.kind === 'tag' && field.mode === 'tag' && field.tagKind === 'actor';
+    const where = t(HEAD[actor ? 'actor' : active.ctx?.kind === 'tag' ? 'tag' : field.mode === 'expr' && field.event ? 'event' : field.mode]);
+    const empty = actor
+      ? 'No actors yet: give «Create actor» a tag.'
+      : active.ctx?.kind === 'tag'
       ? 'No mob groups yet: give «Spawn mobs» or «Kill mobs» a tag.'
       : field.mode === 'name'
         ? 'No variables yet: type a new name or add one in the Variables panel.'
@@ -386,6 +396,7 @@
         : input.matches('[data-scenario-tag]') ? 'tag'
           : input.matches('[data-scenario-text-vars]') ? 'text' : 'expr';
       this.role = input.dataset.scenarioTag || 'read';
+      this.tagKind = input.dataset.scenarioTagKind || 'mob';
       this.event = input.dataset.eventExpr === 'true';
       this.multiline = input.localName === 'textarea';
       const host = input.parentElement;
@@ -401,7 +412,9 @@
       this.badge.title = t({
         text: 'Variables ${name} are replaced with their values in this text. Type $ to pick one.',
         name: 'Scenario variable: pick one from the list or type a new name.',
-        tag: 'Mob group: pick one of the scenario or type a new tag. Formulas read it as @tag and hp(@tag).',
+        tag: this.tagKind === 'actor'
+          ? 'Actor: pick one of the scenario or type a new tag.'
+          : 'Mob group: pick one of the scenario or type a new tag. Formulas read it as @tag and hp(@tag).',
         expr: 'Accepts a number or a formula. Type a letter or $, or press Ctrl+Space for suggestions.'
       }[this.mode]);
       this.badge.addEventListener('mousedown', event => {
@@ -517,7 +530,7 @@
       this.mirror.innerHTML = this.mode === 'text'
         ? highlightText(this.input.value, { caret })
         : this.mode === 'name' ? highlightName(this.input.value, { caret })
-          : this.mode === 'tag' ? highlightTag(this.input.value, { caret, role: this.role })
+          : this.mode === 'tag' ? highlightTag(this.input.value, { caret, role: this.role, kind: this.tagKind })
             : highlight(this.input.value, { event: this.event, caret });
       this.mirror.scrollLeft = this.input.scrollLeft;
       this.mirror.scrollTop = this.input.scrollTop;
@@ -591,7 +604,7 @@
     names: () => ({ ...NAMES }),
     functions: () => Object.keys(FUNCTIONS),
     setVariableProvider(fn) { variableProvider = typeof fn === 'function' ? fn : () => new Map(); refreshAll(); },
-    tags: () => new Map(tags()),
+    tags: (kind = 'mob') => new Map(tags(kind)),
     setTagProvider(fn) { tagProvider = typeof fn === 'function' ? fn : () => new Map(); refreshAll(); },
     attach,
     refresh: refreshAll

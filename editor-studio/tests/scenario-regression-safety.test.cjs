@@ -681,6 +681,34 @@ test('saving mob modes removes stale settings from the stored component', () => 
     }
   });
 });
+test('switching an actor action drops the fields of the action chosen before', () => {
+  withComponentForm(({e,show}) => {
+    e.closeModal = e.renderAll = () => {};
+    e.dirty = {markDirty() {}};
+    e.componentFieldError = () => null;
+    const component = {type:'actor_action',tag:'guide',action:'move_to',position:{x:1,y:2},run:true,timeout:10};
+    show(component);
+    e.findComponent = () => component;
+    e.collectModalFormData = () => ({...component, action:'dialog', dialog:[{speaker:'actor',text:'Hi'}]});
+    e.saveModalChanges();
+    assert.deepEqual(JSON.parse(JSON.stringify(component)),
+      {type:'actor_action',tag:'guide',action:'dialog',dialog:[{speaker:'actor',text:'Hi'}]});
+  });
+});
+test('switching an actor role and its fight off drops the settings chosen before', () => {
+  withComponentForm(({e,show}) => {
+    e.closeModal = e.renderAll = () => {};
+    e.dirty = {markDirty() {}};
+    e.componentFieldError = () => null;
+    const component = {type:'actor_create',tag:'guard',bot_id:4,position:{x:1,y:2},fight:true,fight_tag:'wolves',radius:500,power:3};
+    show(component);
+    e.findComponent = () => component;
+    e.collectModalFormData = () => ({...component, fight:false, behavior:'patrol', points:[{position:{x:5,y:6},wait:2}], loop:false, run:true});
+    e.saveModalChanges();
+    assert.deepEqual(JSON.parse(JSON.stringify(component)),
+      {type:'actor_create',tag:'guard',bot_id:4,position:{x:1,y:2},behavior:'patrol',points:[{position:{x:5,y:6},wait:2}],loop:false,run:true});
+  });
+});
 test('dynamic boss blueprint loads and exports with its timers, tags and triggers intact', () => {
   const e = editor();
   e.scenarioEvents = { general: 'General', on_end: 'End' };

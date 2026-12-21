@@ -331,6 +331,9 @@ function scenario_known_component_types(): array
         'shootmarkers',
         'scenario_complete',
         'activate_point',
+        'actor_create',
+        'actor_action',
+        'actor_remove',
         // group_: the group form only
         'group_set_flags',
         'group_set_lives',

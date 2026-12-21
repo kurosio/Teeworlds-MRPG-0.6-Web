@@ -21,6 +21,12 @@ the sum across the group. Actions
 to all participants and have no switch; `teleport` additionally waits until everybody has a
 character, so a group is not split.
 
+Actors (`actor_create`, `actor_action`, `actor_remove`) are addressed by their `tag`, a namespace
+separate from mob tags: `@tag` in formulas reads mob groups only. An action or a removal needs an
+actor created in the same run. Every actor component has `follow_camera`: participant cameras
+follow the actor while the component runs, and `execution_time` keeps the component (and the
+camera) running for at least that many ticks.
+
 ## Component catalogue
 
 The following describes the server behaviour (source: `impl/components/`).
@@ -58,6 +64,9 @@ not necessarily end its step: the step completion logic, other components and st
 | `spawn_mobs` | Призывает мобов с тегом и сразу завершает действие. |
 | `mob_condition` | Проверяет здоровье живого моба либо гибель всей группы с тегом. |
 | `mob_control` | Добавляет поведение, меняет неуязвимость или удаляет группу с тегом. |
+| `actor_create` | Creates the actor of a tag: a database bot (`bot_id` gives the name, skin and equipment) at `position` that only the participants see. It cannot be damaged, hooked or pushed and stays until `actor_remove` or the end of the scenario. Its role (`behavior`) lasts until another role replaces it: `idle` stands, `patrol` walks `points` (`wait` seconds each, `loop` around or back and forth), `follow` keeps `distance` from the group (default: the participant in the middle of the group), the nearest player or an actor (`target`, `target_tag`) and appears next to it beyond `catch_up`. `fight` on top of any role attacks this scenario's mobs (`fight_tag`, or all) within `radius` with the given `power`, then returns to the role. An optional `dialog` answers a hammer hit like an NPC dialogue; the role waits while a participant reads it. Creating the same tag again replaces the actor. |
+| `actor_action` | One action of the actor of a tag. `move_to` walks (or runs) along the path finder to a point, the group, the nearest player or an actor (`target`, `distance`) and waits for the arrival unless `wait` is false; after `timeout` seconds the actor is placed at the target; the role only pauses meanwhile. `wait_move` waits for a background walk. `teleport`, `look_at`, `say`, `emote`, `emoticon` act at once; `talk` posts `lines` of several actors to chat every `interval` seconds with the speakers facing each other; `dialog` opens a window for every participant and waits until all have read it; `behavior` replaces the role (with `fight`). A missing actor is logged and skipped. |
+| `actor_remove` | Removes the actor of a tag without a death, kill message or respawn. |
 | `activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
 
 ## Doors

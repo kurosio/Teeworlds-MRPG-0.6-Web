@@ -35,7 +35,7 @@ test('omitted quest action and wait duration retain server defaults', () => {
 const server = process.env.MRPG_SERVER_ROOT;
 test('scenario catalogue matches the game server checkout', { skip: !server && 'Set MRPG_SERVER_ROOT to a server checkout' }, () => {
   const dir = path.join(server, 'src/game/server/core/scenarios/impl/components');
-  const names = ['actions.h', 'conditions.h', 'objectives.h'].flatMap(file =>
+  const names = ['actions.h', 'conditions.h', 'objectives.h', 'actors.h'].flatMap(file =>
     [...fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/static constexpr std::string_view Name = "([^"]+)";/g)].map(match => match[1]));
   const sort = list => Array.from(list).sort();
   assert.deepEqual(sort(Object.keys(componentSchemas)), sort(names));

@@ -27,6 +27,7 @@
     condition: '#a78bfa',
     logic: '#22d3ee',
     quest: '#34d399',
+    actor: '#e07bb5',
     default: '#64748b'
   };
 

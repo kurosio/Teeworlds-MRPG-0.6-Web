@@ -336,6 +336,7 @@ code.sx-formula {
 .sc-formula-card li { display: flex; gap: 8px; padding: 2px 0 2px 8px; border-left: 3px solid var(--sc-cat-settings); }
 .sc-formula-card li[data-category="logic"] { border-left-color: var(--sc-cat-logic); }
 .sc-formula-card li[data-category="mobs"] { border-left-color: var(--sc-cat-mobs); }
+.sc-formula-card li[data-category="actors"] { border-left-color: var(--sc-cat-actors); }
 .sc-formula-card li[data-category="variables"] { border-left-color: var(--sc-cat-variables); }
 .sc-formula-card li[data-category="messages"] { border-left-color: var(--sc-cat-messages); }
 .sc-formula-card li[data-category="player"] { border-left-color: var(--sc-cat-player); }
@@ -462,6 +463,7 @@ code.sx-formula {
 .nav-component-list > li { --category-color: var(--sc-cat-settings); }
 .nav-component-list > li[data-category="logic"] { --category-color: var(--sc-cat-logic); }
 .nav-component-list > li[data-category="mobs"] { --category-color: var(--sc-cat-mobs); }
+.nav-component-list > li[data-category="actors"] { --category-color: var(--sc-cat-actors); }
 .nav-component-list > li[data-category="variables"] { --category-color: var(--sc-cat-variables); }
 .nav-component-list > li[data-category="messages"] { --category-color: var(--sc-cat-messages); }
 .nav-component-list > li[data-category="player"] { --category-color: var(--sc-cat-player); }

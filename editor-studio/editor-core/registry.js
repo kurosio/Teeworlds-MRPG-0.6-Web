@@ -554,15 +554,238 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     }
   };
 
+  // Actors: scripted database bots that only the participants see (server actors.h).
+  // Their tags are a namespace of their own — `@tag` in formulas reads mob groups only.
+  const actorTagField = (tagRole = 'read') => createField('text', 'Actor tag', '', {
+    validate: { required: true },
+    ui: { datalist: 'sc-actor-tags', placeholder: 'guide', tagRole, tagKind: 'actor' }
+  });
+  const actorPosition = (label = 'Position', extra = {}) =>
+    createField('vec2', label, { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1, ...extra } });
+  const actorCameraField = createField('boolean', 'Camera follows the actor', false, {
+    ui: { help: 'While the component runs, participant cameras follow the actor. «Minimum completion time» keeps the camera a little longer.' }
+  });
+  const ACTOR_EMOTICONS = [
+    'Oop', 'Exclamation', 'Hearts', 'Drop', 'Dot dot', 'Music', 'Sorry', 'Ghost',
+    'Sushi', 'Splattee', 'Deviltee', 'Zomg', 'Zzz', 'Wtf', 'Eyes', 'Question'
+  ].map((label, value) => ({ value, label }));
+  // [{ speaker, tag, text }]: one dialogue window, page by page (F4 turns the page in the game)
+  const actorDialogField = (label, extra = {}) => createField('list', label, [], {
+    ui: { addLabel: 'Add a line', spanAll: true, ...extra },
+    itemDefault: { speaker: 'actor', text: '' },
+    itemFields: {
+      speaker: createField('text', 'Who speaks', 'actor', { ui: { type: 'select', cellSize: 'mid', options: [
+        { value: 'actor', label: 'Actor' }, { value: 'player', label: 'Player' }, { value: 'author', label: 'Narrator' }
+      ] } }),
+      tag: createField('text', 'Which actor', '', { optional: true, ui: {
+        datalist: 'sc-actor-tags', cellSize: 'mid', placeholder: 'this one',
+        help: 'For an actor line: another actor of the scenario speaks it. Empty — the actor of this component.'
+      } }),
+      text: createField('text', 'Line', '', { textVars: true, ui: { format: 'textarea', placeholder: 'Hello, <player>! Kills: ${kills}' } })
+    }
+  });
+
+  // `target`: point | group (the participant in the middle of the group) | player (the nearest
+  // participant) | actor (`target_tag`)
+  const ACTOR_TARGET_ACTIONS = ['move_to', 'teleport', 'look_at'];
+  // the role (JSON `behavior`) stays until another role replaces it; a scripted walk only pauses it
+  const ACTOR_ROLES = [
+    { value: 'idle', label: 'Stand' },
+    { value: 'patrol', label: 'Patrol points' },
+    { value: 'follow', label: 'Follow' }
+  ];
+  const actorTarget = data => data?.target ?? 'point';
+  // `active` tells whether the role block applies: always on actor_create, for `behavior` on actor_action
+  const actorBehaviorIs = (active, ...modes) => data => active(data) && modes.includes(data?.behavior ?? 'idle');
+  const actorFights = active => data => active(data) && data?.fight === true;
+  // the target block: the actions that point somewhere, and the follow role
+  const actorTargetFields = (onTarget, onFollow) => ({
+    target: createField('text', 'Target', 'point', { ui: {
+      type: 'select', showWhen: data => onTarget(data) || onFollow(data),
+      // a follower follows somebody: the server reads a point as the group
+      options: data => [
+        ...(onFollow(data) ? [] : [{ value: 'point', label: 'A point' }]),
+        { value: 'group', label: 'The group' },
+        { value: 'player', label: 'The nearest player' },
+        { value: 'actor', label: 'Another actor' }
+      ],
+      help: 'The group: the participant in the middle of the group (alone, the player). The nearest player: whoever is closest to the actor.'
+    } }),
+    position: actorPosition('Point', { showWhen: data => onTarget(data) && actorTarget(data) === 'point' }),
+    target_tag: createField('text', 'Target actor', '', { optional: true, ui: {
+      datalist: 'sc-actor-tags', placeholder: 'smith',
+      showWhen: data => (onTarget(data) || onFollow(data)) && actorTarget(data) === 'actor'
+    } }),
+    distance: createField('number', 'Keep a distance of', 64, { ui: {
+      min: 24, max: 2000, step: 1,
+      showWhen: data => onFollow(data) || (onTarget(data) && data?.action !== 'look_at' && actorTarget(data) !== 'point'),
+      help: 'How close the actor comes to the group, the player or the actor (24–2000).'
+    } }),
+    catch_up: createField('number', 'Catch up beyond', 1200, { ui: {
+      min: 0, max: 10000, step: 1, showWhen: onFollow,
+      help: 'A follower left this far behind (the group was teleported, the way is blocked) appears next to its target. 0 — never.'
+    } })
+  });
+  const actorBehaviorFields = active => ({
+    behavior: createField('text', 'Role', 'idle', { ui: {
+      type: 'select', options: ACTOR_ROLES, showWhen: active,
+      help: 'What the actor does on its own until another role replaces it. A walk action pauses the role and gives it back; so does a player reading the hammer dialogue.'
+    } }),
+    points: createField('list', 'Patrol points', [], { ui: {
+      addLabel: 'Add a point', spanAll: true, showWhen: actorBehaviorIs(active, 'patrol')
+    }, itemDefault: { position: { x: 0, y: 0 }, wait: 0 }, itemFields: {
+      position: actorPosition('Point', { spanAll: false }),
+      wait: createField('number', 'Wait (seconds)', 0, { ui: { min: 0, max: 3600, step: 1, cellSize: 'narrow' } })
+    } }),
+    loop: createField('boolean', 'Go around (off: back and forth)', true, { ui: { showWhen: actorBehaviorIs(active, 'patrol') } }),
+    fight: createField('boolean', 'Fight the scenario mobs', false, { ui: {
+      showWhen: active,
+      help: 'On top of the role: the actor attacks the mobs of this scenario nearby, then goes back to its role — a guard to its post, a patrol on its way, an escort to the group.'
+    } }),
+    fight_tag: createField('text', 'Mob tag to fight', '', { optional: true, ui: {
+      datalist: 'sc-mob-tags', placeholder: 'every scenario mob', showWhen: actorFights(active),
+      help: 'Only the mobs this scenario spawned. Empty — all of them.'
+    } }),
+    radius: createField('number', 'Notice enemies within', 400, { ui: {
+      min: 64, max: 3000, step: 1, showWhen: actorFights(active)
+    } }),
+    power: createField('number', 'Power', 1, { expr: true, ui: {
+      min: 1, max: 99999, showWhen: actorFights(active),
+      help: 'Damage strength, scaled to the participants like the power of the scenario mobs.'
+    } })
+  });
+
+  const ACTOR_ACTIONS = [
+    { value: 'move_to', label: 'Walk' },
+    { value: 'wait_move', label: 'Wait for a background walk' },
+    { value: 'teleport', label: 'Appear' },
+    { value: 'look_at', label: 'Look at' },
+    { value: 'say', label: 'Say in chat' },
+    { value: 'talk', label: 'Talk in chat' },
+    { value: 'emote', label: 'Change the eyes' },
+    { value: 'emoticon', label: 'Show an emoticon' },
+    { value: 'dialog', label: 'Show a dialogue window' },
+    { value: 'behavior', label: 'Change the role' }
+  ];
+  const actionIs = (...actions) => data => actions.includes(data?.action ?? 'move_to');
+  const actionTargets = actionIs(...ACTOR_TARGET_ACTIONS);
+  const actionBehavior = actionIs('behavior');
+  const createBehavior = () => true;
+  const actionBehaviorFields = actorBehaviorFields(actionBehavior);
+  const createBehaviorFields = actorBehaviorFields(createBehavior);
+  const pickFields = (fields, ...keys) => Object.fromEntries(keys.map(key => [key, fields[key]]));
+  // the layout: role and the fight switch side by side, the role's own settings, then the fight settings
+  const ROLE_HEAD = ['behavior', 'fight'];
+  const ROLE_BODY = ['points', 'loop'];
+  const FIGHT_BODY = ['fight_tag', 'radius', 'power'];
+  componentSchemas.actor_create = {
+    name: 'Create actor', icon: 'fa-solid fa-user-plus', class: 'actor',
+    desc: 'Place a database bot that only the participants see. It cannot be hurt, hooked or pushed; by its role it stands, patrols or follows the group, fighting the scenario mobs when asked.',
+    fields: {
+      tag: actorTagField('spawn'),
+      bot_id: createDbSelect('Bot (name, skin, equipment)', 0, 'mob', {
+        validate: { required: true, min: 1 }, ui: { placeholder: '— select a bot —' }
+      }),
+      position: actorPosition(),
+      ...pickFields(createBehaviorFields, ...ROLE_HEAD),
+      ...pickFields(actorTargetFields(() => false, actorBehaviorIs(createBehavior, 'follow')), 'target', 'target_tag', 'distance', 'catch_up'),
+      ...pickFields(createBehaviorFields, ...ROLE_BODY),
+      run: createField('boolean', 'Run', false, { ui: { showWhen: actorBehaviorIs(createBehavior, 'patrol', 'follow') } }),
+      ...pickFields(createBehaviorFields, ...FIGHT_BODY),
+      dialog: actorDialogField('Dialogue on a hammer hit', {
+        help: 'Optional. A participant who hits the actor with the hammer reads these lines, like an NPC dialogue.'
+      }),
+      follow_camera: actorCameraField
+    }
+  };
+  componentSchemas.actor_action = {
+    name: 'Actor action', icon: 'fa-solid fa-person-walking', class: 'actor',
+    desc: 'Walk, appear, look, talk, emote or change the role. Walking, talks and dialogues hold the wire until they are done.',
+    fields: {
+      tag: actorTagField(),
+      action: createField('text', 'Action', 'move_to', { ui: { type: 'select', options: ACTOR_ACTIONS } }),
+      // the role select first, then the target it may need
+      ...pickFields(actionBehaviorFields, ...ROLE_HEAD),
+      ...actorTargetFields(actionTargets, actorBehaviorIs(actionBehavior, 'follow')),
+      ...pickFields(actionBehaviorFields, ...ROLE_BODY),
+      run: createField('boolean', 'Run', false, { ui: {
+        showWhen: data => actionIs('move_to')(data) || actorBehaviorIs(actionBehavior, 'patrol', 'follow')(data)
+      } }),
+      ...pickFields(actionBehaviorFields, ...FIGHT_BODY),
+      wait: createField('boolean', 'Wait until it arrives', true, { ui: {
+        showWhen: actionIs('move_to'),
+        help: 'Off: the wire goes on at once and the actor walks in the background — two actors can walk together. The «Wait for a background walk» action waits for it later.'
+      } }),
+      timeout: createField('number', 'Give up after (seconds)', 10, {
+        ui: timeoutUi({ min: 1, showWhen: actionIs('move_to'),
+          help: 'An actor that has not arrived by then is placed at the target, and the wire continues.' })
+      }),
+      text: createField('text', 'Text', '', {
+        textVars: true, ui: { format: 'textarea', placeholder: 'Follow me! ${kills} kills so far.', showWhen: actionIs('say') }
+      }),
+      lines: createField('list', 'Lines', [], { ui: {
+        addLabel: 'Add a line', spanAll: true, showWhen: actionIs('talk'),
+        help: 'Chat lines one after another. The speaker and the one addressed turn to each other; the camera follows the speaker.'
+      }, itemDefault: { tag: '', text: '' }, itemFields: {
+        tag: createField('text', 'Who speaks', '', { optional: true, ui: { datalist: 'sc-actor-tags', cellSize: 'mid', placeholder: 'this actor' } }),
+        text: createField('text', 'Line', '', { textVars: true, ui: { placeholder: 'What happened here?' } }),
+        emoticon: createField('number', 'Emoticon', -1, { optional: true, ui: {
+          type: 'select', cellSize: 'mid', options: [{ value: -1, label: '—' }, ...ACTOR_EMOTICONS]
+        } })
+      } }),
+      interval: createField('number', 'Seconds between lines', 3, { ui: { min: 1, max: 60, step: 1, showWhen: actionIs('talk') } }),
+      emote_type: createField('number', 'Eyes', 2, { ui: { type: 'select', showWhen: actionIs('emote'), options: [
+        { value: 0, label: 'Normal' }, { value: 1, label: 'Pain' }, { value: 2, label: 'Happy' },
+        { value: 3, label: 'Surprise' }, { value: 4, label: 'Angry' }, { value: 5, label: 'Blink' }
+      ] } }),
+      duration: createField('number', 'Duration (seconds)', 2, { ui: { min: 1, max: 3600, step: 1, showWhen: actionIs('emote') } }),
+      emoticon_type: createField('number', 'Emoticon', 1, { ui: { type: 'select', showWhen: actionIs('emoticon'), options: ACTOR_EMOTICONS } }),
+      dialog: actorDialogField('Dialogue', {
+        showWhen: actionIs('dialog'),
+        help: 'Every participant sees the window; the wire continues once all of them have read it to the end.'
+      }),
+      follow_camera: actorCameraField
+    }
+  };
+  componentSchemas.actor_remove = {
+    name: 'Remove actor', icon: 'fa-solid fa-user-minus', class: 'actor',
+    desc: 'Remove the actor without a death. Optional: actors also disappear when the scenario ends.',
+    fields: { tag: actorTagField(), follow_camera: actorCameraField }
+  };
+  // the fields an actor component may carry: those its form shows for this data (the rest are dropped on save)
+  const ACTOR_ALWAYS = ['type', 'component_id', 'execution_time', 'next', 'tag', 'follow_camera'];
+  const actorVisibleKeys = data => {
+    const fields = componentSchemas[data?.type]?.fields || {};
+    return Object.keys(fields).filter(key => {
+      const when = fields[key]?.ui?.showWhen;
+      return typeof when !== 'function' || when(data);
+    });
+  };
+  const pruneActorComponent = data => {
+    if (!['actor_create', 'actor_action'].includes(data?.type)) return data;
+    const fields = componentSchemas[data.type].fields;
+    const keep = new Set(actorVisibleKeys(data));
+    for (const key of Object.keys(fields)) if (!keep.has(key) && !ACTOR_ALWAYS.includes(key)) delete data[key];
+    // a follower without a target follows the group (server default); a point is no follow target
+    if (data.behavior === 'follow' && (data.target ?? 'point') === 'point') data.target = 'group';
+    if (data.fight === false) delete data.fight;
+    for (const key of ['dialog', 'target_tag', 'fight_tag']) {
+      if ((Array.isArray(data[key]) && !data[key].length) || data[key] === '') delete data[key];
+    }
+    if (data.type === 'actor_create' && (data.behavior ?? 'idle') === 'idle') delete data.behavior;
+    return data;
+  };
+
   const componentCategories = {
-    variables: 'Variables', logic: 'Logic & conditions', mobs: 'Mobs',
+    variables: 'Variables', logic: 'Logic & conditions', mobs: 'Mobs', actors: 'Actors',
     messages: 'Messages & presentation', player: 'Player & quests',
     scenario: 'Scenario actions', settings: 'Scenario settings'
   };
   for (const [category, types] of Object.entries({
     variables: ['set_variable', 'random_variable', 'branch_variable'],
     logic: ['branch_random', 'dynamic_condition', 'condition_movement', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers'],
-    mobs: ['defeat_mobs'], messages: ['message', 'wait', 'follow_camera', 'emote'],
+    mobs: ['defeat_mobs'], actors: ['actor_create', 'actor_action', 'actor_remove'],
+    messages: ['message', 'wait', 'follow_camera', 'emote'],
     player: ['teleport', 'moving_disable', 'quest_action', 'restore_resources'],
     scenario: ['activate_point', 'door_control', 'scenario_complete'],
     settings: ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']
@@ -728,6 +951,13 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     }
 
+    // the role "fight" became a switch on top of any role: a standing fighter (the server reads both)
+    if ((component.type === 'actor_create' || component.type === 'actor_action') && component.behavior === 'fight') {
+      component.behavior = 'idle';
+      component.fight = true;
+      changed = true;
+    }
+
     Object.entries(componentSchemas[component.type]?.preset?.forced || {}).forEach(([key, value]) => {
       if (component[key] === undefined) {
         component[key] = value;
@@ -817,6 +1047,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     triggerDefault,
     triggerField,
     limits: { timeoutSeconds: MAX_TIMEOUT_SECONDS },
+    actorVisibleKeys,
+    pruneActorComponent,
     scenarioModeSchemas,
     componentAvailability,
     componentAliases,
