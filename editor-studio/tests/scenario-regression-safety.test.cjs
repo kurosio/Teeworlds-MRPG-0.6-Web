@@ -807,3 +807,20 @@ test('replacing a blueprint removes trigger routes from the previous document', 
   assert.equal(e.scenarioData.eventTriggers.on_end[0].goto, 'arrival');
   assert.equal(e.validateComponentsForSave(), true);
 });
+
+test('expression errors and scenario validation display in Russian', () => {
+  withComponentForm(({w,e}) => {
+    for (const file of ['localization/index.js', 'localization/lang_en.js', 'localization/lang_ru.js', 'editor-core/i18n.js', 'editor-core/scenario-expr.js']) {
+      w.eval(fs.readFileSync(path.join(root, file), 'utf8'));
+    }
+    const fields = w.EditorCore.FieldRenderer;
+    w.EditorCore.I18n.set('ru');
+    assert.equal(fields.expressionError('bogus'), 'Неизвестное имя (позиция 0)');
+    assert.equal(fields.expressionError(''), 'Введите выражение.');
+    const [field, message] = e.componentFieldError({ type: 'mob_control', tag: 'Boss' }, { id: 'a' });
+    assert.equal(field, 'tag');
+    assert.equal(message, 'В этом блоке нет группы мобов с тегом «Boss».');
+    w.EditorCore.I18n.set('en');
+    assert.equal(fields.expressionError('bogus'), 'Unknown name at 0');
+  });
+});

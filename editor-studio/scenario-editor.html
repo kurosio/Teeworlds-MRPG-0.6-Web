@@ -1953,11 +1953,11 @@
             triggerFieldError(scope, ids) {
                 const triggers = this.getRunTriggers(scope);
                 if (triggers === undefined) return null;
-                if (!Array.isArray(triggers)) return ['triggers', 'Triggers must be a list.'];
+                if (!Array.isArray(triggers)) return ['triggers', this.translateText('Triggers must be a list.')];
                 const schema = EditorCore.schemas;
                 const expressionError = EditorCore.FieldRenderer?.expressionError;
                 for (const [index, trigger] of triggers.entries()) {
-                    const at = (field, message) => [`triggers.${index}.${field}`, message];
+                    const at = (field, message) => [`triggers.${index}.${field}`, this.translateText(message)];
                     if (!schema.triggerEvents.includes(trigger?.event)) return at('event', 'Choose a game event.');
                     for (const key of ['item_id', 'bot_id']) {
                         const id = trigger.filter?.[key];
@@ -1998,10 +1998,10 @@
                     ...trigger, _action: trigger?.goto !== undefined ? 'goto' : 'do'
                 }));
                 const steps = this.scenarioData.steps.filter(step => this.getStepEventKey(step.id) === scope);
-                const options = [{ value: '', label: 'Choose a step' }, ...steps.map(step => ({ value: step.id, label: escape(step.id) }))];
+                const options = [{ value: '', label: escape(this.translateText('Choose a step')) }, ...steps.map(step => ({ value: step.id, label: escape(step.id) }))];
                 for (const trigger of draft) {
                     if (trigger.goto && !options.some(option => option.value === trigger.goto))
-                        options.push({ value: trigger.goto, label: `${escape(trigger.goto)} ⚠ missing` });
+                        options.push({ value: trigger.goto, label: escape(this.translateText('{0} ⚠ missing').replace('{0}', () => trigger.goto)) });
                 }
                 const types = EditorCore.schemas.triggerField(options);
                 const scopeSelect = scopes.length > 1 ? `<label class="sc-trigger-scope">Scenario block
@@ -2151,7 +2151,7 @@
                         if (field.expr) {
                             const error = expressionError(component[key], { ...field, textOnly: field.expr === 'text' });
                             if (error || (component.type === 'check' && key === 'expr' && component.expr === undefined))
-                                return [key, error || 'Enter a condition expression.'];
+                                return [key, error || this.translateText('Enter a condition expression.')];
                         }
                         if (field.itemFields && Array.isArray(component[key])) {
                             for (const [index, item] of component[key].entries()) {
@@ -2165,17 +2165,17 @@
                     }
                 }
                 if (['spawn_mobs', 'mob_condition', 'mob_control'].includes(component.type) && !component.tag?.trim?.())
-                    return ['tag', 'Enter a mob tag.'];
+                    return ['tag', this.translateText('Enter a mob tag.')];
                 if (['mob_condition', 'mob_control'].includes(component.type)) {
                     const scope = this.getStepEventKey(step.id);
                     const tags = tagsByRun ? tagsByRun.get(scope) : this.scenarioMobTags(scope);
                     if (!tags?.has(component.tag))
-                        return ['tag', `No mob group declares “${component.tag}” in this run.`];
+                        return ['tag', this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => component.tag)];
                 }
                 if (component.type === 'mob_condition') {
                     const hp = component.hp_below_percent;
                     if (component.all_dead === true ? hp !== undefined : !Number.isInteger(hp) || hp < 0 || hp > 100)
-                        return ['hp_below_percent', 'Choose one condition and enter a whole health percentage from 0 to 100.'];
+                        return ['hp_below_percent', this.translateText('Choose one condition and enter a whole health percentage from 0 to 100.')];
                 }
                 return null;
             }
@@ -2342,7 +2342,7 @@
                         (typeof step.timeout_step_id !== 'string' || (step.timeout_step_id && step.timeout_step_id !== '::end' &&
                         (!ids.has(step.timeout_step_id) || !this.stepsShareEvent(step.id, step.timeout_step_id))));
                     if (timerError || badTarget) {
-                        fail(timerError ? `Timeout: ${timerError}` : 'Choose an existing timeout step in the same run.');
+                        fail(timerError ? this.translateText('Timeout: {0}', [timerError]) : this.translateText('Choose an existing timeout step in the same run.'));
                         const anchor = this.viewMode === 'graph' ? this.blueprint?.nodeEls?.get(step.id)
                             : this.editorContainer?.ownerDocument?.getElementById(`step-card-${step.id}`);
                         if (anchor?.getBoundingClientRect && this.quickPopover)
@@ -2350,7 +2350,7 @@
                         const target = this.quickPopover?.[timerError ? 'timeout' : 'timeoutTarget'];
                         if (target) {
                             target.setAttribute('aria-invalid', 'true');
-                            target.nextElementSibling.textContent = timerError || 'Choose a step in the same run.';
+                            target.nextElementSibling.textContent = timerError || this.translateText('Choose a step in the same run.');
                             target.focus();
                         }
                         return false;
@@ -5614,8 +5614,8 @@
                         case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
                         case 'check': return `<code>${E(data.expr)}</code>${this.formatBranchSuffix(data)}`;
                         case 'spawn_mobs': return `<b>${E(data.tag)}</b> · ${data.mobs?.length || 0} mob templates · ${E(data.keep || 'step')}`;
-                        case 'mob_condition': return `<b>${E(data.tag)}</b> · ${data.all_dead ? 'All defeated' : `HP &lt; ${E(data.hp_below_percent)}%`}${this.formatBranchSuffix(data)}`;
-                        case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? 'Remove mobs' : [data.invulnerable === true ? 'Enable shield' : data.invulnerable === false ? 'Remove shield' : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
+                        case 'mob_condition': return `<b>${E(data.tag)}</b> · ${data.all_dead ? T('All defeated') : T('HP &lt; {0}%', [E(data.hp_below_percent)])}${this.formatBranchSuffix(data)}`;
+                        case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
                         case 'defeat_mobs': return T('Mode: <b>{0}</b>, {1} group(s)', [E(data.mode || 'annihilation'), E(data.mobs?.length || 0)]);
                         case 'wait': return T('Wait: <b>{0}</b> sec.', [E(data.duration)]);
                         case 'follow_camera': return T('To the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.smooth ? T('smoothly') : T('instantly')]);

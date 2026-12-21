@@ -83,9 +83,10 @@
   const expressionError = (value, { allowEmpty = false, eventExpr = false, textOnly = false } = {}) => {
     if (value === undefined || (allowEmpty && value === '')) return '';
     if (!textOnly && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647) return '';
-    if (typeof value !== 'string' || !value.trim()) return 'Enter an expression.';
+    if (typeof value !== 'string' || !value.trim()) return t('Enter an expression.');
     const parsed = window.EditorCore.ScenarioExpr?.parse(value, { allowEventValue: eventExpr });
-    return parsed && !parsed.ok ? parsed.error : '';
+    if (!parsed || parsed.ok) return '';
+    return window.EditorCore.I18n?.t?.('{0} at {1}', [parsed.errorKey, parsed.pos]) || parsed.error;
   };
 
   const updateExpressionError = input => {
@@ -102,9 +103,7 @@
 
   const escapeAttr = (...args) => window.EditorCore.utils.escapeAttr(...args);
   const escapeHtml = (...args) => window.EditorCore.utils.escapeHtml(...args);
-  const t = (text, vars) => (window.EditorCore?.Page?.t
-    ? window.EditorCore.Page.t(text, vars)
-    : String(text ?? ''));
+  const t = (text, vars) => (window.EditorCore?.Page?.t || window.EditorCore?.I18n?.t)?.(text, vars) ?? String(text ?? '');
 
   const normalizeCssSize = (v) => {
     if (v == null) return '';

@@ -72,7 +72,7 @@
       return true;
     };
     const fail = (message, at = pos) => {
-      throw Object.assign(new SyntaxError(`${message} at ${at}`), { pos: at });
+      throw Object.assign(new SyntaxError(`${message} at ${at}`), { pos: at, errorKey: message });
     };
 
     function expression(minimum, depth) {
@@ -132,7 +132,7 @@
       return { ok: true, error: null, pos: null, eval: (ctx = {}) => asInt(evaluate(root, ctx)) };
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
-      return { ok: false, error: error.message, pos: error.pos };
+      return { ok: false, error: error.message, errorKey: error.errorKey, pos: error.pos };
     }
   }
 
