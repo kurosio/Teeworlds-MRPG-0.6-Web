@@ -11,6 +11,7 @@
 
     <!-- Blueprint (Unreal-style) graph view -->
     <link rel="stylesheet" href="editor-core/blueprint-view.css">
+    <script src="editor-core/scenario-links.js"></script>
     <script src="editor-core/scenario-events.js"></script>
     <script src="editor-core/blueprint-view.js"></script>
     
@@ -1291,6 +1292,8 @@
                 this.isTicking = false; // For scroll throttling
                 this.stepIndex = new Map();
                 this.componentStepIndex = new Map();
+                this.linkIndex = null; // single-pass link index, rebuilt with the other indexes
+                this._linkFieldCache = new Map(); // schema link fields per component type
                 this.apiBase = ""; // auto-detected base path to api.php
                 this.currentFilename = '';
                 this.embed = {
@@ -1735,6 +1738,8 @@
             // Every link that crosses an event boundary (ignored by the editor,
             // still present in the data — the user can remove it from the graph).
             getCrossEventLinks() {
+                const index = this.buildLinkIndex();
+                if (index) return index.crossEvent;
                 const broken = [];
                 (this.scenarioData?.steps || []).forEach((step) => {
                     const fromKey = this.getStepEventKey(step.id);
@@ -2444,7 +2449,7 @@
 
                 if (this.scenarioData.steps.length === 0) {
                     this.renderEmptyState();
-                    this.renderNavigator();
+                    this.renderNavigator({ groups, ungroupedSteps });
                     this.restoreScrollState(scrollState);
                     this.observeStepsForNavigator();
                     this.refreshBlueprint();
@@ -2524,7 +2529,7 @@
                     this.editorContainer.appendChild(ungroupedContainer);
                 }
                 
-                this.renderNavigator();
+                this.renderNavigator({ groups, ungroupedSteps });
                 this.initAllSortables();
                 this.restoreScrollState(scrollState);
                 this.observeStepsForNavigator();
@@ -2766,9 +2771,14 @@
                     // Dead links (missing target or another event) are counted
                     // once each and surfaced on the context card itself: it
                     // turns amber and click-to-focuses the first offender.
-                    const knownIds = new Set(this.scenarioData.steps.map((step) => step?.id).filter(Boolean));
-                    const problems = this.findDanglingLinks().length +
-                        this.getCrossEventLinks().filter((link) => knownIds.has(link.targetId)).length;
+                    const linkIndex = this.getLinkIndex();
+                    const knownIds = linkIndex ? linkIndex.knownIds
+                        : new Set(this.scenarioData.steps.map((step) => step?.id).filter(Boolean));
+                    const problems = linkIndex
+                        ? linkIndex.dangling.length +
+                          linkIndex.crossEvent.filter((link) => knownIds.has(link.targetId)).length
+                        : this.findDanglingLinks().length +
+                          this.getCrossEventLinks().filter((link) => knownIds.has(link.targetId)).length;
                     if (problems) {
                         // Prefix, not suffix: on phones the context value is a
                         // single ellipsized line and a trailing warning would
@@ -2795,9 +2805,12 @@
             // Jump to (and flash) the first dead link — missing target first,
             // then a cross-event one. Used by the overview warning card.
             focusFirstProblemLink() {
-                const knownIds = new Set((this.scenarioData?.steps || []).map((step) => step?.id).filter(Boolean));
-                const link = this.findDanglingLinks()[0] ||
-                    this.getCrossEventLinks().find((candidate) => knownIds.has(candidate.targetId));
+                const index = this.buildLinkIndex();
+                const knownIds = index ? index.knownIds
+                    : new Set((this.scenarioData?.steps || []).map((step) => step?.id).filter(Boolean));
+                const link = (index ? index.dangling[0] : this.findDanglingLinks()[0]) ||
+                    (index ? index.crossEvent : this.getCrossEventLinks())
+                        .find((candidate) => knownIds.has(candidate.targetId));
                 if (!link) {
                     this.showToast(this.translateText('No broken links.'));
                     return false;
@@ -2899,7 +2912,7 @@
                     parts.push(this.translateText('{0} component(s): {1}', [comps.length, shown]));
                 }
                 const targets = [];
-                comps.forEach((comp) => this.getComponentLinks(comp).forEach((link) => {
+                comps.forEach((comp) => this.getComponentSchemaLinks(comp).forEach((link) => {
                     if (!targets.includes(link.targetId)) targets.push(link.targetId);
                 }));
                 if (targets.length) {
@@ -2926,7 +2939,7 @@
                 // Inbound-link badge: other steps point here, so deleting this
                 // step will reset those links to the default transition. The
                 // count is visible before the delete button is even pressed.
-                const inboundLinks = this.findLinksToStepIds(step.id, { excludeStepIds: new Set([step.id]) });
+                const inboundLinks = this.getInboundLinks(step.id);
                 if (inboundLinks.length) {
                     const badge = document.createElement('span');
                     badge.className = 'step-links-badge';
@@ -3011,11 +3024,14 @@
                 // Dead links are flagged in the list exactly like in the graph:
                 // a missing target (red) or a target in another event (amber),
                 // named in a pill next to the component name.
-                const allStepIds = new Set((this.scenarioData?.steps || []).map((s) => s?.id).filter(Boolean));
-                const compLinks = this.getComponentLinks(component);
+                const linkIndex = this.getLinkIndex();
+                const allStepIds = linkIndex ? linkIndex.knownIds
+                    : new Set((this.scenarioData?.steps || []).map((s) => s?.id).filter(Boolean));
+                const compLinks = this.getComponentSchemaLinks(component);
                 const brokenLink = compLinks.find((l) => l.targetId !== '::end' && !allStepIds.has(l.targetId));
-                const crossLink = !brokenLink && compLinks.find((l) =>
-                    l.targetId !== '::end' && this.getStepEventKey(l.targetId) !== this.getStepEventKey(step.id));
+                const crossLink = !brokenLink && compLinks.find((l) => (linkIndex
+                    ? l.crossEvent
+                    : l.targetId !== '::end' && this.getStepEventKey(l.targetId) !== this.getStepEventKey(step.id)));
                 if (brokenLink || crossLink) {
                     const link = brokenLink || crossLink;
                     item.classList.add(brokenLink ? 'is-broken-link' : 'is-cross-event');
@@ -3106,8 +3122,10 @@
                 });
             }
 
-            renderNavigator() {
-                const { groups, ungroupedSteps } = this.getCurrentViewState();
+            // `viewState` may be passed by renderAll, which already computed it
+            // for the step list — recomputing it here was a wasted pass.
+            renderNavigator(viewState) {
+                const { groups, ungroupedSteps } = viewState || this.getCurrentViewState();
                 const container = document.createDocumentFragment();
                 const stepMap = new Map(this.scenarioData.steps.map(s => [s.id, s]));
                 const allStepIds = new Set(this.scenarioData.steps.map(s => s.id));
@@ -3283,14 +3301,17 @@
                 // A warning on the step row itself (not only on the component
                 // sub-row) so dead links are visible while scanning the tree.
                 const knownIds = allStepIds instanceof Set ? allStepIds : new Set(allStepIds || []);
-                let brokenCount = 0;
-                (step.components || []).filter(Boolean).forEach((comp) => {
-                    this.getComponentLinks(comp).forEach((link) => {
-                        if (link.targetId !== '::end' &&
-                            (!knownIds.has(link.targetId) ||
-                             this.getStepEventKey(link.targetId) !== this.getStepEventKey(step.id))) brokenCount++;
+                const linkIndex = this.getLinkIndex();
+                let brokenCount = linkIndex ? (linkIndex.problemsByStep.get(step.id) || 0) : 0;
+                if (!linkIndex) {
+                    (step.components || []).filter(Boolean).forEach((comp) => {
+                        this.getComponentLinks(comp).forEach((link) => {
+                            if (link.targetId !== '::end' &&
+                                (!knownIds.has(link.targetId) ||
+                                 this.getStepEventKey(link.targetId) !== this.getStepEventKey(step.id))) brokenCount++;
+                        });
                     });
-                });
+                }
                 const brokenBadge = brokenCount
                     ? `<span class="nav-step-broken" title="${this.escapeHtml(this.translateText('Broken link(s) in this step'))}">⚠ ${brokenCount}</span>`
                     : '';
@@ -3427,19 +3448,38 @@
                 this._connLane = 0;
                 this._connGutter = Math.max(8, listRect.left - 14);
 
-                const fragment = document.createDocumentFragment();
-                this.scenarioData.steps.forEach(step => {
-                    const fromEvent = this.getStepEventKey(step.id);
-                    (step.components || []).forEach(comp => {
-                        if (!comp) return;
-                        // Steps of different events live in separate scenarios on the
-                        // server: an arrow between them would describe a transition
-                        // that can never happen, so it is not drawn at all.
-                        this.getComponentLinks(comp)
-                            .filter((link) => this.getStepEventKey(link.targetId) === fromEvent)
-                            .forEach((link) => this.drawSingleConnection(comp.component_id, link.targetId, fragment));
+                // Navigator anchors by component id, built once per redraw —
+                // the legacy path ran a querySelector per drawn arrow.
+                this._navAnchorById = null;
+                if (this.arrowMode === 'navigator' && this.navigatorTree) {
+                    this._navAnchorById = new Map();
+                    this.navigatorTree.querySelectorAll('a[data-nav-id]').forEach((anchor) => {
+                        this._navAnchorById.set(anchor.dataset.navId, anchor);
                     });
-                });
+                }
+
+                const fragment = document.createDocumentFragment();
+                const index = this.getLinkIndex();
+                if (index) {
+                    // Steps of different events live in separate scenarios on the
+                    // server: an arrow between them would describe a transition
+                    // that can never happen, so it is not drawn at all.
+                    this.scenarioData.steps.forEach(step => {
+                        (index.outgoing.get(step.id) || [])
+                            .filter((link) => link.schema && !link.crossEvent)
+                            .forEach((link) => this.drawSingleConnection(link.componentId, link.targetId, fragment));
+                    });
+                } else {
+                    this.scenarioData.steps.forEach(step => {
+                        const fromEvent = this.getStepEventKey(step.id);
+                        (step.components || []).forEach(comp => {
+                            if (!comp) return;
+                            this.getComponentLinks(comp)
+                                .filter((link) => this.getStepEventKey(link.targetId) === fromEvent)
+                                .forEach((link) => this.drawSingleConnection(comp.component_id, link.targetId, fragment));
+                        });
+                    });
+                }
 
                 this.connectionsContainer.appendChild(fragment);
             }
@@ -3485,7 +3525,8 @@
 
                 let fromElement = null;
                 if (this.arrowMode === 'navigator') {
-                    const navItem = document.querySelector(`[data-nav-id="${EditorCore.utils.cssEscape(String(sourceElementId))}"]`);
+                    const navItem = this._navAnchorById?.get(String(sourceElementId))
+                        || document.querySelector(`[data-nav-id="${EditorCore.utils.cssEscape(String(sourceElementId))}"]`);
                     // A collapsed navigator (phones start collapsed) has no box to
                     // start from, so the link falls back to the card row below.
                     if (navItem && navItem.getBoundingClientRect().width > 2) fromElement = navItem;
@@ -3494,7 +3535,10 @@
                     const sourceStepId = this.componentStepIndex.get(sourceElementId) || this.findComponentStepId(sourceElementId) || sourceElementId;
                     const sourceStepCard = document.getElementById(`step-card-${sourceStepId}`);
                     if (sourceStepCard) {
-                        const isSourceCollapsed = sourceStepCard.querySelector('.step-body')?.classList.contains('hidden');
+                        // The collapsed set is authoritative; the DOM check is
+                        // only a fallback for harnesses without uiState.
+                        const isSourceCollapsed = this.uiState?.collapsedSteps?.has(sourceStepId)
+                            ?? sourceStepCard.querySelector('.step-body')?.classList.contains('hidden');
                         fromElement = document.getElementById(`component-item-${sourceElementId}`);
                         if (!fromElement || isSourceCollapsed) {
                             fromElement = sourceStepCard;
@@ -4781,6 +4825,45 @@
                         }
                     });
                 });
+
+                // One pass over every link: render consumers (badges, flags,
+                // navigator counts, arrows) read from this instead of each
+                // re-scanning the whole document per step.
+                this.linkIndex = this.buildLinkIndex(this.scenarioData.steps);
+            }
+            // Fresh single-pass link index over the given steps (or the whole
+            // scenario). Returns null when the ScenarioLinks module is absent
+            // (legacy harness), letting callers fall back to direct scans.
+            scenarioLinksModule() {
+                return typeof EditorCore !== 'undefined' ? (EditorCore.ScenarioLinks || null) : null;
+            }
+            buildLinkIndex(steps) {
+                const links = this.scenarioLinksModule();
+                if (!links) return null;
+                return links.buildIndex(steps || this.scenarioData?.steps || [], {
+                    fieldsOf: (component) => this.getStepLinkFields(component),
+                    schemaFieldsOf: (component) => this.getComponentLinkFields(component),
+                    eventKeyOf: (stepId) => this.getStepEventKey(stepId)
+                });
+            }
+            // The index built by the last rebuildDataIndexes(); builds a fresh
+            // one when none exists yet (direct createStepElement calls in tests).
+            getLinkIndex() {
+                return this.linkIndex || this.buildLinkIndex();
+            }
+            // Inbound links to a step from OTHER steps (self-links excluded):
+            // what the header badge and the delete dialog count.
+            getInboundLinks(stepId) {
+                const index = this.getLinkIndex();
+                if (!index) return this.findLinksToStepIds(stepId, { excludeStepIds: new Set([stepId]) });
+                return (index.inbound.get(stepId) || []).filter((link) => link.stepId !== stepId);
+            }
+            // Schema-declared links of one component (the display semantics
+            // getComponentLinks always had), served from the index when built.
+            getComponentSchemaLinks(component) {
+                const index = this.linkIndex;
+                if (index) return index.linksOfComponent(component).filter((link) => link.schema);
+                return this.getComponentLinks(component);
             }
             findStep(stepId) { return this.stepIndex.get(stepId) || null; }
             findComponent(stepId, componentId) { return this.findStep(stepId)?.components.find(c => c.component_id === componentId); }
@@ -4792,12 +4875,23 @@
                     return ['next_step_id'];
                 }
 
+                // The field list depends only on the schema and on whether the
+                // routing trio applies, so cache it per type+shape: this runs
+                // once per component per scan. The schema identity check makes
+                // a registry/mode swap recompute instead of serving stale data.
+                // Callers must not mutate the returned array.
                 const schema = this.componentTypes[component.type] || this.allComponentTypes[component.type] || {};
+                const route = !!(component.route_variable || component.less_step_id || component.equal_step_id || component.greater_step_id);
+                const cache = this._linkFieldCache || (this._linkFieldCache = new Map());
+                const key = `${component.type || ''}|${route ? 1 : 0}`;
+                const cached = cache.get(key);
+                if (cached && cached.schema === schema) return cached.fields;
+
                 const schemaLinks = Array.isArray(schema.linkTargets) ? schema.linkTargets.filter(Boolean) : [];
                 const fallbackLinks = ['next_step_id'];
-                if (component.route_variable || component.less_step_id || component.equal_step_id || component.greater_step_id)
-                    fallbackLinks.push('less_step_id', 'equal_step_id', 'greater_step_id');
+                if (route) fallbackLinks.push('less_step_id', 'equal_step_id', 'greater_step_id');
                 const knownFields = [...new Set([...schemaLinks, ...fallbackLinks])];
+                cache.set(key, { schema, fields: knownFields });
                 return knownFields;
             }
             getComponentLinks(component, fields = this.getComponentLinkFields(component)) {
@@ -4830,6 +4924,10 @@
             // the steps being deleted themselves: their own links disappear
             // with them and must not be reported as resets.
             findLinksToStepIds(stepIds, { excludeStepIds = new Set() } = {}) {
+                // Fresh index: callers run between mutations (delete dialogs,
+                // resets), so a cached index could be stale by one deletion.
+                const index = this.buildLinkIndex();
+                if (index) return this.scenarioLinksModule().linksTo(index, stepIds, { excludeStepIds });
                 const wanted = stepIds instanceof Set ? stepIds : new Set([].concat(stepIds || []));
                 const links = [];
                 (this.scenarioData?.steps || []).forEach((step) => {
@@ -4853,10 +4951,14 @@
             // (Continue chain / Keep waiting) exactly as for an empty select.
             resetLinksToStepIds(stepIds, options) {
                 const links = this.findLinksToStepIds(stepIds, options);
+                const reset = this.scenarioLinksModule()?.resetLinks;
+                if (reset) return reset(links);
                 links.forEach((link) => { delete link.component[link.field]; });
                 return links;
             }
             findDanglingLinks() {
+                const index = this.buildLinkIndex();
+                if (index) return index.dangling;
                 const ids = new Set((this.scenarioData?.steps || []).map((step) => step?.id).filter(Boolean));
                 const links = [];
                 (this.scenarioData?.steps || []).forEach((step) => {

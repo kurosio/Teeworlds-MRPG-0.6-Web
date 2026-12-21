@@ -155,7 +155,7 @@ test('participant controls show Any/All only for group scenarios and round-trip 
   const dom = new JSDOM('', {runScripts:'outside-only'});
   const w = dom.window;
   try {
-    for (const file of ['registry', 'utils', 'defaults', 'field-renderer']) {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links']) {
       w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
@@ -189,7 +189,7 @@ test('shootmarker preview counts targets and updates their required hits', () =>
   const dom = new JSDOM('', {runScripts:'outside-only'});
   const w = dom.window;
   try {
-    for (const file of ['registry', 'utils', 'defaults', 'field-renderer']) {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links']) {
       w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
@@ -288,7 +288,7 @@ function withComponentForm(testForm) {
   const dom = new JSDOM('<main></main>', {runScripts:'outside-only'});
   const w = dom.window;
   try {
-    for (const file of ['registry', 'utils', 'defaults', 'field-renderer']) {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links']) {
       w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
@@ -475,7 +475,7 @@ test('outcome form flags a missing target and resets it in one click', () => {
   const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' });
   const w = dom.window;
   try {
-    for (const file of ['registry', 'utils', 'defaults', 'field-renderer']) {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links']) {
       w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
@@ -515,7 +515,7 @@ function withScenarioDom(testFn) {
   const dom = new JSDOM(html, { url: 'https://studio.test/scenario-editor.html', runScripts: 'outside-only' });
   const w = dom.window;
   try {
-    for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'ui']) {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links', 'ui']) {
       w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
