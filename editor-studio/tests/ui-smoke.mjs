@@ -41,9 +41,16 @@ const step = async (name, fn) => {
 
 // Without the backend, api.php 404s and the scenario-list load fails into a
 // toast by design. Those network errors are expected noise, not UI breakage.
-// A 404 for a CORE module must not hide behind this filter, so console
-// errors are matched by their source URL, not just their text.
-const isExpectedBackendNoise = (text) => /api\.php|favicon|failed to fetch|load failed/i.test(text || '');
+// In full mode the pre-login polls (e.g. /api/map-theme.php notifications)
+// answer 401 and the login request can be aborted by the reload right after
+// it — also expected. A 404 for a CORE module must not hide behind this
+// filter, so only api.php//api/ URLs with 401/403/abort count as noise and
+// console errors are matched by their source URL, not just their text.
+const isExpectedBackendNoise = (text, url = '') => {
+  if (/api\.php|favicon|failed to fetch|load failed/i.test(text || '') || /api\.php|favicon/i.test(url || '')) return true;
+  const fromApi = /(^|\/)api(\.php|\/)/.test(url || '');
+  return fromApi && /401|403|ERR_ABORTED/i.test(text || '');
+};
 
 const shot = async (page, name) => {
   const file = path.join(SHOT_DIR, `${MODE}-${name}`);
@@ -181,7 +188,7 @@ try {
   const unexpectedPageErrors = pageErrors.filter((e) => !isExpectedBackendNoise(e));
   check(unexpectedPageErrors.length === 0,
     `no unexpected page errors (${unexpectedPageErrors.length}${unexpectedPageErrors[0] ? `: ${unexpectedPageErrors[0].split('\n')[0]}` : ''})`);
-  const unexpectedConsole = consoleErrors.filter((e) => !isExpectedBackendNoise(e.url) && !isExpectedBackendNoise(e.text));
+  const unexpectedConsole = consoleErrors.filter((e) => !isExpectedBackendNoise(e.text, e.url));
   notes.push(`console errors (expected backend noise filtered): ${consoleErrors.length - unexpectedConsole.length} ignored, ${unexpectedConsole.length} other`);
   unexpectedConsole.slice(0, 10).forEach((e) => notes.push(`  console: ${e.text} (${e.url})`));
   check(unexpectedConsole.length === 0,
