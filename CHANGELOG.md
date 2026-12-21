@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Scenarios (list view work polish): a full re-render no longer jumps the page —
+  `renderAll` captures and synchronously restores the page and navigator scroll
+  positions (scrolling to a freshly added/duplicated step still wins); the
+  navigator marks the step currently in view (scrollspy) and keeps its row
+  visible; "Collapse all" / "Expand all" navigator buttons fold/unfold every
+  step at once; the overview stat cards gained tinted icon chips (the context
+  card swaps to a warning icon with its amber state); group headings stick
+  under the top chrome while their steps scroll by.
 - Scenarios (graph view): fixed entering graph mode becoming impossible after
   leaving a fullscreen graph back to the step list — the `bp-fullscreen` body
   class (which hides the header with the List/Graph tabs) leaked into the list;

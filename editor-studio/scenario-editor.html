@@ -670,6 +670,66 @@
         }
         .sc-delete-group-warning[hidden]{ display:none; }
 
+        /* Overview cards: a tinted icon chip turns the four plain stats into
+           a scannable strip; the context card's chip follows its warning. */
+        .scenario-overview-card{
+            display:flex; align-items:center; gap:10px;
+        }
+        .scenario-overview-icon{
+            flex:0 0 auto; width:36px; height:36px; border-radius:10px;
+            display:inline-flex; align-items:center; justify-content:center;
+            font-size:15px;
+            color:var(--editor-primary);
+            background:color-mix(in srgb, var(--editor-primary) 13%, transparent);
+            border:1px solid color-mix(in srgb, var(--editor-primary) 26%, transparent);
+        }
+        .scenario-overview-text{ min-width:0; display:flex; flex-direction:column; }
+        .scenario-overview-card.is-warning .scenario-overview-icon{
+            color:#fbbf24;
+            background:color-mix(in srgb, #f59e0b 16%, transparent);
+            border-color:color-mix(in srgb, #f59e0b 40%, transparent);
+        }
+        html[data-editor-theme="light"] .scenario-overview-card.is-warning .scenario-overview-icon{
+            color:#b45309;
+        }
+
+        /* Step-group headings stick under the top chrome while their steps
+           scroll by, so a long event stays named instead of title-less. */
+        .step-group-heading{
+            position:sticky;
+            top:calc(var(--scenario-top-h, 126px) + 8px);
+            z-index:30;
+            background:color-mix(in srgb, var(--editor-surface) 94%, transparent);
+            backdrop-filter:blur(6px);
+            border-radius:10px;
+        }
+
+        /* Navigator: the step currently in view stays marked (scrollspy). */
+        .nav-group-wrapper li.is-nav-active > a{
+            background:color-mix(in srgb, var(--editor-primary) 16%, transparent);
+            box-shadow:inset 2px 0 0 var(--editor-primary);
+            border-radius:6px;
+        }
+
+        /* Navigator bulk row: collapse/expand every step at once. */
+        .navigator-bulk-row{ display:flex; gap:6px; }
+        .navigator-bulk-btn{
+            flex:1 1 0; min-width:0;
+            display:inline-flex; align-items:center; justify-content:center; gap:6px;
+            padding:5px 8px; border-radius:8px;
+            border:1px solid var(--editor-light-border); background:var(--editor-soft-bg);
+            color:var(--editor-text-muted); font-size:12px; font-weight:650;
+            cursor:pointer; white-space:nowrap;
+            transition:color .14s ease, border-color .14s ease, background-color .14s ease;
+        }
+        .navigator-bulk-btn:hover{
+            color:var(--editor-text);
+            border-color:color-mix(in srgb, var(--editor-primary) 55%, var(--editor-light-border));
+            background:color-mix(in srgb, var(--editor-primary) 12%, var(--editor-soft-bg));
+        }
+        .navigator-bulk-btn:focus-visible{ outline:2px solid var(--editor-primary); outline-offset:1px; }
+        #navigator.is-collapsed .navigator-bulk-row{ display:none; }
+
         /* AND / OR separators between component rows */
         .comp-separator{
             display:flex; align-items:center; gap:10px;
@@ -855,10 +915,10 @@
     </header>
 
     <section class="scenario-overview" aria-label="Scenario summary">
-        <article class="scenario-overview-card"><div class="label">Steps</div><div class="value" id="scenario-stat-steps">0</div></article>
-        <article class="scenario-overview-card"><div class="label">Components</div><div class="value" id="scenario-stat-components">0</div></article>
-        <article class="scenario-overview-card"><div class="label">Groups</div><div class="value" id="scenario-stat-groups">0</div></article>
-        <article class="scenario-overview-card is-wide" data-overview-context tabindex="0" role="button" title="Show the first broken link"><div class="label">Current context</div><div class="value text-base" id="scenario-stat-context">—</div></article>
+        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-list-ol"></i></span><span class="scenario-overview-text"><span class="label">Steps</span><span class="value" id="scenario-stat-steps">0</span></span></article>
+        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-puzzle-piece"></i></span><span class="scenario-overview-text"><span class="label">Components</span><span class="value" id="scenario-stat-components">0</span></span></article>
+        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span><span class="scenario-overview-text"><span class="label">Groups</span><span class="value" id="scenario-stat-groups">0</span></span></article>
+        <article class="scenario-overview-card is-wide" data-overview-context tabindex="0" role="button" title="Show the first broken link"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-crosshairs"></i></span><span class="scenario-overview-text"><span class="label">Current context</span><span class="value text-base" id="scenario-stat-context">—</span></span></article>
     </section>
 </div>
 
@@ -878,6 +938,10 @@
                 <div class="editor-search">
                     <i class="fa-solid fa-magnifying-glass"></i>
                     <input id="navigator-search" type="search" class="w-full editor-input form-input text-sm" placeholder="Filter steps and groups…" autocomplete="off" />
+                </div>
+                <div class="navigator-bulk-row">
+                    <button type="button" id="collapse-all-steps-btn" class="navigator-bulk-btn" title="Collapse all steps"><i class="fa-solid fa-chevrons-down-up" aria-hidden="true"></i><span>Collapse all</span></button>
+                    <button type="button" id="expand-all-steps-btn" class="navigator-bulk-btn" title="Expand all steps"><i class="fa-solid fa-chevrons-up-down" aria-hidden="true"></i><span>Expand all</span></button>
                 </div>
             </div>
             <div id="navigator-tree-root" class="p-2"></div>
@@ -2190,6 +2254,8 @@
                 // list lives in the graph toolbar.
                 this.bpControls.backList?.addEventListener('click', () => this.switchViewMode('list'));
                 this.navigatorToggle?.addEventListener('click', () => this.toggleNavigator());
+                document.getElementById('collapse-all-steps-btn')?.addEventListener('click', () => this.setAllStepsCollapsed(true));
+                document.getElementById('expand-all-steps-btn')?.addEventListener('click', () => this.setAllStepsCollapsed(false));
                 this.moreBtn?.addEventListener('click', () => this.toggleHeaderExtras());
 
                 // Blueprint toolbar
@@ -2325,7 +2391,33 @@
                 }
             }
 
+            // A full rebuild momentarily collapses the page height, so the
+            // browser clamps scrollTop and the view jumps (worst right after
+            // saving a component edit halfway down a long scenario). Capture
+            // the page + navigator scrolls up front and put them back
+            // synchronously — callers that scroll to a new card right after
+            // renderAll (add / duplicate step) still win over the restore.
+            captureScrollState() {
+                return {
+                    y: window.scrollY || 0,
+                    nav: this.navigatorTree?.scrollTop || 0,
+                    navAside: this.navigatorElement?.scrollTop || 0
+                };
+            }
+
+            restoreScrollState(state) {
+                if (!state) return;
+                if (Math.abs((window.scrollY || 0) - state.y) > 1) window.scrollTo(0, state.y);
+                if (this.navigatorTree && Math.abs(this.navigatorTree.scrollTop - state.nav) > 1) {
+                    this.navigatorTree.scrollTop = state.nav;
+                }
+                if (this.navigatorElement && Math.abs(this.navigatorElement.scrollTop - state.navAside) > 1) {
+                    this.navigatorElement.scrollTop = state.navAside;
+                }
+            }
+
             renderAll() {
+                const scrollState = this.captureScrollState();
                 this.rebuildDataIndexes();
                 const { groups, ungroupedSteps } = this.getCurrentViewState();
                 this.editorContainer.innerHTML = '';
@@ -2334,6 +2426,8 @@
                 if (this.scenarioData.steps.length === 0) {
                     this.renderEmptyState();
                     this.renderNavigator();
+                    this.restoreScrollState(scrollState);
+                    this.observeStepsForNavigator();
                     this.refreshBlueprint();
                     return;
                 }
@@ -2413,6 +2507,8 @@
                 
                 this.renderNavigator();
                 this.initAllSortables();
+                this.restoreScrollState(scrollState);
+                this.observeStepsForNavigator();
                 requestAnimationFrame(() => this.drawConnections());
                 this.validateAllStepIds();
                 this.refreshBlueprint();
@@ -2474,6 +2570,7 @@
                     // carrying the Graph tab is hidden by that very class.
                     this.clearGraphFullscreen();
                     this.blueprint?.hide();
+                    this.observeStepsForNavigator();
                     requestAnimationFrame(() => this.drawConnections());
                 }
             }
@@ -2662,6 +2759,12 @@
                     }
                     const card = this.stats.context.closest?.('.scenario-overview-card');
                     card?.classList.toggle('is-warning', problems > 0);
+                    const contextIcon = card?.querySelector?.('.scenario-overview-icon i');
+                    if (contextIcon) {
+                        contextIcon.className = problems > 0
+                            ? 'fa-solid fa-triangle-exclamation'
+                            : 'fa-solid fa-crosshairs';
+                    }
                     if (card) {
                         card.title = problems
                             ? this.translateText('Broken links are ignored by the server. Click to highlight the first one.')
@@ -2927,6 +3030,63 @@
                 return item;
             }
 
+            // Collapse/expand every step card at once: a long scenario is
+            // scanned far faster folded (headers carry the one-line preview).
+            setAllStepsCollapsed(collapsed) {
+                const steps = this.scenarioData?.steps || [];
+                if (!steps.length) return;
+                steps.forEach((step) => {
+                    if (collapsed) this.uiState.collapsedSteps.add(step.id);
+                    else this.uiState.collapsedSteps.delete(step.id);
+                });
+                this.renderAll();
+            }
+
+            // Scrollspy: keep the navigator row of the step currently in view
+            // marked, so the tree and the list always agree on "where am I".
+            setActiveNavStep(stepId) {
+                this._activeNavStepId = stepId || null;
+                const tree = this.navigatorTree;
+                if (!tree) return;
+                tree.querySelectorAll('li.is-nav-active').forEach((li) => li.classList.remove('is-nav-active'));
+                if (!stepId) return;
+                const safeId = String(stepId).replace(/["\\]/g, '\\$&');
+                const li = tree.querySelector(`li[data-step-id="${safeId}"]`);
+                if (!li) return;
+                li.classList.add('is-nav-active');
+                this.scrollNavLiIntoView(li);
+            }
+
+            // Nudge the (possibly nested) navigator scroller just enough to
+            // show the active row — the page itself is never scrolled.
+            scrollNavLiIntoView(li) {
+                let scroller = li.parentElement;
+                while (scroller && scroller !== document.body) {
+                    if (scroller.scrollHeight > scroller.clientHeight + 4) break;
+                    scroller = scroller.parentElement;
+                }
+                if (!scroller || scroller === document.body) return;
+                const cRect = scroller.getBoundingClientRect();
+                const liRect = li.getBoundingClientRect();
+                if (liRect.top < cRect.top || liRect.bottom > cRect.bottom) {
+                    scroller.scrollTop += liRect.top - cRect.top - cRect.height / 2 + liRect.height / 2;
+                }
+            }
+
+            observeStepsForNavigator() {
+                this._stepObserver?.disconnect?.();
+                this._stepObserver = null;
+                if (this.viewMode === 'graph' || typeof IntersectionObserver !== 'function') return;
+                this._stepObserver = new IntersectionObserver((entries) => {
+                    entries.forEach((entry) => {
+                        if (entry.isIntersecting) this.setActiveNavStep(entry.target.dataset.stepId);
+                    });
+                }, { rootMargin: '-35% 0px -55% 0px', threshold: 0 });
+                this.editorContainer?.querySelectorAll('.step-card[data-step-id]').forEach((card) => {
+                    this._stepObserver.observe(card);
+                });
+            }
+
             renderNavigator() {
                 const { groups, ungroupedSteps } = this.getCurrentViewState();
                 const container = document.createDocumentFragment();
@@ -2966,6 +3126,8 @@
 
                 this.addNavigatorEventListeners();
                 this.applyNavigatorFilter();
+                // Re-mark the step in view on the freshly built tree.
+                if (this._activeNavStepId) this.setActiveNavStep(this._activeNavStepId);
             }
 
             applyNavigatorFilter() {

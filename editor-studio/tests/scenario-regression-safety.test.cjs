@@ -612,6 +612,50 @@ test('navigator and overview surface dead links; the card focuses the first one'
   });
 });
 
+test('collapse-all / expand-all toggle every step card', () => {
+  withScenarioDom(({ e }) => {
+    e.setAllStepsCollapsed(true);
+    assert.deepEqual([...e.uiState.collapsedSteps].sort(), ['a', 'b', 'other']);
+    const card = e.createStepElement(e.scenarioData.steps[1]);
+    assert.ok(card.classList.contains('is-collapsed'), 'freshly collapsed step renders folded');
+    e.setAllStepsCollapsed(false);
+    assert.equal(e.uiState.collapsedSteps.size, 0);
+  });
+});
+
+test('scrollspy marks the nav row of the active step', () => {
+  withScenarioDom(({ w, e }) => {
+    e.navigatorTree = w.document.getElementById('navigator-tree-root');
+    e.renderNavigator();
+    e.setActiveNavStep('b');
+    const marked = e.navigatorTree.querySelectorAll('li.is-nav-active');
+    assert.equal(marked.length, 1);
+    assert.equal(marked[0].dataset.stepId, 'b');
+    e.setActiveNavStep(null);
+    assert.equal(e.navigatorTree.querySelectorAll('li.is-nav-active').length, 0);
+  });
+});
+
+test('scroll state is captured and restored around full re-renders', () => {
+  withScenarioDom(({ w, e }) => {
+    e.navigatorTree = w.document.getElementById('navigator-tree-root');
+    Object.defineProperty(w, 'scrollY', { configurable: true, get: () => 480 });
+    const state = e.captureScrollState();
+    assert.equal(state.y, 480);
+    e.navigatorTree.scrollTop = 120;
+    e.restoreScrollState({ y: 480, nav: 0, navAside: 0 });
+    assert.equal(e.navigatorTree.scrollTop, 0, 'navigator scroll restored');
+  });
+});
+
+test('editor markup carries bulk buttons, overview icons and sticky group headings', () => {
+  assert.match(html, /id="collapse-all-steps-btn"/);
+  assert.match(html, /id="expand-all-steps-btn"/);
+  assert.match(html, /scenario-overview-icon/);
+  assert.match(html, /\.step-group-heading\{[^}]*position:sticky/);
+  assert.match(html, /observeStepsForNavigator/);
+});
+
 test('saving mob modes removes stale settings from the stored component', () => {
   withComponentForm(({e,show}) => {
     e.closeModal = e.renderAll = () => {};
