@@ -117,7 +117,9 @@ try {
     await page.click('#view-mode-graph');
     await page.waitForFunction(() => document.body.classList.contains('bp-mode'), null, { timeout: 30000 });
     await page.waitForSelector('#bp-canvas', { state: 'visible', timeout: 30000 });
-    await page.waitForSelector('#bp-back-list', { state: 'visible', timeout: 30000 });
+    // #bp-back-list is touch/narrow-only by design (max-width: 767px in
+    // blueprint-view.css); on desktop the header tabs are the way back.
+    // The mobile step below asserts it where it actually exists.
     const zoom = await page.locator('#bp-zoom-label').textContent();
     check(/^\d+%$/.test((zoom || '').trim()), `zoom label shows a percentage (got "${zoom}")`);
     if (FULL) {
@@ -130,11 +132,16 @@ try {
     await shot(page, '02-scenario-graph.png');
   });
 
-  await step('fullscreen graph, then back to the list (no stranded header)', async () => {
+  await step('fullscreen graph round-trip, then back to the list via header tab', async () => {
+    // Desktop: exit fullscreen with the same toggle, then the header List
+    // tab. (The straight fullscreen -> list jump exists on mobile via
+    // #bp-back-list and is asserted in the mobile step below.)
     await page.click('#bp-fullscreen');
     await page.waitForFunction(() => document.body.classList.contains('bp-fullscreen'), null, { timeout: 30000 });
     await shot(page, '03-graph-fullscreen.png');
-    await page.click('#bp-back-list');
+    await page.click('#bp-fullscreen');
+    await page.waitForFunction(() => !document.body.classList.contains('bp-fullscreen'), null, { timeout: 30000 });
+    await page.click('#view-mode-list');
     await page.waitForFunction(() => !document.body.classList.contains('bp-mode'), null, { timeout: 30000 });
     check(await page.evaluate(() => !document.body.classList.contains('bp-fullscreen')),
       'bp-fullscreen cleared after leaving the graph');
@@ -145,7 +152,7 @@ try {
     await shot(page, '04-back-to-list.png');
   });
 
-  await step('mobile viewport', async () => {
+  await step('mobile viewport + graph back-to-list', async () => {
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const mpage = await mobile.newPage();
     mpage.on('pageerror', (err) => pageErrors.push(String(err?.stack || err)));
@@ -154,6 +161,20 @@ try {
     const addBox = await mpage.locator('#add-step-button').boundingBox();
     check(!!addBox && addBox.width > 0, 'Add-step button visible on mobile');
     await shot(mpage, '05-scenario-mobile.png');
+    // Mobile graph owns the screen (chrome hidden); #bp-back-list is the
+    // way back — the exact path that used to strand users in the list with
+    // a leaked bp-fullscreen class hiding the header.
+    await mpage.click('#view-mode-graph');
+    await mpage.waitForFunction(() => document.body.classList.contains('bp-mode'), null, { timeout: 30000 });
+    await mpage.waitForSelector('#bp-back-list', { state: 'visible', timeout: 30000 });
+    await shot(mpage, '06-mobile-graph.png');
+    await mpage.click('#bp-back-list');
+    await mpage.waitForFunction(() => !document.body.classList.contains('bp-mode'), null, { timeout: 30000 });
+    check(await mpage.evaluate(() => !document.body.classList.contains('bp-fullscreen')),
+      'mobile: no bp-fullscreen leak after back-to-list');
+    const chromeDisplay = await mpage.locator('#scenario-top-chrome').evaluate((el) => getComputedStyle(el).display);
+    check(chromeDisplay !== 'none', `mobile: top chrome back after back-to-list (display=${chromeDisplay})`);
+    await shot(mpage, '07-mobile-back-to-list.png');
     await mobile.close();
   });
 
