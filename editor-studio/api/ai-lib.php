@@ -10,6 +10,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/db-core.php';
 require_once __DIR__ . '/map-datafile.php';
 require_once __DIR__ . '/ai-schema.php';
+require_once __DIR__ . '/ai-scenario-guide.php';
 require_once __DIR__ . '/map-analysis.php';
 require_once __DIR__ . '/map-render.php';
 require_once __DIR__ . '/change-requests-lib.php';
@@ -389,7 +390,8 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'request' => ['method' => 'GET', 'params' => ['id'], 'auth' => 'read', 'mutates' => false],
             'request_reply' => ['method' => 'POST', 'body' => ['id', 'body'], 'auth' => 'create|update', 'mutates' => 'sqlite_change_requests_only'],
             'request_withdraw' => ['method' => 'POST', 'body' => ['id'], 'auth' => 'update|delete', 'mutates' => 'sqlite_change_requests_only'],
-            'analyze' => ['method' => 'GET', 'params' => ['resource=scenarios|maps', 'id?|file?|world?|path?', 'target?', 'structure_kind?', 'x?', 'y?', 'radius?', 'search?', 'compact?'], 'auth' => 'read', 'mutates' => false],
+            'scenario_guide' => ['method' => 'GET', 'params' => ['section?'], 'auth' => 'read', 'mutates' => false],
+            'analyze' => ['method' => 'GET', 'params' => ['resource=scenarios|maps', 'id?|file?|world?|path?', 'source=dungeons|items|quest_bots?', 'target?', 'structure_kind?', 'x?', 'y?', 'radius?', 'search?', 'compact?'], 'auth' => 'read', 'mutates' => false],
             'map_screenshot' => ['method' => 'GET', 'params' => ['world|world_id|path', 'mode=hybrid|visual|schematic?', 'target?', 'format=json|png?', 'x?', 'y?', 'radius?', 'width?', 'height?', 'highlight_x?', 'highlight_y?'], 'auth' => 'read', 'mutates' => false],
             'similar' => ['method' => 'GET', 'params' => ['resource', 'name|q', 'limit?'], 'auth' => 'read', 'mutates' => false],
             'validate' => ['method' => 'POST', 'body' => ['operations' => 'array<op>'], 'mutates' => false],
@@ -406,6 +408,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
         ],
         'recommended_workflow' => [
             'orient' => 'Orient in 1 call via GET action=search&q=<term> (cross-resource search) and GET action=context&resource=worlds|quests|items|bots_info&id=<id> (complete related snapshot).',
+            'scenario_authoring' => 'Before writing a scenario read GET action=scenario_guide (semantics, component catalogue, patterns, pitfalls, annotated example files and live DB scenarios); analyze a DB scenario with GET action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
             'analyze' => 'Inspect scenarios (GET action=analyze&resource=scenarios[&id=file.json]) and world maps (GET action=analyze&resource=maps&world=<id> + GET action=map_screenshot&world=<id>&target=overview) before authoring.',
             'similar' => 'Before creating any object, find likely duplicates: GET api/ai.php?action=similar&resource=<resource>&name=<Name>. A create operation also returns warning similar_records_found when similar rows exist.',
             'read' => 'Read one or multiple records in one call: GET action=get&resource=<res>&id=<id> or &ids=1,2,3 (with include_references=1; for scenarios keep sha256 as baseHash).',
@@ -3262,7 +3265,126 @@ function ai_analyze_scenario(mysqli $db, string $filename, string $role, ?array 
         'dependency_ok' => $missing === [],
         'inbound' => $inbound,
         'reuse' => $reuse,
+        // mistakes that pass the validator but play badly (see ai_scenario_guide_pitfalls)
+        'design_hints' => ai_scenario_design_hints($content),
+        'guide' => 'GET action=scenario_guide (sections: ' . implode(', ', ai_scenario_guide_sections()) . ')',
     ];
+}
+
+/** Hosts of scenarios stored in the game DB: resource => [JSON column, on_* blocks the server runs]. */
+function ai_embedded_scenario_hosts(): array
+{
+    return [
+        'dungeons' => ['column' => 'Scenario', 'blocks' => []],
+        'items' => ['column' => 'ScenarioData', 'blocks' => ['on_got', 'on_lost', 'on_equip', 'on_unequip', 'on_use']],
+        'quest_bots' => ['column' => 'ScenarioData', 'blocks' => ['on_recieve_objectives', 'on_complete_objectives', 'on_end']],
+    ];
+}
+
+/**
+ * Analysis of a scenario that lives in a DB column (dungeons.Scenario, items.ScenarioData,
+ * quest_bots.ScenarioData): how the server will run it, validation, references and design hints.
+ */
+function ai_analyze_embedded_scenario(mysqli $db, string $resource, string $rawId, string $role, ?array $guestPages = null): array
+{
+    $hosts = ai_embedded_scenario_hosts();
+    if (!isset($hosts[$resource])) {
+        throw new CrInputError('Сценарии в БД хранятся в dungeons, items и quest_bots.', 400, ['code' => 'unsupported_resource', 'field' => 'source', 'allowed' => array_keys($hosts)]);
+    }
+    if (!ai_can_read_resource($resource, $role, $guestPages)) {
+        throw new CrInputError("Доступ к ресурсу «{$resource}» запрещён вашей учётной записи.", 403, ['code' => 'resource_forbidden', 'field' => 'source']);
+    }
+    $id = crud_record_id($rawId, $resource);
+    if ($id === null) {
+        throw new CrInputError('Некорректный ID записи.', 400, ['code' => 'invalid_id', 'field' => 'id']);
+    }
+    $R = editor_resources()[$resource] + ['key' => $resource];
+    $row = crud_fetch_row($db, $R, $id);
+    if ($row === null) {
+        throw new CrInputError("Запись {$resource} #{$id} не найдена.", 404, ['code' => 'record_not_found', 'field' => 'id']);
+    }
+    $host = $hosts[$resource];
+    $raw = $row[$host['column']] ?? null;
+    $content = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : (is_array($raw) ? $raw : null);
+    $out = [
+        'source' => $resource,
+        'id' => $id,
+        'column' => $host['column'],
+        'empty' => $content === null || $content === [],
+    ];
+    if (is_string($raw) && trim($raw) !== '' && !is_array($content)) {
+        $out['parse_error'] = json_last_error_msg();
+        return $out;
+    }
+    if (!is_array($content) || $content === []) {
+        return $out;
+    }
+
+    $runner = 'universal';
+    if ($resource === 'dungeons') {
+        $runner = 'dungeon (base steps)';
+    } elseif ($resource === 'items') {
+        $data = is_string($row['Data'] ?? null) ? json_decode((string)$row['Data'], true) : null;
+        $use = is_array($data) ? ($data['use_scenario'] ?? null) : null;
+        if (is_array($use)) {
+            $runner = 'world on_use (items.Data.use_scenario), universal for the other blocks';
+            $out['use_scenario'] = $use;
+        }
+    }
+    $out['runs_as'] = $runner;
+
+    $runs = ai_scenario_runs($content);
+    $out['runs'] = [];
+    foreach ($runs as $scope => $run) {
+        $types = [];
+        foreach ($run['steps'] as $step) {
+            foreach ((array)($step['components'] ?? []) as $c) {
+                if (is_array($c) && is_string($c['type'] ?? null)) {
+                    $types[$c['type']] = ($types[$c['type']] ?? 0) + 1;
+                }
+            }
+        }
+        arsort($types);
+        $out['runs'][$scope === '' ? 'steps' : $scope] = [
+            'steps' => array_map(static fn(array $s): string => (string)($s['id'] ?? ''), $run['steps']),
+            'triggers' => count($run['triggers']),
+            'components' => $types,
+            'executed_by_server' => $resource === 'dungeons' ? $scope === '' : in_array($scope, $host['blocks'], true),
+        ];
+    }
+
+    $check = scenario_validate_content($content, $db);
+    $out['errors'] = $check['errors'];
+    $out['warnings'] = $check['warnings'];
+    $hints = ai_scenario_design_hints($content);
+    foreach ($out['runs'] as $scope => $info) {
+        if (!$info['executed_by_server']) {
+            $hints[] = [
+                'code' => 'base_steps_on_items',
+                'severity' => 'warning',
+                'path' => $scope === 'steps' ? "{$resource}.{$host['column']}.steps" : "{$resource}.{$host['column']}.{$scope}",
+                'message' => $resource === 'dungeons'
+                    ? "Dungeons run only the base steps; block «{$scope}» is never started."
+                    : "The server starts only " . implode(', ', $host['blocks']) . " for {$resource}; «{$scope}» is never started.",
+            ];
+        }
+    }
+    $out['design_hints'] = $hints;
+
+    $refs = scenario_extract_references($content);
+    $pairs = array_map(static fn(array $r): array => ['target' => (string)$r['target'], 'id' => (int)$r['id']], $refs);
+    $resolved = $pairs !== [] ? ai_resolve_targets_batch($db, $pairs, $role, $guestPages) : [];
+    $missing = [];
+    foreach ($refs as $ref) {
+        $t = $resolved[$ref['target'] . ':' . (int)$ref['id']] ?? null;
+        if (is_array($t) && ($t['accessible'] ?? false) && ($t['exists'] ?? null) === false) {
+            $missing[] = ['path' => (string)$ref['path'], 'target' => (string)$ref['target'], 'id' => (int)$ref['id']];
+        }
+    }
+    $out['references_total'] = count($refs);
+    $out['missing_references'] = $missing;
+    $out['guide'] = 'GET action=scenario_guide&section=db_examples';
+    return $out;
 }
 
 /**
@@ -4151,6 +4273,7 @@ function ai_build_llms_txt(string $baseUrl): string
         '2. **Fast Orientation**: `GET /api/ai.php?action=search&q=<term>` (MCP: `search_editor`) and `GET /api/ai.php?action=context&resource=worlds|quests|items|bots_info&id=<id>` (MCP: `get_context`).',
         '3. **Maps & Visual Verification**: `GET /api/ai.php?action=analyze&resource=maps&world=<id>` (MCP: `analyze_map`) + `GET /api/ai.php?action=map_screenshot&world=<id>&target=overview|guild_house:1|house:1` (MCP: `get_map_screenshot` returning native PNG).',
         '4. **Anti-Duplicates & Scenarios**: `GET /api/ai.php?action=similar&resource=<res>&name=<Name>` (MCP: `find_similar`) and `GET /api/ai.php?action=analyze&resource=scenarios` (MCP: `analyze_scenario`).',
+        '4b. **Scenario Authoring**: read `GET /api/ai.php?action=scenario_guide[&section=...]` (MCP: `get_scenario_guide`, resource `mrpg://scenario-guide`, prompt `design_mrpg_scenario`) — hosts and on_* blocks, step logic, expressions, triggers, every component, patterns, pitfalls, example files and annotated DB scenarios. `analyze_scenario` returns `design_hints`; `action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>` reviews a scenario stored in the DB.',
         '5. **Batch Reads & Filtering**: `GET /api/ai.php?action=get&resource=<res>&ids=1,2,3` (MCP: `get_record` with `ids`), plus `list` operator filters (`{"Level":{"gte":5}}`) and `sort=-ID`.',
         '6. **Atomic Multi-Object Authoring (`ref` / `$alias`)**: Add `"ref": "my_item"` on any DB `create`/`copy` op and reference it as `"$my_item"` in FK fields, DSL (`"[$my_item/3]"`), or JSON in the same batch.',
         '7. **Safe JSON Edits**: Prefer `patch_json` (RFC 7396); verify read-only via `POST /api/ai.php?action=apply_patch` (MCP: `apply_patch`), then `validate` -> `preview` -> `propose`.',

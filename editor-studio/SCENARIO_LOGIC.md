@@ -283,6 +283,18 @@ separately. It does not test the C++ loader or a live database or multiplayer se
 добавлении шаг получает новый ID из-за совпадения, в импортированном блоке
 обновляются обычные переходы, цели таймаутов и переходы из триггеров.
 
+## Scenario guide for AI agents
+
+The AI API publishes the same rules in machine-readable form: `GET api/ai.php?action=scenario_guide`
+(MCP tool `get_scenario_guide`, resource `mrpg://scenario-guide`, prompt `design_mrpg_scenario`).
+It explains the hosts (`dungeons.Scenario`, `items.ScenarioData` with `Data.use_scenario`,
+`quest_bots.ScenarioData`), every component, the patterns, the pitfalls, the example files below
+and the scenarios that already live in the database. `analyze_scenario` adds `design_hints` —
+mistakes the validator lets through (parallel camera shots, a tagged wave that cannot finish, an
+unknown mob tag, a loop without a wait, a world run without completion) — and with
+`source=dungeons|items|quest_bots` reviews a scenario stored in the database. Source:
+`api/ai-scenario-guide.php`, checked by `tests/ai-scenario-guide.test.cjs`.
+
 ## Примеры для редактора
 
 Откройте JSON в списке файлов редактора сценариев. Координаты рассчитаны на

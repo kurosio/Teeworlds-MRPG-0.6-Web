@@ -1,0 +1,221 @@
+'use strict';
+// The scenario authoring guide (api/ai-scenario-guide.php) teaches AI clients how scenarios work.
+// It must not drift from the editor and the server rules: every registered component is in the
+// catalogue with real field names, the example index lists every example file, the samples parse,
+// the design hints find the mistakes they promise and stay quiet on the curated examples, and the
+// REST/MCP/OpenAPI entry points publish the same sections.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { JSDOM } = require('jsdom');
+
+const root = path.join(__dirname, '..');
+const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+
+const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' });
+for (const file of ['registry', 'utils', 'defaults']) dom.window.eval(read(`editor-core/${file}.js`));
+const schemas = dom.window.EditorCore.schemas;
+
+/** Runs PHP code with the guide loaded and returns the decoded JSON it echoes (null without PHP CLI). */
+function php(t, code, prelude = '') {
+  const result = spawnSync('php', ['-d', 'display_errors=stderr', '-r', `${prelude}\nrequire_once 'api/ai-scenario-guide.php';\n${code}`], { cwd: root, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') {
+    t.skip('PHP CLI unavailable');
+    return null;
+  }
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '', 'no PHP warnings');
+  return JSON.parse(result.stdout);
+}
+
+test('the component catalogue covers the registry with real field names', t => {
+  const guide = php(t, 'echo json_encode(["components" => ai_scenario_guide_components(), "known" => scenario_known_component_types()]);');
+  if (!guide) return;
+  const registry = schemas.componentSchemas;
+  assert.deepEqual(Object.keys(guide.components).sort(), Object.keys(registry).sort(), 'one entry per registered component');
+  assert.deepEqual(Object.keys(guide.components).sort(), [...guide.known].sort(), 'and per server component type');
+  for (const [type, entry] of Object.entries(guide.components)) {
+    assert.ok(entry.does && entry.kind && entry.category, `${type}: does/kind/category`);
+    const fields = Object.keys(registry[type].fields || {});
+    for (const field of entry.fields) assert.ok(fields.includes(field), `${type}.${field} is a registry field`);
+  }
+});
+
+test('trigger, expression and host facts match the editor and the validator', t => {
+  const data = php(t, `
+    $g = ai_scenario_guide();
+    $samples = [];
+    foreach ($g['expressions']['samples'] as $s) $samples[$s] = scenario_expression_error($s);
+    $typical = [];
+    foreach ($g['triggers']['typical'] as $name => $json) $typical[$name] = json_decode($json, true);
+    echo json_encode(['triggers' => $g['triggers'], 'samples' => $samples, 'typical' => $typical,
+      'schema' => ai_schema_scenario_definitions(), 'events' => $g['event_blocks']]);
+  `, "require 'api/ai-schema.php';");
+  if (!data) return;
+  assert.deepEqual(Object.keys(data.triggers.events), [...schemas.triggerEvents]);
+  assert.deepEqual(data.triggers.operations, [...schemas.triggerOperations]);
+  for (const [sample, error] of Object.entries(data.samples)) assert.equal(error, null, `sample «${sample}» parses`);
+  for (const [name, trigger] of Object.entries(data.typical)) {
+    assert.ok(trigger && schemas.triggerEvents.includes(trigger.event), `${name}: valid JSON with a known event`);
+    assert.ok(('do' in trigger) !== ('goto' in trigger), `${name}: exactly one action`);
+  }
+  const blocks = [...Object.keys(data.events.items), ...Object.keys(data.events.quest_bots)].sort();
+  assert.deepEqual(blocks, [...data.schema.events].sort(), 'every server event block is explained');
+  assert.deepEqual(data.schema.trigger_events, [...schemas.triggerEvents]);
+  assert.ok(data.schema.authoring.read_full_guide.includes('scenario_guide'));
+});
+
+test('the example index lists every example file and the patterns point at real files', t => {
+  const data = php(t, 'echo json_encode(["examples" => ai_scenario_guide_examples(), "patterns" => ai_scenario_guide_patterns(), "actors" => ai_scenario_guide_actors()]);');
+  if (!data) return;
+  const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name));
+  for (const file of files) {
+    const entry = data.examples[file];
+    assert.ok(entry, `${file} is in the index`);
+    assert.ok(entry.topic && entry.level, `${file}: topic and level`);
+    assert.ok(entry.steps > 0 && entry.components.length > 0, `${file}: live summary read from disk`);
+  }
+  for (const [file, entry] of Object.entries(data.examples)) {
+    assert.notEqual(entry.available, false, `${file} exists`);
+  }
+  const mentioned = [...Object.values(data.patterns).flatMap(p => p.seen_in), ...data.actors.see]
+    .flatMap(ref => [...String(ref).matchAll(/([a-z0-9_]+\.json)/g)].map(m => m[1]));
+  for (const file of mentioned) assert.ok(fs.existsSync(path.join(root, 'scenarios', file)), `pattern reference ${file}`);
+});
+
+test('design hints catch the documented mistakes', t => {
+  const hints = php(t, `
+    $bad = ['scenario_mode' => 'world', 'steps' => [
+      ['id' => 'intro', 'components' => [
+        ['type' => 'follow_camera', 'execution_time' => 50, 'position' => ['x' => 1, 'y' => 1]],
+        ['type' => 'follow_camera', 'delay' => 50, 'position' => ['x' => 2, 'y' => 2]],
+        ['type' => 'defeat_mobs', 'mode' => 'wave', 'tag' => 'wolves', 'kill_target' => 20, 'mobs' => [['bot_id' => 1, 'count' => 5]]],
+      ]],
+      ['id' => 'spin', 'components' => [
+        ['type' => 'set_variable', 'variable' => 'turns', 'operation' => 'add', 'value' => 1],
+        ['type' => 'check', 'expr' => '@ghost == 0 && \${missing} > 1', 'pass_step_id' => 'outro', 'fail_step_id' => 'spin'],
+      ]],
+      ['id' => 'outro', 'components' => [['type' => 'message', 'text' => 'Players: \${players}']]],
+    ], 'on_use' => ['steps' => [['id' => 'use', 'components' => [['type' => 'message', 'text' => 'x']]]]]];
+    echo json_encode(['hints' => ai_scenario_design_hints($bad), 'pitfalls' => array_keys(ai_scenario_guide_pitfalls())]);
+  `);
+  if (!hints) return;
+  const codes = hints.hints.map(h => h.code);
+  for (const code of ['parallel_cutscene', 'camera_zero', 'tagged_wave_kill_target', 'unknown_mob_tag',
+    'variable_never_written', 'variable_never_read', 'instant_loop', 'no_completion', 'base_steps_on_items']) {
+    assert.ok(codes.includes(code), `reports ${code}: ${JSON.stringify(hints.hints)}`);
+  }
+  for (const code of codes) assert.ok(hints.pitfalls.includes(code) || code.startsWith('variable_never_'), `${code} is documented`);
+  assert.ok(!hints.hints.some(h => h.message.includes('«players»')), 'built-in names in texts are not variables');
+  assert.ok(hints.hints.find(h => h.code === 'camera_zero').message.includes('delay'), 'explains the unread component delay');
+  for (const hint of hints.hints) assert.match(hint.path, /^content/, 'hint paths point into the content');
+});
+
+test('the curated examples raise no design warnings', t => {
+  const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name) || name === 'dynamic_boss.json');
+  const result = php(t, `
+    $out = [];
+    foreach (json_decode('${JSON.stringify(files)}', true) as $f) {
+      $c = json_decode(file_get_contents('scenarios/' . $f), true);
+      $out[$f] = array_values(array_filter(ai_scenario_design_hints($c), fn($h) => $h['severity'] === 'warning'));
+    }
+    echo json_encode($out);
+  `);
+  if (!result) return;
+  for (const [file, warnings] of Object.entries(result)) assert.deepEqual(warnings, [], file);
+});
+
+test('REST, MCP and OpenAPI publish the guide with the same sections', t => {
+  const sections = php(t, 'echo json_encode(ai_scenario_guide_sections());');
+  if (!sections) return;
+  const openapi = JSON.parse(read('api/ai-openapi.json'));
+  const params = openapi.paths['/api/ai.php'].get.parameters;
+  assert.ok(params.find(p => p.name === 'action').schema.enum.includes('scenario_guide'));
+  assert.deepEqual(params.find(p => p.name === 'section').schema.enum, sections);
+
+  const mcp = read('api/mcp.php');
+  for (const needle of ["'name' => 'get_scenario_guide'", "'name' => 'design_mrpg_scenario'", "'design_mrpg_scenario' =>",
+    "'mrpg://scenario-guide'", "'source' => ['type' => 'string', 'enum' => ['dungeons', 'items', 'quest_bots']"]) {
+    assert.ok(mcp.includes(needle), `mcp.php: ${needle}`);
+  }
+  const ai = read('api/ai.php');
+  assert.ok(ai.includes("$action === 'scenario_guide'") && ai.includes('ai_analyze_embedded_scenario('));
+  assert.ok(read('ai/index.php').includes("'get_scenario_guide'"));
+  assert.ok(read('AI_API.md').includes('action=scenario_guide'));
+
+  const full = php(t, 'echo json_encode(array_keys(ai_scenario_guide()));');
+  for (const section of sections) assert.ok(full.includes(section), `full guide has ${section}`);
+  const none = php(t, 'echo json_encode(ai_scenario_guide_section("nope"));');
+  assert.equal(none, null);
+});
+
+test('a scenario stored in the DB is analysed with its host rules', t => {
+  // a tiny mysqli stand-in over SQLite: enough for crud_fetch_row, reference checks and the validator
+  const prelude = `
+    if (!class_exists('mysqli')) { class mysqli {} class mysqli_stmt {} class mysqli_result {} }
+    class GuideResult extends mysqli_result {
+      private int $pos = 0;
+      public function __construct(private array $rows) {}
+      public function fetch_assoc(): ?array { return $this->rows[$this->pos++] ?? null; }
+      public function fetch_row(): ?array { $r = $this->fetch_assoc(); return $r === null ? null : array_values($r); }
+      public function fetch_all(int $mode = 2): array { return $this->rows; }
+      public function free(): void {}
+    }
+    class GuideStmt extends mysqli_stmt {
+      private array $params = []; private array $rows = [];
+      public function __construct(private PDO $pdo, private string $sql) {}
+      public function bind_param(string $types, mixed &...$vars): bool { $this->params = $vars; return true; }
+      public function execute(?array $params = null): bool {
+        $s = str_replace(chr(96), '"', $this->sql);
+        if (preg_match('/information_schema\\.tables/i', $s)) {
+          $st = $this->pdo->prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?");
+          $st->execute([end($this->params)]);
+        } else {
+          $s = preg_replace('/\\s+FOR\\s+UPDATE\\s*$/i', '', $s);
+          $st = $this->pdo->prepare($s);
+          $st->execute($params ?? $this->params);
+        }
+        $this->rows = $st->fetchAll(PDO::FETCH_ASSOC);
+        return true;
+      }
+      public function get_result(): GuideResult|false { return new GuideResult($this->rows); }
+      public function close(): true { return true; }
+    }
+    class GuideDb extends mysqli {
+      public function __construct(public PDO $pdo) {}
+      public function prepare(string $q): mysqli_stmt|false { return new GuideStmt($this->pdo, $q); }
+      public function query(string $q, int $m = 0): GuideResult|bool { return new GuideResult($this->pdo->query(str_replace(chr(96), '"', $q))->fetchAll(PDO::FETCH_ASSOC)); }
+      public function close(): true { return true; }
+    }
+    require 'api/ai-lib.php';`;
+  const data = php(t, `
+    $pdo = new PDO('sqlite::memory:');
+    $pdo->exec("CREATE TABLE tw_items_list (ID INTEGER PRIMARY KEY, Comment TEXT, Name TEXT, Description TEXT, \\"Group\\" TEXT, Type TEXT, Flags TEXT, ScenarioMode TEXT, ScenarioData TEXT, InitialPrice INTEGER, RequiresProducts INTEGER, AT1 INTEGER, AT2 INTEGER, ATValue1 INTEGER, ATValue2 INTEGER, Data TEXT)");
+    $pdo->exec("CREATE TABLE tw_bots_info (ID INTEGER PRIMARY KEY, Name TEXT)");
+    $pdo->exec("INSERT INTO tw_bots_info (ID, Name) VALUES (7, 'Bear')");
+    $scenario = json_encode(['steps' => [['id' => 'ignored', 'components' => [['type' => 'message', 'text' => 'x']]]],
+      'on_use' => ['steps' => [['id' => 'fight', 'components' => [
+        ['type' => 'defeat_mobs', 'mode' => 'wave', 'tag' => 'bears', 'kill_target' => 9, 'mobs' => [['bot_id' => 7, 'count' => 3], ['bot_id' => 999, 'count' => 1]]],
+        ['type' => 'scenario_complete', 'successful' => true]]]]]]);
+    $st = $pdo->prepare("INSERT INTO tw_items_list (ID, Name, ScenarioMode, ScenarioData, Data) VALUES (5, 'Horn', 'world', ?, ?)");
+    $st->execute([$scenario, json_encode(['use_scenario' => ['name' => 'Bears', 'world_id' => 1, 'rewards' => []]])]);
+    $res = ai_analyze_embedded_scenario(new GuideDb($pdo), 'items', '5', 'admin');
+    $bad = null;
+    try { ai_analyze_embedded_scenario(new GuideDb($pdo), 'worlds', '1', 'admin'); } catch (CrInputError $e) { $bad = $e->getMessage(); }
+    echo json_encode(['res' => $res, 'bad' => $bad]);
+  `, prelude);
+  if (!data) return;
+  const { res } = data;
+  assert.equal(res.column, 'ScenarioData');
+  assert.match(res.runs_as, /^world on_use/);
+  assert.equal(res.runs.steps.executed_by_server, false, 'items ignore base steps');
+  assert.equal(res.runs.on_use.executed_by_server, true);
+  assert.deepEqual(res.runs.on_use.steps, ['fight']);
+  const codes = res.design_hints.map(h => h.code);
+  assert.ok(codes.includes('tagged_wave_kill_target'), JSON.stringify(res.design_hints));
+  assert.ok(codes.includes('base_steps_on_items'));
+  assert.deepEqual(res.missing_references.map(r => r.id), [999], 'unknown bot is reported');
+  assert.ok(data.bad, 'only dungeons, items and quest_bots hold DB scenarios');
+});

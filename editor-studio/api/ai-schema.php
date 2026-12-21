@@ -10,6 +10,7 @@ require_once __DIR__ . '/db-resources.php';
 require_once __DIR__ . '/reference-data.php';
 require_once __DIR__ . '/scenario-files.php';
 require_once __DIR__ . '/game-rules.php';
+require_once __DIR__ . '/ai-scenario-guide.php';
 
 /**
  * Справочник метаданных всех ресурсов игровой БД + виртуальных ресурсов.
@@ -352,7 +353,19 @@ function ai_schema_scenario_definitions(): array
         // старое имя => компонент, который его заменил (редактор переименовывает при загрузке)
         'component_aliases' => scenario_component_aliases(),
         'component_scope' => 'Mode lists are recommended editor palettes; all registered components remain valid in every scenario mode.',
-        'timing_unit' => 'ticks (50 ticks ≈ 1 second in Teeworlds/DDNet)',
+        'timing_unit' => 'ticks (50 ticks ≈ 1 second) for execution_time and step delay; seconds for wait.duration, timeout and activate_point.duration',
+        'trigger_events' => array_keys(ai_scenario_guide_triggers()['events']),
+        'variable_operations' => ai_scenario_guide_triggers()['operations'],
+        'expression_names' => ['players', 'alive', 'avg_level', 'max_level', 'step_time', '${var}', '@tag', 'hp(@tag)', 'event_value (triggers only)'],
+        'routing_fields' => ['route_variable', 'route_value', 'route_source', 'source_variable', 'execution_time_variable'],
+        'step_fields' => ['id', 'components', 'completion_logic', 'delay', 'timeout', 'timeout_step_id', 'msg_info'],
+        'host_blocks' => [
+            'dungeons.Scenario' => ['base steps'],
+            'items.ScenarioData' => ['on_got', 'on_lost', 'on_equip', 'on_unequip', 'on_use'],
+            'quest_bots.ScenarioData' => ['on_recieve_objectives', 'on_complete_objectives', 'on_end'],
+        ],
+        // what each component does, patterns, pitfalls, examples: action=scenario_guide
+        'authoring' => ai_scenario_guide_summary(),
     ];
     return $cache;
 }
@@ -1154,7 +1167,7 @@ function ai_schema_cookbook(): array
         return $cache;
     }
     $cache = [
-        'version' => '2.0',
+        'version' => '2.1',
         'coordinates' => [
             'unit' => 'world_pixels',
             'formula' => 'pixel = tile * 32 + 16 (tile center)',
@@ -1198,6 +1211,18 @@ function ai_schema_cookbook(): array
             '5. Check scenario structure & missing deps via analyze_scenario; inspect maps & buildings via analyze_map + get_map_screenshot.',
             '6. Submit via validate -> preview -> propose (with confirm_dangerous=true only after reviewing dangerous_actions).',
             '7. Track review feedback, reply to admins, revise, or withdraw pending drafts via manage_change_request (REST action=request / request_reply / request_withdraw).',
+        ],
+        'scenarios' => [
+            'guide' => 'Full guide: MCP get_scenario_guide / resource mrpg://scenario-guide / REST action=scenario_guide. Prompt: design_mrpg_scenario.',
+            'hosts' => 'dungeons.Scenario runs base steps; items.ScenarioData and quest_bots.ScenarioData run only their on_* blocks; items.Data.use_scenario turns on_use into a world event with rewards.',
+            'step' => '{"id":"wave1","completion_logic":"sequential","timeout":60,"timeout_step_id":"fail","msg_info":"Wave ${wave}","components":[...]}',
+            'logic' => 'all_of (default, parallel) | any_of (first wins, choices) | sequential (cutscenes). No link = next step in order; "::end" stops.',
+            'units' => 'execution_time/delay in ticks (50 = 1 s); wait.duration/timeout in seconds.',
+            'dynamic' => 'count/level/power/duration/timeout/value accept expressions: "1 + players", "max_level + 2", "${wave} % 2 == 0", "hp(@boss) <= 50", "@adds == 0".',
+            'variables' => 'set_variable (set/add/sub/min/max, source_variable), random_variable, branch_variable (less/equal/greater), generic routing route_variable on any component, ${var} in texts.',
+            'triggers' => '{"event":"CharacterDeath|CharacterDamage|PlayerGotItem|BossSpawn|BossDeath","filter":{"tag":"boss"},"when":"hp(@boss) <= 50","once":true,"goto":"phase2"} or "do":{"variable":"kills","operation":"add","value":1}.',
+            'review' => 'analyze_scenario returns design_hints; analyze_scenario(source=dungeons|items|quest_bots, id=N) reviews a scenario stored in the DB.',
+            'examples' => 'scenarios/example_01…15_*.json — start with 11 (logic), 06 (cutscene), 08/09/12 (bosses, loops, triggers), 13/14 (quest-bot and item blocks).',
         ],
     ];
     return $cache;

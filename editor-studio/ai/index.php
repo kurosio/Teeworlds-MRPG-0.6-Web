@@ -52,6 +52,7 @@ $doc = [
         '2. Fetch capability manifest & cookbook: GET api/ai.php?action=manifest (or MCP get_manifest + resource mrpg://cookbook).',
         '3. Orient in 1 call: GET api/ai.php?action=search&q=<term> (MCP search_editor) and GET api/ai.php?action=context&resource=worlds|quests|items|bots_info&id=<id> (MCP get_context).',
         '4. Analyze before authoring: GET api/ai.php?action=analyze&resource=scenarios (corpus overview) and GET api/ai.php?action=similar&resource=<res>&name=<Name> (MCP find_similar) to avoid duplicates.',
+        '4b. Before writing a scenario read GET api/ai.php?action=scenario_guide (MCP get_scenario_guide / prompt design_mrpg_scenario): runtime and hosts, logic, components, patterns, pitfalls, example files and annotated DB scenarios; review DB scenarios with action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
         '5. For spatial placement on maps, call GET api/ai.php?action=analyze&resource=maps&world=<id> (MCP analyze_map) and GET api/ai.php?action=map_screenshot&world=<id>&target=overview|guild_house:1|house:1 (MCP get_map_screenshot) to visually inspect a real PNG screenshot.',
         '6. Read multiple records in 1 call with GET action=get&resource=<res>&ids=1,2,3 (MCP get_record ids=[...]); filter with operators ({"Level":{"gte":5}}) and sort=-ID in list. Keep sha256 from scenario get as baseHash.',
         '7. Author multi-object batches cleanly using symbolic "ref":"alias" and "$alias" across FKs, DSL ("[$ore/3]"), and JSON, or draft minimal patch_json (RFC 7396 merge patch) / type="copy".',
@@ -76,13 +77,13 @@ $doc = [
             'stdio_health_check' => 'node tools/mcp-stdio.mjs --url ' . $baseUrl . ' --token <AI_TOKEN> --check',
         ],
         'resources' => [
-            'mrpg://manifest', 'mrpg://cookbook', 'mrpg://openapi', 'mrpg://llms.txt',
+            'mrpg://manifest', 'mrpg://cookbook', 'mrpg://scenario-guide', 'mrpg://openapi', 'mrpg://llms.txt',
             'mrpg://schema/{resource}', 'mrpg://context/{resource}/{id}',
         ],
         'tools' => [
             'get_manifest', 'get_schema', 'search_editor', 'get_context',
             'list_records', 'get_record', 'get_references',
-            'analyze_scenario', 'analyze_map', 'get_map_screenshot', 'find_similar',
+            'analyze_scenario', 'get_scenario_guide', 'analyze_map', 'get_map_screenshot', 'find_similar',
             'validate_operations', 'preview_operations', 'apply_patch', 'propose_changes',
             'manage_change_request', 'copy_record', 'patch_json_record', 'get_history',
         ],

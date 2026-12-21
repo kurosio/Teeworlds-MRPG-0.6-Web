@@ -1,0 +1,872 @@
+<?php
+// Scenario authoring guide for AI clients: how the game server runs a scenario, what every
+// component means, which patterns build dynamic scenarios and logic chains, the mistakes the
+// validator does not catch, the example files and the real scenarios stored in the game DB.
+//
+// Published through GET api/ai.php?action=scenario_guide[&section=...], the MCP tool
+// `get_scenario_guide`, the MCP resource `mrpg://scenario-guide` and (as a short summary) in
+// manifest.scenario_schema.authoring. `ai_scenario_design_hints()` reports the design mistakes
+// of a concrete file in analyze_scenario.
+//
+// Facts come from the server (src/game/server/core/scenarios, impl/components/*.h), the editor
+// registry (editor-core/registry.js) and SCENARIO_LOGIC.md; tests/ai-scenario-guide.test.cjs
+// keeps the component catalogue in step with the registry and the example index with the files.
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/scenario-files.php';
+
+const AI_SCENARIO_GUIDE_VERSION = '1.0';
+
+/** Names of the guide sections (GET action=scenario_guide&section=<name>). */
+function ai_scenario_guide_sections(): array
+{
+    return [
+        'runtime', 'structure', 'logic', 'expressions', 'triggers', 'actors_and_tags',
+        'components', 'event_blocks', 'patterns', 'pitfalls', 'examples', 'db_examples',
+        'workflow', 'checklist',
+    ];
+}
+
+/** The full guide. Examples are enriched with live data of the scenario directory. */
+function ai_scenario_guide(?string $scenariosDir = null): array
+{
+    return [
+        'version' => AI_SCENARIO_GUIDE_VERSION,
+        'purpose' => 'Teach an AI author to build flexible, dynamic MRPG scenarios and complex logic chains that the editor saves unchanged and the game server runs as intended.',
+        'sections' => ai_scenario_guide_sections(),
+        'runtime' => ai_scenario_guide_runtime(),
+        'structure' => ai_scenario_guide_structure(),
+        'logic' => ai_scenario_guide_logic(),
+        'expressions' => ai_scenario_guide_expressions(),
+        'triggers' => ai_scenario_guide_triggers(),
+        'actors_and_tags' => ai_scenario_guide_actors(),
+        'components' => ai_scenario_guide_components(),
+        'event_blocks' => ai_scenario_guide_event_blocks(),
+        'patterns' => ai_scenario_guide_patterns(),
+        'pitfalls' => ai_scenario_guide_pitfalls(),
+        'examples' => ai_scenario_guide_examples($scenariosDir),
+        'db_examples' => ai_scenario_guide_db_examples(),
+        'workflow' => ai_scenario_guide_workflow(),
+        'checklist' => ai_scenario_guide_checklist(),
+    ];
+}
+
+/**
+ * One section of the guide, or null for an unknown name.
+ *
+ * @return array<string, mixed>|null
+ */
+function ai_scenario_guide_section(string $section, ?string $scenariosDir = null): ?array
+{
+    if (!in_array($section, ai_scenario_guide_sections(), true)) {
+        return null;
+    }
+    return match ($section) {
+        'runtime' => ai_scenario_guide_runtime(),
+        'structure' => ai_scenario_guide_structure(),
+        'logic' => ai_scenario_guide_logic(),
+        'expressions' => ai_scenario_guide_expressions(),
+        'triggers' => ai_scenario_guide_triggers(),
+        'actors_and_tags' => ai_scenario_guide_actors(),
+        'components' => ai_scenario_guide_components(),
+        'event_blocks' => ai_scenario_guide_event_blocks(),
+        'patterns' => ai_scenario_guide_patterns(),
+        'pitfalls' => ai_scenario_guide_pitfalls(),
+        'examples' => ai_scenario_guide_examples($scenariosDir),
+        'db_examples' => ai_scenario_guide_db_examples(),
+        'workflow' => ai_scenario_guide_workflow(),
+        'checklist' => ai_scenario_guide_checklist(),
+    };
+}
+
+/** Short form for manifest.scenario_schema: what to read first and the rules that matter most. */
+function ai_scenario_guide_summary(): array
+{
+    $pitfalls = ai_scenario_guide_pitfalls();
+    return [
+        'version' => AI_SCENARIO_GUIDE_VERSION,
+        'read_full_guide' => 'GET api/ai.php?action=scenario_guide[&section=<name>] | MCP tool get_scenario_guide | MCP resource mrpg://scenario-guide | MCP prompt design_mrpg_scenario',
+        'sections' => ai_scenario_guide_sections(),
+        'core_rules' => [
+            'A step runs its components together (all_of, default), until the first wins (any_of) or one after another (sequential). Use sequential for cutscenes and ordered actions.',
+            'Without a link the next step in array order follows; the last step ends the run; "::end" ends it explicitly.',
+            'Timing: execution_time and step delay are ticks (50 per second); wait.duration, timeout, step timeout and activate_point.duration are seconds.',
+            'Numbers of mobs, power, level, wait, timeouts and variable values accept expressions: players, alive, avg_level, max_level, step_time, ${var}, @tag (alive mobs of a tag), hp(@tag) (health %).',
+            'Variables are per-run signed 32-bit counters, default 0: set_variable (set/add/sub/min/max), random_variable, trigger do. Show them in texts with ${var}.',
+            'Triggers react to CharacterDeath, CharacterDamage, PlayerGotItem, BossSpawn, BossDeath with filters (tag, bot_id, item_id, participant), an optional when-expression and one action: change a variable or goto a step.',
+            'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
+            'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
+        ],
+        'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
+        'examples' => 'scenarios/example_01…15_*.json (editor-saved, annotated with groups and graph notes) + dynamic_boss.json + tutorial_data.json; see section examples.',
+        'db_examples' => 'Real scenarios in the DB: dungeons.Scenario (4 dungeons), items.ScenarioData (world events on_use 411–437), quest_bots.ScenarioData (cutscenes on quest steps); see section db_examples.',
+        'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion.',
+    ];
+}
+
+function ai_scenario_guide_runtime(): array
+{
+    return [
+        'where_scenarios_live' => [
+            'scenario files' => 'editor-studio/scenarios/*.json — authoring library and templates (resource "scenarios"); the server reads tutorial_data.json from server_data/.',
+            'dungeons.Scenario' => 'The whole JSON is the dungeon run (base "steps"), mode dungeon, host CDungeonScenario; dungeons.TimeLimit limits the run.',
+            'items.ScenarioData' => 'Only the on_* blocks run: on_got, on_lost, on_equip, on_unequip, on_use. Universal (one player) unless items.Data.use_scenario is set; then on_use starts a world scenario.',
+            'quest_bots.ScenarioData' => 'Only the on_* blocks run, as universal scenarios of the player: on_recieve_objectives (dialog accepted), on_complete_objectives (objectives handed in), on_end (quest step finished).',
+        ],
+        'items_use_scenario' => [
+            'field' => 'items.Data.use_scenario = {name, world_id, single, duration, rewards:[{item_id, value, chance}]}',
+            'behaviour' => 'on_use starts a CWorldScenario in world_id (or the current world when world_id < 0); only one world scenario per world; the name is announced to the world; rewards are granted by scenario_complete {successful:true}.',
+            'note' => 'items.ScenarioMode (universal|world) is the editor palette hint; the server decides by use_scenario.',
+        ],
+        'modes' => [
+            'universal' => 'One player. An extra life (group_set_lives) pauses the run until respawn; without one, death ends the run.',
+            'default' => 'Like universal, without a host binding.',
+            'world' => 'Every participant of a world scenario started by an item; group flags, lives and spawn apply; duration from use_scenario.',
+            'dungeon' => 'The dungeon group; door_control, activate_point and dungeon_complete are typical; the dungeon grants its own rewards.',
+        ],
+        'server_entry_points' => [
+            'CPlayer::StartUniversalScenario / StartWorldScenario (player.cpp)',
+            'CPlayerItem::StartEmbeddedScenario (item_data.cpp)',
+            'quest bots: dialogs_data.cpp (on_recieve_objectives, on_complete_objectives), quest_step_data.cpp (on_end)',
+            'dungeons: dungeon.cpp RegisterScenario<CDungeonScenario>',
+            'implementations: core/scenarios/impl/scenario_{universal,world,dungeon}.cpp, components impl/components/{actions,conditions,objectives,actors,mobs_common}.h',
+        ],
+        'run_lifecycle' => 'Start clears variables, spawned tags and triggers, enters the first step in array order. Each tick the current step updates its components; a decisive link jumps immediately, otherwise the step completes by completion_logic (+ delay) and the scenario goes to the component next_step_id, else the next step in order. The run ends after the last step, on "::end", scenario_complete/dungeon_complete, or when no participant is left.',
+    ];
+}
+
+function ai_scenario_guide_structure(): array
+{
+    return [
+        'file' => [
+            'scenario_mode' => 'universal | world | dungeon | default',
+            'steps' => '[step] — the base run (dungeons, standalone/world files)',
+            'triggers' => '[trigger] — triggers of the base run',
+            'on_<event>' => '{steps:[...], triggers:[...], editor_data:{groups,...}} — one separate run per event block',
+            'editor_data' => '{groups:[{id,name,steps:[ids],collapsed}], variables descriptions, graph notes, positions} — editor only, the server ignores it; groups of an event block live in that block',
+        ],
+        'step' => [
+            'id' => 'unique string in the whole file (not "::end")',
+            'components' => 'ordered list; order matters for sequential steps and for "first finished link wins"',
+            'completion_logic' => 'all_of (default) | any_of | sequential',
+            'delay' => 'ticks to wait after the step is complete before leaving it (-1/absent = none); only ordinary transitions wait',
+            'timeout' => 'seconds (number or expression); when it expires the step jumps to timeout_step_id',
+            'timeout_step_id' => 'target of the step timeout (same run, or "::end")',
+            'msg_info' => 'objective line shown to participants while the step runs; supports ${var}',
+        ],
+        'component_common_fields' => [
+            'type' => 'component name (see section components; legacy names are aliases)',
+            'execution_time' => 'minimum ticks before the component may report completion; does not delay its action',
+            'execution_time_variable' => 'variable whose value replaces execution_time at component start',
+            'next_step_id' => 'where to go when this component completes the step (ordinary transition)',
+            'route_variable / route_value / route_source + less_step_id / equal_step_id / greater_step_id' => 'compare a variable when the component finishes and override its ordinary output',
+            'entire_group' => 'participant checks: false = one participant is enough, true = all',
+        ],
+        'positions' => '{x, y} in world pixels (tile * 32 + 16). Verify points with analyze_map / placement_check before proposing.',
+        'ids_in_scenarios' => 'bot_id → bots_info, item_id → items, quest_id → quests. New records in the same CR can be referenced with "$alias".',
+    ];
+}
+
+function ai_scenario_guide_logic(): array
+{
+    return [
+        'completion_logic' => [
+            'all_of' => 'All components start together; the step completes when every one completed. Good for parallel objectives (kill AND capture).',
+            'any_of' => 'All start together; the first completed component completes the step and its next_step_id wins. Good for choices (chat codes, pick a door, objective vs timer).',
+            'sequential' => 'One component after another, in list order. Use for cutscenes, set-up steps, "message → wait → fight".',
+        ],
+        'link_kinds' => [
+            'ordinary' => 'next_step_id of the component that completed the step; empty keeps array order.',
+            'decisive' => 'pass_step_id/fail_step_id (conditions, objectives), true_step_id/false_step_id (branch_random), less/equal/greater (branch_variable and generic routing): leave the step at once on the first matching update; the first match in component order wins; delay and execution_time do not apply.',
+            'step_timeout' => 'timeout + timeout_step_id on the step.',
+            'trigger_goto' => 'a trigger with goto jumps from whatever step is running.',
+            'end' => '"::end" stops the run without completion rewards.',
+        ],
+        'decisions' => [
+            'on_entry' => 'branch_variable, branch_random, check without timeout, dynamic_condition/item_condition with check_once or a fail link and no timeout decide on entry.',
+            'waiting' => 'check/dynamic_condition/condition_movement/mob_condition with timeout wait for success, fail on timeout.',
+            'after_action' => 'Generic routing on an ordinary component (wait, message, set_variable...) compares the variable AFTER the component ran (set_variable add + route = counter loop).',
+        ],
+        'loops' => 'Link back to an earlier step (or the same step) to repeat; every loop needs an exit (counter route, check, objective, trigger goto) and something that takes time (wait, objective, execution_time) — otherwise it spins every tick.',
+        'state' => 'Variables, spawned tags (keep=scenario) and actors survive steps; mobs with keep=step and objective entities are removed at step end.',
+    ];
+}
+
+function ai_scenario_guide_expressions(): array
+{
+    return [
+        'where' => 'mob count/level/power, wait.duration, timeouts, set_variable.value, check.expr, trigger when and do.value, actor power/timeout; integers are saved as numbers, expressions as strings.',
+        'operators' => '|| && == != <= >= < > + - * / %, unary - !, parentheses; comparisons give 1/0; integer arithmetic saturates.',
+        'names' => [
+            'players' => 'participants in the run',
+            'alive' => 'participants alive now',
+            'avg_level' => 'average participant level',
+            'max_level' => 'highest participant level',
+            'step_time' => 'seconds since the current step started',
+            '${var}' => 'scenario variable (0 when unset)',
+            '@tag' => 'number of alive mobs spawned with this tag in the run (mob tags only, not actor tags)',
+            'hp(@tag)' => 'health percent of the tagged mob (boss phases)',
+            'event_value' => 'only in triggers: damage dealt (CharacterDamage) or item count (PlayerGotItem)',
+            'min(a,b) / max(a,b)' => 'functions used by the examples (e.g. "max(10, 25 - 3 * ${fury})")',
+        ],
+        'text' => 'In message.text, actor lines and step msg_info "${var}" prints a variable; when no variable has that name the inside is evaluated as a formula ("${players}", "${10 * ${wave}}"); unparsable placeholders stay literal. Dialog texts also know <player>.',
+        'samples' => ['1 + players', 'max_level + 2', '80 + 15 * players', '${deaths} >= players + 2', 'hp(@titan) <= 66', '${wave} % 2 == 0', '@frogs == 0'],
+    ];
+}
+
+function ai_scenario_guide_triggers(): array
+{
+    return [
+        'shape' => '{event, filter:{tag|bot_id|item_id|participant}, when?, once?, do:{variable, operation, value} | goto:"step_id"}',
+        'events' => [
+            'CharacterDeath' => 'a mob or participant died (filter participant:true for players, tag/bot_id for mobs)',
+            'CharacterDamage' => 'damage dealt; event_value = damage',
+            'PlayerGotItem' => 'participant received an item; filter item_id; event_value = count',
+            'BossSpawn' => 'a boss mob appeared',
+            'BossDeath' => 'a boss mob died',
+        ],
+        'operations' => ['set', 'add', 'sub', 'min', 'max'],
+        'rules' => [
+            'A trigger has exactly one action: do (variable) or goto (step of the same run).',
+            'once:true fires the trigger one time per run — use it for phase changes and victory/defeat gotos.',
+            'when is evaluated after the event (event_value available).',
+            'Triggers live next to steps: content.triggers for the base run, content.on_x.triggers for a block.',
+        ],
+        'typical' => [
+            'kill counter' => '{"event":"CharacterDeath","filter":{"tag":"golems"},"do":{"variable":"kills","operation":"add","value":1}}',
+            'damage meter' => '{"event":"CharacterDamage","filter":{"tag":"golems"},"do":{"variable":"damage","operation":"add","value":"event_value"}}',
+            'boss phase at 50%' => '{"event":"CharacterDamage","filter":{"tag":"warden"},"when":"hp(@warden) <= 50","once":true,"goto":"warden_rage"}',
+            'defeat after too many deaths' => '{"event":"CharacterDeath","filter":{"participant":true},"when":"${deaths} >= players + 2","once":true,"goto":"defeat"}',
+            'loot counter' => '{"event":"PlayerGotItem","filter":{"item_id":136},"do":{"variable":"shards","operation":"add","value":"event_value"}}',
+            'victory on boss death' => '{"event":"BossDeath","filter":{"tag":"warden"},"once":true,"goto":"victory"}',
+        ],
+        'see' => 'scenarios/example_12_echo_arena_triggers.json uses every event and filter.',
+    ];
+}
+
+function ai_scenario_guide_actors(): array
+{
+    return [
+        'mob_tags' => 'spawn_mobs/defeat_mobs "tag" names a mob group; mob_condition, mob_control, @tag, hp(@tag) and trigger filter.tag read it. A tag must be spawned in the same run before it is read. keep=step removes the group at step end, keep=scenario keeps it (needs a tag).',
+        'respawn' => 'Untagged defeat_mobs mobs respawn (count = alive at once), so wave kill_target may exceed count. Tagged mobs do not respawn.',
+        'actors' => 'actor_create places a DB bot (bot_id) visible only to participants; it cannot be hurt, hooked or pushed. Actor tags are a separate namespace: @tag never counts actors.',
+        'roles' => 'behavior idle | patrol (points, wait, loop) | follow (target group|player|actor + target_tag, distance, catch_up); fight:true attacks scenario mobs (fight_tag, radius, power) and returns to the role.',
+        'actions' => 'actor_action: move_to (waits for arrival unless wait:false; timeout in seconds, default 10, then on_move_timeout teleport (default) or stop), wait_move, teleport, look_at, say, talk (lines of several actors, interval), emote, emoticon, dialog (window, waits until all read), hammer_dialog (dialog on hammer hit), behavior (change role).',
+        'camera' => 'follow_camera:true on actor components makes cameras follow the actor while the component runs; execution_time keeps it; camera_smooth:false cuts immediately.',
+        'removal' => 'actor_remove or the end of the run removes the actor without a death.',
+        'see' => ['example_03_bridge_escort.json', 'example_05_campfire_dispute.json', 'example_06_pass_ambush_cutscene.json', 'example_07_mercenary_squad.json', 'example_15_village_night_watch.json'],
+    ];
+}
+
+/**
+ * Component catalogue: purpose, the fields that matter and the outputs. Every registered
+ * component has an entry (tests/ai-scenario-guide.test.cjs compares with editor-core/registry.js).
+ */
+function ai_scenario_guide_components(): array
+{
+    return [
+        // variables & logic
+        'set_variable' => ['category' => 'variables', 'kind' => 'action', 'does' => 'Change a counter once per visit.', 'fields' => ['variable', 'operation', 'value', 'source_variable'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'operation set|add|sub|min (upper bound)|max (lower bound); source_variable copies/combines another counter; add + route_variable = loop counter.'],
+        'random_variable' => ['category' => 'variables', 'kind' => 'action', 'does' => 'Roll an integer in minimum..maximum once per visit.', 'fields' => ['variable', 'minimum', 'maximum'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'Follow with branch_variable for a 3-way random choice.'],
+        'branch_variable' => ['category' => 'variables', 'kind' => 'decision', 'does' => 'Compare a counter on entry and jump.', 'fields' => ['route_variable', 'route_value'], 'outputs' => ['less_step_id', 'equal_step_id', 'greater_step_id'], 'tips' => 'route_source compares with another variable; an empty output keeps the ordinary order.'],
+        'branch_random' => ['category' => 'logic', 'kind' => 'decision', 'does' => 'Roll chance_percent once and jump.', 'fields' => ['chance_percent'], 'outputs' => ['true_step_id', 'false_step_id']],
+        'check' => ['category' => 'logic', 'kind' => 'decision', 'does' => 'Evaluate an expression; without timeout decide at once, with timeout wait until it is true.', 'fields' => ['expr', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id'], 'tips' => '"@boss == 0", "hp(@titan) <= 33", "${kills} >= 10 + 5 * players".'],
+        'dynamic_condition' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Participants, alive participants, item count (each or total) or quest state; wait, decide once, invert, time out.', 'fields' => ['condition_type', 'compare', 'value', 'item_id', 'item_scope', 'quest_id', 'quest_state', 'step', 'entire_group', 'invert', 'check_once', 'timeout', 'show_progress'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id'], 'tips' => 'condition_type players_count|alive_players_count|item_count|quest_state; check_once decides immediately (use it for "has item?" forks).'],
+        'item_condition' => ['category' => 'player', 'kind' => 'condition', 'does' => 'Wait until participants have item_id x required; optionally remove it.', 'fields' => ['item_id', 'required', 'entire_group', 'remove', 'show_progress', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id'], 'tips' => 'No check_once: for an immediate fork use dynamic_condition item_count + check_once.'],
+        'condition_movement' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Wait until one participant (128 px) or all (256 px, entire_group) reach a position.', 'fields' => ['position', 'entire_group', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id']],
+        'use_chat_code' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Wait for an exact chat code from one or all participants.', 'fields' => ['code', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id'], 'tips' => 'Several use_chat_code in an any_of step = a menu of answers, each with its own next_step_id.'],
+        'wait' => ['category' => 'logic', 'kind' => 'timer', 'does' => 'Complete after duration seconds.', 'fields' => ['duration'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'duration accepts expressions; in an any_of step it is the timer that races an objective.'],
+        // mobs
+        'defeat_mobs' => ['category' => 'mobs', 'kind' => 'objective', 'does' => 'Spawn mobs and wait: annihilation (all dead), wave (kill_target kills), survival (duration seconds).', 'fields' => ['mode', 'position', 'radius', 'activeradius', 'wanderradius', 'kill_target', 'duration', 'mobs', 'tag', 'keep', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'mobs: [{bot_id, count, level, power, boss, Behavior[], Debuffs[], drops}] — count/level/power accept expressions. Untagged mobs respawn; tagged do not.'],
+        'spawn_mobs' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Spawn a tagged group and continue immediately.', 'fields' => ['tag', 'keep', 'position', 'mobs', 'radius', 'activeradius', 'wanderradius'], 'outputs' => ['next_step_id'], 'tips' => 'Pair with mob_condition/check/triggers; keep=scenario for a boss that lives through several steps.'],
+        'mob_condition' => ['category' => 'mobs', 'kind' => 'condition', 'does' => 'Wait until all mobs of a tag are dead or one falls below hp_below_percent.', 'fields' => ['tag', 'hp_below_percent', 'all_dead', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id']],
+        'mob_control' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Shield on/off (invulnerable "true"/"false"), add behaviours, or despawn a tagged group.', 'fields' => ['tag', 'despawn', 'invulnerable', 'behavior'], 'outputs' => ['next_step_id']],
+        // actors
+        'actor_create' => ['category' => 'actors', 'kind' => 'action', 'does' => 'Place a scripted DB bot visible to participants with a role.', 'fields' => ['tag', 'bot_id', 'position', 'behavior', 'fight', 'target', 'target_tag', 'distance', 'catch_up', 'points', 'loop', 'run', 'fight_tag', 'radius', 'power', 'dialog', 'follow_camera', 'camera_smooth'], 'outputs' => ['next_step_id']],
+        'actor_action' => ['category' => 'actors', 'kind' => 'action', 'does' => 'Walk, appear, look, say/talk, emote, dialog window, hammer dialog or change role.', 'fields' => ['tag', 'action', 'behavior', 'target', 'position', 'target_tag', 'distance', 'wait', 'timeout', 'on_move_timeout', 'text', 'lines', 'interval', 'emote_type', 'emoticon_type', 'duration', 'run', 'power', 'dialog', 'follow_camera', 'camera_smooth'], 'outputs' => ['next_step_id'], 'tips' => 'move_to/talk/dialog hold the step until done; wait:false walks in the background (wait_move later).'],
+        'actor_remove' => ['category' => 'actors', 'kind' => 'action', 'does' => 'Remove an actor without a death.', 'fields' => ['tag', 'follow_camera', 'camera_smooth'], 'outputs' => ['next_step_id']],
+        // presentation & player
+        'message' => ['category' => 'messages', 'kind' => 'action', 'does' => 'Text to participants: chat, broadcast or full.', 'fields' => ['text', 'mode', 'execution_time'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'In a sequential cutscene give each line execution_time (ticks) so the next line waits.'],
+        'follow_camera' => ['category' => 'messages', 'kind' => 'action', 'does' => 'Lock cameras on a position for execution_time ticks.', 'fields' => ['position', 'execution_time', 'smooth'], 'outputs' => ['next_step_id'], 'tips' => 'execution_time 0 does not lock; several shots belong in a sequential step.'],
+        'emote' => ['category' => 'messages', 'kind' => 'action', 'does' => 'Set eyes and optionally an emoticon for participants.', 'fields' => ['emote_type', 'emoticon_type'], 'outputs' => ['next_step_id']],
+        'teleport' => ['category' => 'player', 'kind' => 'action', 'does' => 'Teleport all participants (waits until all have characters); same world only.', 'fields' => ['position'], 'outputs' => ['next_step_id']],
+        'moving_disable' => ['category' => 'player', 'kind' => 'action', 'does' => 'Freeze (state true) or release participants.', 'fields' => ['state'], 'outputs' => ['next_step_id'], 'tips' => 'Always release after a cutscene.'],
+        'restore_resources' => ['category' => 'player', 'kind' => 'action', 'does' => 'Restore HP/MP/ammo.', 'fields' => ['restore_hp', 'restore_mp', 'restore_ammo'], 'outputs' => ['next_step_id']],
+        'quest_action' => ['category' => 'player', 'kind' => 'action', 'does' => 'Accept or reset a quest for each participant.', 'fields' => ['quest_id', 'action'], 'outputs' => ['next_step_id']],
+        'pick_item_task' => ['category' => 'player', 'kind' => 'objective', 'does' => 'Personal item drop for each participant; wait for pickups.', 'fields' => ['position', 'item', 'entire_group', 'chat', 'broadcast', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id']],
+        'shootmarkers' => ['category' => 'player', 'kind' => 'objective', 'does' => 'Targets to destroy with projectiles.', 'fields' => ['markers', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'markers: [{position, health}].'],
+        'activate_point' => ['category' => 'player', 'kind' => 'objective', 'does' => 'Hold a point (128 px) for duration seconds; leaving resets.', 'fields' => ['position', 'duration', 'entire_group', 'action_text', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'Two activate_point in an any_of step = choose a path (dungeons#4 path_choosing).'],
+        // scenario settings & completion
+        'door_control' => ['category' => 'scenario', 'kind' => 'action', 'does' => 'Create or remove a scenario door by key (the wall extends down to the map wall); blocks only this run.', 'fields' => ['action', 'position', 'key'], 'outputs' => ['next_step_id']],
+        'group_set_flags' => ['category' => 'settings', 'kind' => 'action', 'does' => 'Participant damage/collision/hook/PvP flags.', 'fields' => ['disable_group_damage', 'disable_group_collision', 'disable_group_hooking', 'disable_group_pvp'], 'outputs' => ['next_step_id']],
+        'group_set_lives' => ['category' => 'settings', 'kind' => 'action', 'does' => 'Set/add/sub shared lives.', 'fields' => ['action', 'value'], 'outputs' => ['next_step_id']],
+        'group_set_spawn' => ['category' => 'settings', 'kind' => 'action', 'does' => 'Set or reset the respawn point.', 'fields' => ['enable_spawn', 'position'], 'outputs' => ['next_step_id']],
+        'scenario_complete' => ['category' => 'scenario', 'kind' => 'end', 'does' => 'Finish with success/failure sound; success grants configured rewards (world items use_scenario.rewards).', 'fields' => ['successful']],
+        'dungeon_complete' => ['category' => 'scenario', 'kind' => 'end', 'does' => 'Finish silently; the host (dungeon) grants its own rewards.', 'fields' => ['successful']],
+    ];
+}
+
+function ai_scenario_guide_event_blocks(): array
+{
+    return [
+        'items' => [
+            'on_got' => 'item received — greeting, lore line, quest hint',
+            'on_lost' => 'item lost — warning, cleanup',
+            'on_equip' => 'equipped — buff message, vision cutscene',
+            'on_unequip' => 'unequipped',
+            'on_use' => 'used — universal effect, or a world event when items.Data.use_scenario is set',
+        ],
+        'quest_bots' => [
+            'on_recieve_objectives' => 'player accepted the step dialog — camera tour, briefing, spawn helpers (spelling "recieve" is the server key)',
+            'on_complete_objectives' => 'objectives handed in — reward cutscene',
+            'on_end' => 'quest step finished — travel cutscene, teleport, next quest hook',
+        ],
+        'dungeons' => ['base steps' => 'the whole dungeon run; on_* keys are not used'],
+        'rules' => [
+            'Each block is its own run: own steps, triggers, variables, tags, actors and editor_data.groups.',
+            'Step ids must be unique across the file; links stay inside the block.',
+            'A block runs as universal for quest bots and non-world items, so group_* components affect only that player.',
+        ],
+        'see' => ['example_13_quest_bot_events.json (3 quest-bot blocks)', 'example_14_item_aether_events.json (5 item blocks)'],
+    ];
+}
+
+function ai_scenario_guide_patterns(): array
+{
+    return [
+        'linear_intro' => [
+            'goal' => 'Set-up then presentation: flags, lives, spawn, restore, teleport; then camera + messages.',
+            'recipe' => ['step "initialize" (sequential): group_set_flags, group_set_spawn, group_set_lives, restore_resources, teleport', 'step "briefing" (sequential): follow_camera execution_time 150, message full execution_time 120'],
+            'seen_in' => ['items#415', 'items#433', 'dungeons#1'],
+        ],
+        'cutscene' => [
+            'goal' => 'Ordered shots that players cannot interrupt.',
+            'recipe' => ['sequential step: moving_disable true → message (execution_time) → follow_camera A (execution_time) → follow_camera B → actor_action talk/move_to with follow_camera → moving_disable false'],
+            'avoid' => 'Several cameras in an all_of step start at once — only one shot is visible.',
+            'seen_in' => ['example_06_pass_ambush_cutscene.json', 'quest_bots#91', 'quest_bots#286'],
+        ],
+        'gated_fight' => [
+            'goal' => 'Lock the arena, fight, open the way.',
+            'recipe' => ['sequential: door_control create (key) → follow_camera on the door → defeat_mobs annihilation → follow_camera → door_control remove (key) with next_step_id'],
+            'seen_in' => ['dungeons#1 (every room)', 'dungeons#3', 'dungeons#4'],
+        ],
+        'waves' => [
+            'goal' => 'Escalating waves and a boss.',
+            'recipe' => ['one step per wave: message "Wave n/3" → wait 2–3 → defeat_mobs wave kill_target (untagged mobs respawn)', 'boss step: defeat_mobs annihilation with boss:true, then scenario_complete'],
+            'dynamic' => 'Or one looping step: set_variable wave add 1, defeat_mobs with count "2 + ${wave} + players", route_variable wave < 5 → same step (example_10).',
+            'seen_in' => ['items#415', 'items#433', 'example_10_lighthouse_waves.json'],
+        ],
+        'boss_phases' => [
+            'goal' => 'Boss changes behaviour at health thresholds.',
+            'recipe' => ['spawn_mobs tag boss keep=scenario', 'phase step: mob_condition tag boss hp_below_percent 66 (or check "hp(@boss) <= 66" with timeout) → next phase', 'phase 2: mob_control invulnerable "true" + shootmarkers to break the shield → mob_control "false"', 'trigger BossDeath once goto victory as a safety exit'],
+            'seen_in' => ['example_08_boss_prism_titan_phases.json', 'example_12_echo_arena_triggers.json', 'dynamic_boss.json'],
+        ],
+        'random_branch' => [
+            'goal' => 'Different encounter each visit.',
+            'recipe' => ['random_variable spell 1..3 → branch_variable route_value 2: less/equal/greater → three steps → all link back to a common step', 'two-way: branch_random chance_percent 30 true/false'],
+            'seen_in' => ['example_09_boss_witch_random_spells.json', 'example_11_odd_even_logic.json', 'example_14_item_aether_events.json'],
+        ],
+        'counter_loop' => [
+            'goal' => 'Repeat N times or until a condition.',
+            'recipe' => ['set_variable rounds add 1 with route_variable rounds, route_value 3, less_step_id <same step>, equal_step_id <exit>', 'the looping step must take time (objective or wait)'],
+            'seen_in' => ['example_08 (overload retry limit)', 'example_10', 'example_11'],
+        ],
+        'objective_vs_timer' => [
+            'goal' => 'Win if done in time, else fail branch.',
+            'recipe' => ['any_of step: objective with next_step_id win + wait duration with next_step_id fail', 'or objective with timeout + fail_step_id', 'or step timeout + timeout_step_id'],
+            'seen_in' => ['items#437 (alive_players_count ≤ 1 vs wait 200)', 'example_09 (spell_frogs step timeout)'],
+        ],
+        'choice_menu' => [
+            'goal' => 'Player chooses.',
+            'recipe' => ['any_of step with several use_chat_code (each next_step_id) — or several activate_point (walk to a door) — plus an optional step timeout for "no answer"'],
+            'seen_in' => ['example_05_campfire_dispute.json', 'dungeons#4 path_choosing'],
+        ],
+        'item_fork' => [
+            'goal' => 'Branch on owning an item or a quest state.',
+            'recipe' => ['dynamic_condition condition_type item_count (or quest_state) check_once:true pass_step_id/fail_step_id'],
+            'seen_in' => ['example_13_quest_bot_events.json'],
+        ],
+        'event_scoring' => [
+            'goal' => 'Count kills/damage/loot/deaths and react.',
+            'recipe' => ['triggers with do add (value 1 or event_value)', 'check "${kills} >= 10 + 5 * players" with timeout, or a trigger with when + once + goto'],
+            'seen_in' => ['example_12_echo_arena_triggers.json', 'example_04_signal_tower.json'],
+        ],
+        'escort_and_roles' => [
+            'goal' => 'NPC companions with roles.',
+            'recipe' => ['actor_create behavior follow target group / patrol points loop / idle; fight:true fight_tag wolves power "20 + 5 * players"', 'actor_action move_to wait:false for background walks, wait_move to sync'],
+            'seen_in' => ['example_03_bridge_escort.json', 'example_07_mercenary_squad.json'],
+        ],
+        'world_event_from_item' => [
+            'goal' => 'A summon item starts a world event with rewards.',
+            'recipe' => ['items.Data.use_scenario {name, world_id, single:false, duration, rewards}', 'items.ScenarioData.on_use.steps: initialize → briefing → waves/boss → scenario_complete successful:true'],
+            'seen_in' => ['items#411', 'items#412', 'items#415', 'items#417', 'items#433', 'items#434'],
+        ],
+    ];
+}
+
+/** Mistakes that the JSON validator does not (fully) catch. Keys are stable codes. */
+function ai_scenario_guide_pitfalls(): array
+{
+    return [
+        'parallel_cutscene' => ['problem' => 'Several follow_camera/message lines in an all_of or any_of step run at the same time.', 'fix' => 'completion_logic "sequential" and an execution_time on each shot.'],
+        'missing_fail_timeout' => ['problem' => 'An objective with fail_step_id and no timeout never fails; a condition with a fail link and no timeout decides immediately.', 'fix' => 'Give a positive timeout (seconds) when failure should come from time; omit it for an instant decision.'],
+        'tagged_wave_kill_target' => ['problem' => 'defeat_mobs wave with a tag: tagged mobs do not respawn, so kill_target above the spawned count never completes.', 'fix' => 'kill_target ≤ total count, or remove the tag (untagged mobs respawn).'],
+        'unknown_mob_tag' => ['problem' => '@tag, hp(@tag), mob_condition/mob_control or a trigger filter reads a tag that no spawn in the same run creates.', 'fix' => 'spawn_mobs/defeat_mobs with that tag earlier in the same block.'],
+        'actor_tag_in_formula' => ['problem' => '@tag never counts actors.', 'fix' => 'Use mob tags in formulas; track actors with variables.'],
+        'cross_block_link' => ['problem' => 'A link or trigger goto points to a step of another on_* block.', 'fix' => 'Each block is a separate run — duplicate the step or restructure.'],
+        'instant_loop' => ['problem' => 'A loop through steps that take no time spins every tick.', 'fix' => 'Put a wait, objective or execution_time into the loop and give it an exit.'],
+        'route_after_action' => ['problem' => 'Routing on an ordinary component compares after it ran (set_variable add 1 then compare).', 'fix' => 'Use branch_variable to decide on entry.'],
+        'item_condition_check_once' => ['problem' => 'item_condition has no check_once.', 'fix' => 'For an immediate "has item?" fork use dynamic_condition item_count with check_once.'],
+        'ticks_vs_seconds' => ['problem' => 'execution_time/delay are ticks, wait/timeout are seconds.', 'fix' => '50 ticks = 1 second: a 3-second title is execution_time 150.'],
+        'camera_zero' => ['problem' => 'follow_camera with execution_time 0 (or an old component-level "delay", which components do not read) does not lock the camera.', 'fix' => 'Give execution_time > 0 (ticks).'],
+        'variable_shadows_builtin' => ['problem' => 'In texts ${name} prints a variable first and falls back to a formula, so a variable called players/alive/max_level hides the built-in value.', 'fix' => 'Never name variables like built-ins.'],
+        'frozen_players' => ['problem' => 'moving_disable true without a later release.', 'fix' => 'Release with moving_disable false at the end of the cutscene (and on every branch).'],
+        'base_steps_on_items' => ['problem' => 'Items and quest bots ignore base "steps".', 'fix' => 'Put the steps into on_use/on_got/... or on_recieve_objectives/on_end.'],
+        'no_completion' => ['problem' => 'A world or dungeon run without scenario_complete/dungeon_complete grants no rewards / does not finish the dungeon.', 'fix' => 'End the success branch with scenario_complete {successful:true} (world) or dungeon_complete (dungeon).'],
+        'teleport_other_world' => ['problem' => 'teleport moves only within the current world.', 'fix' => 'Pick coordinates on the scenario world (analyze_map).'],
+        'event_groups' => ['problem' => 'Editor groups of event steps placed in the base editor_data.', 'fix' => 'editor_data.groups of a block live inside that block; generate steps in group order (the editor re-sorts steps by groups and order is the default transition).'],
+        'unknown_ids' => ['problem' => 'bot_id/item_id/quest_id that do not exist in the DB.', 'fix' => 'analyze_scenario resolves references; use find_similar/get_record or "$alias" for new records.'],
+    ];
+}
+
+/** Hand-written topics for the files; the live part (mode, steps, components) is read from disk. */
+function ai_scenario_guide_example_topics(): array
+{
+    return [
+        'example_01_waystation.json' => ['level' => 'easy', 'topic' => 'Single scene: static NPC actor, hammer dialog, chat password, timeout transition.'],
+        'example_02_two_routes.json' => ['level' => 'easy', 'topic' => 'Door, plate or code: any_of choice, conditional route, shooting markers.'],
+        'example_03_bridge_escort.json' => ['level' => 'medium', 'topic' => 'Patrol, parallel background walks, waiting for actors, talk with camera, escort and ambush.'],
+        'example_04_signal_tower.json' => ['level' => 'medium', 'topic' => 'Group gather and capture, respawn point, two fight phases, invulnerability, loss counters, trigger transitions.'],
+        'example_05_campfire_dispute.json' => ['level' => 'medium', 'topic' => 'Two actors argue: talk with emotes, dialog window, chat-code menu in any_of with step timeout, four outcomes via variables.'],
+        'example_06_pass_ambush_cutscene.json' => ['level' => 'medium', 'topic' => 'Cutscene: freeze, title and camera, camera follows actor, hard cut; actors fight wolves (fight_tag, power formula), pack leader at 50 %.'],
+        'example_07_mercenary_squad.json' => ['level' => 'medium', 'topic' => 'Dungeon with four actor roles (follow group, patrol loop, follow actor, idle); flags, lives, spawn, door; wave, capture, survival, ogre.'],
+        'example_08_boss_prism_titan_phases.json' => ['level' => 'hard', 'topic' => 'Three health phases: shield via mob_control, crystal markers, overload loop with retry limit, check hp(@titan) with timeout, enrage reinforcements.'],
+        'example_09_boss_witch_random_spells.json' => ['level' => 'hard', 'topic' => 'Spell loop: random_variable → branch_variable, fury cap with min/max, formulas with ${fury}, route on wait, execution_time_variable, BossDeath goto.'],
+        'example_10_lighthouse_waves.json' => ['level' => 'hard', 'topic' => 'Wave counter loop: odd waves annihilation, even survival (${wave} % 2), growing count/power, breather with dynamic_condition, fifth wave boss.'],
+        'example_11_odd_even_logic.json' => ['level' => 'easy', 'topic' => 'Pure logic: dice, chat choice, check with modulo, score/streak/record (max with source_variable), branch_random bonus, loop to 3 wins.'],
+        'example_12_echo_arena_triggers.json' => ['level' => 'hard', 'topic' => 'All five trigger events and all filters; damage meter via event_value, loot counter, rage phase by when+once+goto, item_condition with removal.'],
+        'example_13_quest_bot_events.json' => ['level' => 'medium', 'topic' => 'Quest bot: three independent runs (receive, complete, end); search loop with hints, dynamic_condition check_once, quest_action gives quest 6, camera.'],
+        'example_14_item_aether_events.json' => ['level' => 'medium', 'topic' => 'Item: separate runs on got/use/equip/unequip/lost; random effect on use, vision with freeze and camera, riddle by chat code.'],
+        'example_15_village_night_watch.json' => ['level' => 'medium', 'topic' => 'Peaceful mobs (neutral, ambient_chat, wander), guard patrol, three pickups in one step, lantern markers, difficulty from a variable, sleepy mobs, door.'],
+        'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
+        'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
+    ];
+}
+
+/**
+ * Example index: topic + live mode, step count, component list and triggers of each file.
+ *
+ * @return array<string, array<string, mixed>>
+ */
+function ai_scenario_guide_examples(?string $scenariosDir = null): array
+{
+    $out = [];
+    foreach (ai_scenario_guide_example_topics() as $file => $meta) {
+        $entry = $meta;
+        $read = scenario_read_file($file, $scenariosDir);
+        if (($read['ok'] ?? false) && is_array($read['content'] ?? null)) {
+            $content = $read['content'];
+            $types = [];
+            $steps = 0;
+            $triggers = 0;
+            $blocks = [];
+            foreach (ai_scenario_runs($content) as $scope => $run) {
+                $blocks[] = $scope;
+                $triggers += is_array($run['triggers'] ?? null) ? count($run['triggers']) : 0;
+                foreach ($run['steps'] as $step) {
+                    $steps++;
+                    foreach ((array)($step['components'] ?? []) as $c) {
+                        if (is_array($c) && is_string($c['type'] ?? null)) {
+                            $types[$c['type']] = true;
+                        }
+                    }
+                }
+            }
+            ksort($types);
+            $entry += [
+                'mode' => (string)($content['scenario_mode'] ?? 'universal'),
+                'runs' => $blocks,
+                'steps' => $steps,
+                'triggers' => $triggers,
+                'components' => array_keys($types),
+                'read' => "get_record(resource='scenarios', id='{$file}')",
+            ];
+        } else {
+            $entry['available'] = false;
+        }
+        $out[$file] = $entry;
+    }
+    return $out;
+}
+
+/** Annotated scenarios that are live in the game DB (snapshot of the shared dump, December 2026). */
+function ai_scenario_guide_db_examples(): array
+{
+    return [
+        'how_to_read' => [
+            'dungeons' => "get_record(resource='dungeons', id=N, fields=['Scenario','WorldID','TimeLimit'])",
+            'items' => "get_record(resource='items', id=N, fields=['Name','ScenarioData','ScenarioMode','Data'])  — Data.use_scenario makes on_use a world event",
+            'quest_bots' => "list_records(resource='quest_bots', filter={'QuestID': Q}, fields=['ID','Step','ScenarioData'])",
+            'note' => 'JSON columns come back as strings; decode them. Always re-read live data: the annotations below describe the December 2026 dump.',
+        ],
+        'scenarios' => [
+            ['source' => 'dungeons#1', 'world' => 2, 'mode' => 'dungeon', 'size' => '7 steps',
+                'what' => 'Room-by-room dungeon: each step closes the room doors, shows them with the camera, clears the mobs, opens the doors and links to the next room; two boss rooms; ends with dungeon_complete.',
+                'techniques' => ['gated_fight per step (sequential)', 'door keys reused per room', 'follow_camera execution_time 50 to show a door', 'defeat_mobs wave kill_target 50 with untagged respawning mobs', 'boss:true with high power'],
+                'learn' => 'The cleanest template for linear dungeons.'],
+            ['source' => 'dungeons#2', 'world' => 11, 'mode' => 'dungeon', 'size' => '3 steps',
+                'what' => 'Three commanders at once: lives 3, title, wait 3 s, one annihilation step with three boss mobs and a huge activeradius, then dungeon_complete.',
+                'techniques' => ['group_set_lives', 'message full + wait', 'several boss entries in one defeat_mobs'],
+                'learn' => 'Minimal boss-rush dungeon.'],
+            ['source' => 'dungeons#3', 'world' => 15, 'mode' => 'dungeon', 'size' => '31 steps',
+                'what' => 'Abyssal dungeon with two key-and-door puzzles, many boss encounters (Drowned Sailor, Deep Sea Angler, Abyssal Crab waves, Tide Crusher, Sea Witch, Drowned Warden, Knights, Neptune) and story lines between rooms.',
+                'techniques' => ['activate_point as "use the key" interaction', 'initialize_* / *_logic step pairs (prepare room → fight)', 'teleport + camera into each arena', 'messages as party banter', 'multi-wave fight inside one sequential step'],
+                'learn' => 'How to pace a long dungeon: alternate story, puzzle and fight steps.'],
+            ['source' => 'dungeons#4', 'world' => 18, 'mode' => 'dungeon', 'size' => '31 steps',
+                'what' => 'Cave dungeon with a trap, "reach the area" goals, a left/right path choice by two activate_point in an any_of step, both paths rejoining Main, and a frozen-camera boss intro.',
+                'techniques' => ['any_of choice with activate_point (path_choosing → Left/Right)', 'condition_movement as "go there" objective', 'moving_disable for the boss intro', 'emote on fights', 'branches that rejoin a common step'],
+                'learn' => 'Branching dungeon layout; the only DB scenario with a player choice.'],
+            ['source' => 'items#415 (Sweet mint)', 'world' => 1, 'mode' => 'world (use_scenario, duration 600)', 'size' => '8 steps',
+                'what' => 'Farm defence: initialize (flags, spawn, lives 3, restore, teleport) → story → three escalating waves (30/50/120 kills) → glowing-bear boss → thanks + emote → world_complete.',
+                'techniques' => ['linear_intro', 'waves with untagged respawning mobs', 'message "Wave n / 3" + wait before each wave', 'wanderradius on the boss', 'rewards via use_scenario + world_complete successful'],
+                'learn' => 'Reference world event from a summon item.'],
+            ['source' => 'items#411/412/417/433/434', 'world' => 1, 'mode' => 'world (use_scenario)', 'size' => '4–7 steps',
+                'what' => 'Summon events (Voodoo, Pig herder, Pirate King, Astral rift, Queen Bee): set-up, title + camera, one boss or two waves, finish message, world_complete.',
+                'techniques' => ['all_of step with message + camera', 'restore before each wave', 'boss annihilation with long duration'],
+                'learn' => 'Short variants of the same template.'],
+            ['source' => 'items#437 (TEST PVP)', 'world' => 1, 'mode' => 'world (use_scenario)', 'size' => '5 steps',
+                'what' => 'PvP last-man-standing: 10 s preparation with PvP off, then PvP on and an any_of race between dynamic_condition alive_players_count <= 1 (win) and wait 200 (fail).',
+                'techniques' => ['objective_vs_timer', 'group_set_flags toggled between steps', 'two completion branches (successful true/false)', 'step order differs from flow (reset_flag listed last, reached by next_step_id)'],
+                'learn' => 'Win/lose branches with explicit links.'],
+            ['source' => 'items#330 on_got, items#480 on_equip', 'mode' => 'universal', 'size' => '1 step',
+                'what' => 'One message when the item is received / equipped.',
+                'techniques' => ['event block without base steps'],
+                'learn' => 'Smallest item scenario.'],
+            ['source' => 'quest_bots 86–93 (quest 1 "Meeting")', 'mode' => 'universal', 'size' => '1–2 steps',
+                'what' => 'Tutorial quest chain: on_recieve_objectives shows the place of the next task — messages and camera tours (qb#91 shows the first house with four camera points).',
+                'techniques' => ['sequential camera tour', 'chat message + camera'],
+                'learn' => 'Guide the player after accepting a step.'],
+            ['source' => 'quest_bots 1, 10, 22, 24, 111, 281', 'mode' => 'universal', 'size' => '1–2 steps',
+                'what' => 'Briefings on accept / end of quest steps (help quest, Close to Home, Bannock, Passing Muster, Jail, Headcheese).',
+                'techniques' => ['on_recieve_objectives / on_end camera + message'],
+                'learn' => 'Short quest flavour.'],
+            ['source' => 'quest_bots 286/289/292 (quest 24 "The Gridanian Envoy")', 'mode' => 'universal', 'size' => '2–3 steps',
+                'what' => 'Story cutscenes on on_end: airship departure, a cut to an imperial castrum, arrival in Limsa Lominsa with teleport.',
+                'techniques' => ['multi-step cutscene (sequential steps)', 'scene cut via a new step', 'teleport at the start of the arrival step', 'full-screen location titles'],
+                'learn' => 'Story-driven quest transitions.'],
+        ],
+        'gaps' => 'No DB scenario uses triggers, variables, expressions, spawn_mobs tags or actors yet — use examples 03–15 for those techniques.',
+    ];
+}
+
+function ai_scenario_guide_workflow(): array
+{
+    return [
+        '1. Clarify host and mode: scenario file, dungeon (base steps), item (which on_* block; world event needs Data.use_scenario), quest bot step (which on_* block).',
+        '2. Read the guide sections components, patterns and pitfalls; open the closest example (section examples) and DB scenario (section db_examples) with get_record.',
+        '3. Gather ids and places: get_context(worlds,id), find_similar, analyze_map/placement_check for every position; bots_info for bot_id, items for item_id.',
+        '4. Draft the flow as steps first (ids, completion_logic, links), then fill components; keep each block self-contained; decide variables and tags up front.',
+        '5. Make it dynamic: scale count/power/timeouts with players/max_level, use variables and triggers for phases, add a fail branch and a safety exit.',
+        '6. Validate: analyze_scenario (references + design_hints) and validate_operations; fix every error and review every hint.',
+        '7. Propose: scenarios create/replace/patch_json with baseHash, or DB patch_json on ScenarioData/Scenario/Data; preview → propose with a summary of the flow.',
+    ];
+}
+
+function ai_scenario_guide_checklist(): array
+{
+    return [
+        'scenario_mode matches the host; item/quest scenarios use on_* blocks only.',
+        'Every link target exists in the same run or is "::end"; no orphan steps.',
+        'Cutscenes are sequential with execution_time; players are released after moving_disable.',
+        'Every wait has an exit; every loop takes time; fail paths have timeouts.',
+        'Tags are spawned before they are read; wave kill_target fits tagged counts.',
+        'Variables are initialised (set) before use and shown with ${var} where helpful.',
+        'Success ends with scenario_complete (world rewards) or dungeon_complete; failure ends with scenario_complete successful:false or "::end".',
+        'Positions verified on the right world; ids exist (analyze_scenario has no missing references).',
+        'Numbers scale with players where the group size changes difficulty.',
+    ];
+}
+
+/**
+ * Runs of a scenario: '' => base, 'on_x' => block. Each has a list of steps and its triggers.
+ *
+ * @return array<string, array{steps: array<int, array<string, mixed>>, triggers: array<int, mixed>}>
+ */
+function ai_scenario_runs(array $content): array
+{
+    $runs = [];
+    $add = static function (string $scope, mixed $run) use (&$runs): void {
+        if (!is_array($run) || !is_array($run['steps'] ?? null) || $run['steps'] === []) {
+            return;
+        }
+        $steps = array_values(array_filter($run['steps'], 'is_array'));
+        $runs[$scope] = ['steps' => $steps, 'triggers' => is_array($run['triggers'] ?? null) ? array_values($run['triggers']) : []];
+    };
+    $add('', $content);
+    foreach ($content as $key => $value) {
+        if (is_string($key) && str_starts_with($key, 'on_')) {
+            $add($key, $value);
+        }
+    }
+    return $runs;
+}
+
+/**
+ * Design hints for one scenario: mistakes that pass the JSON validator but play badly.
+ * Each hint: code (pitfall key), severity (warning|hint), path, message.
+ *
+ * @return array<int, array{code:string, severity:string, path:string, message:string}>
+ */
+function ai_scenario_design_hints(array $content, int $limit = 60): array
+{
+    $hints = [];
+    $push = static function (string $code, string $severity, string $path, string $message) use (&$hints, $limit): void {
+        if (count($hints) < $limit) {
+            $hints[] = ['code' => $code, 'severity' => $severity, 'path' => $path, 'message' => $message];
+        }
+    };
+    $aliases = scenario_component_aliases();
+    $mode = (string)($content['scenario_mode'] ?? 'universal');
+    $linkFields = ['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id', 'less_step_id', 'equal_step_id', 'greater_step_id'];
+    $instantTypes = array_flip([
+        'set_variable', 'random_variable', 'branch_variable', 'branch_random', 'check', 'message', 'emote',
+        'group_set_flags', 'group_set_lives', 'group_set_spawn', 'restore_resources', 'door_control',
+        'quest_action', 'mob_control', 'spawn_mobs', 'moving_disable', 'teleport', 'actor_remove',
+    ]);
+    $builtins = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
+    $varNamePattern = '/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/';
+    $tagPattern = '/@([A-Za-z0-9_]+)/';
+
+    $runs = ai_scenario_runs($content);
+
+    foreach ($runs as $scope => $run) {
+        $prefix = $scope === '' ? 'content' : "content.{$scope}";
+        $steps = $run['steps'];
+        $spawned = [];
+        $written = [];
+        $read = [];      // var => first path
+        $tagReads = [];  // tag => first path
+        $hasCompletion = false;
+        $ids = [];
+        foreach ($steps as $i => $step) {
+            $ids[(string)($step['id'] ?? '')] = $i;
+        }
+
+        $collectText = static function (mixed $text, string $path) use (&$read, $varNamePattern): void {
+            if (!is_string($text) || $text === '') {
+                return;
+            }
+            if (preg_match_all($varNamePattern, $text, $m)) {
+                foreach ($m[1] as $v) {
+                    $read[$v] ??= $path;
+                }
+            }
+        };
+        $collectExpr = static function (mixed $expr, string $path) use (&$read, &$tagReads, $varNamePattern, $tagPattern): void {
+            if (!is_string($expr) || $expr === '') {
+                return;
+            }
+            if (preg_match_all($varNamePattern, $expr, $m)) {
+                foreach ($m[1] as $v) {
+                    $read[$v] ??= $path;
+                }
+            }
+            if (preg_match_all($tagPattern, $expr, $m)) {
+                foreach ($m[1] as $t) {
+                    $tagReads[$t] ??= $path;
+                }
+            }
+        };
+        $walkExprs = static function (mixed $value, string $path) use (&$walkExprs, $collectExpr): void {
+            if (is_string($value)) {
+                $collectExpr($value, $path);
+            } elseif (is_array($value)) {
+                foreach ($value as $k => $v) {
+                    $walkExprs($v, "{$path}.{$k}");
+                }
+            }
+        };
+
+        $stepInstant = [];
+        $edges = [];
+        foreach ($steps as $i => $step) {
+            $sPath = "{$prefix}.steps[{$i}]";
+            $sid = (string)($step['id'] ?? '');
+            $logic = (string)($step['completion_logic'] ?? 'all_of');
+            $collectText($step['msg_info'] ?? null, "{$sPath}.msg_info");
+            $collectExpr($step['timeout'] ?? null, "{$sPath}.timeout");
+            $components = array_values(array_filter((array)($step['components'] ?? []), 'is_array'));
+            $cameras = 0;
+            $instant = !(is_int($step['delay'] ?? null) && $step['delay'] > 0) && !isset($step['timeout_step_id']);
+            $hasOrdinaryLink = false;
+            $edges[$sid] = [];
+            if (is_string($step['timeout_step_id'] ?? null)) {
+                $edges[$sid][] = $step['timeout_step_id'];
+            }
+            foreach ($components as $j => $c) {
+                $cPath = "{$sPath}.components[{$j}]";
+                $type = (string)($c['type'] ?? '');
+                $type = $aliases[$type] ?? $type;
+                foreach ($linkFields as $lf) {
+                    if (is_string($c[$lf] ?? null) && $c[$lf] !== '') {
+                        $edges[$sid][] = $c[$lf];
+                        if ($lf === 'next_step_id') {
+                            $hasOrdinaryLink = true;
+                        }
+                    }
+                }
+                foreach (['route_variable', 'route_source', 'source_variable', 'execution_time_variable'] as $vf) {
+                    if (is_string($c[$vf] ?? null) && $c[$vf] !== '') {
+                        $read[$c[$vf]] ??= "{$cPath}.{$vf}";
+                    }
+                }
+                foreach (['text', 'chat', 'broadcast', 'action_text'] as $tf) {
+                    $collectText($c[$tf] ?? null, "{$cPath}.{$tf}");
+                }
+                foreach (['lines', 'dialog'] as $lf2) {
+                    foreach ((array)($c[$lf2] ?? []) as $k => $line) {
+                        $collectText(is_array($line) ? ($line['text'] ?? null) : $line, "{$cPath}.{$lf2}[{$k}]");
+                    }
+                }
+                foreach (['expr', 'value', 'duration', 'timeout', 'kill_target', 'power', 'minimum', 'maximum'] as $ef) {
+                    $collectExpr($c[$ef] ?? null, "{$cPath}.{$ef}");
+                }
+                if (is_array($c['mobs'] ?? null)) {
+                    $walkExprs($c['mobs'], "{$cPath}.mobs");
+                }
+                if (in_array($type, ['set_variable', 'random_variable'], true) && is_string($c['variable'] ?? null)) {
+                    $written[$c['variable']] = true;
+                }
+                if (in_array($type, ['spawn_mobs', 'defeat_mobs'], true) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
+                    $spawned[$c['tag']] = true;
+                }
+                if (in_array($type, ['mob_condition', 'mob_control'], true) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
+                    $tagReads[$c['tag']] ??= "{$cPath}.tag";
+                }
+                if (in_array($type, ['scenario_complete', 'dungeon_complete'], true)) {
+                    $hasCompletion = true;
+                }
+                if ($type === 'follow_camera') {
+                    $cameras++;
+                    $et = $c['execution_time'] ?? 0;
+                    if (is_int($et) && $et <= 0 && !isset($c['execution_time_variable'])) {
+                        $push('camera_zero', 'warning', "{$cPath}.execution_time", array_key_exists('delay', $c)
+                            ? 'follow_camera has "delay" but no execution_time: components do not read "delay", so the camera is not locked. Rename it to execution_time (ticks).'
+                            : 'follow_camera with execution_time 0 does not lock the camera; give it ticks (50 = 1 s).');
+                    }
+                }
+                if ($type === 'defeat_mobs' && ($c['mode'] ?? '') === 'wave' && is_string($c['tag'] ?? null) && $c['tag'] !== '' && is_int($c['kill_target'] ?? null)) {
+                    $total = 0;
+                    $known = true;
+                    foreach ((array)($c['mobs'] ?? []) as $mob) {
+                        $cnt = is_array($mob) ? ($mob['count'] ?? 1) : 0;
+                        if (!is_int($cnt)) {
+                            $known = false;
+                            break;
+                        }
+                        $total += $cnt;
+                    }
+                    if ($known && $c['kill_target'] > $total) {
+                        $push('tagged_wave_kill_target', 'warning', "{$cPath}.kill_target", "Tagged wave mobs do not respawn: kill_target {$c['kill_target']} > spawned {$total}; the wave can never finish.");
+                    }
+                }
+                $et = $c['execution_time'] ?? 0;
+                $timed = (is_int($et) && $et > 0) || is_string($c['execution_time_variable'] ?? null);
+                $waits = ($type === 'check' && ($c['timeout'] ?? 0) !== 0 && ($c['timeout'] ?? 0) !== null && ($c['timeout'] ?? 0) !== '');
+                if (!isset($instantTypes[$type]) || $timed || $waits) {
+                    $instant = false;
+                }
+            }
+            if ($cameras >= 2 && $logic !== 'sequential') {
+                $push('parallel_cutscene', 'warning', "{$sPath}.completion_logic", "Step «{$sid}» has {$cameras} camera shots in {$logic}: they start at once. Use completion_logic \"sequential\".");
+            }
+            if (!$hasOrdinaryLink && isset($steps[$i + 1]['id'])) {
+                $edges[$sid][] = (string)$steps[$i + 1]['id'];
+            }
+            $stepInstant[$sid] = $instant && $components !== [];
+        }
+
+        foreach ($run['triggers'] as $k => $trigger) {
+            if (!is_array($trigger)) {
+                continue;
+            }
+            $tPath = "{$prefix}.triggers[{$k}]";
+            if (is_array($trigger['filter'] ?? null) && is_string($trigger['filter']['tag'] ?? null) && $trigger['filter']['tag'] !== '') {
+                $tagReads[$trigger['filter']['tag']] ??= "{$tPath}.filter.tag";
+            }
+            $collectExpr($trigger['when'] ?? null, "{$tPath}.when");
+            if (is_array($trigger['do'] ?? null)) {
+                if (is_string($trigger['do']['variable'] ?? null)) {
+                    $written[$trigger['do']['variable']] = true;
+                }
+                $collectExpr($trigger['do']['value'] ?? null, "{$tPath}.do.value");
+            }
+        }
+
+        foreach ($tagReads as $tag => $path) {
+            if (!isset($spawned[$tag])) {
+                $push('unknown_mob_tag', 'warning', $path, "Mob tag «{$tag}» is read but no spawn_mobs/defeat_mobs in this run creates it (actor tags do not count).");
+            }
+        }
+        foreach ($read as $var => $path) {
+            // in a text "${players}" falls back to the built-in name when no variable has it
+            if (!isset($written[$var]) && !in_array($var, $builtins, true)) {
+                $push('variable_never_written', 'hint', $path, "Variable «{$var}» is read but never set in this run (it stays 0).");
+            }
+        }
+        foreach (array_keys($written) as $var) {
+            if (!isset($read[$var])) {
+                $push('variable_never_read', 'hint', $prefix, "Variable «{$var}» is written but never read, shown or compared in this run.");
+            }
+        }
+
+        // a cycle of steps that take no time
+        $color = [];
+        $loopReported = false;
+        $dfs = static function (string $id, array $stack) use (&$dfs, &$color, $edges, $stepInstant, &$loopReported, $push, $prefix): void {
+            if ($loopReported || !($stepInstant[$id] ?? false)) {
+                return;
+            }
+            $color[$id] = 1;
+            $stack[] = $id;
+            foreach ($edges[$id] ?? [] as $next) {
+                if (!($stepInstant[$next] ?? false)) {
+                    continue;
+                }
+                if (($color[$next] ?? 0) === 1) {
+                    $cycle = array_slice($stack, (int)array_search($next, $stack, true));
+                    $push('instant_loop', 'warning', $prefix, 'Steps ' . implode(' → ', $cycle) . " → {$next} loop without anything that takes time (wait, objective, execution_time).");
+                    $loopReported = true;
+                    return;
+                }
+                if (($color[$next] ?? 0) === 0) {
+                    $dfs($next, $stack);
+                }
+            }
+            $color[$id] = 2;
+        };
+        foreach (array_keys($stepInstant) as $sid) {
+            if (($color[$sid] ?? 0) === 0) {
+                $dfs((string)$sid, []);
+            }
+        }
+
+        if ($scope === '' && in_array($mode, ['world', 'dungeon'], true) && !$hasCompletion) {
+            $push('no_completion', 'hint', $prefix, $mode === 'world'
+                ? 'World run has no scenario_complete: completion rewards (items.Data.use_scenario.rewards) are never granted.'
+                : 'Dungeon run has no dungeon_complete/scenario_complete: the dungeon never completes.');
+        }
+    }
+
+    $hasBlocks = false;
+    foreach (array_keys($runs) as $scope) {
+        if ($scope !== '') {
+            $hasBlocks = true;
+        }
+    }
+    if ($hasBlocks && isset($runs[''])) {
+        $push('base_steps_on_items', 'hint', 'content.steps', 'The file has both base steps and on_* blocks: items and quest bots run only the on_* blocks, dungeons only the base steps.');
+    }
+    return $hints;
+}

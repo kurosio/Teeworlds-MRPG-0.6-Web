@@ -59,17 +59,20 @@ server files directly**.
      `router.php`); without it — `403`.
 3. **MCP Server v2.1.0 (JSON-RPC 2.0)**:
    - `POST /mcp` (or `api/mcp.php`) — negotiation of protocol versions (`2024-11-05`,
-     `2025-03-26`, `2025-06-18`), **19 typed tools with `annotations`** (`readOnlyHint` /
+     `2025-03-26`, `2025-06-18`), **23 typed tools with `annotations`** (`readOnlyHint` /
      `idempotentHint` / `destructiveHint`): `get_manifest`, `get_schema`, `search_editor`,
      `get_context`, `list_records`, `get_record`, `get_references`, `analyze_scenario`,
-     `analyze_map`, `get_map_screenshot`, `find_similar`, `validate_operations`,
-     `preview_operations`, `apply_patch`, `propose_changes`, `copy_record`, `patch_json_record`,
-     `get_history`, `manage_change_request`.
+     `get_scenario_guide`, `analyze_map`, `get_map_screenshot`, `find_similar`,
+     `validate_operations`, `preview_operations`, `apply_patch`, `propose_changes`, `copy_record`,
+     `patch_json_record`, `get_history`, `manage_change_request`, `placement_check`,
+     `check_points`, `audit_world_positions`.
    - Dynamic `resources/list`, `resources/templates/list` and `resources/read`:
      `mrpg://manifest`, `mrpg://openapi`, `mrpg://llms.txt`, `mrpg://cookbook`,
+     `mrpg://scenario-guide`,
      `mrpg://schema/<resource>`, `mrpg://context/<resource>/<id>`.
-   - 5 specialized `prompts/*`: `create_mrpg_item`, `create_mrpg_quest_scene`,
-     `safe_json_patch_edit`, `inspect_map_and_place_object`, `review_and_revise_request`.
+   - 6 specialized `prompts/*`: `create_mrpg_item`, `create_mrpg_quest_scene`,
+     `design_mrpg_scenario`, `safe_json_patch_edit`, `inspect_map_and_place_object`,
+     `review_and_revise_request`.
    - The tool `get_map_screenshot` returns a native multimodal MCP block `type: "image"`
      (`image/png`) plus compact metadata of coordinates and structures.
    - `node tools/mcp-stdio.mjs --url https://... --token esai_...` — a stdio bridge for Claude
@@ -117,6 +120,9 @@ After login (with a Bearer token or a guest session) it returns the current stat
   the whole catalogue; every mode in `modes` offers the same list, because the server allows
   every component in every kind of scenario. `component_aliases` maps the legacy names to the
   component that replaced them — never write a legacy name into a new blueprint.
+  It also lists `trigger_events`, `variable_operations`, `expression_names`, `routing_fields`,
+  `step_fields`, `host_blocks` (which `on_*` blocks each DB host runs) and `authoring` — the
+  short form of the scenario guide (core rules, top pitfalls, where to read the rest).
 
 ---
 
@@ -353,7 +359,44 @@ Deep analysis of scenarios or maps (read-only, `scope: read`):
   `nearest_standable_point`) and the semantic ASCII minimap of the selected area
   (`region_analysis.semantic_minimap`).
 
+- **Scenarios stored in the DB** (`&source=dungeons|items|quest_bots&id=<record id>`, MCP
+  `analyze_scenario` with `source`): reads `dungeons.Scenario` or `ScenarioData`, tells how the
+  server runs it (`runs_as`: dungeon base steps, universal `on_*` blocks, or a world `on_use`
+  when `items.Data.use_scenario` is set), lists every run with its steps, triggers and
+  component histogram and whether the server executes it (`executed_by_server`), and returns
+  validation `errors`/`warnings`, `missing_references` and `design_hints`.
+- **`design_hints`** (file and DB analysis): gameplay mistakes the validator lets through —
+  `parallel_cutscene`, `camera_zero` (also an unread component `delay`), `tagged_wave_kill_target`,
+  `unknown_mob_tag`, `variable_never_written`/`variable_never_read`, `instant_loop`,
+  `no_completion`, `base_steps_on_items`. Each hint has `code`, `severity`, `path`, `message`;
+  the codes are explained in the guide section `pitfalls`.
+
 For database records (bots, items, worlds) use `references`.
+
+### `GET api/ai.php?action=scenario_guide[&section=<name>]`
+
+The scenario authoring guide (read-only, `scope: read`; MCP tool `get_scenario_guide`, resource
+`mrpg://scenario-guide`, prompt `design_mrpg_scenario`). Read it before creating or editing any
+scenario. Sections:
+
+| Section | Content |
+| --- | --- |
+| `runtime` | Where scenarios live (files, `dungeons.Scenario`, `items.ScenarioData` + `Data.use_scenario`, `quest_bots.ScenarioData`), modes, server entry points, the run lifecycle |
+| `structure` | File, step and common component fields; positions; ids |
+| `logic` | `all_of` / `any_of` / `sequential`, ordinary and decisive links, decisions on entry vs waiting, loops, state |
+| `expressions` | Operators, `players`, `alive`, `avg_level`, `max_level`, `step_time`, `${var}`, `@tag`, `hp(@tag)`, `event_value`, texts |
+| `triggers` | Events, filters, `when`, `once`, `do`/`goto`, ready-made trigger JSON |
+| `actors_and_tags` | Mob tags, respawn rules, actors, roles, actions, camera |
+| `components` | Every component: what it does, the fields that matter, outputs, tips |
+| `event_blocks` | Which `on_*` block runs when, for items and quest bots |
+| `patterns` | Cutscene, gated fight, waves, boss phases, random branch, counter loop, objective vs timer, choice menu, item fork, event scoring, escorts, world event from an item |
+| `pitfalls` | Mistakes with fixes (codes shared with `design_hints`) |
+| `examples` | `scenarios/example_01…15_*.json`, `dynamic_boss.json`, `tutorial_data.json`: topic, level, live mode/steps/components |
+| `db_examples` | Annotated scenarios that live in the DB (four dungeons, summon items 411–437, quest-bot cutscenes) and how to read them |
+| `workflow`, `checklist` | The authoring procedure and the final review list |
+
+Without `section` the whole guide is returned (`guide`); an unknown section answers
+`400 unknown_section` with `allowed`.
 
 ### `GET api/ai.php?action=map_screenshot&world=<id>[&target=overview][&mode=hybrid|visual|schematic][&format=json|png]`
 
@@ -473,8 +516,11 @@ and revising it after the administrator's remark.
      one file (the inventory `components` with the statuses `known/legacy/unknown` and the
      `replacement` of a legacy name, the allowed
      `references`, `dependencies` with `missing`, the incoming `inbound`, `reuse` — scenarios
-     with the same components). Use the found components instead of creating new ones from
-     scratch.
+     with the same components, `design_hints`). Use the found components instead of creating
+     new ones from scratch.
+   - Before writing scenario logic read `GET api/ai.php?action=scenario_guide` (or a section:
+     `patterns`, `pitfalls`, `examples`, `db_examples`) and open the closest example file or DB
+     scenario (`...&action=analyze&resource=scenarios&source=dungeons&id=1`).
 2. **Search for similar records** before creating an item (anti-duplicates):
    `GET api/ai.php?action=similar&resource=items&name=Guardian Key` — candidates with
    `score_percent`; if similar records exist, extend the request or reuse them. (The validation

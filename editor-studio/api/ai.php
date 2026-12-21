@@ -214,6 +214,19 @@ try {
         ]);
     }
 
+    // ── GET scenario_guide (how to author scenarios: semantics, patterns, pitfalls, examples) ──
+    if ($action === 'scenario_guide') {
+        $section = trim((string)($_GET['section'] ?? ''));
+        if ($section === '') {
+            respond(['ok' => true, 'guide' => ai_scenario_guide()]);
+        }
+        $part = ai_scenario_guide_section($section);
+        if ($part === null) {
+            ai_fail('unknown_section', "Неизвестный раздел «{$section}».", 400, 'section', ['allowed' => ai_scenario_guide_sections()]);
+        }
+        respond(['ok' => true, 'section' => $section, 'version' => AI_SCENARIO_GUIDE_VERSION, 'content' => $part]);
+    }
+
     // ── GET resources ───────────────────────────────────────────────────────
     if ($action === 'resources') {
         $includeExamples = ((string)($_GET['include_examples'] ?? '1')) !== '0';
@@ -397,6 +410,22 @@ try {
                 if ($db !== null) {
                     $db->close();
                 }
+            }
+        }
+
+        // a scenario stored in the game DB: dungeons.Scenario, items.ScenarioData, quest_bots.ScenarioData
+        $embeddedSource = trim((string)($_GET['source'] ?? ''));
+        if ($embeddedSource !== '') {
+            $embeddedId = trim((string)($_GET['id'] ?? ''));
+            if ($embeddedId === '') {
+                ai_fail('missing_required_field', 'Укажите id записи-владельца сценария.', 400, 'id');
+            }
+            $db = db_connect();
+            try {
+                $result = ai_analyze_embedded_scenario($db, $embeddedSource, $embeddedId, $ROLE, null);
+                respond(array_merge(['ok' => true, 'mode' => 'embedded', 'resource' => 'scenarios'], $result));
+            } finally {
+                $db->close();
             }
         }
 

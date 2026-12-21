@@ -14,7 +14,7 @@
  *  6. Batch record retrieval (REST ids=... + MCP get_record ids:[...])
  *  7. Symbolic ref / $alias chaining across operations (REST + MCP + error handling)
  *  8. Self-healing validation errors (did_you_mean, allowed, expected_type, hint)
- *  9. MCP v2.1.0 protocol negotiation, tool annotations, resources/templates/list, cookbook & 5 prompts
+ *  9. MCP v2.1.0 protocol negotiation, tool annotations, resources/templates/list, cookbook & 6 prompts
  * 10. End-to-end Change Request lifecycle via AI REST & MCP manage_change_request (with ACL & scope checks)
  * 11. Real child process tools/mcp-stdio.mjs --check (success & failure) + --timeout -32002 handling
  */
@@ -389,7 +389,7 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
 
   const aiJson = await execRoute(php, { urlPath: '/ai', method: 'GET', query: { format: 'json' } });
   assert.equal(aiJson.status, 200);
-  assert.equal(aiJson.json.mcp.tools.length, 19);
+  assert.equal(aiJson.json.mcp.tools.length, 20);
   assert.ok(aiJson.json.urls.llms_txt_api.includes('llms_txt'));
   assert.ok(aiJson.json.mcp.supportedVersions.includes('2025-06-18'));
 
@@ -618,7 +618,7 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
     body: { jsonrpc: '2.0', id: 103, method: 'tools/list' },
   });
-  assert.equal(toolsList.json.result.tools.length, 19);
+  assert.equal(toolsList.json.result.tools.length, 23);
   for (const t of toolsList.json.result.tools) {
     assert.ok(t.annotations && typeof t.annotations.readOnlyHint === 'boolean', `tool ${t.name} must have annotations`);
   }
@@ -632,7 +632,7 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
     body: { jsonrpc: '2.0', id: 104, method: 'resources/list' },
   });
   const uris = resList.json.result.resources.map((r) => r.uri);
-  assert.ok(uris.includes('mrpg://cookbook') && uris.includes('mrpg://llms.txt'));
+  assert.ok(uris.includes('mrpg://cookbook') && uris.includes('mrpg://scenario-guide') && uris.includes('mrpg://llms.txt'));
 
   const tplList = await execRoute(php, {
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
@@ -659,7 +659,7 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
     body: { jsonrpc: '2.0', id: 108, method: 'prompts/list' },
   });
-  assert.equal(promptsList.json.result.prompts.length, 5);
+  assert.equal(promptsList.json.result.prompts.length, 6);
 
   const promptGet = await execRoute(php, {
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
@@ -668,8 +668,8 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
   const promptText = promptGet.json.result.messages[0].content.text;
   assert.ok(promptText.includes('Lunar Eclipse') && promptText.includes('get_context') && promptText.includes('ref'));
 
-  // Verify all 5 prompts render cleanly without PHP warnings
-  for (const pName of ['create_mrpg_item', 'create_mrpg_quest_scene', 'safe_json_patch_edit', 'inspect_map_and_place_object', 'review_and_revise_request']) {
+  // Verify all 6 prompts render cleanly without PHP warnings
+  for (const pName of ['create_mrpg_item', 'create_mrpg_quest_scene', 'design_mrpg_scenario', 'safe_json_patch_edit', 'inspect_map_and_place_object', 'review_and_revise_request']) {
     const pRes = await execRoute(php, {
       urlPath: '/mcp', method: 'POST', headers: fullHeaders,
       body: { jsonrpc: '2.0', id: 109, method: 'prompts/get', params: { name: pName, arguments: { concept: 'Test', world_id: '1', goal: 'Test', resource: 'items', id: '10' } } },

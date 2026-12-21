@@ -276,13 +276,26 @@ function mcp_tool_catalog(): array
         ],
         [
             'name' => 'analyze_scenario',
-            'description' => 'Deep analysis of scenario JSON files: per-step component inventory (known/legacy/unknown), outbound references resolved against the game DB (missing items/quests/bots/worlds are flagged), inbound links, and which other scenarios reuse the same components. Omit id for a corpus-wide overview (component histogram + missing dependencies across all scenarios).',
+            'description' => 'Deep analysis of scenario JSON files: per-step component inventory (known/legacy/unknown), outbound references resolved against the game DB (missing items/quests/bots/worlds are flagged), inbound links, which other scenarios reuse the same components, and design_hints (gameplay mistakes the validator does not catch). With source=dungeons|items|quest_bots analyzes a scenario stored in the DB. Omit id for a corpus-wide overview (component histogram + missing dependencies across all scenarios).',
             'annotations' => $ro + ['title' => 'Analyze Scenario(s)'],
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
-                    'id' => ['type' => 'string', 'description' => 'Scenario filename to analyze. Omit for corpus-wide analysis.'],
+                    'id' => ['type' => 'string', 'description' => 'Scenario filename to analyze, or the record ID when source is set. Omit for corpus-wide analysis.'],
+                    'source' => ['type' => 'string', 'enum' => ['dungeons', 'items', 'quest_bots'], 'description' => 'Analyze a scenario stored in the game DB (dungeons.Scenario, items.ScenarioData, quest_bots.ScenarioData) of record id: which blocks the server runs, validation, missing references and design_hints.'],
                     'search' => ['type' => 'string', 'description' => 'Corpus mode only: filter scenario files by filename/component/event substring.'],
+                ],
+                'additionalProperties' => false,
+            ],
+        ],
+        [
+            'name' => 'get_scenario_guide',
+            'description' => 'Scenario authoring guide: how the server runs scenarios (hosts, modes, on_* blocks), step/link semantics, expressions, variables, triggers, actors and tags, a catalogue of every component, design patterns (cutscene, waves, boss phases, random branches, loops, choices), pitfalls, annotated example files and the real scenarios stored in the DB. Read it before creating or editing any scenario.',
+            'annotations' => $ro + ['title' => 'Scenario Authoring Guide'],
+            'inputSchema' => [
+                'type' => 'object',
+                'properties' => [
+                    'section' => ['type' => 'string', 'enum' => ai_scenario_guide_sections(), 'description' => 'One section; omit for the whole guide.'],
                 ],
                 'additionalProperties' => false,
             ],
@@ -473,6 +486,15 @@ function mcp_prompts_catalog(): array
             ],
         ],
         [
+            'name' => 'design_mrpg_scenario',
+            'description' => 'Design or improve a dynamic MRPG scenario (cutscenes, fights, boss phases, logic chains) for a scenario file, dungeon, item or quest-bot step, using the scenario guide, example files and live DB scenarios.',
+            'arguments' => [
+                ['name' => 'goal', 'description' => 'What the scenario should do (story, fight, puzzle, phases)', 'required' => true],
+                ['name' => 'host', 'description' => 'Where it runs: file name, dungeons:<id>, items:<id> or quest_bots:<id> (optional)', 'required' => false],
+                ['name' => 'world_id', 'description' => 'World where it plays (optional)', 'required' => false],
+            ],
+        ],
+        [
             'name' => 'safe_json_patch_edit',
             'description' => 'Inspect an existing object or scenario and apply a minimal verified patch_json without losing unrelated fields.',
             'arguments' => [
@@ -510,11 +532,19 @@ function mcp_prompt_message(string $name, array $args): string
             . "5. Run `validate_operations` -> `preview_operations` -> `propose_changes` with a concise Russian/English summary.",
         'create_mrpg_quest_scene' => "MRPG Quest & Scenario Authoring Workflow ({$argTxt}):\n"
             . "1. Call `get_context(resource='worlds', id=world_id)` to see existing NPCs, mobs, quests, shops, and map path in one shot.\n"
-            . "2. Call `analyze_scenario()` (corpus overview) to reuse existing scenario component types and avoid missing dependencies.\n"
+            . "2. Call `analyze_scenario()` (corpus overview) and `get_scenario_guide(section='event_blocks')`: quest-bot scenarios run only on_recieve_objectives / on_complete_objectives / on_end; follow prompt design_mrpg_scenario for the scenario itself.\n"
             . "3. Call `analyze_map(world_id=...)` and `get_map_screenshot(world_id=..., target=...)` to pick valid standable coordinates (`point_check.nearest_standable_point`; remember `bots_npc`/`quest_bots` use `PosX`/`PosY`, `bots_mobs` uses `PositionX`/`PositionY`).\n"
             . "4. Call `find_similar(resource='quests', name=...)` to avoid duplicate quest names.\n"
             . "5. Build ONE atomic operations batch using symbolic `ref`/`\$alias` (e.g. `ref:'q_main'` -> `GiveQuestID:'\$q_main'`, `QuestID:'\$q_main'`; `ref:'bot_guide'` -> `BotID:'\$bot_guide'`).\n"
             . "6. Run `validate_operations` -> `preview_operations` -> `propose_changes`.",
+        'design_mrpg_scenario' => "MRPG Scenario Design Workflow ({$argTxt}):\n"
+            . "1. Call `get_scenario_guide()` (or sections runtime, logic, components, patterns, pitfalls) and decide the host: scenario file, dungeon (base steps), item (on_* blocks; Data.use_scenario makes on_use a world event) or quest-bot step (on_recieve_objectives / on_complete_objectives / on_end).\n"
+            . "2. Study the closest models: `get_scenario_guide(section='examples')` then `get_record(resource='scenarios', id='example_…json')`; `get_scenario_guide(section='db_examples')` then read the live DB scenario (e.g. `get_record(resource='dungeons', id=1, fields=['Scenario'])`). If improving an existing one, run `analyze_scenario` (with `source` for DB scenarios) first.\n"
+            . "3. Gather ids and places: `get_context(resource='worlds', id=world_id)`, `find_similar`, `analyze_map`/`placement_check` for every position (world pixels), `get_record` for bot_id/item_id/quest_id.\n"
+            . "4. Write the flow as steps first: ids, completion_logic (sequential for cutscenes, any_of for choices and races, all_of for parallel goals), links (next/pass/fail/less/equal/greater, step timeout, trigger goto, '::end'). Each on_* block is its own run.\n"
+            . "5. Make it dynamic and robust: scale count/power/timeouts with players/max_level, use variables + branch_variable/check and triggers (CharacterDeath/Damage, PlayerGotItem, BossSpawn/Death) for phases and scoring, give every wait an exit and every fail path a timeout, release moving_disable, end with scenario_complete (world rewards) or dungeon_complete.\n"
+            . "6. Review: `analyze_scenario` (references + design_hints) and `validate_operations`; fix all errors, justify any remaining hint.\n"
+            . "7. Propose via `preview_operations` -> `propose_changes` (scenarios create/update with baseHash, or patch_json on ScenarioData/Scenario/Data) with a summary of the flow, variables, tags and branches.",
         'safe_json_patch_edit' => "MRPG Safe JSON Patch Workflow ({$argTxt}):\n"
             . "1. Call `get_record(resource=..., id=..., include_references=true)` (keep `sha256` as `baseHash` for scenarios; note current field values for `expected_before`).\n"
             . "2. Draft a minimal RFC 7396 `patch_json` touching only the keys that must change (never send full replacement blobs unless required).\n"
@@ -648,7 +678,7 @@ if (in_array($rpcMethod, $publicMethods, true)) {
                 'name' => MCP_SERVER_NAME,
                 'version' => MCP_SERVER_VERSION,
             ],
-            'instructions' => 'Start by calling get_manifest or reading resource mrpg://cookbook. Orient quickly in 1 call via search_editor (cross-resource search) and get_context (full world/quest/item/bot snapshot). Reuse existing content with analyze_scenario and find_similar. For maps and spatial placement, call analyze_map and get_map_screenshot (native PNG). Read multiple IDs at once with get_record(ids=[...]), and filter/sort with list_records(filter, sort). Link newly created rows inside one atomic batch via symbolic "ref":"alias" and "$alias" (in FKs, DSL strings, or JSON). Verify patch_json via apply_patch, run validate_operations/preview_operations, submit via propose_changes, and track/reply/withdraw pending requests via manage_change_request.',
+            'instructions' => 'Start by calling get_manifest or reading resource mrpg://cookbook. Orient quickly in 1 call via search_editor (cross-resource search) and get_context (full world/quest/item/bot snapshot). Reuse existing content with analyze_scenario and find_similar; before writing a scenario read get_scenario_guide (or prompt design_mrpg_scenario). For maps and spatial placement, call analyze_map and get_map_screenshot (native PNG). Read multiple IDs at once with get_record(ids=[...]), and filter/sort with list_records(filter, sort). Link newly created rows inside one atomic batch via symbolic "ref":"alias" and "$alias" (in FKs, DSL strings, or JSON). Verify patch_json via apply_patch, run validate_operations/preview_operations, submit via propose_changes, and track/reply/withdraw pending requests via manage_change_request.',
         ]);
     }
     if ($rpcMethod === 'ping') {
@@ -698,6 +728,7 @@ try {
         $list = [
             ['uri' => 'mrpg://manifest', 'name' => 'AI Capabilities Manifest', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://cookbook', 'name' => 'MRPG Authoring Cookbook & DSL Cheat Sheet', 'mimeType' => 'application/json'],
+            ['uri' => 'mrpg://scenario-guide', 'name' => 'MRPG Scenario Authoring Guide (semantics, components, patterns, pitfalls, examples)', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://openapi', 'name' => 'OpenAPI 3.1.0 Specification', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://llms.txt', 'name' => 'Editor Studio llms.txt Guide', 'mimeType' => 'text/markdown'],
         ];
@@ -744,6 +775,11 @@ try {
             $book = ai_schema_cookbook();
             mcp_respond_rpc($rpcId, [
                 'contents' => [['uri' => $uri, 'mimeType' => 'application/json', 'text' => (string)json_encode($book, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)]],
+            ]);
+        }
+        if ($uri === 'mrpg://scenario-guide') {
+            mcp_respond_rpc($rpcId, [
+                'contents' => [['uri' => $uri, 'mimeType' => 'application/json', 'text' => (string)json_encode(ai_scenario_guide(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]],
             ]);
         }
         if ($uri === 'mrpg://llms.txt') {
@@ -1111,6 +1147,30 @@ try {
             ];
         }
         mcp_respond_rpc($rpcId, mcp_tool_result(['ok' => true, 'mode' => 'schema', 'resources' => array_keys($allowed), 'graph' => $graph]));
+    }
+
+    if ($toolName === 'get_scenario_guide') {
+        ai_require_scope('read');
+        $section = trim((string)($args['section'] ?? ''));
+        if ($section === '') {
+            mcp_respond_rpc($rpcId, mcp_tool_result(['ok' => true, 'guide' => ai_scenario_guide()]));
+        }
+        $part = ai_scenario_guide_section($section);
+        if ($part === null) {
+            mcp_respond_rpc($rpcId, mcp_tool_result(['ok' => false, 'code' => 'unknown_section', 'error' => "Unknown section «{$section}».", 'allowed' => ai_scenario_guide_sections()], true));
+        }
+        mcp_respond_rpc($rpcId, mcp_tool_result(['ok' => true, 'section' => $section, 'version' => AI_SCENARIO_GUIDE_VERSION, 'content' => $part]));
+    }
+
+    if ($toolName === 'analyze_scenario' && trim((string)($args['source'] ?? '')) !== '') {
+        ai_require_scope('read');
+        $db = db_connect();
+        try {
+            $result = ai_analyze_embedded_scenario($db, trim((string)$args['source']), trim((string)($args['id'] ?? '')), $ROLE, null);
+            mcp_respond_rpc($rpcId, mcp_tool_result(array_merge(['ok' => true, 'mode' => 'embedded', 'resource' => 'scenarios'], $result)));
+        } finally {
+            $db->close();
+        }
     }
 
     if ($toolName === 'analyze_scenario') {

@@ -911,6 +911,7 @@
                 "context",
                 "references",
                 "analyze",
+                "scenario_guide",
                 "map_screenshot",
                 "similar",
                 "history",
@@ -920,7 +921,7 @@
                 "audit_world_positions"
               ]
             },
-            "description": "Action to perform. llms_txt: public Markdown quickstart. search: cross-resource search across all accessible tables/scenarios/maps. context: 360-degree entity neighborhood (record + outbound/inbound relations + scenario links). request: inspect a Change Request with review discussion messages. analyze: scenario corpus/file analysis or deep semantic map analysis. map_screenshot: visual/hybrid/schematic PNG screenshot. similar: anti-duplicate search. placement_check/check_points/audit_world_positions: read-only server-aware placement and world audits."
+            "description": "Action to perform. llms_txt: public Markdown quickstart. search: cross-resource search across all accessible tables/scenarios/maps. context: 360-degree entity neighborhood (record + outbound/inbound relations + scenario links). request: inspect a Change Request with review discussion messages. analyze: scenario corpus/file analysis (with design_hints; source=dungeons|items|quest_bots analyzes a scenario stored in the DB) or deep semantic map analysis. scenario_guide: scenario authoring guide (runtime, logic, expressions, triggers, components, patterns, pitfalls, example files, annotated DB scenarios; section= selects one part). map_screenshot: visual/hybrid/schematic PNG screenshot. similar: anti-duplicate search. placement_check/check_points/audit_world_positions: read-only server-aware placement and world audits."
           },
           {
             "name": "ids",
@@ -1409,7 +1410,16 @@
             "schema": {
               "type": "string"
             },
-            "description": "For action=references: lookup dictionary name (items, quests, quest_boards, worlds, skills, bots, attributes)."
+            "description": "For action=references: lookup dictionary name (items, quests, quest_boards, worlds, skills, bots, attributes). For action=analyze&resource=scenarios: dungeons, items or quest_bots — analyze the scenario stored in that record (id = record ID)."
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["runtime", "structure", "logic", "expressions", "triggers", "actors_and_tags", "components", "event_blocks", "patterns", "pitfalls", "examples", "db_examples", "workflow", "checklist"]
+            },
+            "description": "For action=scenario_guide: return one section instead of the whole guide."
           },
           {
             "name": "kind",
@@ -1724,7 +1734,7 @@
             }
           }
         },
-        "description": "action=analyze&resource=scenarios[&id=file.json|search=...] — read-only scenario analysis: corpus overview (component histogram, invalid files, missing_references/dependencies) without id, or a single file breakdown (components with known/legacy/unknown status, resolved references, inbound links, reuse candidates, baseHash for propose). action=similar&resource=<res>&name=<Name>[&limit=5] — anti-duplicate search across any named DB table or lookup; resources without a label column return empty candidates. All other actions behave as before: discovery/openapi (public), manifest/resources/list/get/references/history (auth)."
+        "description": "action=analyze&resource=scenarios[&id=file.json|search=...] — read-only scenario analysis: corpus overview (component histogram, invalid files, missing_references/dependencies) without id, or a single file breakdown (components with known/legacy/unknown status, resolved references, inbound links, reuse candidates, design_hints, baseHash for propose). action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<record id> — the same review for a scenario stored in the DB (which on_* blocks the server runs, validation errors/warnings, missing references, design_hints). action=scenario_guide[&section=...] — scenario authoring guide. action=similar&resource=<res>&name=<Name>[&limit=5] — anti-duplicate search across any named DB table or lookup; resources without a label column return empty candidates. All other actions behave as before: discovery/openapi (public), manifest/resources/list/get/references/history (auth)."
       },
       "post": {
         "tags": [
