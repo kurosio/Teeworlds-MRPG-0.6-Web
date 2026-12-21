@@ -565,6 +565,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   const actorCameraField = createField('boolean', 'Camera follows the actor', false, {
     ui: { help: 'While the component runs, participant cameras follow the actor. «Minimum completion time» keeps the camera a little longer.' }
   });
+  const actorCameraSmooth = createField('boolean', 'Smooth actor camera', true, {
+    optional: true, ui: { showWhen: data => data.follow_camera === true }
+  });
   const ACTOR_EMOTICONS = [
     'Oop', 'Exclamation', 'Hearts', 'Drop', 'Dot dot', 'Music', 'Sorry', 'Ghost',
     'Sushi', 'Splattee', 'Deviltee', 'Zomg', 'Zzz', 'Wtf', 'Eyes', 'Question'
@@ -665,6 +668,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     { value: 'emote', label: 'Change the eyes' },
     { value: 'emoticon', label: 'Show an emoticon' },
     { value: 'dialog', label: 'Show a dialogue window' },
+    { value: 'hammer_dialog', label: 'Change hammer dialogue' },
     { value: 'behavior', label: 'Change the role' }
   ];
   const actionIs = (...actions) => data => actions.includes(data?.action ?? 'move_to');
@@ -695,7 +699,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       dialog: actorDialogField('Dialogue on a hammer hit', {
         help: 'Optional. A participant who hits the actor with the hammer reads these lines, like an NPC dialogue.'
       }),
-      follow_camera: actorCameraField
+      follow_camera: actorCameraField,
+      camera_smooth: actorCameraSmooth
     }
   };
   componentSchemas.actor_action = {
@@ -717,9 +722,15 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         help: 'Off: the wire goes on at once and the actor walks in the background — two actors can walk together. The «Wait for a background walk» action waits for it later.'
       } }),
       timeout: createField('number', 'Give up after (seconds)', 10, {
-        ui: timeoutUi({ min: 1, showWhen: actionIs('move_to'),
-          help: 'An actor that has not arrived by then is placed at the target, and the wire continues.' })
+        expr: true, ui: timeoutUi({ showWhen: actionIs('move_to'),
+          help: 'Enter seconds or an expression. Zero uses 10 seconds.' })
       }),
+      on_move_timeout: createField('text', 'When time runs out', 'teleport', { optional: true, ui: {
+        type: 'select', showWhen: actionIs('move_to'), options: [
+          { value: 'teleport', label: 'Place at the destination' },
+          { value: 'stop', label: 'Stop in place' }
+        ]
+      } }),
       text: createField('text', 'Text', '', {
         textVars: true, ui: { format: 'textarea', placeholder: 'Follow me! ${kills} kills so far.', showWhen: actionIs('say') }
       }),
@@ -741,16 +752,17 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       duration: createField('number', 'Duration (seconds)', 2, { ui: { min: 1, max: 3600, step: 1, showWhen: actionIs('emote') } }),
       emoticon_type: createField('number', 'Emoticon', 1, { ui: { type: 'select', showWhen: actionIs('emoticon'), options: ACTOR_EMOTICONS } }),
       dialog: actorDialogField('Dialogue', {
-        showWhen: actionIs('dialog'),
-        help: 'Every participant sees the window; the wire continues once all of them have read it to the end.'
+        showWhen: data => ['dialog', 'hammer_dialog'].includes(data.action),
+        help: 'For a hammer dialogue, an empty list disables it.'
       }),
-      follow_camera: actorCameraField
+      follow_camera: actorCameraField,
+      camera_smooth: actorCameraSmooth
     }
   };
   componentSchemas.actor_remove = {
     name: 'Remove actor', icon: 'fa-solid fa-user-minus', class: 'actor',
     desc: 'Remove the actor without a death. Optional: actors also disappear when the scenario ends.',
-    fields: { tag: actorTagField(), follow_camera: actorCameraField }
+    fields: { tag: actorTagField(), follow_camera: actorCameraField, camera_smooth: actorCameraSmooth }
   };
   // the fields an actor component may carry: those its form shows for this data (the rest are dropped on save)
   const ACTOR_ALWAYS = ['type', 'component_id', 'execution_time', 'next', 'tag', 'follow_camera'];
@@ -762,6 +774,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     });
   };
   const pruneActorComponent = data => {
+    if (data?.type === 'actor_remove') {
+      if (!data.follow_camera || data.camera_smooth === true) delete data.camera_smooth;
+      return data;
+    }
     if (!['actor_create', 'actor_action'].includes(data?.type)) return data;
     const fields = componentSchemas[data.type].fields;
     const keep = new Set(actorVisibleKeys(data));
@@ -769,6 +785,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     // a follower without a target follows the group (server default); a point is no follow target
     if (data.behavior === 'follow' && (data.target ?? 'point') === 'point') data.target = 'group';
     if (data.fight === false) delete data.fight;
+    if (data.on_move_timeout === 'teleport') delete data.on_move_timeout;
+    if (data.camera_smooth === true) delete data.camera_smooth;
     for (const key of ['dialog', 'target_tag', 'fight_tag']) {
       if ((Array.isArray(data[key]) && !data[key].length) || data[key] === '') delete data[key];
     }

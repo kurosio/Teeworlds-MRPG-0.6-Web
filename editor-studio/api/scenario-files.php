@@ -918,6 +918,14 @@ function scenario_validate_content(
                             ];
                         }
 
+                        if ($cType === 'actor_action' && ($comp['action'] ?? 'move_to') === 'move_to' &&
+                            array_key_exists('on_move_timeout', $comp) && !in_array($comp['on_move_timeout'], ['teleport', 'stop'], true)) {
+                            $errors[] = ['code'=>'invalid_enum_value', 'field'=>"{$cPath}.on_move_timeout", 'message'=>'Укажите действие при истечении времени движения.'];
+                        }
+                        if (in_array($cType, ['actor_create', 'actor_action', 'actor_remove'], true) &&
+                            array_key_exists('camera_smooth', $comp) && !is_bool($comp['camera_smooth'])) {
+                            $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.camera_smooth", 'message'=>'Укажите логическое значение для плавности камеры.'];
+                        }
                         $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
                         $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'], true);
                         if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && (!$isNumber($comp['timeout'] ?? 0) || (is_int($comp['timeout'] ?? 0) && ($comp['timeout'] ?? 0) <= 0))) {

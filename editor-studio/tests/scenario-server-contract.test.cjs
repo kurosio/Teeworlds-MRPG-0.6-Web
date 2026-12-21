@@ -135,3 +135,19 @@ test('PHP rejects malformed step fields without PHP warnings', t => {
     ['content.steps[0].completion_logic'], ['content.steps[0].components'], ['content.steps[0].delay'], [],
   ]);
 });
+
+test('PHP accepts actor timeout formulas and validates timeout policy and camera settings', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $move = ['type'=>'actor_action', 'tag'=>'guide', 'action'=>'move_to', 'timeout'=>'10 + players',
+        'on_move_timeout'=>'stop', 'follow_camera'=>true, 'camera_smooth'=>false];
+    $check = fn($component) => array_column(scenario_validate_content(
+        ['steps'=>[['id'=>'walk', 'components'=>[$component]]]])['errors'], 'field');
+    echo json_encode([$check($move), $check(array_replace($move, ['on_move_timeout'=>'invalid', 'camera_smooth'=>'false']))]);
+  `], {cwd:studio, encoding:'utf8'});
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [[], [
+    'content.steps[0].components[0].on_move_timeout', 'content.steps[0].components[0].camera_smooth'
+  ]]);
+});

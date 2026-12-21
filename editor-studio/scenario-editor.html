@@ -2630,13 +2630,15 @@
 
             // Actors: a tag, a bot, and what the chosen action needs; an action or a removal
             // needs an actor created in the same run (the server would skip it).
-            actorFieldError(component, step, actorTagsByRun) {
+            actorFieldError(component, step, actorTagsByRun, tagsByRun) {
                 if (!['actor_create', 'actor_action', 'actor_remove'].includes(component.type)) return null;
                 const T = (text, value) => this.translateText(text).replace('{0}', () => value);
                 const TAG = /^[A-Za-z0-9_]{1,48}$/;
                 const tag = typeof component.tag === 'string' ? component.tag.trim() : '';
                 if (!tag) return ['tag', T('Enter an actor tag.')];
                 if (!TAG.test(tag)) return ['tag', T('Use up to 48 Latin letters, digits or _ in a tag.')];
+                if (component.camera_smooth !== undefined && typeof component.camera_smooth !== 'boolean')
+                    return ['camera_smooth', T('Choose a camera transition.')];
                 const scope = this.getStepEventKey(step.id);
                 const known = (actorTagsByRun ? actorTagsByRun.get(scope) : this.scenarioActorTags(scope)) || new Set();
                 const missing = other => T('No actor is created with “{0}” in this run.', other);
@@ -2685,7 +2687,7 @@
                     const fightIssue = () => {
                         if (component.fight !== true) return null;
                         const fightTag = String(component.fight_tag ?? '').trim();
-                        if (fightTag && !this.scenarioMobTags(scope).has(fightTag))
+                        if (fightTag && !(tagsByRun ? tagsByRun.get(scope) : this.scenarioMobTags(scope))?.has(fightTag))
                             return ['fight_tag', T('No mob group is tagged “{0}” in this run.', fightTag)];
                         return numberIn('radius', 64, 3000, 'Enter a radius from 64 to 3000.');
                     };
@@ -2717,7 +2719,7 @@
                     if (issue) return issue;
                 }
                 if (action === 'say' && !String(component.text ?? '').trim()) return ['text', T('Enter the text.')];
-                if (action === 'dialog') return dialogIssue(component.dialog, true);
+                if (action === 'dialog' || action === 'hammer_dialog') return dialogIssue(component.dialog, action === 'dialog');
                 if (action === 'behavior') return behaviorIssue();
                 if (action === 'talk') {
                     if (!Array.isArray(component.lines) || !component.lines.length) return ['lines', T('Add at least one line.')];
@@ -2729,7 +2731,12 @@
                     return wholeIn('interval', 1, 60, 'Enter whole seconds from 1 to 60.');
                 }
                 // 0 or an omitted timeout saves as the server default (10 seconds)
-                if (action === 'move_to') return wholeIn('timeout', 0, EditorCore.schemas.limits?.timeoutSeconds ?? 999999, 'Enter a timeout in whole seconds from 0 to 999999.');
+                if (action === 'move_to') {
+                    if (component.on_move_timeout !== undefined && !['teleport', 'stop'].includes(component.on_move_timeout))
+                        return ['on_move_timeout', T('Choose what happens when time runs out.')];
+                    if (typeof component.timeout !== 'string')
+                        return wholeIn('timeout', 0, EditorCore.schemas.limits?.timeoutSeconds ?? 999999, 'Enter a timeout in whole seconds from 0 to 999999.');
+                }
                 if (action === 'emote') return wholeIn('duration', 1, 3600, 'Enter whole seconds from 1 to 3600.');
                 return null;
             }
@@ -2739,7 +2746,8 @@
                 const expressionError = EditorCore.FieldRenderer?.expressionError;
                 if (expressionError) {
                     for (const [key, field] of Object.entries(fields)) {
-                        if (field.expr) {
+                        const actorSeconds = component.type === 'actor_action' && key === 'timeout' && typeof component.timeout === 'number';
+                        if (field.expr && !actorSeconds) {
                             const error = expressionError(component[key], { ...field, textOnly: field.expr === 'text' });
                             if (error || (component.type === 'check' && key === 'expr' && component.expr === undefined))
                                 return [key, error || this.translateText('Enter a condition expression.')];
@@ -2787,7 +2795,7 @@
                         }
                     }
                 }
-                const actorIssue = this.actorFieldError(component, step, actorTagsByRun);
+                const actorIssue = this.actorFieldError(component, step, actorTagsByRun, tagsByRun);
                 if (actorIssue) return actorIssue;
                 if (['mob_condition', 'mob_control'].includes(component.type)) {
                     const scope = this.getStepEventKey(step.id);
@@ -5098,7 +5106,7 @@
                     // Если поле есть в списке триггеров, перерисовываем всю форму
                     // (у актёров форма зависит ещё от цели и поведения; `behavior` мобов — теги, их не трогаем)
                     const actorTrigger = String(this.modal.context.data?.type || '').startsWith('actor_') &&
-                        ['target', 'behavior', 'fight'].includes(target?.name);
+                        ['target', 'behavior', 'fight', 'follow_camera'].includes(target?.name);
                     if (!target?.name || (!triggerFieldNames.has(target.name) && !actorTrigger)) return;
 
                     const currentData = this.collectModalFormData();
@@ -5190,7 +5198,7 @@
                     if (editedData.invulnerable === undefined) delete originalComponent.invulnerable;
                     if (editedData.behavior === undefined) delete originalComponent.behavior;
                 }
-                if (originalComponent.type === 'actor_action' || originalComponent.type === 'actor_create') {
+                if (['actor_action', 'actor_create', 'actor_remove'].includes(originalComponent.type)) {
                     // Object.assign keeps the keys of the action chosen before; drop what the edit pruned
                     for (const key of Object.keys(this.allComponentTypes[originalComponent.type]?.fields || {}))
                         if (editedData[key] === undefined) delete originalComponent[key];
@@ -6655,6 +6663,7 @@
                                 emote: () => T('Eyes: <b>{0}</b>, {1} sec.', [E(['normal', 'pain', 'happy', 'surprise', 'angry', 'blink'][data.emote_type] ?? data.emote_type), E(data.duration ?? 2)]),
                                 emoticon: () => T('Emoticon <b>{0}</b>', [E(data.emoticon_type ?? 1)]),
                                 dialog: () => T('Dialogue: {0} line(s)', [data.dialog?.length || 0]),
+                                hammer_dialog: () => T('Hammer dialogue: {0} line(s)', [data.dialog?.length || 0]),
                                 behavior: () => actorBehavior(data, true)
                             }[data.action || 'move_to'];
                             return `${actorTag}${what ? what() : E(data.action)}`;

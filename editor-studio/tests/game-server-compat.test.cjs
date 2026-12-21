@@ -74,7 +74,7 @@ mainRepoTest('editor can represent every registered server scenario component', 
   // The server registry fills itself from these headers: the JSON `type` of a component is its
   // `Name` constant, and no list of components is kept on the server side.
   const dir = 'src/game/server/core/scenarios/impl/components';
-  const names = ['actions.h', 'conditions.h', 'objectives.h']
+  const names = ['actions.h', 'conditions.h', 'objectives.h', 'actors.h']
     .flatMap(file => [...fs.readFileSync(path.join(repo, dir, file), 'utf8')
       .matchAll(/static constexpr std::string_view Name = "([^"]+)";/g)].map(m => m[1]));
 

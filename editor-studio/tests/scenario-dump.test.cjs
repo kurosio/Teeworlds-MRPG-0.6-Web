@@ -61,7 +61,7 @@ const canonicalJson = value => JSON.stringify(value, (key, v) =>
   v && typeof v === 'object' && !Array.isArray(v)
     ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
 
-test('SQL dump scenarios round-trip through the editor without changing component data', {skip: !dump && 'Set SCENARIO_SQL_DUMP to a server SQL dump'}, t => {
+function makeEditor(t) {
   const {JSDOM} = require('jsdom');
   const dom = new JSDOM('', {runScripts:'outside-only'});
   t.after(() => dom.window.close());
@@ -72,6 +72,21 @@ test('SQL dump scenarios round-trip through the editor without changing componen
   const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');
   const Editor = w.eval(html.slice(html.indexOf('class ScenarioEditor {'), html.indexOf('const ScenarioApp =')) + '\nScenarioEditor');
   const schemas = w.EditorCore.schemas;
+  return mode => {
+    const editor = Object.create(Editor.prototype);
+    Object.assign(editor, {
+      scenarioEvents: Object.fromEntries(Object.keys(w.EditorCore.ScenarioEvents.COLORS).map(k => [k,k])),
+      scenarioModes: schemas.scenarioModeSchemas, allComponentTypes: schemas.componentSchemas,
+      currentMode: mode, componentTypes: schemas.componentSchemas, embed: {enabled:true, mode},
+      uiState: {collapsedSteps:new Set()}, renderAll(){}, resetHistory(){},
+      dirty:{markDirty(){}, setClean(){}}, showToast(){}
+    });
+    return {editor, realm: w};
+  };
+}
+
+test('SQL dump scenarios round-trip through the editor without changing component data', {skip: !dump && 'Set SCENARIO_SQL_DUMP to a server SQL dump'}, t => {
+  const openEditor = makeEditor(t);
   const sql = fs.readFileSync(dump, 'utf8');
   let count = 0, blocks = 0, steps = 0, components = 0, placeholders = 0;
   for (const [table, field, mode] of [['tw_bots_quest', 'ScenarioData', 'universal'], ['tw_dungeons', 'Scenario', 'dungeon'], ['tw_items_list', 'ScenarioData', null]]) {
@@ -85,14 +100,7 @@ test('SQL dump scenarios round-trip through the editor without changing componen
         assert.fail(`${table}/${row.ID}: invalid JSON: ${err.message}`);
       }
       const scenarioMode = mode || row.ScenarioMode;
-      const editor = Object.create(Editor.prototype);
-      Object.assign(editor, {
-        scenarioEvents: Object.fromEntries(Object.keys(w.EditorCore.ScenarioEvents.COLORS).map(k => [k,k])),
-        scenarioModes: schemas.scenarioModeSchemas, allComponentTypes: schemas.componentSchemas,
-        currentMode: scenarioMode, componentTypes: schemas.componentSchemas, embed: {enabled:true, mode:scenarioMode},
-        uiState: {collapsedSteps:new Set()}, renderAll(){}, resetHistory(){},
-        dirty:{markDirty(){}, setClean(){}}, showToast(){}
-      });
+      const {editor, realm: w} = openEditor(scenarioMode);
       editor.loadScenarioData(w.JSON.parse(JSON.stringify(original)), row.ID);
       assert.equal(editor.countComponentsOutsideMode(), 0, `${table}/${row.ID}: incompatible type`);
       assert.equal(editor.validateComponentsForSave(), true, `${table}/${row.ID}: preflight failed`);
@@ -125,4 +133,31 @@ test('SQL dump scenarios round-trip through the editor without changing componen
   }
   assert.ok(count > 0, 'no JSON scenarios found in dump');
   t.diagnostic(`${count} scenarios, ${blocks} event blocks, ${steps} steps, ${components} components; ${placeholders} item-name placeholder(s)`);
+});
+
+test('shipped scenario examples open, validate and retain their routes on save', t => {
+  const openEditor = makeEditor(t);
+  const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_.*\.json$/.test(name));
+  assert.ok(files.length >= 4);
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(root, 'scenarios', file), 'utf8');
+    const original = JSON.parse(source);
+    const {editor, realm} = openEditor(original.scenario_mode);
+    editor.loadScenarioData(realm.JSON.parse(source), 1);
+    assert.equal(editor.validateComponentsForSave(), true, file);
+    const saved = JSON.parse(JSON.stringify(editor.buildScenarioContent()));
+    assert.deepEqual(saved.steps.map(step => step.id), original.steps.map(step => step.id), file);
+    assert.deepEqual(saved.triggers, original.triggers, file);
+    for (const [index, step] of original.steps.entries()) {
+      const current = saved.steps[index];
+      assert.equal(current.timeout_step_id, step.timeout_step_id, file);
+      assert.equal(current.completion_logic, step.completion_logic, file);
+      assert.equal(current.components.length, step.components.length, file);
+      step.components.forEach((component, position) => {
+        for (const key of ['type', 'next_step_id', 'pass_step_id', 'fail_step_id', 'equal_step_id', 'less_step_id', 'greater_step_id']) {
+          assert.equal(current.components[position][key], component[key], `${file} ${step.id} ${key}`);
+        }
+      });
+    }
+  }
 });
