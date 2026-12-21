@@ -1,0 +1,641 @@
+{
+  "scenario_mode": "dungeon",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "group_01",
+        "name": "Логово",
+        "steps": [
+          "lair"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_02",
+        "name": "Цикл заклинаний",
+        "steps": [
+          "cast",
+          "cast_roll",
+          "spell_frogs",
+          "spell_ward",
+          "spell_storm",
+          "punish",
+          "cast_done",
+          "breather"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_03",
+        "name": "Вторая фаза и усталость",
+        "steps": [
+          "phase_two",
+          "exhausted"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_04",
+        "name": "Финал",
+        "steps": [
+          "victory",
+          "wipe"
+        ],
+        "collapsed": false
+      }
+    ],
+    "ungrouped_steps": [
+      "lair",
+      "cast",
+      "cast_roll",
+      "spell_frogs",
+      "spell_ward",
+      "spell_storm",
+      "punish",
+      "cast_done",
+      "breather",
+      "phase_two",
+      "exhausted",
+      "victory",
+      "wipe"
+    ],
+    "variables": [
+      {
+        "name": "spell",
+        "description": "Случайное заклинание цикла: 1 — жабы, 2 — тотемы, 3 — буря"
+      },
+      {
+        "name": "casts",
+        "description": "Заклинаний подряд; буря после шестого выматывает ведьму, и счётчик сбрасывается"
+      },
+      {
+        "name": "fury",
+        "description": "Ярость 0…3: растёт за проваленные заклинания (add, затем min 3), ускоряет цикл"
+      },
+      {
+        "name": "phase",
+        "description": "1 — до половины здоровья, 2 — после отражений"
+      },
+      {
+        "name": "storm_ticks",
+        "description": "Сколько тиков держится титр бури (execution_time_variable)"
+      },
+      {
+        "name": "deaths",
+        "description": "Падения участников"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "lair",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "fury",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "casts",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "phase",
+          "operation": "set",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "storm_ticks",
+          "operation": "set",
+          "value": "100 + 25 * players",
+          "source_variable": ""
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "witch",
+          "keep": "scenario",
+          "position": {
+            "x": 2048,
+            "y": 1024
+          },
+          "radius": 16,
+          "mobs": [
+            {
+              "bot_id": 1076,
+              "count": 1,
+              "level": "max_level + 2",
+              "power": "80 + 15 * players",
+              "boss": true
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "text": "Болотная ведьма поднимается из трясины!",
+          "mode": "broadcast",
+          "execution_time": 100
+        }
+      ]
+    },
+    {
+      "id": "cast",
+      "msg_info": "Заклинание ${casts}, ярость ${fury} из 3",
+      "components": [
+        {
+          "type": "check",
+          "expr": "@witch == 0",
+          "pass_step_id": "victory",
+          "fail_step_id": "cast_roll"
+        }
+      ]
+    },
+    {
+      "id": "cast_roll",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "random_variable",
+          "variable": "spell",
+          "minimum": 1,
+          "maximum": 3
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "spell",
+          "route_value": 2,
+          "less_step_id": "spell_frogs",
+          "equal_step_id": "spell_ward",
+          "greater_step_id": "spell_storm"
+        }
+      ]
+    },
+    {
+      "id": "spell_frogs",
+      "completion_logic": "sequential",
+      "timeout": 35,
+      "timeout_step_id": "punish",
+      "msg_info": "Перебейте жаб за 35 секунд",
+      "components": [
+        {
+          "type": "message",
+          "text": "Ведьма зовёт жаб!",
+          "mode": "chat"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "frogs",
+          "keep": "step",
+          "position": {
+            "x": 1920,
+            "y": 1088
+          },
+          "radius": 192,
+          "mobs": [
+            {
+              "bot_id": 1052,
+              "count": "1 + players + ${fury}",
+              "level": "max_level",
+              "power": "6 + 2 * players",
+              "boss": false
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "frogs",
+          "all_dead": true,
+          "pass_step_id": "cast_done"
+        }
+      ]
+    },
+    {
+      "id": "spell_ward",
+      "completion_logic": "sequential",
+      "msg_info": "Разбейте тотемы",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": true
+        },
+        {
+          "type": "message",
+          "text": "Ведьма укрылась за тотемами — разбейте их!",
+          "mode": "broadcast"
+        },
+        {
+          "type": "shootmarkers",
+          "markers": [
+            {
+              "position": {
+                "x": 1888,
+                "y": 960
+              },
+              "health": 2
+            },
+            {
+              "position": {
+                "x": 2048,
+                "y": 896
+              },
+              "health": 2
+            },
+            {
+              "position": {
+                "x": 2208,
+                "y": 960
+              },
+              "health": 2
+            }
+          ],
+          "timeout": "max(10, 25 - 3 * ${fury})",
+          "pass_step_id": "cast_done",
+          "fail_step_id": "punish"
+        }
+      ]
+    },
+    {
+      "id": "spell_storm",
+      "completion_logic": "sequential",
+      "msg_info": "Переждите бурю",
+      "components": [
+        {
+          "type": "message",
+          "text": "Ядовитая буря! Ищите укрытие.",
+          "mode": "broadcast",
+          "execution_time_variable": "storm_ticks"
+        },
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "behavior": [
+            "poisonous"
+          ]
+        },
+        {
+          "type": "wait",
+          "duration": "6 + ${fury}",
+          "next_step_id": "cast_done",
+          "route_variable": "casts",
+          "route_value": 6,
+          "greater_step_id": "exhausted"
+        }
+      ]
+    },
+    {
+      "id": "punish",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "fury",
+          "operation": "add",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "fury",
+          "operation": "min",
+          "value": 3,
+          "source_variable": ""
+        },
+        {
+          "type": "message",
+          "text": "Ярость ведьмы растёт: ${fury} из 3.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "check",
+          "expr": "alive > 0",
+          "pass_step_id": "cast_done",
+          "fail_step_id": "wipe"
+        }
+      ]
+    },
+    {
+      "id": "cast_done",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": false
+        },
+        {
+          "type": "set_variable",
+          "variable": "casts",
+          "operation": "add",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "check",
+          "expr": "${phase} == 1 && hp(@witch) <= 50",
+          "pass_step_id": "phase_two",
+          "fail_step_id": "breather"
+        }
+      ]
+    },
+    {
+      "id": "breather",
+      "msg_info": "Передышка",
+      "components": [
+        {
+          "type": "wait",
+          "duration": "max(3, 8 - 2 * ${fury})",
+          "next_step_id": "cast"
+        }
+      ]
+    },
+    {
+      "id": "phase_two",
+      "completion_logic": "sequential",
+      "msg_info": "Отражений осталось: ${@mirrors}",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "phase",
+          "operation": "set",
+          "value": 2,
+          "source_variable": ""
+        },
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": true
+        },
+        {
+          "type": "message",
+          "text": "Ведьма раздваивается! Сначала убейте отражения.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "mirrors",
+          "keep": "step",
+          "position": {
+            "x": 2176,
+            "y": 1024
+          },
+          "radius": 128,
+          "mobs": [
+            {
+              "bot_id": 1047,
+              "count": 2,
+              "level": "max_level",
+              "power": "20 + 5 * players",
+              "boss": false,
+              "Behavior": [
+                "skills_dps"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "mirrors",
+          "all_dead": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": false
+        },
+        {
+          "type": "set_variable",
+          "variable": "fury",
+          "operation": "max",
+          "value": 1,
+          "next_step_id": "cast",
+          "source_variable": ""
+        }
+      ]
+    },
+    {
+      "id": "exhausted",
+      "completion_logic": "sequential",
+      "msg_info": "Ведьма обессилела",
+      "components": [
+        {
+          "type": "message",
+          "text": "Ведьма выдохлась! Бейте, пока она слаба.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": false,
+          "behavior": [
+            "slower",
+            "sleepy"
+          ]
+        },
+        {
+          "type": "set_variable",
+          "variable": "casts",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "wait",
+          "duration": 12,
+          "next_step_id": "cast"
+        }
+      ]
+    },
+    {
+      "id": "victory",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "Ведьма повержена! Ярость под конец: ${fury}. Падений: ${deaths}.",
+          "mode": "chat"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "wipe",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "text": "Болото поглотило отряд.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "deaths",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "BossDeath",
+      "filter": {
+        "tag": "witch"
+      },
+      "once": true,
+      "goto": "victory"
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "when": "${deaths} >= 3 + players",
+      "once": true,
+      "goto": "wipe"
+    }
+  ],
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "lair": {
+        "x": 86,
+        "y": 122
+      },
+      "cast_roll": {
+        "x": 86,
+        "y": 627
+      },
+      "spell_frogs": {
+        "x": 496,
+        "y": 627
+      },
+      "spell_ward": {
+        "x": 496,
+        "y": 935
+      },
+      "spell_storm": {
+        "x": 496,
+        "y": 1211
+      },
+      "punish": {
+        "x": 906,
+        "y": 627
+      },
+      "cast_done": {
+        "x": 1316,
+        "y": 627
+      },
+      "breather": {
+        "x": 1726,
+        "y": 627
+      },
+      "cast": {
+        "x": 2136,
+        "y": 627
+      },
+      "exhausted": {
+        "x": 86,
+        "y": 1661
+      },
+      "phase_two": {
+        "x": 906,
+        "y": 1661
+      },
+      "wipe": {
+        "x": 86,
+        "y": 2251
+      },
+      "victory": {
+        "x": 1316,
+        "y": 2251
+      }
+    },
+    "groupRects": {
+      "group_01": {
+        "x": 60,
+        "y": 60,
+        "w": 312,
+        "h": 413
+      },
+      "group_02": {
+        "x": 60,
+        "y": 565,
+        "w": 2362,
+        "h": 942
+      },
+      "group_03": {
+        "x": 60,
+        "y": 1599,
+        "w": 1132,
+        "h": 498
+      },
+      "group_04": {
+        "x": 60,
+        "y": 2189,
+        "w": 1542,
+        "h": 261
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 2462,
+        "y": 565,
+        "w": 360,
+        "h": 152,
+        "text": "random_variable → branch_variable выбирает заклинание. Провал любого ведёт в punish: fury += 1 с потолком 3 (operation min). Формулы с ${fury} делают жаб больше, тотемы быстрее, передышку короче.",
+        "color": "#c79bff"
+      },
+      {
+        "id": "cmt_note_02",
+        "x": 1232,
+        "y": 1599,
+        "w": 360,
+        "h": 132,
+        "text": "После бури wait сравнивает casts с 6 (route_variable): больше — ведьма выдыхается. Это сравнение у обычного компонента, без отдельной развилки.",
+        "color": "#5ad1b4"
+      },
+      {
+        "id": "cmt_note_03",
+        "x": 1642,
+        "y": 2189,
+        "w": 360,
+        "h": 112,
+        "text": "Триггер BossDeath с тегом witch переводит в победу из любого шага цикла. Шаг cast проверяет @witch == 0 — запасной путь.",
+        "color": "#9be37d"
+      }
+    ]
+  }
+}

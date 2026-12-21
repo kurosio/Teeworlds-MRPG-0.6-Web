@@ -16,17 +16,30 @@
 
   const debounce = (fn, delay = 200) => {
     let timer = null;
+    let pending = null;
+    const run = () => {
+      const call = pending;
+      timer = null;
+      pending = null;
+      if (call) fn.apply(call.self, call.args);
+    };
     function debounced(...args) {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = null;
-        fn.apply(this, args);
-      }, delay);
+      pending = { self: this, args };
+      timer = setTimeout(run, delay);
     }
     debounced.cancel = () => {
       clearTimeout(timer);
       timer = null;
+      pending = null;
     };
+    /** Runs a waiting call right away (before a save, for example); no-op when none waits. */
+    debounced.flush = () => {
+      if (timer === null) return;
+      clearTimeout(timer);
+      run();
+    };
+    debounced.pending = () => timer !== null;
     return debounced;
   };
 
@@ -847,8 +860,13 @@
     beforeUnload = true,
     onDirtyChange = null,
     cancelButtons = null,
+    // Controls that only change the view (a filter, a file picker, a draft dialog) must not
+    // mark the document dirty; they match this selector. `[data-dirty-ignore]` always counts.
+    ignore = '',
   } = {}) => {
     let dirty = false;
+    const ignoreSelector = ['[data-dirty-ignore]', ignore].filter(Boolean).join(', ');
+    const ignored = (target) => !!target?.closest?.(ignoreSelector);
     let suspendCount = 0;
     const resolvedCancelButtons = (() => {
       if (Array.isArray(cancelButtons)) return cancelButtons.filter(Boolean);
@@ -911,10 +929,13 @@
     };
 
     // Capture phase so it works even if editors stopPropagation in handlers.
-    const onAnyInput = () => markDirty();
+    const onAnyInput = (e) => {
+      if (ignored(e?.target)) return;
+      markDirty();
+    };
     const onAnyClick = (e) => {
       const t = e.target;
-      if (!t) return;
+      if (!t || ignored(t)) return;
       // Buttons that mutate state via core widgets / list actions.
       if (t.closest?.('[data-list-action],[data-tag-add],[data-tag-remove],[data-items-action]')) {
         markDirty();

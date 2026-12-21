@@ -1,0 +1,218 @@
+'use strict';
+// Stability of the scenario editor: loading damaged or racing files, dirty tracking, history,
+// pending edits and the component form. The page tests boot the whole scenario-editor.html.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { JSDOM } = require('jsdom');
+const { read } = require('./helpers/scenario-env.cjs');
+const { bootEditor } = require('./helpers/page-boot.cjs');
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const clone = value => JSON.parse(JSON.stringify(value));
+
+const BASE = {
+  steps: [
+    { id: 'start', components: [{ type: 'message', text: 'Hello', next_step_id: 'end' }] },
+    { id: 'end', components: [{ type: 'scenario_complete' }] }
+  ],
+  editor_data: { groups: [] }
+};
+
+async function page(t, files = { 'base.json': BASE }) {
+  const booted = await bootEditor(t, { files });
+  await sleep(100);
+  assert.ok(booted.editor, 'the editor boots');
+  return booted;
+}
+
+function utilsWindow(t) {
+  const dom = new JSDOM('<main><input id="doc"><input id="filter" data-dirty-ignore><select id="pick" class="picker"></select></main>', { runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  dom.window.eval(read('editor-core/utils.js'));
+  return dom.window;
+}
+
+test('debounce can run a waiting call at once and tells whether one waits', (t) => {
+  const w = utilsWindow(t);
+  const calls = [];
+  const update = w.EditorCore.utils.debounce(value => calls.push(value), 1000);
+  assert.equal(update.pending(), false);
+  update.flush();
+  assert.deepEqual(calls, [], 'flush without a waiting call does nothing');
+  update(1);
+  update(2);
+  assert.equal(update.pending(), true);
+  update.flush();
+  assert.deepEqual(calls, [2], 'only the last call runs, once');
+  assert.equal(update.pending(), false);
+  update(3);
+  update.cancel();
+  update.flush();
+  assert.deepEqual(calls, [2]);
+});
+
+test('view-only controls do not mark the document dirty', (t) => {
+  const w = utilsWindow(t);
+  const doc = w.document;
+  const tracker = w.EditorCore.utils.createDirtyTracker({ root: doc.querySelector('main'), beforeUnload: false, ignore: '.picker' });
+  for (const id of ['filter', 'pick']) {
+    doc.getElementById(id).dispatchEvent(new w.Event('input', { bubbles: true }));
+    doc.getElementById(id).dispatchEvent(new w.Event('change', { bubbles: true }));
+  }
+  assert.equal(tracker.isDirty(), false);
+  doc.getElementById('doc').dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert.equal(tracker.isDirty(), true);
+});
+
+test('a select whose options are all numbers reads back a number', (t) => {
+  const dom = new JSDOM('<form></form>', { runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  for (const file of ['utils', 'registry', 'field-renderer']) w.eval(read(`editor-core/${file}.js`));
+  const field = w.EditorCore.schemas.componentSchemas.actor_action.fields.emote_type;
+  const form = w.document.querySelector('form');
+  form.innerHTML = w.EditorCore.FieldRenderer.renderField({ path: 'emote_type', field, data: { action: 'emote', emote_type: 3 }, options: {} });
+  const select = form.querySelector('select[name="emote_type"]');
+  assert.equal(w.EditorCore.FieldRenderer.getInputValue(select), 3);
+  // text options stay text
+  const action = w.EditorCore.schemas.componentSchemas.door_control.fields.action;
+  form.innerHTML = w.EditorCore.FieldRenderer.renderField({ path: 'action', field: action, data: { action: 'remove' }, options: {} });
+  assert.equal(w.EditorCore.FieldRenderer.getInputValue(form.querySelector('select')), 'remove');
+});
+
+test('a file that is not a scenario is refused and the open document stays', async (t) => {
+  const { editor } = await page(t);
+  assert.equal(editor.currentFilename, 'base.json');
+  for (const bad of [[], null, 'text', { steps: 'nope' }, { editor_data: {} }]) {
+    assert.throws(() => editor.loadScenarioData(bad, 'broken.json'), /format is invalid|Invalid scenario/i, JSON.stringify(bad));
+    assert.equal(editor.currentFilename, 'base.json', 'Save must not write the empty document over the broken file');
+    assert.equal(editor.scenarioData.steps.length, 2);
+  }
+});
+
+test('loading repairs numeric and repeated step ids and dead timeout/trigger targets', async (t) => {
+  const { editor } = await page(t);
+  editor.loadScenarioData({
+    steps: [
+      { id: 1, timeout: 5, timeout_step_id: 'nowhere', components: [{ type: 'message', text: 'a', next_step_id: 2 }] },
+      { id: 2, components: [{ type: 'message', text: 'b' }] },
+      { id: '2', components: [{ type: 'message', text: 'c' }] }
+    ],
+    triggers: [{ event: 'PlayerDeath', goto: 'gone' }, { event: 'PlayerDeath', goto: 1 }],
+    editor_data: { groups: [] }
+  }, 'repair.json');
+  const ids = editor.scenarioData.steps.map(step => step.id);
+  assert.equal(ids.length, 3, 'no step is lost');
+  assert.equal(new Set(ids).size, 3, 'ids are unique');
+  assert.ok(ids.every(id => typeof id === 'string'));
+  assert.deepEqual([...ids.slice(0, 2)], ['1', '2']);
+  assert.equal(editor.scenarioData.steps[0].components[0].next_step_id, '2');
+  assert.notEqual(editor.scenarioData.steps[0].timeout_step_id, 'nowhere');
+  const gotos = editor.getRunTriggers('').map(trigger => trigger.goto);
+  assert.ok(!gotos.includes('gone'));
+  assert.equal(gotos[1], '1');
+  assert.equal(editor.dirty.isDirty(), true, 'the repair needs a save');
+  const built = editor.buildScenarioContent();
+  assert.equal(built.steps.length, 3);
+});
+
+test('a slow answer for an earlier pick does not replace the later file', async (t) => {
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  const files = { 'base.json': BASE, 'slow.json': () => slow, 'fast.json': { ...clone(BASE), steps: [{ id: 'fast', components: [] }] } };
+  const { editor } = await page(t, files);
+  const first = editor.loadScenario('slow.json');
+  const second = await editor.loadScenario('fast.json');
+  release({ ...clone(BASE), steps: [{ id: 'slow', components: [] }] });
+  assert.equal(await first, false);
+  assert.equal(second, true);
+  assert.equal(editor.currentFilename, 'fast.json');
+  assert.deepEqual([...editor.scenarioData.steps.map(step => step.id)], ['fast']);
+  assert.equal(editor.scenarioSelect.value, 'fast.json');
+});
+
+test('a failed load keeps the document and points the picker back at it', async (t) => {
+  const { editor } = await page(t, { 'base.json': BASE, 'bad.json': { error: 'denied' } });
+  assert.equal(await editor.loadScenario('bad.json'), false);
+  assert.equal(editor.currentFilename, 'base.json');
+  assert.equal(editor.scenarioSelect.value, 'base.json');
+  assert.equal(editor.scenarioData.steps.length, 2);
+});
+
+test('undo and redo wait while the component form is open', async (t) => {
+  const { editor } = await page(t);
+  const step = editor.scenarioData.steps[0];
+  editor.commitHistorySnapshot();
+  step.msg_info = 'changed';
+  editor.dirty.markDirty();
+  editor.commitHistorySnapshot();
+  editor.openEditModal(step.id, step.components[0].component_id);
+  assert.equal(editor.isModalOpen(), true);
+  const index = editor.history.index;
+  editor.undo();
+  assert.equal(editor.history.index, index, 'the form would save over the restored step');
+  assert.equal(editor.findStep('start').msg_info, 'changed');
+  editor.closeModal();
+  editor.undo();
+  assert.equal(editor.findStep('start').msg_info, undefined);
+});
+
+test('an edit still waiting in the debounce reaches the save', async (t) => {
+  const { editor, posts } = await page(t);
+  const input = editor.editorContainer.querySelector('#step-card-start .msg-info-input');
+  input.value = 'typed just now';
+  input.dispatchEvent(new input.ownerDocument.defaultView.Event('input', { bubbles: true }));
+  await editor.saveScenario();
+  const saved = posts.find(post => post.content);
+  assert.ok(saved, 'the file was saved');
+  assert.equal(saved.content.steps[0].msg_info, 'typed just now');
+});
+
+test('the component form keeps unknown keys of list rows and the keep setting', async (t) => {
+  const scenario = clone(BASE);
+  scenario.steps[0].components = [{
+    type: 'spawn_mobs', tag: 'wolves', keep: 'scenario', position: { x: 10, y: 20 }, radius: 100,
+    mobs: [{ bot_id: 5, count: 2, level: 1, power: 1, boss: false, Debuffs: [], Behavior: [], drops: [], future_field: 'x' }]
+  }];
+  const { editor } = await page(t, { 'base.json': scenario });
+  const comp = editor.scenarioData.steps[0].components[0];
+  editor.openEditModal('start', comp.component_id);
+  editor.saveModalChanges();
+  assert.equal(editor.isModalOpen(), false);
+  const saved = editor.findComponent('start', comp.component_id);
+  assert.equal(saved.mobs[0].future_field, 'x');
+  assert.equal(saved.keep, 'scenario');
+});
+
+test('the quick step settings keep the step card in sync', async (t) => {
+  const { editor } = await page(t);
+  const card = editor.editorContainer.querySelector('#step-card-start');
+  editor.openStepQuickPopover('start', card.getBoundingClientRect());
+  const qp = editor.quickPopover;
+  const Event = card.ownerDocument.defaultView.Event;
+  qp.msg.value = 'From the popover';
+  qp.msg.dispatchEvent(new Event('input', { bubbles: true }));
+  qp.delay.value = '7';
+  qp.delay.dispatchEvent(new Event('input', { bubbles: true }));
+  assert.equal(card.querySelector('.msg-info-input').value, 'From the popover');
+  assert.equal(card.querySelector('.step-delay-input').value, '7');
+  assert.equal(editor.findStep('start').delay, 7);
+  editor.closeStepQuickPopover();
+});
+
+test('expression fields share one variable scan per render and an edit refreshes it', async (t) => {
+  const { editor } = await page(t);
+  let scans = 0;
+  const original = editor.collectScenarioVariables;
+  editor.collectScenarioVariables = function () { scans++; return original.call(this); };
+  editor.cachedScenarioVariables();
+  editor.cachedScenarioVariables();
+  assert.equal(scans, 1);
+  editor.scenarioData.steps[0].msg_info = '${gold}';
+  editor.dirty.markDirty();
+  assert.ok(editor.cachedScenarioVariables().has('gold'), 'the edit is seen at once');
+  assert.equal(scans, 2);
+  await sleep(0);
+  editor.cachedScenarioVariables();
+  assert.equal(scans, 3, 'the next task scans again');
+});

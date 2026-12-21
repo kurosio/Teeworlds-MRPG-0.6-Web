@@ -380,16 +380,6 @@
 
     const renderSelect = (multiple = false) => {
       const styleAttr = buildControlStyleAttr(ui);
-      const valueTypeAttr = ui.valueType ? `data-value-type="${escapeAttr(ui.valueType)}"` : '';
-      const attrs = buildInputAttributes({
-        path,
-        field,
-        classes: `${multiple ? multiSelectClass : inputClass}${controlClass}`,
-        includeName,
-        includeDataKey,
-        includeDataPath,
-        extraAttrs: `${styleAttr} ${valueTypeAttr} ${multiple ? 'multiple' : ''}`.trim()
-      });
       const selectOptions = (() => {
         const spec = ui.options;
         if (typeof spec === 'function') {
@@ -403,6 +393,22 @@
         }
         return Array.isArray(spec) ? spec : [];
       })();
+      // A select whose every option is a number (emote eyes, emoticon) reads back a number:
+      // the server parses these fields as int and refuses the string "2".
+      const optionValue = option => (option && typeof option === 'object' ? option.value : option);
+      const numeric = !multiple && selectOptions.length > 0 &&
+        selectOptions.every(option => typeof optionValue(option) === 'number');
+      const valueTypeAttr = ui.valueType ? `data-value-type="${escapeAttr(ui.valueType)}"`
+        : numeric ? 'data-value-type="number"' : '';
+      const attrs = buildInputAttributes({
+        path,
+        field,
+        classes: `${multiple ? multiSelectClass : inputClass}${controlClass}`,
+        includeName,
+        includeDataKey,
+        includeDataPath,
+        extraAttrs: `${styleAttr} ${valueTypeAttr} ${multiple ? 'multiple' : ''}`.trim()
+      });
       return `<select ${attrs}>${renderSelectOptions(selectOptions, value, multiple)}</select>`;
     };
 

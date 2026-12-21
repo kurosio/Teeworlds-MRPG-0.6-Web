@@ -1,0 +1,456 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "groups": [],
+    "ungrouped_steps": [],
+    "variables": [
+      {
+        "name": "effect",
+        "description": "Случайный эффект: 1 — лечение, 2 — мана, 3 — видение, 4 — загадка"
+      }
+    ]
+  },
+  "steps": [],
+  "on_equip": {
+    "scenario_mode": "universal",
+    "editor_data": {
+      "groups": [
+        {
+          "id": "group_03",
+          "name": "Надет",
+          "steps": [
+            "equip"
+          ],
+          "collapsed": false
+        }
+      ],
+      "ungrouped_steps": [
+        "equip"
+      ]
+    },
+    "steps": [
+      {
+        "id": "equip",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "text": "Кристалл эфира засветился: ты чувствуешь прилив сил.",
+            "mode": "chat"
+          },
+          {
+            "type": "restore_resources",
+            "restore_hp": false,
+            "restore_mp": true,
+            "restore_ammo": false
+          }
+        ]
+      }
+    ]
+  },
+  "on_got": {
+    "scenario_mode": "universal",
+    "editor_data": {
+      "groups": [
+        {
+          "id": "group_01",
+          "name": "Получен",
+          "steps": [
+            "got"
+          ],
+          "collapsed": false
+        }
+      ],
+      "ungrouped_steps": [
+        "got"
+      ]
+    },
+    "steps": [
+      {
+        "id": "got",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "text": "Кристалл эфира тихо гудит в сумке.",
+            "mode": "chat"
+          },
+          {
+            "type": "emote",
+            "emote_type": 3,
+            "emoticon_type": 14
+          }
+        ]
+      }
+    ]
+  },
+  "on_lost": {
+    "scenario_mode": "universal",
+    "editor_data": {
+      "groups": [
+        {
+          "id": "group_05",
+          "name": "Потерян",
+          "steps": [
+            "lost"
+          ],
+          "collapsed": false
+        }
+      ],
+      "ungrouped_steps": [
+        "lost"
+      ]
+    },
+    "steps": [
+      {
+        "id": "lost",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "text": "Ты потерял кристалл эфира. Он исчезает в облаке искр.",
+            "mode": "chat"
+          },
+          {
+            "type": "emote",
+            "emote_type": 1,
+            "emoticon_type": 6
+          }
+        ]
+      }
+    ]
+  },
+  "on_use": {
+    "scenario_mode": "universal",
+    "editor_data": {
+      "groups": [
+        {
+          "id": "group_02",
+          "name": "Использован",
+          "steps": [
+            "use_roll",
+            "use_rare",
+            "heal",
+            "mana",
+            "flash",
+            "swarm",
+            "riddle_won",
+            "riddle_lost"
+          ],
+          "collapsed": false
+        }
+      ],
+      "ungrouped_steps": [
+        "use_roll",
+        "use_rare",
+        "heal",
+        "mana",
+        "flash",
+        "swarm",
+        "riddle_won",
+        "riddle_lost"
+      ]
+    },
+    "steps": [
+      {
+        "id": "use_roll",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "random_variable",
+            "variable": "effect",
+            "minimum": 1,
+            "maximum": 4
+          },
+          {
+            "type": "branch_variable",
+            "route_variable": "effect",
+            "route_value": 2,
+            "less_step_id": "heal",
+            "equal_step_id": "mana",
+            "greater_step_id": "use_rare"
+          }
+        ]
+      },
+      {
+        "id": "use_rare",
+        "components": [
+          {
+            "type": "branch_variable",
+            "route_variable": "effect",
+            "route_value": 3,
+            "equal_step_id": "flash",
+            "greater_step_id": "swarm"
+          }
+        ]
+      },
+      {
+        "id": "heal",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "restore_resources",
+            "restore_hp": true,
+            "restore_mp": false,
+            "restore_ammo": false
+          },
+          {
+            "type": "message",
+            "text": "Тёплый свет залечивает раны.",
+            "mode": "chat"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      },
+      {
+        "id": "mana",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "restore_resources",
+            "restore_hp": false,
+            "restore_mp": true,
+            "restore_ammo": false
+          },
+          {
+            "type": "message",
+            "text": "Эфир наполняет тебя силой.",
+            "mode": "chat"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      },
+      {
+        "id": "flash",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "moving_disable",
+            "state": true
+          },
+          {
+            "type": "follow_camera",
+            "position": {
+              "x": 1600,
+              "y": 960
+            },
+            "execution_time": 100,
+            "smooth": true
+          },
+          {
+            "type": "message",
+            "text": "Кристалл показывает тебе далёкое место…",
+            "mode": "full"
+          },
+          {
+            "type": "wait",
+            "duration": 2
+          },
+          {
+            "type": "moving_disable",
+            "state": false
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      },
+      {
+        "id": "swarm",
+        "completion_logic": "sequential",
+        "msg_info": "Загадка кристалла",
+        "components": [
+          {
+            "type": "message",
+            "text": "Кристалл шепчет: «Назови меня — и получишь всё». Напиши в чат его имя.",
+            "mode": "chat"
+          },
+          {
+            "type": "use_chat_code",
+            "code": "эфир",
+            "entire_group": false,
+            "hidden": true,
+            "timeout": 20,
+            "pass_step_id": "riddle_won",
+            "fail_step_id": "riddle_lost"
+          }
+        ]
+      },
+      {
+        "id": "riddle_won",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "restore_resources",
+            "restore_hp": true,
+            "restore_mp": true,
+            "restore_ammo": true
+          },
+          {
+            "type": "message",
+            "text": "Кристалл доволен: силы полностью восстановлены.",
+            "mode": "chat"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      },
+      {
+        "id": "riddle_lost",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "text": "Кристалл обиженно погас.",
+            "mode": "chat"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": false
+          }
+        ]
+      }
+    ]
+  },
+  "on_unequip": {
+    "scenario_mode": "universal",
+    "editor_data": {
+      "groups": [
+        {
+          "id": "group_04",
+          "name": "Снят",
+          "steps": [
+            "unequip"
+          ],
+          "collapsed": false
+        }
+      ],
+      "ungrouped_steps": [
+        "unequip"
+      ]
+    },
+    "steps": [
+      {
+        "id": "unequip",
+        "components": [
+          {
+            "type": "message",
+            "text": "Свечение кристалла угасло.",
+            "mode": "chat"
+          }
+        ]
+      }
+    ]
+  },
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "equip": {
+        "x": 86,
+        "y": 122
+      },
+      "got": {
+        "x": 86,
+        "y": 445
+      },
+      "lost": {
+        "x": 86,
+        "y": 753
+      },
+      "use_roll": {
+        "x": 86,
+        "y": 1061
+      },
+      "use_rare": {
+        "x": 496,
+        "y": 1061
+      },
+      "heal": {
+        "x": 496,
+        "y": 1267
+      },
+      "mana": {
+        "x": 496,
+        "y": 1488
+      },
+      "flash": {
+        "x": 906,
+        "y": 1061
+      },
+      "swarm": {
+        "x": 906,
+        "y": 1388
+      },
+      "riddle_won": {
+        "x": 1316,
+        "y": 1061
+      },
+      "riddle_lost": {
+        "x": 1316,
+        "y": 1282
+      },
+      "unequip": {
+        "x": 86,
+        "y": 1841
+      }
+    },
+    "groupRects": {
+      "group_03": {
+        "x": 60,
+        "y": 60,
+        "w": 312,
+        "h": 231
+      },
+      "group_01": {
+        "x": 60,
+        "y": 383,
+        "w": 312,
+        "h": 216
+      },
+      "group_05": {
+        "x": 60,
+        "y": 691,
+        "w": 312,
+        "h": 216
+      },
+      "group_02": {
+        "x": 60,
+        "y": 999,
+        "w": 1542,
+        "h": 688
+      },
+      "group_04": {
+        "x": 60,
+        "y": 1779,
+        "w": 312,
+        "h": 186
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 1642,
+        "y": 999,
+        "w": 360,
+        "h": 152,
+        "text": "Четыре исхода одной случайной величины: первая branch_variable сравнивает с 2, вторая (use_rare) — с 3. Загадка — скрытый код чата (hidden). Координаты видения задайте под свою карту.",
+        "color": "#c79bff"
+      }
+    ]
+  }
+}

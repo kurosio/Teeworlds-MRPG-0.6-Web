@@ -1,0 +1,735 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "group_01",
+        "name": "Встреча",
+        "steps": [
+          "camp",
+          "approach",
+          "nobody"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_02",
+        "name": "Спор и выбор",
+        "steps": [
+          "argument",
+          "choice"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_03",
+        "name": "Исходы спора",
+        "steps": [
+          "side_smith",
+          "side_herbalist",
+          "peace",
+          "undecided"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_04",
+        "name": "Подарки и прощание",
+        "steps": [
+          "farewell",
+          "farewell_more",
+          "gift_smith",
+          "gift_herbalist",
+          "gift_both",
+          "goodbye"
+        ],
+        "collapsed": false
+      }
+    ],
+    "ungrouped_steps": [
+      "camp",
+      "approach",
+      "nobody",
+      "argument",
+      "choice",
+      "side_smith",
+      "side_herbalist",
+      "peace",
+      "undecided",
+      "farewell",
+      "farewell_more",
+      "gift_smith",
+      "gift_herbalist",
+      "gift_both",
+      "goodbye"
+    ],
+    "variables": [
+      {
+        "name": "favor",
+        "description": "Чью сторону принял игрок: 0 — ничью, 1 — кузнеца, 2 — травницы, 3 — помирил обоих"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "camp",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_create",
+          "tag": "smith",
+          "bot_id": 1103,
+          "position": {
+            "x": 1184,
+            "y": 864
+          },
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Сталь не подведёт. А трава — для коз."
+            }
+          ]
+        },
+        {
+          "type": "actor_create",
+          "tag": "herbalist",
+          "bot_id": 1102,
+          "position": {
+            "x": 1344,
+            "y": 864
+          },
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Хороший отвар лечит лучше любой брони."
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "look_at",
+          "target": "actor",
+          "target_tag": "herbalist"
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "look_at",
+          "target": "actor",
+          "target_tag": "smith"
+        },
+        {
+          "type": "message",
+          "text": "У костра спорят кузнец и травница. Подойди ближе.",
+          "mode": "chat"
+        }
+      ]
+    },
+    {
+      "id": "approach",
+      "msg_info": "Подойди к костру",
+      "components": [
+        {
+          "type": "condition_movement",
+          "position": {
+            "x": 1264,
+            "y": 864
+          },
+          "entire_group": false,
+          "timeout": 60,
+          "pass_step_id": "argument",
+          "fail_step_id": "nobody"
+        }
+      ]
+    },
+    {
+      "id": "nobody",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "say",
+          "text": "Никто не пришёл. Спорим дальше."
+        },
+        {
+          "type": "wait",
+          "duration": 2
+        },
+        {
+          "type": "actor_remove",
+          "tag": "smith"
+        },
+        {
+          "type": "actor_remove",
+          "tag": "herbalist"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    },
+    {
+      "id": "argument",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "look_at",
+          "target": "player"
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "talk",
+          "interval": 3,
+          "lines": [
+            {
+              "tag": "smith",
+              "text": "Наконец-то свидетель! Рассуди нас."
+            },
+            {
+              "tag": "herbalist",
+              "text": "Он считает, что меч важнее лекарства.",
+              "emoticon": 4
+            },
+            {
+              "tag": "smith",
+              "text": "Без меча до лекаря не доживёшь!",
+              "emoticon": 1
+            },
+            {
+              "tag": "herbalist",
+              "text": "А без лекаря меч держать будет некому.",
+              "emoticon": 14
+            }
+          ],
+          "follow_camera": true
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "emote",
+          "emote_type": 4,
+          "duration": 3
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "emote",
+          "emote_type": 5,
+          "duration": 2
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "dialog",
+          "dialog": [
+            {
+              "speaker": "author",
+              "text": "Оба выжидающе смотрят на тебя."
+            },
+            {
+              "speaker": "actor",
+              "text": "Напиши «сталь», если прав я."
+            },
+            {
+              "speaker": "actor",
+              "text": "Напиши «травы», если права я.",
+              "tag": "herbalist"
+            },
+            {
+              "speaker": "actor",
+              "text": "Или напиши «мир» — и мы помиримся.",
+              "tag": "herbalist"
+            },
+            {
+              "speaker": "player",
+              "text": "Дайте подумать…"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "choice",
+      "completion_logic": "any_of",
+      "timeout": 45,
+      "timeout_step_id": "undecided",
+      "msg_info": "Напиши в чат: сталь, травы или мир",
+      "components": [
+        {
+          "type": "use_chat_code",
+          "code": "сталь",
+          "entire_group": false,
+          "hidden": false,
+          "pass_step_id": "side_smith"
+        },
+        {
+          "type": "use_chat_code",
+          "code": "травы",
+          "entire_group": false,
+          "hidden": false,
+          "pass_step_id": "side_herbalist"
+        },
+        {
+          "type": "use_chat_code",
+          "code": "мир",
+          "entire_group": false,
+          "hidden": false,
+          "pass_step_id": "peace"
+        }
+      ]
+    },
+    {
+      "id": "side_smith",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "favor",
+          "operation": "set",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "emote",
+          "emote_type": 2,
+          "duration": 3
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "emoticon",
+          "emoticon_type": 2
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "say",
+          "text": "Как знаешь. Пусть тогда сталь тебя и лечит."
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "emoticon",
+          "emoticon_type": 6,
+          "next_step_id": "farewell"
+        }
+      ]
+    },
+    {
+      "id": "side_herbalist",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "favor",
+          "operation": "set",
+          "value": 2,
+          "source_variable": ""
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "emote",
+          "emote_type": 2,
+          "duration": 3
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "emoticon",
+          "emoticon_type": 2
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "say",
+          "text": "Тьфу. Травы…"
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "emoticon",
+          "emoticon_type": 13,
+          "next_step_id": "farewell"
+        }
+      ]
+    },
+    {
+      "id": "peace",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "favor",
+          "operation": "set",
+          "value": 3,
+          "source_variable": ""
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "talk",
+          "interval": 3,
+          "lines": [
+            {
+              "tag": "smith",
+              "text": "Ладно… может, и правда вместе лучше."
+            },
+            {
+              "tag": "herbalist",
+              "text": "Сварю тебе отвар для обожжённых рук, кузнец.",
+              "emoticon": 2
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "emote",
+          "emote_type": 2,
+          "duration": 3
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "emote",
+          "emote_type": 2,
+          "duration": 3,
+          "next_step_id": "farewell"
+        }
+      ]
+    },
+    {
+      "id": "undecided",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "say",
+          "text": "Молчишь? Значит, каждый останется при своём."
+        },
+        {
+          "type": "set_variable",
+          "variable": "favor",
+          "operation": "set",
+          "value": 0,
+          "next_step_id": "farewell",
+          "source_variable": ""
+        }
+      ]
+    },
+    {
+      "id": "farewell",
+      "components": [
+        {
+          "type": "branch_variable",
+          "route_variable": "favor",
+          "route_value": 1,
+          "less_step_id": "goodbye",
+          "equal_step_id": "gift_smith",
+          "greater_step_id": "farewell_more"
+        }
+      ]
+    },
+    {
+      "id": "farewell_more",
+      "components": [
+        {
+          "type": "branch_variable",
+          "route_variable": "favor",
+          "route_value": 2,
+          "less_step_id": "goodbye",
+          "equal_step_id": "gift_herbalist",
+          "greater_step_id": "gift_both"
+        }
+      ]
+    },
+    {
+      "id": "gift_smith",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "hammer_dialog",
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Заходи в кузню — для друзей скидка."
+            }
+          ]
+        },
+        {
+          "type": "restore_resources",
+          "restore_hp": false,
+          "restore_mp": false,
+          "restore_ammo": true
+        },
+        {
+          "type": "message",
+          "text": "Кузнец подтянул ремни твоей брони и пополнил патроны.",
+          "mode": "chat",
+          "next_step_id": "goodbye"
+        }
+      ]
+    },
+    {
+      "id": "gift_herbalist",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "hammer_dialog",
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Отвар закончится — приходи за новым."
+            }
+          ]
+        },
+        {
+          "type": "restore_resources",
+          "restore_hp": true,
+          "restore_mp": true,
+          "restore_ammo": false
+        },
+        {
+          "type": "message",
+          "text": "Травница дала тебе целебный отвар.",
+          "mode": "chat",
+          "next_step_id": "goodbye"
+        }
+      ]
+    },
+    {
+      "id": "gift_both",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "hammer_dialog",
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Спасибо, что помирил нас."
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "hammer_dialog",
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Мы теперь работаем вместе!"
+            }
+          ]
+        },
+        {
+          "type": "restore_resources",
+          "restore_hp": true,
+          "restore_mp": true,
+          "restore_ammo": true
+        },
+        {
+          "type": "message",
+          "text": "Кузнец и травница вместе снарядили тебя в дорогу.",
+          "mode": "chat",
+          "next_step_id": "goodbye"
+        }
+      ]
+    },
+    {
+      "id": "goodbye",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "move_to",
+          "target": "point",
+          "position": {
+            "x": 960,
+            "y": 864
+          },
+          "wait": false,
+          "timeout": 10,
+          "on_move_timeout": "stop"
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "move_to",
+          "target": "point",
+          "position": {
+            "x": 1568,
+            "y": 864
+          },
+          "wait": false,
+          "timeout": 10,
+          "on_move_timeout": "stop"
+        },
+        {
+          "type": "actor_action",
+          "tag": "smith",
+          "action": "wait_move"
+        },
+        {
+          "type": "actor_action",
+          "tag": "herbalist",
+          "action": "wait_move"
+        },
+        {
+          "type": "actor_remove",
+          "tag": "smith"
+        },
+        {
+          "type": "actor_remove",
+          "tag": "herbalist"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    }
+  ],
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "camp": {
+        "x": 86,
+        "y": 122
+      },
+      "approach": {
+        "x": 86,
+        "y": 450
+      },
+      "nobody": {
+        "x": 496,
+        "y": 122
+      },
+      "choice": {
+        "x": 86,
+        "y": 767
+      },
+      "argument": {
+        "x": 496,
+        "y": 767
+      },
+      "side_smith": {
+        "x": 86,
+        "y": 1316
+      },
+      "side_herbalist": {
+        "x": 86,
+        "y": 1644
+      },
+      "peace": {
+        "x": 86,
+        "y": 1972
+      },
+      "undecided": {
+        "x": 86,
+        "y": 2254
+      },
+      "farewell": {
+        "x": 86,
+        "y": 2577
+      },
+      "farewell_more": {
+        "x": 496,
+        "y": 2577
+      },
+      "gift_smith": {
+        "x": 496,
+        "y": 2783
+      },
+      "gift_herbalist": {
+        "x": 906,
+        "y": 2577
+      },
+      "gift_both": {
+        "x": 906,
+        "y": 2814
+      },
+      "goodbye": {
+        "x": 1316,
+        "y": 2577
+      }
+    },
+    "groupRects": {
+      "group_01": {
+        "x": 60,
+        "y": 60,
+        "w": 722,
+        "h": 553
+      },
+      "group_02": {
+        "x": 60,
+        "y": 705,
+        "w": 722,
+        "h": 457
+      },
+      "group_03": {
+        "x": 60,
+        "y": 1254,
+        "w": 312,
+        "h": 1169
+      },
+      "group_04": {
+        "x": 60,
+        "y": 2515,
+        "w": 1542,
+        "h": 559
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 822,
+        "y": 60,
+        "w": 360,
+        "h": 112,
+        "text": "Два актёра смотрят друг на друга (look_at → actor). У каждого свой диалог по удару молотком.",
+        "color": "#5ad1b4"
+      },
+      {
+        "id": "cmt_note_02",
+        "x": 822,
+        "y": 705,
+        "w": 360,
+        "h": 152,
+        "text": "talk — реплики нескольких актёров в чат с эмоциями. dialog — окно, где говорят актёр, другой актёр (tag), рассказчик и сам игрок. Выбор — три кода чата в шаге any_of с таймаутом шага.",
+        "color": "#ffcf5a"
+      },
+      {
+        "id": "cmt_note_03",
+        "x": 1642,
+        "y": 2515,
+        "w": 360,
+        "h": 112,
+        "text": "Четыре исхода сводятся двумя branch_variable подряд: сравнение с 1, затем с 2. hammer_dialog меняет реплику по молотку.",
+        "color": "#c79bff"
+      }
+    ]
+  }
+}

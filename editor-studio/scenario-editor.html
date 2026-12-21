@@ -1430,6 +1430,11 @@
                     root: document.body,
                     pill: this.dirtyPill,
                     beforeUnload: true,
+                    // View-only controls and draft dialogs: picking a file, filtering the tree or
+                    // typing in a component form is not an edit yet (the form marks it on save).
+                    ignore: '#scenario-select, #save-as-filename, #arrow-mode-toggle, #navigator-search, ' +
+                        '#modal-backdrop, #delete-group-modal-backdrop, #json-preview-modal, #json-import-modal, ' +
+                        '#add-component-menu, [data-trigger-scope], .bp-link-filter',
                     onDirtyChange: (dirty) => {
                         this.saveButton?.classList.toggle('ring-2', dirty);
                         this.saveButton?.classList.toggle('ring-amber-400/40', dirty);
@@ -1442,6 +1447,7 @@
                 this.history = { stack: [], index: -1, max: 80, suspended: false };
                 this._rawMarkDirty = this.dirty.markDirty.bind(this.dirty);
                 this.dirty.markDirty = (...args) => {
+                    this._variablesCache = null;
                     this._rawMarkDirty(...args);
                     this.scheduleHistorySnapshot();
                 };
@@ -1480,15 +1486,28 @@
                 let data;
                 try { data = JSON.parse(snap); } catch { return; }
                 this.history.suspended = true;
-                // Preserve UI selections that are not part of data
-                this.scenarioData = data;
-                // keep current view-mode; just re-render everything
-                this.applyMode(this.detectModeFromScenarioData(this.scenarioData));
-                this.renderAll();
-                this._rawMarkDirty();
-                this.history.suspended = false;
+                try {
+                    // a pending rename of a step belongs to the state being left
+                    this.debouncedUpdate?.cancel?.();
+                    this.scenarioData = data;
+                    // keep current view-mode; just re-render everything
+                    this.applyMode(this.detectModeFromScenarioData(this.scenarioData));
+                    this.renderAll();
+                    this._rawMarkDirty();
+                } finally {
+                    // a failed render must not switch the history off for the rest of the session
+                    this.history.suspended = false;
+                }
+            }
+            // Undo/redo swap the whole document. An open component form still points at the
+            // component it was opened for, so its Save would write into a detached object.
+            historyBlocked() {
+                if (!this.isModalOpen()) return false;
+                this.showToast('Close the component form before undoing or redoing.', 'info');
+                return true;
             }
             undo() {
+                if (this.historyBlocked()) return;
                 // make sure the latest pending edit is captured before stepping back
                 this.commitHistorySnapshot();
                 const h = this.history;
@@ -1499,6 +1518,9 @@
                 this.showToast('Undone', 'info');
             }
             redo() {
+                if (this.historyBlocked()) return;
+                // an edit made just now ends the redo branch (it would be lost otherwise)
+                this.commitHistorySnapshot();
                 const h = this.history;
                 if (h.index >= h.stack.length - 1) { this.showToast('Nothing to redo', 'info'); return; }
                 h.index += 1;
@@ -1523,7 +1545,7 @@
 
                 // Esc closes transient UI (верхнее окно — первым)
                 if (key === 'escape') {
-                    if (this.isModalOpen()) { this.closeModal(); return; }
+                    if (this.isModalOpen()) { this.requestCloseModal(); return; }
                     if (this.quickPopover?.element?.classList.contains('is-open')) { this.closeStepQuickPopover(); return; }
                     if (!this.addComponentMenu.element.classList.contains('hidden')) { this.hideAddComponentMenu(); return; }
                     if (this.viewMode === 'graph' && this.blueprint?.hasSelection?.()) { this.blueprint.clearSelection(); return; }
@@ -1619,12 +1641,14 @@
                 qp.msg.addEventListener('input', () => {
                     const step = this.findStep(qp.stepId); if (!step) return;
                     if (qp.msg.value) step.msg_info = qp.msg.value; else delete step.msg_info;
+                    this.syncStepCardFields(step);
                     this.dirty.markDirty();
                 });
                 qp.delay.addEventListener('input', () => {
                     const step = this.findStep(qp.stepId); if (!step) return;
                     const d = Number(qp.delay.value) || 0;
                     if (d > 0) step.delay = d; else delete step.delay;
+                    this.syncStepCardFields(step);
                     this.dirty.markDirty();
                 });
                 qp.timeout?.addEventListener('input', () => {
@@ -1721,6 +1745,19 @@
             closeStepQuickPopover() {
                 this.quickPopover?.element?.classList.remove('is-open');
                 if (this.quickPopover) this.quickPopover.stepId = null;
+            }
+
+            // The quick settings edit the same message and delay the step card shows: keep the
+            // card in step without rebuilding it (a rebuild under the pointer would eat a click).
+            syncStepCardFields(step) {
+                const card = step && document.getElementById(`step-card-${step.id}`);
+                if (!card) return;
+                const msg = card.querySelector('.msg-info-input');
+                if (msg && msg !== document.activeElement) msg.value = step.msg_info || '';
+                const delay = card.querySelector('.step-delay-input');
+                if (delay && delay !== document.activeElement) delay.value = step.delay || '';
+                this.updateStepDelayDisplay(card, step.delay || 0);
+                if (card.classList.contains('is-collapsed')) this.updateStepCollapsedPreview(card, step);
             }
 
             // Inline-rename via the ID chip in the step header.
@@ -1978,6 +2015,16 @@
             // Every variable the scenario writes (set/random components, trigger
             // actions) or reads (routes, timers, ${name} in formulas and texts):
             // feeds the formula colouring and completion of every input.
+            // Every expression field asks for the variables while it paints; a full render paints
+            // hundreds of them. One scan serves the whole task; any edit drops it (markDirty).
+            cachedScenarioVariables() {
+                if (!this._variablesCache) {
+                    this._variablesCache = this.collectScenarioVariables();
+                    queueMicrotask(() => { this._variablesCache = null; });
+                }
+                return this._variablesCache;
+            }
+
             collectScenarioVariables() {
                 const found = new Map();
                 const note = (name, kind) => {
@@ -3191,6 +3238,8 @@
                         try {
                             this.loadScenarioData(payload, 'embedded_scenario.json');
                         } catch (error) {
+                            // Apply must not replace a value the editor could not read with an empty scenario
+                            this.embed.invalidSource = true;
                             this.showToast(`Loading the scenario failed: ${error.message}`, 'error');
                             return;
                         }
@@ -3299,9 +3348,16 @@
                 this.addGroupButton.addEventListener('click', () => this.addNewGroup());
                 this.deleteScenarioBtn.addEventListener('click', () => this.deleteScenario());
                 this.modal.saveButton.addEventListener('click', () => this.saveModalChanges());
-                this.modal.cancelButton.addEventListener('click', () => this.closeModal());
-                this.modal.backdrop?.querySelector('[data-modal-close]')?.addEventListener('click', () => this.closeModal());
-                this.modal.backdrop.addEventListener('click', (e) => { if (e.target === this.modal.backdrop) this.closeModal(); });
+                this.modal.cancelButton.addEventListener('click', () => this.requestCloseModal());
+                this.modal.backdrop?.querySelector('[data-modal-close]')?.addEventListener('click', () => this.requestCloseModal());
+                this.modal.backdrop.addEventListener('click', (e) => { if (e.target === this.modal.backdrop) this.requestCloseModal(); });
+                // A form the user has typed in is not closed by a stray Esc or click outside without asking.
+                const touchModal = (e) => { if (e.isTrusted && this.modal.context) this.modal.context.touched = true; };
+                this.modal.formContainer.addEventListener('input', touchModal);
+                this.modal.formContainer.addEventListener('change', touchModal);
+                this.modal.formContainer.addEventListener('click', (e) => {
+                    if (e.target.closest?.('[data-list-action], [data-nav-reset], [data-tag-add], [data-tag-remove], [data-items-action]')) touchModal(e);
+                });
                 this.jsonPreviewModal.closeBtn?.addEventListener('click', () => this.closeJsonPreview());
                 this.jsonPreviewModal.copyBtn?.addEventListener('click', () => this.copyJsonPreview());
                 this.jsonPreviewModal.backdrop?.addEventListener('click', (e) => { if (e.target === this.jsonPreviewModal.backdrop) this.closeJsonPreview(); });
@@ -3365,7 +3421,7 @@
                 this.setupQuickPopover();
                 this.setupTriggers();
                 this.setupVariables();
-                EditorCore.ScenarioExprInput?.setVariableProvider(() => this.collectScenarioVariables());
+                EditorCore.ScenarioExprInput?.setVariableProvider(() => this.cachedScenarioVariables());
                 EditorCore.ScenarioExprInput?.setTagProvider?.(kind => this.collectScenarioTags(kind));
                 this.setupStudioChrome();
 
@@ -3506,6 +3562,7 @@
             }
 
             renderAll() {
+                this._variablesCache = null;
                 const scrollState = this.captureScrollState();
                 this.rebuildDataIndexes();
                 const { groups, ungroupedSteps } = this.getCurrentViewState();
@@ -4994,8 +5051,17 @@
             }
 
             updateStepId(stepToUpdate, newId) {
+                // a delayed rename can arrive after the document was replaced (load, undo)
+                if (!stepToUpdate || !this.scenarioData.steps.includes(stepToUpdate)) return;
                 const oldId = stepToUpdate.id;
+                newId = String(newId ?? '').trim();
                 if (oldId === newId || !newId) return;
+                // the ID field shows the problem itself (red ring); a half-typed invalid ID must
+                // not reach the links of other steps
+                if (!/^[a-zA-Z0-9_]+$/.test(newId)) {
+                    this.validateAllStepIds();
+                    return;
+                }
                 
                 const isUnique = !this.scenarioData.steps.some(s => s.id === newId);
                 if (!isUnique) {
@@ -5028,9 +5094,20 @@
                 if (!component) return;
                 const step = this.findStep(stepId);
                 const data = EditorCore.utils.cloneData(component);
+                // These blueprints keep omitted fields omitted (they mean the server default). The
+                // form shows those defaults instead of empty boxes: an empty number would come back
+                // as 0 (a spawn radius of 0, a follower that never catches up) and an unchecked box
+                // as false (a smooth camera turned hard).
+                if (data.type === 'spawn_mobs' || String(data.type || '').startsWith('actor_')) {
+                    const fields = this.allComponentTypes[data.type]?.fields || {};
+                    EditorCore.schemas.applyDefaults(data, fields);
+                    for (const [key, field] of Object.entries(fields)) {
+                        if (data[key] === undefined && field.optional && typeof field.default === 'boolean') data[key] = field.default;
+                    }
+                }
                 if (data.type === 'mob_condition')
                     data._condition = data.hp_below_percent === undefined ? 'all_dead' : 'hp_below_percent';
-                this.modal.context = { stepId, componentId, data };
+                this.modal.context = { stepId, componentId, data, hadKeep: component.keep !== undefined };
                 const componentInfo = this.allComponentTypes[component.type] || { name: component.type };
                 this.modal.title.textContent = `Editing: ${componentInfo.name}`;
                 const modalIcon = this.modal.backdrop?.querySelector('#modal-icon');
@@ -5127,6 +5204,21 @@
                 this.modal.formContainer.addEventListener('change', refresh, { signal });
             }
 
+            /** Cancel, Esc, ✕ and a click outside: asks before throwing away edits made in the form. */
+            async requestCloseModal() {
+                if (!this.modal.context?.touched) { this.closeModal(); return; }
+                if (this._modalCloseAsked) return;
+                this._modalCloseAsked = true;
+                try {
+                    const context = this.modal.context;
+                    if (!await EditorCore.Page.confirmDiscard(() => true)) return;
+                    // the form may have been saved or replaced while the question was open
+                    if (this.modal.context === context) this.closeModal();
+                } finally {
+                    this._modalCloseAsked = false;
+                }
+            }
+
             closeModal() {
                 const modalContent = this.modal.backdrop?.querySelector('#modal-content');
                 modalContent?.classList.remove('scenario-modal-wide');
@@ -5206,7 +5298,7 @@
                 if (['spawn_mobs', 'defeat_mobs'].includes(originalComponent.type)) {
                     if (!originalComponent.tag) delete originalComponent.tag;
                     if ((!originalComponent.keep || originalComponent.keep === 'step') &&
-                        !this.modal.context.data.keep) delete originalComponent.keep;
+                        !this.modal.context.hadKeep) delete originalComponent.keep;
                 }
                 if (originalComponent.type === 'defeat_mobs') {
                     if (originalComponent.mode !== 'survival') delete originalComponent.duration;
@@ -5260,6 +5352,19 @@
                     const value = window.EditorCore.FieldRenderer.getInputValue(input);
                     window.EditorCore.FieldRenderer.setValueAtPath(editedData, input.name, value);
                 });
+                // List rows are rebuilt from the form, which knows only the fields of the schema.
+                // Keys the editor does not know (a newer server field, a hand-written note) stay.
+                Object.entries(schemaFields).forEach(([key, field]) => {
+                    const before = this.modal.context.data?.[key];
+                    if (field.type !== 'list' || !field.itemFields || !Array.isArray(before)) return;
+                    editedData[key].forEach((item, index) => {
+                        const old = before[index];
+                        if (!item || typeof item !== 'object' || !old || typeof old !== 'object' || Array.isArray(old)) return;
+                        for (const [name, value] of Object.entries(old)) {
+                            if (!(name in field.itemFields) && item[name] === undefined) item[name] = EditorCore.utils.cloneData(value);
+                        }
+                    });
+                });
                 return editedData;
             }
 
@@ -5285,7 +5390,6 @@
                 window.EditorCore.FieldRenderer.setValueAtPath(currentData, listPath, listValue);
                 this.modal.context.data = currentData;
                 this.renderModalForm(currentData, step);
-                this.dirty.markDirty();
             }
 
             /* Широкое поле: раскрывается на всю строку формы. */
@@ -5447,21 +5551,38 @@
                 }
             }
             async loadScenario(filename) {
-                if (!filename) return;
+                if (!filename) return false;
+                // Only the newest request may replace the document: a slow answer for a file
+                // picked earlier must not land under the name of the file picked after it.
+                const request = (this._loadRequest = (this._loadRequest || 0) + 1);
                 try {
                     const response = await EditorCore.Http.json(this.apiUrl(`file=${encodeURIComponent(filename)}`));
+                    if (request !== this._loadRequest) return false;
                     if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
                     const data = response.data || {};
                     if (data.error) throw new Error(data.error);
                     this.loadScenarioData(data, filename);
+                    if (this.scenarioSelect) this.scenarioSelect.value = filename;
                     this.showToast(`Scenario "${filename}" loaded.`, 'success');
+                    return true;
                 } catch (error) {
+                    if (request !== this._loadRequest) return false;
                     this.showToast(`Loading the scenario failed: ${error.message}`, 'error');
-                    // Keep the previous document intact when loading fails.
+                    // Keep the previous document intact when loading fails, and point the file
+                    // picker back at it: Save and Delete act on the picked file name.
+                    if (this.scenarioSelect) {
+                        const known = [...this.scenarioSelect.options].some(option => option.value === this.currentFilename);
+                        // nothing is open yet (the first file of the list failed): pick no file, so
+                        // Save asks for a name instead of writing an empty scenario over that file
+                        if (this.currentFilename && known) this.scenarioSelect.value = this.currentFilename;
+                        else this.scenarioSelect.selectedIndex = -1;
+                    }
+                    return false;
                 }
             }
             loadScenarioData(data, filename) {
                 const raw = data;
+                this.debouncedUpdate?.cancel?.();
                 // Refuse malformed component entries rather than crashing halfway through loading
                 // or silently deleting data on the next save.
                 const blocks = [raw, ...Object.keys(this.scenarioEvents || {}).map(key => raw?.[key])];
@@ -5479,8 +5600,6 @@
                         }
                     }
                 }
-                this.currentFilename = filename || '';
-
                 const isObjectPayload = raw && typeof raw === 'object' && !Array.isArray(raw);
                 const eventEntries = isObjectPayload
                     ? Object.keys(this.scenarioEvents)
@@ -5592,49 +5711,82 @@
                     };
                 }
 
-                let danglingLinks = [];
-                if (!payload || !Array.isArray(payload.steps)) {
-                    this.showToast("Error: the scenario file format is invalid.", "error");
-                    this.scenarioData = { steps: [], editor_data: { groups: [] } };
-                } else {
-                    this.scenarioData = {
-                        steps: payload.steps,
-                        ...(payload.triggers === undefined ? {} : { triggers: payload.triggers }),
-                        ...(Object.keys(eventTriggers).length ? { eventTriggers } : {}),
-                        editor_data: {
-                            ...(payload.editor_data || {}),
-                            groups: (Array.isArray(payload.editor_data?.groups) ? payload.editor_data.groups : [])
-                                .map((group) => this.normalizeGroup(group))
-                                .filter(Boolean)
-                        }
-                    };
-                    this.convertedComponentCount = 0;
-                    this.scenarioData.steps.forEach((step, index) => {
-                        if (!step || typeof step !== 'object') {
-                            step = { id: `invalid_step_${index}`, components: [] };
-                            this.scenarioData.steps[index] = step;
-                        }
-                        if (!step.id) step.id = this.generateUniqueId(`step_${index}`);
-                        if (!Array.isArray(step.components)) {
-                            step.components = [];
-                        }
-                        step.components.forEach(c => {
-                            this.applyComponentDefaults(c);
-                            if (!c.component_id) c.component_id = this.generateUUID();
-                        });
-                    });
-                    // A file saved by an older editor (or written by hand) may
-                    // still link to steps that were deleted back then. Reset
-                    // those links to the default transition right away instead
-                    // of leaving "step missing" selects that block saving.
-                    danglingLinks = this.pruneDanglingLinks();
-
-                    // Load the graph layout. Preferred source is the separate
-                    // top-level `blueprint` block; fall back to a legacy
-                    // editor_data.blueprint for older files. This never affects
-                    // the steps/components structure.
-                    this.applyBlueprintBlock(raw, payload, eventStepIdMaps, baseIdMap);
+                // Not a scenario (a bare list, null, text): refuse it before touching the document.
+                // Loading an empty scenario under this name would let Save wipe the file.
+                if (!payload || typeof payload !== 'object' || !Array.isArray(payload.steps)) {
+                    throw new Error(this.translateText('The scenario file format is invalid.'));
                 }
+                this.currentFilename = filename || '';
+
+                let danglingLinks = [];
+                this.scenarioData = {
+                    steps: payload.steps,
+                    ...(payload.triggers === undefined ? {} : { triggers: payload.triggers }),
+                    ...(Object.keys(eventTriggers).length ? { eventTriggers } : {}),
+                    editor_data: {
+                        ...(payload.editor_data || {}),
+                        groups: (Array.isArray(payload.editor_data?.groups) ? payload.editor_data.groups : [])
+                            .map((group) => this.normalizeGroup(group))
+                            .filter(Boolean)
+                    }
+                };
+                this.convertedComponentCount = 0;
+                // Step IDs are text. A number written by hand becomes its text (links included),
+                // and a repeated ID gets a free name: two steps under one ID would show as one card
+                // and the save would drop the other.
+                const asStepId = value => typeof value === 'number' && Number.isFinite(value) ? String(value) : value;
+                const seenIds = new Set();
+                let renamedIds = 0;
+                this.scenarioData.steps.forEach((step, index) => {
+                    if (!step || typeof step !== 'object') {
+                        step = { id: `invalid_step_${index}`, components: [] };
+                        this.scenarioData.steps[index] = step;
+                    }
+                    step.id = asStepId(step.id);
+                    if (typeof step.id !== 'string' || !step.id.trim()) step.id = this.generateUniqueId(`step_${index}`);
+                    if (seenIds.has(step.id)) {
+                        step.id = this.generateUniqueId(step.id);
+                        renamedIds++;
+                    }
+                    seenIds.add(step.id);
+                    step.timeout_step_id = asStepId(step.timeout_step_id);
+                    if (step.timeout_step_id === undefined) delete step.timeout_step_id;
+                    if (!Array.isArray(step.components)) {
+                        step.components = [];
+                    }
+                    step.components.forEach(c => {
+                        this.applyComponentDefaults(c);
+                        if (!c.component_id) c.component_id = this.generateUUID();
+                        for (const field of this.getStepLinkFields(c)) c[field] = asStepId(c[field]);
+                    });
+                });
+                for (const scope of ['', ...Object.keys(this.scenarioData.eventTriggers || {})]) {
+                    for (const trigger of this.getRunTriggers(scope) || []) {
+                        if (trigger && typeof trigger === 'object' && trigger.goto !== undefined) trigger.goto = asStepId(trigger.goto);
+                    }
+                }
+                // A file saved by an older editor (or written by hand) may
+                // still link to steps that were deleted back then. Reset
+                // those links to the default transition right away instead
+                // of leaving "step missing" selects that block saving.
+                danglingLinks = this.pruneDanglingLinks();
+                // the same for step timers and trigger jumps
+                const stepIds = new Set(this.scenarioData.steps.map(step => step.id));
+                const missingTargets = new Set();
+                for (const step of this.scenarioData.steps) missingTargets.add(step.timeout_step_id);
+                for (const scope of ['', ...Object.keys(this.scenarioData.eventTriggers || {})]) {
+                    for (const trigger of this.getRunTriggers(scope) || []) missingTargets.add(trigger?.goto);
+                }
+                for (const id of missingTargets) {
+                    if (typeof id !== 'string' || !id || id === '::end' || stepIds.has(id)) missingTargets.delete(id);
+                }
+                if (missingTargets.size) danglingLinks.push(...this.resetStepTargetsTo(missingTargets));
+
+                // Load the graph layout. Preferred source is the separate
+                // top-level `blueprint` block; fall back to a legacy
+                // editor_data.blueprint for older files. This never affects
+                // the steps/components structure.
+                this.applyBlueprintBlock(raw, payload, eventStepIdMaps, baseIdMap);
                 this.triggerScope = '';
                 this.applyMode(this.detectModeFromScenarioData(payload));
 
@@ -5647,6 +5799,12 @@
                 this.renderAll();
                 this.dirty.setClean();
 
+                if (renamedIds) {
+                    this.showToast(this.translateText(
+                        '{0} step(s) repeated the ID of another step and were renamed. Check the links to them and save the scenario.',
+                        [renamedIds]), 'warning');
+                    this.dirty.markDirty();
+                }
                 if (danglingLinks.length) {
                     this.showToast(this.translateText(
                         'Reset {0} broken link(s) to steps that no longer exist. The default transition is used; save the scenario to keep this fix.',
@@ -5958,7 +6116,14 @@
                 ed.blueprint = { positions, groupRects, comments, frames, reroutes };
             }
 
+            /** Applies edits that still wait for their debounce (a step ID being typed). */
+            flushPendingEdits() {
+                this.debouncedUpdate?.flush?.();
+            }
+
             async saveScenario() {
+                if (this._saving) return;
+                this.flushPendingEdits();
                 if (!this.validateAllStepIds(true)) return;
                 if (!this.validateComponentsForSave()) return;
                 let filename = this.saveAsInput.value.trim() || this.scenarioSelect.value;
@@ -5966,6 +6131,8 @@
                 if (!filename.endsWith('.json')) filename += '.json';
                 
                 const contentToSave = this.buildScenarioContent();
+                const savedSnapshot = this.snapshotScenario();
+                this._saving = true;
                 
                 try {
                     const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { filename, content: contentToSave } });
@@ -5984,10 +6151,13 @@
                         this.currentFilename = filename;
                         this.saveAsInput.value = '';
                         this.saveButton?.removeAttribute('data-save-as');
-                        this.dirty.setClean();
-                    } else this.showToast(result.error, 'error');
+                        // edits made while the request was on its way are not in the file yet
+                        if (this.snapshotScenario() === savedSnapshot) this.dirty.setClean();
+                    } else this.showToast(result.error || 'Save failed', 'error');
                 } catch (error) {
                     this.showToast(`Save failed: ${error.message}`, 'error');
+                } finally {
+                    this._saving = false;
                 }
             }
 
@@ -6002,7 +6172,7 @@
                     if (result.success) {
                         this.showToast(result.message, 'success');
                         await this.resolveApiBase();
-                await this.loadScenarioList();
+                        await this.loadScenarioList();
                     } else {
                         this.showToast(result.error, 'error');
                     }
@@ -7210,6 +7380,9 @@
             id: 'scenario-editor',
             state: {},
             init: async (app) => {
+                // The shared modals and toasts are mounted by bootstrapEditor() once the body
+                // exists; wait for it explicitly instead of relying on listener/microtask order.
+                await EditorCore.bootstrapEditor?.()?.ready;
                 EditorCore.UI.mountListContainer({
                     id: 'navigator-tree',
                     parent: document.getElementById('navigator-tree-root'),

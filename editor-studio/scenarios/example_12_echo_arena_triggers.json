@@ -1,0 +1,591 @@
+{
+  "scenario_mode": "dungeon",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "group_01",
+        "name": "Сбор кристаллов",
+        "steps": [
+          "enter",
+          "golems",
+          "no_shards",
+          "altar"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_02",
+        "name": "Страж Эха",
+        "steps": [
+          "summon",
+          "warden_rage"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_03",
+        "name": "Итог",
+        "steps": [
+          "victory",
+          "defeat"
+        ],
+        "collapsed": false
+      }
+    ],
+    "ungrouped_steps": [
+      "enter",
+      "golems",
+      "no_shards",
+      "altar",
+      "summon",
+      "warden_rage",
+      "victory",
+      "defeat"
+    ],
+    "variables": [
+      {
+        "name": "kills",
+        "description": "Убитые големы и тени (CharacterDeath, filter.tag)"
+      },
+      {
+        "name": "crystal_kills",
+        "description": "Убитые кристальные големы (CharacterDeath, filter.bot_id)"
+      },
+      {
+        "name": "damage",
+        "description": "Урон по големам и стражу (CharacterDamage, value = event_value)"
+      },
+      {
+        "name": "shards",
+        "description": "Подобранные кристаллы эфира (PlayerGotItem, filter.item_id)"
+      },
+      {
+        "name": "boss_seen",
+        "description": "1, когда страж появился (BossSpawn)"
+      },
+      {
+        "name": "deaths",
+        "description": "Падения участников (filter.participant)"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "enter",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "group_set_lives",
+          "action": "set",
+          "value": 2
+        },
+        {
+          "type": "group_set_spawn",
+          "enable_spawn": true,
+          "position": {
+            "x": 1024,
+            "y": 1088
+          }
+        },
+        {
+          "type": "set_variable",
+          "variable": "kills",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "crystal_kills",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "damage",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "shards",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "message",
+          "text": "Арена Эха записывает каждый удар. Соберите 3 кристалла эфира с големов.",
+          "mode": "full"
+        }
+      ]
+    },
+    {
+      "id": "golems",
+      "completion_logic": "sequential",
+      "msg_info": "Кристаллов: ${shards} из 3, големов: ${@golems}, урон: ${damage}",
+      "components": [
+        {
+          "type": "spawn_mobs",
+          "tag": "golems",
+          "keep": "scenario",
+          "position": {
+            "x": 1600,
+            "y": 1088
+          },
+          "radius": 256,
+          "mobs": [
+            {
+              "bot_id": 70,
+              "count": "2 + players",
+              "level": "max_level",
+              "power": "8 + 2 * players",
+              "boss": false
+            },
+            {
+              "bot_id": 71,
+              "count": 3,
+              "level": "max_level",
+              "power": "10 + 2 * players",
+              "boss": false,
+              "drops": [
+                {
+                  "item_id": 136,
+                  "count": 1,
+                  "chance": 100
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "expr": "${shards} >= 3",
+          "timeout": "120 + 20 * players",
+          "pass_step_id": "altar",
+          "fail_step_id": "no_shards"
+        }
+      ]
+    },
+    {
+      "id": "no_shards",
+      "completion_logic": "sequential",
+      "msg_info": "Вторая попытка: кристаллов ${shards} из 3",
+      "components": [
+        {
+          "type": "message",
+          "text": "Кристаллов мало. Големы восстают снова!",
+          "mode": "broadcast"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "golems",
+          "keep": "scenario",
+          "position": {
+            "x": 1600,
+            "y": 1088
+          },
+          "radius": 256,
+          "mobs": [
+            {
+              "bot_id": 71,
+              "count": 3,
+              "level": "max_level",
+              "power": "10 + 2 * players",
+              "boss": false,
+              "drops": [
+                {
+                  "item_id": 136,
+                  "count": 1,
+                  "chance": 100
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "expr": "${shards} >= 3",
+          "timeout": 90,
+          "pass_step_id": "altar",
+          "fail_step_id": "defeat"
+        }
+      ]
+    },
+    {
+      "id": "altar",
+      "completion_logic": "sequential",
+      "msg_info": "Принесите 3 кристалла к алтарю",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "golems",
+          "despawn": true
+        },
+        {
+          "type": "item_condition",
+          "item_id": 136,
+          "required": 3,
+          "entire_group": false,
+          "remove": true,
+          "show_progress": true,
+          "timeout": 60,
+          "pass_step_id": "summon",
+          "fail_step_id": "defeat"
+        }
+      ]
+    },
+    {
+      "id": "summon",
+      "completion_logic": "sequential",
+      "msg_info": "Страж: ${hp(@warden)}%",
+      "components": [
+        {
+          "type": "message",
+          "text": "Кристаллы поглощены. Страж Эха пробуждается!",
+          "mode": "broadcast"
+        },
+        {
+          "type": "follow_camera",
+          "position": {
+            "x": 2048,
+            "y": 1024
+          },
+          "execution_time": 120,
+          "smooth": true
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "warden",
+          "keep": "scenario",
+          "position": {
+            "x": 2048,
+            "y": 1024
+          },
+          "radius": 16,
+          "mobs": [
+            {
+              "bot_id": 35,
+              "count": 1,
+              "level": "max_level + 3",
+              "power": "70 + 15 * players",
+              "boss": true
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "warden",
+          "all_dead": true,
+          "timeout": 240,
+          "fail_step_id": "defeat"
+        }
+      ]
+    },
+    {
+      "id": "warden_rage",
+      "completion_logic": "sequential",
+      "msg_info": "Ярость стража: ${hp(@warden)}%, теней ${@echoes}",
+      "components": [
+        {
+          "type": "message",
+          "text": "Страж в ярости! Эхо зовёт тени.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "mob_control",
+          "tag": "warden",
+          "behavior": [
+            "skills_dps"
+          ]
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "echoes",
+          "keep": "scenario",
+          "position": {
+            "x": 2048,
+            "y": 1152
+          },
+          "radius": 192,
+          "mobs": [
+            {
+              "bot_id": 33,
+              "count": "players",
+              "level": "max_level",
+              "power": "15 + 3 * players",
+              "boss": false
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "warden",
+          "all_dead": true,
+          "timeout": 180,
+          "fail_step_id": "defeat"
+        }
+      ]
+    },
+    {
+      "id": "victory",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "echoes",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "text": "Победа! Урон: ${damage}, убито: ${kills} (из них кристальных големов: ${crystal_kills}), падений: ${deaths}.",
+          "mode": "full"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "defeat",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "golems",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "warden",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "echoes",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "text": "Эхо смолкло. Арена отвергла вас.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "tag": "golems"
+      },
+      "do": {
+        "variable": "kills",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "bot_id": 71
+      },
+      "do": {
+        "variable": "crystal_kills",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "tag": "echoes"
+      },
+      "do": {
+        "variable": "kills",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterDamage",
+      "filter": {
+        "tag": "golems"
+      },
+      "do": {
+        "variable": "damage",
+        "operation": "add",
+        "value": "event_value"
+      }
+    },
+    {
+      "event": "CharacterDamage",
+      "filter": {
+        "tag": "warden"
+      },
+      "do": {
+        "variable": "damage",
+        "operation": "add",
+        "value": "event_value"
+      }
+    },
+    {
+      "event": "CharacterDamage",
+      "filter": {
+        "tag": "warden"
+      },
+      "when": "hp(@warden) <= 50",
+      "once": true,
+      "goto": "warden_rage"
+    },
+    {
+      "event": "PlayerGotItem",
+      "filter": {
+        "item_id": 136
+      },
+      "do": {
+        "variable": "shards",
+        "operation": "add",
+        "value": "event_value"
+      }
+    },
+    {
+      "event": "BossSpawn",
+      "filter": {
+        "tag": "warden"
+      },
+      "do": {
+        "variable": "boss_seen",
+        "operation": "set",
+        "value": 1
+      }
+    },
+    {
+      "event": "BossDeath",
+      "filter": {
+        "tag": "warden"
+      },
+      "once": true,
+      "goto": "victory"
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "deaths",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "when": "${deaths} >= players + 2",
+      "once": true,
+      "goto": "defeat"
+    }
+  ],
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "enter": {
+        "x": 86,
+        "y": 122
+      },
+      "golems": {
+        "x": 86,
+        "y": 541
+      },
+      "no_shards": {
+        "x": 496,
+        "y": 122
+      },
+      "altar": {
+        "x": 906,
+        "y": 122
+      },
+      "warden_rage": {
+        "x": 86,
+        "y": 904
+      },
+      "summon": {
+        "x": 1316,
+        "y": 904
+      },
+      "victory": {
+        "x": 86,
+        "y": 1358
+      },
+      "defeat": {
+        "x": 1726,
+        "y": 1358
+      }
+    },
+    "groupRects": {
+      "group_01": {
+        "x": 60,
+        "y": 60,
+        "w": 1132,
+        "h": 690
+      },
+      "group_02": {
+        "x": 60,
+        "y": 842,
+        "w": 1542,
+        "h": 362
+      },
+      "group_03": {
+        "x": 60,
+        "y": 1296,
+        "w": 1952,
+        "h": 352
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 1232,
+        "y": 60,
+        "w": 360,
+        "h": 132,
+        "text": "Шаги ждут check по переменной, которую ведут триггеры: PlayerGotItem прибавляет число подобранных кристаллов (event_value). Дроп с шансом 100 % гарантирует кристалл.",
+        "color": "#6fa8ff"
+      },
+      {
+        "id": "cmt_note_02",
+        "x": 1642,
+        "y": 842,
+        "w": 360,
+        "h": 132,
+        "text": "Фаза ярости включается не шагом, а триггером: CharacterDamage со стражем, when «hp(@warden) <= 50», once и goto. BossDeath с тегом сразу ведёт к победе.",
+        "color": "#ff8fa3"
+      },
+      {
+        "id": "cmt_note_03",
+        "x": 2052,
+        "y": 1296,
+        "w": 360,
+        "h": 100,
+        "text": "Здесь все пять событий триггеров и все виды фильтров: participant, tag, bot_id, item_id.",
+        "color": "#c79bff"
+      }
+    ]
+  }
+}

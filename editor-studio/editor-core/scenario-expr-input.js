@@ -556,6 +556,7 @@
   }
 
   function scan(scope = document) {
+    if (!scope) return;
     scope.querySelectorAll?.(SELECTOR).forEach(attach);
     if (scope.matches?.(SELECTOR)) attach(scope);
   }
