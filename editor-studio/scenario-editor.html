@@ -198,19 +198,36 @@
             max-width: min(1180px, 96vw);
         }
 
-        /* Поля компонента укладываются в строки сами: число узкое, выбор
-           средний, списки и теги — на всю строку. Ни медиазапросов, ни пустых
-           мест в конце строки: последняя ячейка дотягивается до края. */
+        /* Поля компонента — строгая адаптивная сетка: две равные колонки,
+           широкие поля (списки, теги, многострочный текст) — на всю строку,
+           числа и галочки — в своей колонке, но контрол не растягивается
+           на пол-экрана. Прежний flex-wrap с разной шириной ячеек давал
+           рваные ряды, пустые хвосты строк и несоосные подписи. */
         .sc-modal-fields {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-            align-items: flex-start;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px 16px;
+            align-items: start;
         }
-        /* Верхняя граница ширины: одинокое число не растянется на весь экран. */
-        .sc-modal-field { flex: 1 1 300px; max-width: 560px; min-width: 0; }
-        .sc-modal-field--narrow { flex: 1 1 176px; max-width: 320px; }
-        .sc-modal-field--wide { flex: 1 1 100%; max-width: none; }
+        .sc-modal-field { min-width: 0; }
+        .sc-modal-field--wide { grid-column: 1 / -1; }
+        .sc-modal-field--narrow .form-input,
+        .sc-modal-field--narrow input,
+        .sc-modal-field--narrow select { max-width: 260px; }
+        /* Единый ритм внутри ячейки: подпись — отступ — контрол — подсказка,
+           поэтому подписи полей в одном ряду стоят на одной линии.
+           Селекторы длиннее базовых в .editor-modal-body — иначе их
+           margin-bottom:4px перебивал бы эти правила по порядку файла. */
+        .sc-modal-fields .sc-modal-field .editor-field > .editor-label { margin-bottom: 6px; }
+        .sc-modal-fields .sc-modal-field .editor-help-text { margin-top: 6px; }
+        /* Узкая модалка (планшет/телефон): одна колонка с читаемым порядком
+           сверху вниз вместо сжатых в половину полей. */
+        @media (max-width: 720px) {
+            .sc-modal-fields { grid-template-columns: minmax(0, 1fr); }
+            .sc-modal-field--narrow .form-input,
+            .sc-modal-field--narrow input,
+            .sc-modal-field--narrow select { max-width: none; }
+        }
 
         /* Переходы к шагам — всегда отдельной строкой сверху: подпись слева,
            выбор справа. Так поле одинаково выглядит во всех компонентах. */
@@ -330,9 +347,11 @@
         html[data-editor-theme="light"] .sc-modal-nav-row.is-invalid-link { border-color: #dc2626 !important; }
         html[data-editor-theme="light"] .sc-modal-nav-row.is-invalid-link select { border-color: #dc2626; }
 
-        /* На узком экране подпись уходит над полем — сама строка остаётся одна. */
+        /* На узком экране подпись уходит над полем — сама строка остаётся одна,
+           а подписи/результат «Try values» не сжимаются в огрызок 105px. */
         @media (max-width: 560px) {
-            .sc-modal-field { flex-basis: 100%; max-width: none; }
+            .sc-trial label { width: auto; flex: 1 1 120px; }
+            .sc-trial output { flex-basis: 100%; }
             .sc-modal-nav-row { flex-wrap: wrap; gap: 6px; }
             .sc-modal-nav-label { white-space: normal; }
             .sc-modal-nav-row > .editor-input { flex-basis: 100%; }

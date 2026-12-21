@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Scenarios (component form layout): the component-edit fields moved from a
+  flex-wrap packing (ragged rows, empty row tails, misaligned labels) to a
+  strict adaptive grid — two equal columns on wide screens, one column under
+  720px; list/tag/textarea fields span the whole row, number/toggle fields
+  keep their column without stretching the control to half the modal, and
+  label/help spacing inside each field card is unified so neighbouring labels
+  sit on one line. The "Try values" row stops squeezing its labels on phones.
 - Scenarios (list view work polish): a full re-render no longer jumps the page —
   `renderAll` captures and synchronously restores the page and navigator scroll
   positions (scrolling to a freshly added/duplicated step still wins); the

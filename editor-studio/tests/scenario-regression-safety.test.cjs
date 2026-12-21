@@ -656,6 +656,15 @@ test('editor markup carries bulk buttons, overview icons and sticky group headin
   assert.match(html, /observeStepsForNavigator/);
 });
 
+test('component modal fields use an adaptive two-column grid', () => {
+  assert.match(html, /\.sc-modal-fields \{\s*display: grid;/);
+  assert.match(html, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(html, /\.sc-modal-field--wide \{ grid-column: 1 \/ -1; \}/);
+  assert.match(html, /@media \(max-width: 720px\) \{\s*\.sc-modal-fields \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  // The old flex-wrap packing (ragged rows, misaligned labels) is gone.
+  assert.equal(/\.sc-modal-fields \{\s*display: flex;/u.test(html), false);
+});
+
 test('saving mob modes removes stale settings from the stored component', () => {
   withComponentForm(({e,show}) => {
     e.closeModal = e.renderAll = () => {};
