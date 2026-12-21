@@ -171,6 +171,10 @@
     if (field?.validate?.required) attrs.push('aria-required="true"');
     if (field?.ui?.relatedListSource) attrs.push(`data-related-list-source="${escapeAttr(field.ui.relatedListSource)}"`);
     if (field?.ui?.placeholder) attrs.push(`placeholder="${escapeAttr(field.ui.placeholder)}"`);
+    // scenario texts that the server expands with ${variable} (message text)
+    if (field?.textVars) attrs.push('data-scenario-text-vars="true"');
+    // scenario variable names: picked from a list of the scenario variables
+    if (field?.varName) attrs.push('data-scenario-var-name="true" autocomplete="off" spellcheck="false"');
     if (field?.ui?.min !== undefined) attrs.push(`min="${escapeAttr(field.ui.min)}"`);
     if (field?.ui?.max !== undefined) attrs.push(`max="${escapeAttr(field.ui.max)}"`);
     if (field?.ui?.step !== undefined) attrs.push(`step="${escapeAttr(field.ui.step)}"`);

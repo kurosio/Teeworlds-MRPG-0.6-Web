@@ -1297,5 +1297,6 @@ html[data-editor-theme="light"] .bp-group.is-event .bp-group-event { color: colo
 .bp-step-timer button[data-invalid] { color: var(--bp-wire-false); }
 .bp-step-timer[data-inactive] { color: var(--bp-text-muted, #9aa8bc); }
 .bp-step-timer[data-inactive] button span { text-decoration: line-through dotted; text-decoration-thickness: 1px; }
-.bp-wire-timeout { stroke-dasharray: 6 3; }
+/* an explicit timer link is a real link (solid); dashed lines are defaults */
+.bp-wire-timeout { stroke-dasharray: none; }
 html[data-editor-theme="light"] .bp-step-timer:not([data-inactive]) { color: #b7791f; }

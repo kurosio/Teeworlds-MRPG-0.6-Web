@@ -31,7 +31,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       desc: 'Send text to all participants in chat, broadcast, or both.',
       fields: {
         execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
-        text: createField('text', 'Text', 'New message', { ui: { placeholder: 'Enter the message text', format: 'textarea' } }),
+        text: createField('text', 'Text', 'New message', { textVars: true, ui: { placeholder: 'Enter the message text, e.g. Kills: ${kills}', format: 'textarea' } }),
         mode: createField('text', 'Mode', 'full', {
           ui: { type: 'select', options: [{ value: '', label: 'No message (server default)' }, 'full', 'broadcast', 'chat'] }
         })
@@ -50,7 +50,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Roll a number', class: 'logic', icon: 'fa-solid fa-dice',
       desc: 'Roll an integer once per visit and store it for later branches, timers and messages.',
       fields: {
-        variable: createField('text', 'Variable name', 'roll'),
+        variable: createField('text', 'Variable name', 'roll', { varName: true }),
         minimum: createField('number', 'Minimum (inclusive)', 1, {ui:{min:-2147483648,max:2147483647,step:1}}),
         maximum: createField('number', 'Maximum (inclusive)', 6, {ui:{min:-2147483648,max:2147483647,step:1}})
       }
@@ -59,20 +59,20 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Change variable', class: 'logic', icon: 'fa-solid fa-calculator',
       desc: 'Set a counter, add, subtract or limit its value once per visit. Everyone in the run shares it.',
       fields: {
-        variable: createField('text', 'Variable name', 'score'),
+        variable: createField('text', 'Variable name', 'score', { varName: true }),
         operation: createField('text', 'Operation', 'set', {ui: {type: 'select', options: [
           {value:'set', label:'= Assign'}, {value:'add', label:'+ Add'}, {value:'sub', label:'− Subtract'},
           {value:'min', label:'min · Upper limit'}, {value:'max', label:'max · Lower limit'}
         ]}}),
         value: createField('number', 'Number or expression', 0, {expr: true, ui:{min:-2147483648, max:2147483647, step:1}}),
-        source_variable: createField('text', 'Use variable instead of number', '')
+        source_variable: createField('text', 'Use variable instead of number', '', { varName: true })
       }
     },
     branch_variable: {
       name: 'Compare variable', class: 'logic', icon: 'fa-solid fa-code-branch',
       desc: 'Compare a counter with a number or another counter on entry. Choose separate paths for less, equal and greater.',
       fields: {
-        route_variable: createField('text', 'Compare variable', 'score'),
+        route_variable: createField('text', 'Compare variable', 'score', { varName: true }),
         route_value: createField('number', 'Threshold', 0)
       },
       linkTargets: ['less_step_id', 'equal_step_id', 'greater_step_id']
@@ -589,7 +589,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           { value: 'do', label: 'Update a variable' }, { value: 'goto', label: 'Go to a step' }
         ] } }),
         goto: createField('text', 'Target step', '', { ui: { type: 'select', showWhen: isAction('goto'), options: stepOptions } }),
-        'do.variable': createField('text', 'Variable', '', { ui: { datalist: 'sc-trigger-vars', showWhen: isAction('do') } }),
+        'do.variable': createField('text', 'Variable', '', { varName: true, ui: { showWhen: isAction('do') } }),
         'do.operation': createField('text', 'Operation', 'set', { ui: { type: 'select', showWhen: isAction('do'), options: triggerOperations } }),
         'do.value': createField('number', 'Number or expression', 0, { expr: true, eventExpr: true, ui: { showWhen: isAction('do'), placeholder: 'event_value' } }),
         when: createField('text', 'Only when', '', {

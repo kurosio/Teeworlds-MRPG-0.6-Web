@@ -61,6 +61,8 @@
   };
 
   const NODE_W = 260;
+  const FRAME_W = 230;        // trigger / variable columns
+  const TRIGGER_COLOR = 'var(--sc-trigger-color, #8b70e0)';
   const COL_GAP = 150;        // horizontal gap between layout columns
   const ROW_GAP = 48;         // vertical gap between nodes in a column
   const MIN_SCALE = 0.2;
@@ -129,7 +131,8 @@
         if (!meta) return;
         ev.preventDefault();
         ev.stopPropagation();
-        this.clearLink(meta.from, meta.compId, meta.field);
+        if (meta.trigger) this.applyTriggerLink(meta.trigger.scope, meta.trigger.index, '');
+        else this.clearLink(meta.from, meta.compId, meta.field);
       });
     }
 
@@ -323,7 +326,9 @@
       this.invalidateEdgeCache();
 
       // reset layers (keep the wire svg element)
-      Array.from(this.world.querySelectorAll('.bp-node, .bp-group, .bp-comment')).forEach(n => n.remove());
+      Array.from(this.world.querySelectorAll('.bp-node, .bp-group, .bp-comment, .bp-frame')).forEach(n => n.remove());
+      this.frameEls = new Map();
+      this.triggerPins = new Map();
       this.nodeEls.clear();
       this.groupEls.clear();
       this.pinOut.clear();
@@ -383,6 +388,7 @@
       this.groupEls.forEach((_, gid) => {
         if (!this.bp.groupRects[gid]) this.syncGroupRect(gid);
       });
+      this.renderSideFrames();
       this.applyTransform();
       this.drawWires();
       this.renderEventLegend();
@@ -914,14 +920,43 @@
         const off = window.EditorCore.I18n?.t?.('timer off') || 'timer off';
         const text = `${label}${duration ? ` · ${duration}` : armed ? '' : ` · ${off}`}${target ? ` → ${target}` : ''}`;
         button.querySelector('span').textContent = text;
+        const view = window.EditorCore.ScenarioExprInput;
+        if (view && armed && typeof step.timeout === 'string') {
+          // the formula keeps its colours in the timer row
+          button.querySelector('span').innerHTML = `${this.esc(label)} · ${view.formulaHtml(step.timeout)}${target ? ` → ${this.esc(target)}` : ''}`;
+        }
         button.title = text;
         if (invalid) button.dataset.invalid = 'true';
         if (!armed) row.dataset.inactive = 'true';
         row.appendChild(button);
-        if (armed && target && target !== '::end') {
+        if (armed) {
+          // The timer is an outcome like any other: drag its dot to a step.
+          // Without a target the server takes the normal transition when the
+          // time is up — the dashed line from this dot shows where that is.
           const pin = document.createElement('span');
-          pin.className = 'bp-pin bp-pin-out';
+          const connected = !!target && target !== '::end' && !invalid;
+          pin.className = `bp-pin bp-pin-out bp-pin-dot${connected || target === '::end' ? ' is-connected' : ''}`;
           pin.style.setProperty('--bp-pin-color', WIRE_COLORS.timeout_step_id);
+          pin.dataset.field = 'timeout_step_id';
+          const lbl = document.createElement('span');
+          lbl.className = 'bp-pin-label';
+          lbl.textContent = target === '::end' ? '⏱■' : '⏱';
+          pin.appendChild(lbl);
+          const t = text => window.EditorCore.I18n?.t?.(text) || text;
+          pin.title = target
+            ? `${label} → ${target} (${t('drag to redirect; double-click to delete')})`
+            : t('Drag to a step: where the scenario goes when the time is up');
+          pin.addEventListener('pointerdown', ev => {
+            if (ev.button !== 0) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            this.startConnect(step.id, '', 'timeout_step_id', pin, ev);
+          });
+          pin.addEventListener('click', ev => ev.stopPropagation());
+          pin.addEventListener('dblclick', ev => {
+            ev.stopPropagation();
+            if (target) this.clearLink(step.id, '', 'timeout_step_id');
+          });
           row.appendChild(pin);
           this.pinOut.set(`${step.id}::timeout_step_id`, { pin, row });
         }
@@ -948,7 +983,10 @@
         const info = this.editor.componentTypes[comp.type]
           || this.editor.allComponentTypes[comp.type]
           || { name: comp.type, icon: 'fa-solid fa-question-circle', class: 'default' };
-        const color = CLASS_COLORS[info.class] || CLASS_COLORS.default;
+        // the list and the graph share one palette: the component category
+        const color = info.category
+          ? `var(--sc-cat-${info.category}, ${CLASS_COLORS[info.class] || CLASS_COLORS.default})`
+          : CLASS_COLORS[info.class] || CLASS_COLORS.default;
         const fields = this.editor.getComponentLinkFields(comp) || ['next_step_id'];
         const links = this.editor.getComponentLinks(comp, fields) || [];
         const linkByField = new Map(links.map(l => [l.field, l.targetId]));
@@ -956,6 +994,8 @@
         const row = document.createElement('div');
         row.className = 'bp-comp';
         row.dataset.componentId = comp.component_id;
+        if (info.category) row.dataset.category = info.category;
+        if (typeof this.editor.componentKind === 'function') row.dataset.kind = this.editor.componentKind(info);
         if (fields.length > 1) {
           row.classList.add('bp-multi-output');
           row.style.setProperty('--bp-outputs', fields.length + 1);
@@ -1092,6 +1132,372 @@
       return node;
     }
 
+    // ---- side columns: triggers and variables -------------------
+    // Two slim frames left of the steps: «Triggers» (game events that update a
+    // variable or jump to a step — a jump has its own output pin) and
+    // «Variables» (the described counters of the scenario plus the ones only
+    // found in the data). Items stack in one vertical line; the frame moves
+    // by its header and remembers where it was put (blueprint.frames).
+    collectTriggerItems() {
+      const data = this.editor.scenarioData || {};
+      const items = [];
+      const push = (scope, list) => (Array.isArray(list) ? list : []).forEach((trigger, index) => {
+        if (trigger && typeof trigger === 'object') items.push({ scope, index, trigger });
+      });
+      push('', data.triggers);
+      Object.entries(data.eventTriggers || {}).forEach(([scope, list]) => push(scope, list));
+      return items;
+    }
+
+    hasSideFrames() {
+      return typeof this.editor.getRunTriggers === 'function' && typeof this.editor.collectScenarioVariables === 'function';
+    }
+
+    frameDefaultPos(key) {
+      const { minX, minY } = this.graphBounds(null, { frames: false });
+      const x = Number.isFinite(minX) ? minX - FRAME_W - 140 : -FRAME_W - 140;
+      const y = Number.isFinite(minY) ? minY : 60;
+      if (key === 'triggers') return { x: Math.round(x), y: Math.round(y) };
+      const other = this.frameEls?.get('triggers');
+      const pos = this.framePos('triggers');
+      return other ? { x: pos.x, y: pos.y + (other.offsetHeight || 40) + 36 } : pos;
+    }
+
+    framePos(key) {
+      const saved = this.bp.frames?.[key];
+      if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return saved;
+      return this.frameDefaultPos(key);
+    }
+
+    renderSideFrames() {
+      this.frameEls = new Map();
+      this.triggerPins = new Map();
+      // a re-render drops the hovered block before its mouseleave fires
+      this.world.classList.remove('is-var-focus');
+      if (!this.hasSideFrames()) return;
+      const T = text => window.EditorCore?.I18n?.t?.(text) || text;
+      const triggers = this.collectTriggerItems();
+      const variables = [...(this.editor.collectScenarioVariables() || new Map())];
+
+      const frame = (key, icon, title, count, addTitle) => {
+        const el = document.createElement('div');
+        el.className = 'bp-frame';
+        el.dataset.frame = key;
+        el.innerHTML = `
+          <div class="bp-frame-head" title="${this.esc(T('Drag to move the column'))}">
+            ${icon}<span class="bp-frame-title">${this.esc(T(title))}</span>
+            ${count ? `<span class="bp-frame-count">${count}</span>` : ''}
+            <button type="button" data-frame-add title="${this.esc(T(addTitle))}"><i class="fa-solid fa-plus"></i></button>
+          </div>
+          <div class="bp-frame-body"></div>`;
+        el.classList.toggle('is-empty', !count);
+        this.world.appendChild(el);
+        this.frameEls.set(key, el);
+        const head = el.querySelector('.bp-frame-head');
+        head.querySelector('[data-frame-add]').addEventListener('pointerdown', ev => ev.stopPropagation());
+        head.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0 || ev.target.closest('button')) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.startFrameDrag(key, el, ev);
+        });
+        return el;
+      };
+
+      // An empty column is not drawn: «Trigger step» / «Variable» in the
+      // create menu (double-click the canvas) adds the first item.
+      // Triggers
+      if (triggers.length) {
+        const tFrame = frame('triggers', '<i class="fa-solid fa-bolt bp-frame-icon"></i>', 'Triggers', triggers.length, 'Add a trigger that jumps to a step');
+        tFrame.querySelector('[data-frame-add]').addEventListener('click', ev => {
+          ev.stopPropagation();
+          this.addTriggerStep('');
+        });
+        const tBody = tFrame.querySelector('.bp-frame-body');
+        triggers.forEach(item => tBody.appendChild(this.buildTriggerBlock(item)));
+      }
+
+      // Variables
+      if (variables.length) {
+        const vFrame = frame('variables', '<span class="sx-kind sx-kind-var bp-frame-icon">$</span>', 'Variables', variables.length, 'Add a variable');
+        vFrame.querySelector('[data-frame-add]').addEventListener('click', ev => {
+          ev.stopPropagation();
+          const name = this.editor.addVariableDef?.();
+          if (name) this.editor.openVariablePanel?.(name);
+        });
+        const vBody = vFrame.querySelector('.bp-frame-body');
+        variables.forEach(([name, info]) => vBody.appendChild(this.buildVariableBlock(name, info)));
+      }
+
+      // The stack stays where it first appeared: without a stored place it
+      // would jump each time a step is moved past the left edge. Variables
+      // follow right below the triggers until they are moved on their own.
+      if (this.nodeEls.size && (triggers.length || variables.length) && !this.bp.frames?.triggers) {
+        (this.bp.frames || (this.bp.frames = {})).triggers = this.frameDefaultPos('triggers');
+      }
+      this.positionFrames();
+    }
+
+    positionFrames() {
+      ['triggers', 'variables'].forEach(key => {
+        const el = this.frameEls?.get(key);
+        if (!el) return;
+        const p = this.framePos(key);
+        el.style.left = `${Math.round(p.x)}px`;
+        el.style.top = `${Math.round(p.y)}px`;
+      });
+    }
+
+    startFrameDrag(key, el, e) {
+      const start = { ...this.framePos(key) };
+      const drag = this.dragOrigin(e);
+      el.classList.add('is-dragging');
+      this.startPointerDrag(e, {
+        move: ev => {
+          const { dx, dy } = drag.delta(ev);
+          const frames = this.bp.frames || (this.bp.frames = {});
+          frames[key] = { x: Math.round(start.x + dx), y: Math.round(start.y + dy) };
+          this.positionFrames();
+          this.scheduleWireRedraw();
+        },
+        end: () => {
+          el.classList.remove('is-dragging');
+          if (drag.isMoved()) this.editor.dirty?.markDirty?.();
+        }
+      });
+    }
+
+    triggerLabel(trigger) {
+      const view = window.EditorCore?.ScenarioExprInput;
+      const value = trigger.do?.value ?? 0;
+      const ops = { set: '=', add: '+=', sub: '−=', min: 'min', max: 'max' };
+      const op = ops[trigger.do?.operation || 'set'] || '=';
+      const formula = view ? view.formulaHtml(value, { event: true }) : this.esc(value);
+      const name = trigger.do?.variable ? `<span class="sx-var">${this.esc(trigger.do.variable)}</span>` : '<span class="bp-muted">?</span>';
+      return ['min', 'max'].includes(op) ? `${name} = ${op}(${name}, ${formula})` : `${name} ${op} ${formula}`;
+    }
+
+    buildTriggerBlock({ scope, index, trigger }) {
+      const T = text => window.EditorCore?.I18n?.t?.(text) || text;
+      const events = window.EditorCore?.schemas?.triggerEvents || [trigger.event];
+      const block = document.createElement('div');
+      block.className = 'bp-trigger';
+      block.dataset.scope = scope;
+      block.dataset.index = String(index);
+      const style = this.eventStyle(scope);
+      if (style.isEvent) {
+        block.classList.add('has-event');
+        block.style.setProperty('--bp-event-color', style.color);
+      }
+      const isGoto = trigger.goto !== undefined;
+      block.classList.add(isGoto ? 'is-goto' : 'is-do');
+      const view = window.EditorCore?.ScenarioExprInput;
+      const when = trigger.when ? (view ? view.formulaHtml(trigger.when, { event: true }) : this.esc(trigger.when)) : '';
+      const options = [...new Set([...events, trigger.event].filter(Boolean))]
+        .map(name => `<option value="${this.esc(name)}" ${name === trigger.event ? 'selected' : ''}>${this.esc(name)}</option>`).join('');
+      const target = trigger.goto;
+      const targetOk = target && this.nodeEls.has(target) && this.eventKeyOfStep(target) === style.key;
+      block.innerHTML = `
+        <div class="bp-trigger-head">
+          <i class="fa-solid fa-bolt" aria-hidden="true"></i>
+          <select class="bp-trigger-event" aria-label="${this.esc(T('Game event'))}">${options}</select>
+          <span class="bp-trigger-actions">
+            <button type="button" data-trigger-action="edit" title="${this.esc(T('Edit the trigger'))}"><i class="fa-solid fa-pencil"></i></button>
+            <button type="button" data-trigger-action="delete" title="${this.esc(T('Delete the trigger'))}"><i class="fa-regular fa-trash-can"></i></button>
+          </span>
+        </div>
+        ${style.isEvent ? `<div class="bp-trigger-scope"><i class="${style.icon}"></i> ${this.esc(style.label)}</div>` : ''}
+        ${when ? `<div class="bp-trigger-when"><span>${this.esc(T('Condition'))}</span> ${when}</div>` : ''}
+        <div class="bp-trigger-out">${isGoto
+          ? (target ? `→ <b>${this.esc(target)}</b>${targetOk ? '' : ' <span class="bp-broken-tag">⚠</span>'}` : `<span class="bp-muted">${this.esc(T('Drag the dot to a step'))}</span>`)
+          : this.triggerLabel(trigger)}${trigger.once ? ` <span class="bp-trigger-once" title="${this.esc(T('Once per run'))}">1×</span>` : ''}</div>`;
+
+      const select = block.querySelector('select');
+      select.addEventListener('pointerdown', ev => ev.stopPropagation());
+      select.addEventListener('change', () => this.setTriggerEvent(scope, index, select.value));
+      block.querySelectorAll('[data-trigger-action]').forEach(button => {
+        button.addEventListener('pointerdown', ev => ev.stopPropagation());
+        button.addEventListener('click', ev => {
+          ev.stopPropagation();
+          if (button.dataset.triggerAction === 'edit') this.editor.openTriggerPanel?.(scope, index);
+          else this.deleteTrigger(scope, index);
+        });
+      });
+      block.addEventListener('dblclick', ev => {
+        if (ev.target.closest('select, button, .bp-pin')) return;
+        ev.stopPropagation();
+        this.editor.openTriggerPanel?.(scope, index);
+      });
+      // hovering an action shows the variable it changes
+      if (!isGoto && trigger.do?.variable) {
+        block.addEventListener('mouseenter', () => this.highlightVariable(trigger.do.variable));
+        block.addEventListener('mouseleave', () => this.highlightVariable(null));
+      }
+
+      if (isGoto) {
+        const pin = document.createElement('span');
+        const connected = !!targetOk;
+        pin.className = `bp-pin bp-pin-out bp-pin-dot${connected ? ' is-connected' : ''}`;
+        pin.style.setProperty('--bp-pin-color', TRIGGER_COLOR);
+        pin.title = connected
+          ? `${T('Trigger')} → ${target} (${T('drag to redirect; double-click to delete')})`
+          : T('Drag to a step: the trigger jumps there when the event happens');
+        pin.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.startConnect(null, null, 'goto', pin, ev, {
+            eventKey: style.key,
+            color: TRIGGER_COLOR,
+            a: () => this.triggerPinPos(scope, index),
+            apply: targetId => this.applyTriggerLink(scope, index, targetId)
+          });
+        });
+        pin.addEventListener('click', ev => ev.stopPropagation());
+        pin.addEventListener('dblclick', ev => {
+          ev.stopPropagation();
+          if (target) this.applyTriggerLink(scope, index, '');
+        });
+        block.querySelector('.bp-trigger-out').appendChild(pin);
+        this.triggerPins.set(`${scope}#${index}`, { pin, block, scope, index, target: targetOk ? target : null });
+      }
+      return block;
+    }
+
+    buildVariableBlock(name, info = {}) {
+      const T = text => window.EditorCore?.I18n?.t?.(text) || text;
+      const block = document.createElement('div');
+      block.className = 'bp-var';
+      block.dataset.var = name;
+      if (!info.declared) block.classList.add('is-undeclared');
+      if (!info.writes) block.classList.add(info.reads ? 'is-unset' : 'is-unused');
+      const usage = `<span class="bp-var-use" title="${this.esc(window.EditorCore?.I18n?.t?.('Set in {0} place(s), read in {1}', [info.writes || 0, info.reads || 0]) || `Set in ${info.writes || 0} place(s), read in ${info.reads || 0}`)}"><i class="fa-solid fa-pen"></i>${info.writes || 0}<i class="fa-regular fa-eye"></i>${info.reads || 0}</span>`;
+      block.innerHTML = `
+        <div class="bp-var-head">
+          <span class="sx-var">\${${this.esc(name)}}</span>
+          ${usage}
+          <span class="bp-var-actions">
+            <button type="button" data-var-action="edit" title="${this.esc(T(info.declared ? 'Edit the description' : 'Add a description'))}"><i class="fa-solid fa-${info.declared ? 'pencil' : 'plus'}"></i></button>
+            ${info.declared ? `<button type="button" data-var-action="delete" title="${this.esc(T('Delete the description (the uses stay)'))}"><i class="fa-regular fa-trash-can"></i></button>` : ''}
+          </span>
+        </div>
+        <div class="bp-var-desc">${info.description ? this.esc(info.description) : `<span class="bp-muted">${this.esc(T(info.declared ? 'No description' : 'Used but not described'))}</span>`}</div>`;
+      block.addEventListener('mouseenter', () => this.highlightVariable(name));
+      block.addEventListener('mouseleave', () => this.highlightVariable(null));
+      block.querySelectorAll('[data-var-action]').forEach(button => {
+        button.addEventListener('pointerdown', ev => ev.stopPropagation());
+        button.addEventListener('click', ev => {
+          ev.stopPropagation();
+          if (button.dataset.varAction === 'delete') this.editor.deleteVariableDef?.(name);
+          else this.editVariable(name, info);
+        });
+      });
+      block.addEventListener('dblclick', ev => {
+        if (ev.target.closest('button')) return;
+        ev.stopPropagation();
+        this.editVariable(name, info);
+      });
+      return block;
+    }
+
+    editVariable(name, info) {
+      if (!info?.declared) this.editor.addVariableDef?.(name);
+      this.editor.openVariablePanel?.(name);
+    }
+
+    // Lights up the steps, components and triggers that use a variable.
+    highlightVariable(name, { flash = false } = {}) {
+      const attr = value => String(value).replace(/["\\]/g, '\\$&');
+      this.world.querySelectorAll('.is-var-related').forEach(el => el.classList.remove('is-var-related'));
+      this.world.classList.toggle('is-var-focus', !!name);
+      if (!name || typeof this.editor.variableUsages !== 'function') return;
+      this.world.querySelector(`.bp-var[data-var="${attr(name)}"]`)?.classList.add('is-var-related');
+      for (const use of this.editor.variableUsages(name)) {
+        if (use.stepId) {
+          const node = this.nodeEls.get(use.stepId);
+          node?.classList.add('is-var-related');
+          if (use.componentId) node?.querySelector(`.bp-comp[data-component-id="${attr(use.componentId)}"]`)?.classList.add('is-var-related');
+        } else {
+          this.world.querySelector(`.bp-trigger[data-scope="${attr(use.scope)}"][data-index="${use.trigger}"]`)?.classList.add('is-var-related');
+        }
+      }
+      if (flash) setTimeout(() => this.highlightVariable(null), 1800);
+    }
+
+    triggerPinPos(scope, index) {
+      const entry = this.triggerPins?.get(`${scope}#${index}`);
+      const frame = this.frameEls?.get('triggers');
+      if (!entry || !frame) return null;
+      const p = this.framePos('triggers');
+      let x = (entry.pin.offsetWidth || 12) / 2;
+      let y = (entry.pin.offsetHeight || 12) / 2;
+      for (let el = entry.pin; el && el !== frame; el = el.offsetParent) {
+        x += el.offsetLeft || 0;
+        y += el.offsetTop || 0;
+      }
+      return { x: p.x + x, y: p.y + y };
+    }
+
+    // The block where a new trigger or a step created for a link belongs.
+    homeGroupFor(eventKey, stepId = null) {
+      if (!eventKey) return null;
+      const own = stepId ? this.stepGroup.get(stepId) : null;
+      if (own) return own;
+      return (this.viewState?.groups || []).find(group => this.eventStyle(group.event_key).key === eventKey)?.id || null;
+    }
+
+    addTriggerStep(scope = '') {
+      if (typeof this.editor.addTrigger !== 'function') return;
+      this.editor.addTrigger(scope, { goto: '' });
+      this.editor.renderAll?.();
+      requestAnimationFrame(() => this.frameEls?.get('triggers')?.querySelector('.bp-trigger:last-child')?.classList.add('is-new'));
+    }
+
+    setTriggerEvent(scope, index, value) {
+      const trigger = this.editor.getRunTriggers?.(scope)?.[index];
+      if (!trigger || trigger.event === value) return;
+      trigger.event = value;
+      // only PlayerGotItem filters by item: other events would ignore the trigger
+      if (value !== 'PlayerGotItem' && trigger.filter?.item_id !== undefined) {
+        delete trigger.filter.item_id;
+        if (!Object.keys(trigger.filter).length) delete trigger.filter;
+      }
+      this.editor.dirty?.markDirty?.();
+      this.editor.renderAll?.();
+    }
+
+    async deleteTrigger(scope, index) {
+      const page = window.EditorCore?.Page;
+      if (page?.confirm && !await page.confirm(window.EditorCore?.I18n?.t?.('Delete this trigger?') || 'Delete this trigger?')) return;
+      if (this.editor.removeTrigger?.(scope, index)) this.editor.renderAll?.();
+    }
+
+    applyTriggerLink(scope, index, targetId) {
+      const trigger = this.editor.getRunTriggers?.(scope)?.[index];
+      if (!trigger) { this.render(); return false; }
+      if (targetId && this.eventKeyOfStep(targetId) !== this.eventStyle(scope).key) {
+        this.explainCrossEvent(this.eventStyle(scope).key, this.eventKeyOfStep(targetId));
+        this.flashBlocked(targetId);
+        this.drawWires();
+        return false;
+      }
+      trigger.goto = targetId;
+      delete trigger.do;
+      this.invalidateEdgeCache();
+      this.editor.dirty?.markDirty?.();
+      this.editor.renderAll?.();
+      if (targetId) this.flashNode(targetId);
+      return true;
+    }
+
+    getTriggerEdges() {
+      if (!this.hasSideFrames()) return [];
+      const ids = new Set((this.editor.scenarioData.steps || []).map(step => step.id));
+      return this.collectTriggerItems()
+        .filter(({ trigger, scope }) => trigger.goto && ids.has(trigger.goto) && this.eventKeyOfStep(trigger.goto) === this.eventStyle(scope).key)
+        .map(({ trigger, scope, index }) => ({ to: trigger.goto, scope, index }));
+    }
+
     positionPins() {
       // place out-pins vertically along the right edge of each row
       const byRow = new Map();
@@ -1161,6 +1567,8 @@
         if (!edge.crossEvent) incoming.add(edge.to);
       }
       for (const edge of this.getImplicitEdges()) incoming.add(edge.to);
+      // a step a trigger jumps to is entered, not a forgotten root
+      for (const edge of this.getTriggerEdges?.() || []) incoming.add(edge.to);
       return incoming;
     }
 
@@ -1222,6 +1630,11 @@
       return edges;
     }
 
+    // Dashed lines = what the server does by default (ScenarioBase::AdvanceStep):
+    // when no finished component names a step, the next step of the same
+    // block's order runs. Drawn from the exact outcome that falls through
+    // (an empty ✗ of a check, a missing branch), from the timer dot when the
+    // timer has no target, otherwise once from the step.
     getImplicitEdges() {
       if (this._implicitEdgesCache) return this._implicitEdgesCache;
       const order = this.flatOrder || [];
@@ -1234,10 +1647,42 @@
         previous.set(eventKey, to);
         if (!from) continue;
         const step = this.editor.findStep?.(from);
-        if (step && !this.stepHasExplicitOut(step)) edges.push({from, to, eventKey});
+        if (!step) continue;
+        for (const source of this.fallthroughSources(step)) edges.push({ from, to, eventKey, ...source });
+        if (step.timeout && !step.timeout_step_id) edges.push({ from, to, eventKey, compId: '', field: 'timeout_step_id', kind: 'timeout' });
       }
       this._implicitEdgesCache = edges;
       return edges;
+    }
+
+    // Where the default transition starts: [] when every way out is linked,
+    // [{}] for the step as a whole, or up to three empty outcome pins.
+    fallthroughSources(step) {
+      if (this.stepHasExplicitOut(step)) return [];
+      const comps = (step.components || []).filter(Boolean);
+      const key = this.eventKeyOfStep(step.id);
+      const pins = [];
+      let whole = !comps.length;
+      for (const c of comps) {
+        if (c.type === 'scenario_complete' || c.type === 'dungeon_complete') continue;
+        const fields = this.editor.getComponentLinkFields?.(c)
+          || ['next_step_id', ...Object.keys(c).filter(k => k !== 'next_step_id' && k.endsWith('_step_id'))];
+        const linked = new Set((this.editor.getComponentLinks(c, fields) || [])
+          .filter(l => l.targetId === '::end' || this.eventKeyOfStep(l.targetId) === key)
+          .map(l => l.field));
+        const branches = fields.filter(f => f !== 'next_step_id');
+        // no branch chosen: the component simply finishes, the step moves on
+        if (!branches.some(f => linked.has(f))) { whole = true; continue; }
+        const info = this.editor.componentTypes?.[c.type] || this.editor.allComponentTypes?.[c.type];
+        for (const field of branches) {
+          if (linked.has(field)) continue;
+          // an objective without its own fail path keeps waiting instead
+          if (field === 'fail_step_id' && c.type !== 'check' && !c.check_once && (!c.timeout || info?.timedObjective)) continue;
+          pins.push({ compId: c.component_id, field });
+        }
+      }
+      if (whole || !pins.length || pins.length > 3) return [{}];
+      return pins;
     }
 
     // ---- auto layout (clustered by group) ---------------------
@@ -1427,12 +1872,20 @@
       };
 
       const implicitSpecs = [];
-      this.getImplicitEdges().forEach(({ from, to, eventKey }) => {
+      this.getImplicitEdges().forEach(({ from, to, eventKey, compId, field, kind }) => {
         if (!allIds.has(to)) return;
-        const a = readOutCenter(from);
+        const a = field ? readPinOut(from, compId ?? '', field) : readOutCenter(from);
         const b = readInPin(to);
         if (!a || !b) return;
-        implicitSpecs.push({ d: this.bezier(a, b), style: this.eventStyle(eventKey) });
+        implicitSpecs.push({ d: this.bezier(a, b), style: this.eventStyle(eventKey), kind, field });
+      });
+
+      const triggerSpecs = [];
+      this.triggerPins?.forEach(({ scope, index, target }) => {
+        if (!target || !allIds.has(target)) return;
+        const a = this.triggerPinPos(scope, index);
+        const b = readInPin(target);
+        if (a && b) triggerSpecs.push({ d: this.bezier(a, b), scope, index, to: target });
       });
 
       const explicitSpecs = [];
@@ -1445,7 +1898,7 @@
         explicitSpecs.push({
           from,
           to,
-          compId: comp?.component_id,
+          compId: comp ? comp.component_id : '',
           field,
           color: WIRE_COLORS[field] || WIRE_COLORS._data,
           d: this.bezier(a, b),
@@ -1457,12 +1910,28 @@
       for (const spec of implicitSpecs) {
         const path = document.createElementNS(SVG_NS, 'path');
         path.setAttribute('d', spec.d);
-        path.setAttribute('class', 'bp-wire bp-wire-implicit');
-        if (spec.style.isEvent) {
+        path.setAttribute('class', `bp-wire bp-wire-implicit${spec.kind === 'timeout' ? ' is-timeout' : spec.field ? ' is-outcome' : ''}`);
+        if (spec.kind === 'timeout') path.style.stroke = WIRE_COLORS.timeout_step_id;
+        else if (spec.field) path.style.stroke = WIRE_COLORS[spec.field] || WIRE_COLORS._data;
+        else if (spec.style.isEvent) {
           path.style.stroke = spec.style.color;
           path.style.opacity = '.55';
         }
         frag.appendChild(path);
+      }
+
+      for (const spec of triggerSpecs) {
+        const path = document.createElementNS(SVG_NS, 'path');
+        path.setAttribute('d', spec.d);
+        path.setAttribute('class', 'bp-wire bp-wire-trigger');
+        path.style.stroke = TRIGGER_COLOR;
+        path.style.color = TRIGGER_COLOR;
+        const hit = document.createElementNS(SVG_NS, 'path');
+        hit.setAttribute('d', spec.d);
+        hit.setAttribute('class', 'bp-wire-hit');
+        this._wireMeta.set(hit, { path, to: spec.to, trigger: { scope: spec.scope, index: spec.index } });
+        frag.appendChild(path);
+        frag.appendChild(hit);
       }
 
       for (const spec of explicitSpecs) {
@@ -1477,10 +1946,9 @@
         path.style.color = spec.color;
 
         frag.appendChild(path);
-        if (spec.compId) {
-          this._wireMeta.set(hit, { path, from: spec.from, to: spec.to, compId: spec.compId, field: spec.field });
-          frag.appendChild(hit);
-        } else path.classList.add('bp-wire-timeout');
+        if (!spec.compId) path.classList.add('bp-wire-timeout');
+        this._wireMeta.set(hit, { path, from: spec.from, to: spec.to, compId: spec.compId, field: spec.field });
+        frag.appendChild(hit);
       }
 
       if (typeof this.wires.replaceChildren === 'function') {
@@ -1505,24 +1973,27 @@
     }
 
     // ---- connection drag (create / redirect links) ------------
-    startConnect(stepId, componentId, field, pin, e) {
+    // `source` (optional) wires something that is not a component pin — a
+    // trigger: { eventKey, color, a(): {x, y}, apply(targetId) }.
+    startConnect(stepId, componentId, field, pin, e, source = null) {
       this.cancelConnect();
-      const a = this.pinOutPos(stepId, componentId, field);
+      const a = source ? source.a() : this.pinOutPos(stepId, componentId, field);
       if (!a) return;
       pin.classList.add('is-connecting');
 
       const tmp = document.createElementNS(SVG_NS, 'path');
       tmp.setAttribute('class', 'bp-wire bp-wire-temp');
-      const color = WIRE_COLORS[field] || WIRE_COLORS._data;
+      const color = source?.color || WIRE_COLORS[field] || WIRE_COLORS._data;
       tmp.style.stroke = color;
       this.wires.appendChild(tmp);
 
       this._connect = { stepId, componentId, field, pin, a, tmp };
+      const link = targetId => source ? source.apply(targetId) : this.applyLink(stepId, componentId, field, targetId);
 
       // Only steps of the SAME event can receive this wire. Dim the rest while
       // the wire is being dragged: it is the clearest possible explanation of
       // why a connection cannot be made.
-      const fromKey = this.eventKeyOfStep(stepId);
+      const fromKey = source ? source.eventKey : this.eventKeyOfStep(stepId);
       this.world.classList.add('is-linking');
       this.nodeEls.forEach((n, id) => {
         n.classList.toggle('is-event-mismatch', this.eventKeyOfStep(id) !== fromKey);
@@ -1545,7 +2016,7 @@
           const node = this.nodeAtClient(ev.clientX, ev.clientY);
           const targetId = node?.dataset.stepId;
           const nextNode = (node && targetId && targetId !== stepId) ? node : null;
-          const nextClass = nextNode ? (this.stepsShareEvent(stepId, targetId) ? 'is-drop-target' : 'is-drop-blocked') : '';
+          const nextClass = nextNode ? (this.eventKeyOfStep(targetId) === fromKey ? 'is-drop-target' : 'is-drop-blocked') : '';
           if (lastTargetNode && (lastTargetNode !== nextNode || lastTargetClass !== nextClass)) {
             lastTargetNode.classList.remove('is-drop-target', 'is-drop-blocked');
           }
@@ -1586,7 +2057,7 @@
           if (node) {
             const targetId = node.dataset.stepId;
             if (targetId && targetId !== stepId) {
-              this.applyLink(stepId, componentId, field, targetId);
+              link(targetId);
             } else {
               this.drawWires();
             }
@@ -1603,11 +2074,13 @@
               this.drawWires();
               return;
             }
+            // a step of an event block is created inside that block
+            const group = dropGroup || this.homeGroupFor(fromKey, stepId);
             const newId = this.editor.addNewStepAt?.(b.x - NODE_W / 2, b.y, {
-              group: dropGroup || null,
-              ungrouped: !dropGroup
+              group: group || null,
+              ungrouped: !group
             });
-            if (newId) this.applyLink(stepId, componentId, field, newId);
+            if (newId) link(newId);
             else this.drawWires();
           }
         }
@@ -1720,7 +2193,10 @@
         this.drawWires();
         return false;
       }
-      const comp = this.editor.findComponent?.(stepId, componentId);
+      // the step timer has no component: the target lives on the step
+      const comp = field === 'timeout_step_id' && !componentId
+        ? this.editor.findStep?.(stepId)
+        : this.editor.findComponent?.(stepId, componentId);
       if (!comp) { this.render(); return false; }
       comp[field] = targetId;
       this.invalidateEdgeCache();
@@ -1755,7 +2231,9 @@
     }
 
     clearLink(stepId, componentId, field) {
-      const comp = this.editor.findComponent?.(stepId, componentId);
+      const comp = field === 'timeout_step_id' && !componentId
+        ? this.editor.findStep?.(stepId)
+        : this.editor.findComponent?.(stepId, componentId);
       if (!comp) return;
       if (!comp[field]) return;
       delete comp[field];
@@ -1807,7 +2285,7 @@
 
     // World-space bounds of everything currently drawn (private helper so
     // "fit the graph" and "focus one event" share one implementation).
-    graphBounds(filterStepId = null) {
+    graphBounds(filterStepId = null, { frames = true } = {}) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       const extend = (x, y, w, h) => {
         minX = Math.min(minX, x); minY = Math.min(minY, y);
@@ -1823,6 +2301,13 @@
           const r = this.groupRect(id);
           extend(r.x, r.y, r.w, r.h);
         });
+        if (frames) {
+          this.frameEls?.forEach((el, key) => {
+            if (el.classList.contains('is-empty')) return;
+            const p = this.framePos(key);
+            extend(p.x, p.y, el.offsetWidth || FRAME_W, el.offsetHeight || 40);
+          });
+        }
       }
       return { minX, minY, maxX, maxY };
     }
@@ -2191,7 +2676,7 @@
           || e.target.closest('.bp-comment-resize')
           || e.target.closest('.bp-comment-actions')
           || e.target.closest('.bp-comment-body.is-editing');
-        if (e.target.closest('.bp-node') || e.target.closest('.bp-group') || commentBlocks ||
+        if (e.target.closest('.bp-node') || e.target.closest('.bp-group') || e.target.closest('.bp-frame') || commentBlocks ||
             e.target.closest('.bp-toolbar') || e.target.closest('.bp-legend') ||
             e.target.closest('.bp-event-legend')) return;
 
@@ -2268,7 +2753,7 @@
 
       this.canvas.addEventListener('dblclick', e => {
         if (e.target.closest('.bp-node') || e.target.closest('.bp-toolbar') || e.target.closest('.bp-legend')
-            || e.target.closest('.bp-event-legend')) return;
+            || e.target.closest('.bp-event-legend') || e.target.closest('.bp-frame')) return;
         if (e.target.closest('.bp-comment')) return;
         if (e.target.closest('.bp-group-header') || e.target.closest('.bp-group-resize')) return;
         // Ignore double-clicks that land on a connection wire (those delete the
@@ -2338,8 +2823,10 @@
       const menu = document.createElement('div');
       menu.className = 'bp-create-menu';
       menu.innerHTML = `
-        <button data-create="step"><i class="fa-solid fa-bolt"></i> Step</button>
+        <button data-create="step"><i class="fa-solid fa-square-plus"></i> Step</button>
         <button data-create="group"><i class="fa-solid fa-layer-group"></i> Group</button>
+        ${this.hasSideFrames() ? `<button data-create="trigger" class="is-trigger"><i class="fa-solid fa-bolt"></i> Trigger step</button>
+        <button data-create="variable" class="is-variable"><span class="sx-kind sx-kind-var">$</span> Variable</button>` : ''}
         <button data-create="comment"><i class="fa-solid fa-note-sticky"></i> Comment</button>`;
       document.body.appendChild(menu);
       this._createMenu = menu;
@@ -2364,6 +2851,12 @@
           this.editor.addNewGroup?.({ x: world.x - 150, y: world.y - 40, w: 300, h: 200 });
         } else if(kind === 'comment') {
           this.addComment?.(world.x - 120, world.y - 20);
+        } else if(kind === 'trigger') {
+          // inside an event group the trigger belongs to that event's run
+          this.addTriggerStep(groupId ? this.eventStyle(this.groupEventKey(groupId)).key : '');
+        } else if(kind === 'variable') {
+          const name = this.editor.addVariableDef?.();
+          if (name) this.editor.openVariablePanel?.(name);
         }
       };
 
@@ -2594,6 +3087,7 @@
       const ext = (x, y, w, h) => { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x + w); maxY = Math.max(maxY, y + h); };
       this.nodeEls.forEach((node, id) => { const p = this.bp.positions[id]; if (p) ext(p.x, p.y, node.offsetWidth, node.offsetHeight); });
       this.groupEls.forEach((_, id) => { const r = this.groupRect(id); ext(r.x, r.y, r.w, r.h); });
+      this.frameEls?.forEach((el, key) => { const p = this.framePos(key); ext(p.x, p.y, el.offsetWidth || FRAME_W, el.offsetHeight || 40); });
       if (!Number.isFinite(minX)) return null;
       const pad = 120;
       return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
@@ -2615,6 +3109,9 @@
       // groups
       ctx.fillStyle = 'rgba(120,132,150,0.18)';
       this.groupEls.forEach((_, id) => { const r = this.groupRect(id); ctx.fillRect(tx(r.x), ty(r.y), r.w * sc, r.h * sc); });
+      // trigger / variable columns
+      ctx.fillStyle = 'rgba(139,112,224,0.35)';
+      this.frameEls?.forEach((el, key) => { const p = this.framePos(key); ctx.fillRect(tx(p.x), ty(p.y), (el.offsetWidth || FRAME_W) * sc, (el.offsetHeight || 40) * sc); });
       // nodes
       ctx.fillStyle = 'rgba(142,168,255,0.9)';
       this.nodeEls.forEach((node, id) => { const p = this.bp.positions[id]; if (p) ctx.fillRect(tx(p.x), ty(p.y), Math.max(2, node.offsetWidth * sc), Math.max(2, node.offsetHeight * sc)); });

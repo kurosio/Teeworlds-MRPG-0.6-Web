@@ -14,6 +14,7 @@
     <script src="editor-core/scenario-links.js"></script>
     <script src="editor-core/scenario-events.js"></script>
     <script src="editor-core/scenario-expr.js"></script>
+    <script src="editor-core/scenario-expr-input.js"></script>
     <script src="editor-core/blueprint-view.js"></script>
     
     <style>
@@ -945,6 +946,8 @@
             .step-header > .controls-container, .component-item > .controls-container { transition: none; }
         }
     </style>
+    <!-- Compact studio layout: loaded last so it overrides the base page styles. -->
+    <link rel="stylesheet" href="editor-core/scenario-studio.css">
 </head>
 <body class="editor-theme font-sans editor-text editor-page editor-page--app" data-editor="scenario" data-own-save-shortcut="1">
     <div id="scenario-top-chrome">
@@ -966,60 +969,85 @@
                     <i class="fa-solid fa-diagram-project"></i><span>Graph</span>
                 </button>
             </div>
-            <div class="flex items-center gap-1">
-                <button id="undo-button" class="editor-btn editor-btn-secondary" title="Undo (Ctrl+Z)" disabled><i class="fa-solid fa-rotate-left"></i></button>
-                <button id="redo-button" class="editor-btn editor-btn-secondary" title="Redo (Ctrl+U)" disabled><i class="fa-solid fa-rotate-right"></i></button>
-            </div>
-            <div class="scenario-switch-wrap">
-                <span class="scenario-switch-label">Arrows:</span>
-                <label class="scenario-switch" for="arrow-mode-toggle" aria-label="Arrows">
-                    <input type="checkbox" name="arrow-mode-toggle" id="arrow-mode-toggle" />
-                    <span class="track"></span>
-                    <span class="thumb"></span>
-                </label>
+            <div class="sc-history flex items-center gap-1">
+                <button id="undo-button" class="editor-btn editor-btn-secondary editor-btn--icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><i class="fa-solid fa-rotate-left"></i></button>
+                <button id="redo-button" class="editor-btn editor-btn-secondary editor-btn--icon" title="Redo (Ctrl+U)" aria-label="Redo" disabled><i class="fa-solid fa-rotate-right"></i></button>
             </div>
             <label for="scenario-select" class="scenario-control-label text-sm font-medium editor-text">Scenario:</label>
-            <select id="scenario-select" title="Scenario" class="form-input w-full sm:w-56 min-w-[130px] max-w-[210px]"></select>
-            <label for="scenario-mode-select" class="scenario-control-label text-sm font-medium editor-text">Scenario type:</label>
-            <select id="scenario-mode-select" title="Scenario type" aria-label="Scenario type" class="form-input w-full sm:w-56 min-w-[130px] max-w-[210px]">
-                <option value="default">Default</option>
-                <option value="dungeon">Dungeon</option>
-                <option value="universal">Universal</option>
-                <option value="world">World</option>
-            </select>
-            <button id="delete-scenario-btn" title="Delete the current scenario" class="editor-btn editor-btn-danger editor-btn--icon" aria-label="Delete the current scenario">
-                <i class="fa-solid fa-trash-can"></i>
-            </button>
-            <input type="text" id="save-as-filename" placeholder="Save as..." class="form-input w-full sm:w-48 min-w-[130px] max-w-[210px]">
-            <button id="preview-json-button" title="JSON preview" class="editor-btn editor-btn-secondary flex items-center gap-2">
-                <i class="fa-solid fa-code"></i> JSON
-            </button>
-            <button id="import-json-button" title="Import steps from JSON" class="editor-btn editor-btn-secondary flex items-center gap-2">
-                <i class="fa-solid fa-file-import"></i> Import
-            </button>
+            <div class="sc-file" title="Open scenario and its type">
+                <i class="fa-regular fa-file-lines" aria-hidden="true"></i>
+                <select id="scenario-select" title="Scenario" class="form-input"></select>
+                <select id="scenario-mode-select" title="Scenario type" aria-label="Scenario type" class="form-input">
+                    <option value="default">Default</option>
+                    <option value="dungeon">Dungeon</option>
+                    <option value="universal">Universal</option>
+                    <option value="world">World</option>
+                </select>
+            </div>
             <button id="check-scenario" type="button" class="editor-btn editor-btn-secondary flex items-center gap-2" title="Check steps and links without saving">
-                <i class="fa-solid fa-list-check" aria-hidden="true"></i> Check
+                <i class="fa-solid fa-list-check" aria-hidden="true"></i> <span>Check</span>
             </button>
             <button id="save-button" title="Save the current scenario" class="editor-btn editor-btn-primary flex items-center gap-2">
-                <i class="fa-solid fa-save"></i> Save
+                <i class="fa-solid fa-save"></i> <span>Save</span>
             </button>
             <button id="scenario-more-btn" type="button" class="editor-btn editor-btn-secondary editor-btn--icon"
-                    title="More actions" aria-label="More actions" aria-expanded="false" aria-controls="scenario-header">
+                    title="More actions" aria-label="More actions" aria-expanded="false" aria-controls="scenario-more-menu">
                 <i class="fa-solid fa-ellipsis"></i>
             </button>
+            <!-- Rarely used file actions and display options: one menu instead of a
+                 second row of buttons. On phones the same toggle also reveals the
+                 hidden header controls. -->
+            <div id="scenario-more-menu" class="sc-more-menu" role="menu" aria-label="More actions">
+                <div class="sc-menu-label">File</div>
+                <label class="sc-menu-field" for="save-as-filename">
+                    <i class="fa-regular fa-floppy-disk" aria-hidden="true"></i>
+                    <input type="text" id="save-as-filename" placeholder="Save as..." class="form-input" autocomplete="off">
+                </label>
+                <button id="preview-json-button" type="button" role="menuitem" title="JSON preview" class="sc-menu-item">
+                    <i class="fa-solid fa-code"></i> <span>JSON preview</span>
+                </button>
+                <button id="import-json-button" type="button" role="menuitem" title="Import steps from JSON" class="sc-menu-item">
+                    <i class="fa-solid fa-file-import"></i> <span>Import steps from JSON</span>
+                </button>
+                <div class="sc-menu-label">View</div>
+                <div class="scenario-switch-wrap sc-menu-item">
+                    <i class="fa-solid fa-arrow-right-arrow-left" aria-hidden="true"></i>
+                    <span class="scenario-switch-label">Arrows:</span>
+                    <label class="scenario-switch" for="arrow-mode-toggle" aria-label="Arrows">
+                        <input type="checkbox" name="arrow-mode-toggle" id="arrow-mode-toggle" />
+                        <span class="track"></span>
+                        <span class="thumb"></span>
+                    </label>
+                </div>
+                <div class="sc-menu-sep"></div>
+                <button id="delete-scenario-btn" type="button" role="menuitem" title="Delete the current scenario" class="sc-menu-item is-danger" aria-label="Delete the current scenario">
+                    <i class="fa-solid fa-trash-can"></i> <span>Delete the current scenario</span>
+                </button>
+            </div>
         </div>
     </header>
 
+    <!-- One slim strip: counters, the current context and the triggers. -->
+    <div class="sc-strip">
+    <section class="scenario-overview" aria-label="Scenario summary">
+        <article class="scenario-overview-card" title="Steps"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-list-ol"></i></span><span class="scenario-overview-text"><span class="label">Steps</span><span class="value" id="scenario-stat-steps">0</span></span></article>
+        <article class="scenario-overview-card" title="Components"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-puzzle-piece"></i></span><span class="scenario-overview-text"><span class="label">Components</span><span class="value" id="scenario-stat-components">0</span></span></article>
+        <article class="scenario-overview-card" title="Groups"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span><span class="scenario-overview-text"><span class="label">Groups</span><span class="value" id="scenario-stat-groups">0</span></span></article>
+        <article class="scenario-overview-card is-wide" data-overview-context tabindex="0" role="button" title="Show the first broken link"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-crosshairs"></i></span><span class="scenario-overview-text"><span class="label">Current context</span><span class="value text-base" id="scenario-stat-context">—</span></span></article>
+    </section>
     <details id="sc-trigger-panel" class="editor-text">
         <summary><i class="fa-solid fa-bolt" aria-hidden="true"></i> Triggers <span data-trigger-count hidden></span></summary>
         <div id="sc-trigger-body"></div>
     </details>
-    <section class="scenario-overview" aria-label="Scenario summary">
-        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-list-ol"></i></span><span class="scenario-overview-text"><span class="label">Steps</span><span class="value" id="scenario-stat-steps">0</span></span></article>
-        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-puzzle-piece"></i></span><span class="scenario-overview-text"><span class="label">Components</span><span class="value" id="scenario-stat-components">0</span></span></article>
-        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span><span class="scenario-overview-text"><span class="label">Groups</span><span class="value" id="scenario-stat-groups">0</span></span></article>
-        <article class="scenario-overview-card is-wide" data-overview-context tabindex="0" role="button" title="Show the first broken link"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-crosshairs"></i></span><span class="scenario-overview-text"><span class="label">Current context</span><span class="value text-base" id="scenario-stat-context">—</span></span></article>
-    </section>
+    <details id="sc-variable-panel" class="editor-text">
+        <summary><span class="sx-kind sx-kind-var" aria-hidden="true">$</span> Variables <span data-variable-count hidden></span></summary>
+        <div id="sc-variable-body"></div>
+    </details>
+    <button type="button" id="sc-formula-help" class="sc-formula-help" aria-expanded="false" title="Where formulas and variables work">
+        <span class="sx-badge-inline">ƒx</span> <span>Formulas</span>
+    </button>
+    </div>
+    <div id="sc-formula-card" class="sc-formula-card" hidden></div>
 </div>
 
     <div class="main-container flex flex-col md:flex-row items-start">
@@ -1085,8 +1113,9 @@
                     <span><i style="background: var(--bp-wire-true)"></i> TRUE</span>
                     <span><i style="background: var(--bp-wire-false)"></i> FALSE</span>
                     <span><i style="background: var(--bp-wire-data)"></i> Other</span>
-                    <span><i class="is-dash"></i> Sequential</span>
+                    <span title="What the server does when nothing names a step: the next step of the same block"><i class="is-dash"></i> Default (next step)</span>
                     <span><i style="background:var(--editor-warning, #e1a64d)"></i> Step timeout</span>
+                    <span><i style="background:var(--sc-trigger-color, #8b70e0)"></i> Trigger</span>
                 </div>
             </div>
         </main>
@@ -1123,7 +1152,7 @@
             </div>
         </div>
         <label>Message to the player</label>
-        <input type="text" id="qp-msg" class="form-input w-full text-sm" placeholder="e.g. 'Find the exit'">
+        <input type="text" id="qp-msg" data-scenario-text-vars="true" class="form-input w-full text-sm" placeholder="e.g. 'Find the exit'">
         <div class="qp-logic">
             <label>Component completion logic</label>
             <div class="logic-segmented" id="qp-logic" role="radiogroup">
@@ -1211,7 +1240,7 @@
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                     <div>
                         <label class="block text-sm font-medium editor-text mb-1">Message to the player</label>
-                        <input type="text" class="msg-info-input editor-input form-input" placeholder="e.g. 'Find the exit'">
+                        <input type="text" class="msg-info-input editor-input form-input" data-scenario-text-vars="true" placeholder="e.g. 'Find the exit'">
                     </div>
                     <div class="logic-selector-wrap">
                         <label class="block text-sm font-medium editor-text mb-1">Component completion logic</label>
@@ -1516,7 +1545,7 @@
 
                 // Ctrl/Cmd combos
                 const insideDraft = this.isTypingTarget(e.target) &&
-                    (this.isModalOpen() || e.target.closest?.('#sc-trigger-body, #step-quick-popover'));
+                    (this.isModalOpen() || e.target.closest?.('#sc-trigger-body, #sc-variable-body, #step-quick-popover'));
                 if (insideDraft && (key === 'z' || key === 'y')) return;
                 if (key === 'z') {
                     // Only multi-line text areas keep their native undo; for single
@@ -1602,6 +1631,7 @@
                     const value = field.getInputValue(qp.timeout);
                     if (value === '') delete step.timeout; else step.timeout = value;
                     field.updateExpressionError(qp.timeout);
+                    this.refreshStepTimerChip(step);
                     this.dirty.markDirty();
                 });
                 qp.timeout?.addEventListener('change', () => {
@@ -1614,6 +1644,7 @@
                     qp.timeoutTarget.nextElementSibling.textContent = '';
                     if (qp.timeoutTarget.value) step.timeout_step_id = qp.timeoutTarget.value;
                     else delete step.timeout_step_id;
+                    this.refreshStepTimerChip(step);
                     this.dirty.markDirty();
                     if (this.viewMode === 'graph') this.refreshBlueprint();
                 });
@@ -1941,6 +1972,384 @@
                 return '';
             }
 
+            // Every variable the scenario writes (set/random components, trigger
+            // actions) or reads (routes, timers, ${name} in formulas and texts):
+            // feeds the formula colouring and completion of every input.
+            collectScenarioVariables() {
+                const found = new Map();
+                const note = (name, kind) => {
+                    if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_.]{0,47}$/.test(name)) return;
+                    const entry = found.get(name) || { writes: 0, reads: 0 };
+                    entry[kind]++;
+                    found.set(name, entry);
+                };
+                const scanText = value => {
+                    if (typeof value !== 'string') return;
+                    for (const match of value.matchAll(/\$\{([A-Za-z0-9_.]+)\}/g)) note(match[1], 'reads');
+                };
+                const scanDeep = value => {
+                    if (typeof value === 'string') scanText(value);
+                    else if (Array.isArray(value)) value.forEach(scanDeep);
+                    else if (value && typeof value === 'object') Object.values(value).forEach(scanDeep);
+                };
+                for (const step of this.scenarioData?.steps || []) {
+                    scanText(step?.msg_info);
+                    scanText(step?.timeout);
+                    for (const c of step?.components || []) {
+                        if (!c) continue;
+                        if (['set_variable', 'random_variable'].includes(c.type)) note(c.variable, 'writes');
+                        for (const key of ['route_variable', 'source_variable', 'route_source', 'execution_time_variable']) note(c[key], 'reads');
+                        scanDeep(c);
+                    }
+                }
+                const triggerBlocks = [this.scenarioData?.triggers, ...Object.values(this.scenarioData?.eventTriggers || {})];
+                for (const block of triggerBlocks) {
+                    for (const trigger of Array.isArray(block) ? block : []) {
+                        note(trigger?.do?.variable, 'writes');
+                        scanText(trigger?.when);
+                        scanText(trigger?.do?.value);
+                    }
+                }
+                const defs = typeof this.getVariableDefs === 'function' ? this.getVariableDefs() : [];
+                if (!defs.length) return found;
+                // described variables first, in the author's order, with their text
+                const ordered = new Map();
+                for (const def of defs) {
+                    ordered.set(def.name, { ...(found.get(def.name) || { writes: 0, reads: 0 }), declared: true, description: def.description || '' });
+                }
+                for (const [name, info] of found) if (!ordered.has(name)) ordered.set(name, info);
+                return ordered;
+            }
+
+            //==================================================
+            // SCENARIO VARIABLES (descriptions live in editor_data.variables)
+            //==================================================
+            // The server needs no declaration: a variable exists once something
+            // writes it and reads 0 before that. The list only gives authors a
+            // place to name and describe them; completion, the panel and the
+            // graph column read it. Event blocks are separate runs on the
+            // server, but a name keeps its meaning across them, so one list.
+            getVariableDefs() {
+                const list = this.scenarioData?.editor_data?.variables;
+                return Array.isArray(list)
+                    ? list.filter(item => item && typeof item === 'object' && typeof item.name === 'string')
+                    : [];
+            }
+
+            setVariableDefs(list) {
+                const ed = this.scenarioData.editor_data || (this.scenarioData.editor_data = { groups: [] });
+                const clean = list.map(item => {
+                    const def = { name: item.name };
+                    if (item.description) def.description = item.description;
+                    return def;
+                });
+                if (clean.length) ed.variables = clean; else delete ed.variables;
+            }
+
+            isVariableName(name) {
+                return typeof name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,47}$/.test(name);
+            }
+
+            // Adds a described variable and returns its name ('' when the name is taken).
+            addVariableDef(name = '', description = '') {
+                const defs = this.getVariableDefs();
+                const taken = new Set(defs.map(def => def.name));
+                let next = name;
+                if (!next) {
+                    let index = defs.length + 1;
+                    while (taken.has(`var${index}`)) index++;
+                    next = `var${index}`;
+                }
+                if (!this.isVariableName(next) || taken.has(next)) return '';
+                this.setVariableDefs([...defs, { name: next, description }]);
+                this.afterVariablesChange();
+                return next;
+            }
+
+            deleteVariableDef(name) {
+                const defs = this.getVariableDefs();
+                const next = defs.filter(def => def.name !== name);
+                if (next.length === defs.length) return false;
+                this.setVariableDefs(next);
+                this.afterVariablesChange();
+                return true;
+            }
+
+            describeVariable(name, description) {
+                const defs = this.getVariableDefs();
+                const def = defs.find(item => item.name === name);
+                if (!def || (def.description || '') === description) return false;
+                def.description = description;
+                this.setVariableDefs(defs);
+                this.dirty.markDirty();
+                return true;
+            }
+
+            // Renames a variable everywhere it is written, read or interpolated.
+            // Returns the number of changed references (the description counts too).
+            renameVariable(from, to) {
+                if (!this.isVariableName(from) || !this.isVariableName(to) || from === to) return 0;
+                let count = 0;
+                const token = new RegExp(`\\$\\{${from}\\}`, 'g');
+                const text = value => value.replace(token, () => { count++; return '${' + to + '}'; });
+                const deep = object => {
+                    for (const [key, value] of Object.entries(object)) {
+                        if (typeof value === 'string') object[key] = text(value);
+                        else if (value && typeof value === 'object') deep(value);
+                    }
+                };
+                const nameKeys = ['variable', 'source_variable', 'route_variable', 'route_source', 'execution_time_variable'];
+                for (const step of this.scenarioData.steps || []) {
+                    if (!step || typeof step !== 'object') continue;
+                    for (const component of step.components || []) {
+                        if (!component) continue;
+                        for (const key of nameKeys) {
+                            if (key === 'variable' && !['set_variable', 'random_variable'].includes(component.type)) continue;
+                            if (component[key] === from) { component[key] = to; count++; }
+                        }
+                    }
+                    deep(step);
+                }
+                for (const scope of ['', ...Object.keys(this.scenarioData.eventTriggers || {})]) {
+                    for (const trigger of this.getRunTriggers(scope) || []) {
+                        if (!trigger || typeof trigger !== 'object') continue;
+                        if (trigger.do?.variable === from) { trigger.do.variable = to; count++; }
+                        deep(trigger);
+                    }
+                }
+                const defs = this.getVariableDefs();
+                const def = defs.find(item => item.name === from);
+                if (def && !defs.some(item => item.name === to)) { def.name = to; count++; }
+                this.setVariableDefs(defs);
+                return count;
+            }
+
+            // Where a variable is written or read: steps / components / triggers.
+            variableUsages(name) {
+                const uses = [];
+                const token = '${' + name + '}';
+                const reads = value => typeof value === 'string' && value.includes(token);
+                const deep = value => typeof value === 'string' ? reads(value)
+                    : Array.isArray(value) ? value.some(deep)
+                        : value && typeof value === 'object' ? Object.values(value).some(deep) : false;
+                for (const step of this.scenarioData?.steps || []) {
+                    if (!step) continue;
+                    if (reads(step.msg_info) || reads(step.timeout)) uses.push({ stepId: step.id, kind: 'reads' });
+                    for (const c of step.components || []) {
+                        if (!c) continue;
+                        const writes = ['set_variable', 'random_variable'].includes(c.type) && c.variable === name;
+                        const read = ['route_variable', 'source_variable', 'route_source', 'execution_time_variable']
+                            .some(key => c[key] === name) || deep(c);
+                        if (writes || read) uses.push({ stepId: step.id, componentId: c.component_id, kind: writes ? 'writes' : 'reads' });
+                    }
+                }
+                for (const scope of ['', ...Object.keys(this.scenarioData?.eventTriggers || {})]) {
+                    (this.getRunTriggers(scope) || []).forEach((trigger, index) => {
+                        if (!trigger) return;
+                        if (trigger.do?.variable === name) uses.push({ trigger: index, scope, kind: 'writes' });
+                        else if (reads(trigger.when) || reads(trigger.do?.value)) uses.push({ trigger: index, scope, kind: 'reads' });
+                    });
+                }
+                return uses;
+            }
+
+            afterVariablesChange() {
+                this.dirty.markDirty();
+                this.updateVariableCount();
+                if (this.variablePanel?.open) this.renderVariables();
+                EditorCore.ScenarioExprInput?.refresh?.();
+                this.refreshBlueprint?.();
+            }
+
+            updateVariableCount() {
+                const count = this.variablePanel?.querySelector('[data-variable-count]');
+                if (!count) return;
+                const total = this.collectScenarioVariables().size;
+                count.hidden = !total;
+                count.textContent = total || '';
+            }
+
+            renderVariables() {
+                const body = this.variablePanel?.querySelector('#sc-variable-body');
+                if (!body) return;
+                const E = value => this.escapeHtml(value);
+                const T = text => this.translateText(text);
+                const all = this.collectScenarioVariables();
+                const defs = this.getVariableDefs();
+                const usage = name => {
+                    const info = all.get(name) || { writes: 0, reads: 0 };
+                    const title = this.translateText('Set in {0} place(s), read in {1}', [info.writes, info.reads]);
+                    const cls = !info.writes && info.reads ? ' is-unset' : !info.writes && !info.reads ? ' is-unused' : '';
+                    return `<button type="button" class="sc-var-usage${cls}" data-var-action="show" title="${E(title)}" ${info.writes + info.reads ? '' : 'disabled'}>
+                        <i class="fa-solid fa-pen" aria-hidden="true"></i>${info.writes}<i class="fa-regular fa-eye" aria-hidden="true"></i>${info.reads}</button>`;
+                };
+                const rows = defs.map(def => `<li class="sc-var-row" data-var="${E(def.name)}">
+                        <span class="sx-kind sx-kind-var" aria-hidden="true">$</span>
+                        <input class="form-input sc-var-name" data-var-name value="${E(def.name)}" maxlength="48" spellcheck="false" autocomplete="off" aria-label="${E(T('Variable name'))}">
+                        <input class="form-input sc-var-desc" data-var-desc value="${E(def.description || '')}" maxlength="160" placeholder="${E(T('What it counts or stores'))}" aria-label="${E(T('Description'))}">
+                        ${usage(def.name)}
+                        <button type="button" class="sc-var-delete" data-var-action="delete" title="${E(T('Delete the description (the uses stay)'))}"><i class="fa-regular fa-trash-can" aria-hidden="true"></i></button>
+                    </li>`).join('');
+                const loose = [...all.keys()].filter(name => !defs.some(def => def.name === name));
+                const found = loose.length ? `<div class="sc-var-found"><span>${E(T('Used but not described:'))}</span>${loose.map(name =>
+                    `<button type="button" class="sx-formula" data-var-describe="${E(name)}" title="${E(T('Add a description'))}"><span class="sx-var">\${${E(name)}}</span> <i class="fa-solid fa-plus" aria-hidden="true"></i></button>`).join('')}</div>` : '';
+                body.innerHTML = `${rows ? `<ul class="sc-var-list">${rows}</ul>` : `<p class="sc-var-empty">${E(T('Describe the counters of the scenario once — every formula, text and variable field then offers them with the description.'))}</p>`}
+                    ${found}
+                    <div class="sc-var-foot"><button type="button" class="editor-btn editor-btn-secondary text-sm" data-var-action="add"><i class="fa-solid fa-plus" aria-hidden="true"></i> <span>${E(T('Add variable'))}</span></button>
+                    <span class="sc-var-note">${E(T('Variables start at 0 in every run. Set them with «Change variable», «Roll a number» or a trigger.'))}</span></div>
+                    <p data-var-error role="alert"></p>`;
+            }
+
+            openVariablePanel(name = '') {
+                const panel = this.variablePanel;
+                if (!panel) return;
+                // the async «toggle» event would re-render and steal the focus
+                if (!panel.open) this.skipVariableToggle = true;
+                panel.open = true;
+                this.renderVariables();
+                panel.scrollIntoView?.({ block: 'nearest' });
+                const row = name && [...panel.querySelectorAll('[data-var]')].find(item => item.dataset.var === name);
+                (row?.querySelector('[data-var-desc]') || panel.querySelector('[data-var-action="add"]'))?.focus({ preventScroll: true });
+            }
+
+            // Shows where a variable is used: the graph lights the steps up,
+            // the list scrolls to the first one.
+            revealVariable(name) {
+                const uses = this.variableUsages(name);
+                if (!uses.length) return false;
+                if (this.viewMode === 'graph') {
+                    this.blueprint?.highlightVariable?.(name, { flash: true });
+                    return true;
+                }
+                const first = uses.find(use => use.stepId);
+                if (!first) { this.openTriggerPanel(uses[0].scope, uses[0].trigger); return true; }
+                const target = (first.componentId && document.getElementById(`component-item-${first.componentId}`))
+                    || document.getElementById(`step-card-${first.stepId}`);
+                target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+                target?.classList.add('ring-2', 'ring-teal-400');
+                setTimeout(() => target?.classList.remove('ring-2', 'ring-teal-400'), 1600);
+                return true;
+            }
+
+            setupVariables() {
+                const panel = document.getElementById('sc-variable-panel');
+                if (!panel) return;
+                this.variablePanel = panel;
+                this.updateVariableCount();
+                panel.addEventListener('toggle', () => {
+                    if (this.skipVariableToggle) { this.skipVariableToggle = false; return; }
+                    if (panel.open && panel.isConnected) this.renderVariables();
+                });
+                const body = panel.querySelector('#sc-variable-body');
+                const error = text => { const p = body.querySelector('[data-var-error]'); if (p) p.textContent = text || ''; };
+                body.addEventListener('input', ({ target }) => {
+                    const row = target.closest('[data-var]');
+                    if (!row) return;
+                    if (target.matches('[data-var-desc]')) {
+                        this.describeVariable(row.dataset.var, target.value.trim());
+                        EditorCore.ScenarioExprInput?.refresh?.();
+                    } else if (target.matches('[data-var-name]')) {
+                        const ok = this.isVariableName(target.value.trim());
+                        target.setAttribute('aria-invalid', ok ? 'false' : 'true');
+                    }
+                });
+                body.addEventListener('change', ({ target }) => {
+                    const row = target.closest('[data-var]');
+                    if (row && target.matches('[data-var-desc]') && this.viewMode === 'graph') this.refreshBlueprint();
+                    if (!row || !target.matches('[data-var-name]')) return;
+                    const from = row.dataset.var;
+                    const to = target.value.trim();
+                    if (to === from) return;
+                    if (!this.isVariableName(to)) {
+                        error(this.translateText('Use up to 48 letters (A–Z, a–z), digits or underscores. Start with a letter or underscore.'));
+                        target.value = from;
+                        return;
+                    }
+                    if (this.getVariableDefs().some(def => def.name === to)) {
+                        error(this.translateText('A variable with this name is already described.'));
+                        target.value = from;
+                        return;
+                    }
+                    const changed = this.renameVariable(from, to);
+                    error('');
+                    this.renderAll();
+                    this.afterVariablesChange();
+                    if (changed > 1) this.showToast(this.translateText('Variable renamed in {0} place(s).', [changed - 1]), 'success');
+                    [...body.querySelectorAll('[data-var]')].find(item => item.dataset.var === to)?.querySelector('[data-var-desc]')?.focus();
+                });
+                body.addEventListener('click', async event => {
+                    const describe = event.target.closest('[data-var-describe]');
+                    if (describe) {
+                        const name = this.addVariableDef(describe.dataset.varDescribe);
+                        if (name) this.openVariablePanel(name);
+                        return;
+                    }
+                    const button = event.target.closest('[data-var-action]');
+                    if (!button) return;
+                    const name = button.closest('[data-var]')?.dataset.var;
+                    if (button.dataset.varAction === 'add') {
+                        const added = this.addVariableDef();
+                        if (added) {
+                            const input = [...body.querySelectorAll('[data-var]')].find(item => item.dataset.var === added)?.querySelector('[data-var-name]');
+                            input?.focus();
+                            input?.select();
+                        }
+                    } else if (button.dataset.varAction === 'delete' && name) {
+                        const uses = this.variableUsages(name).length;
+                        if (uses && !await EditorCore.Page.confirm(this.translateText(
+                            'Delete the description of «{0}»? It is still used in {1} place(s); those uses stay.', [name, uses]))) return;
+                        this.deleteVariableDef(name);
+                    } else if (button.dataset.varAction === 'show' && name) {
+                        this.revealVariable(name);
+                    }
+                });
+            }
+
+            //==================================================
+            // TRIGGERS FROM THE GRAPH
+            //==================================================
+            // Adds a trigger to the run of `scope` and returns its index.
+            addTrigger(scope = '', patch = {}) {
+                const rows = (this.getRunTriggers(scope) || []).slice();
+                const trigger = { ...EditorCore.utils.cloneData(EditorCore.schemas.triggerDefault), ...patch };
+                if (trigger.goto !== undefined) delete trigger.do;
+                rows.push(trigger);
+                this.setRunTriggers(scope, rows);
+                this.updateTriggerCount();
+                this.dirty.markDirty();
+                if (this.triggerPanel?.open) this.renderTriggers();
+                return rows.length - 1;
+            }
+
+            removeTrigger(scope, index) {
+                const rows = (this.getRunTriggers(scope) || []).slice();
+                if (!rows[index]) return false;
+                rows.splice(index, 1);
+                this.setRunTriggers(scope, rows);
+                this.updateTriggerCount();
+                this.dirty.markDirty();
+                if (this.triggerPanel?.open) this.renderTriggers();
+                return true;
+            }
+
+            openTriggerPanel(scope = '', index = 0) {
+                const panel = this.triggerPanel;
+                if (!panel) return;
+                panel.open = true;
+                this.triggerScope = scope;
+                this.renderTriggers();
+                panel.scrollIntoView?.({ block: 'nearest' });
+                const input = [...panel.querySelectorAll('[name]')].find(field => field.name === `triggers.${index}.event`);
+                input?.closest('[data-list-item]')?.scrollIntoView?.({ block: 'nearest' });
+                input?.focus({ preventScroll: true });
+            }
+
+            // Formula of a summary: plain numbers stay numbers, formulas are coloured.
+            formulaHtml(value, options) {
+                const view = typeof EditorCore !== 'undefined' ? EditorCore.ScenarioExprInput : null;
+                return view ? view.formulaHtml(value, options) : this.escapeHtml(value);
+            }
+
             scenarioMobTags(scope) {
                 return this.collectMobTagsByRun(scope).get(scope) || new Set();
             }
@@ -2043,16 +2452,12 @@
                     : [];
                 body.dataset.scope = scope;
                 body.innerHTML = `${scopeSelect}${html}<datalist id="sc-trigger-tags"></datalist>
-                    <datalist id="sc-trigger-vars"></datalist><p data-trigger-error role="alert"></p>`;
+                    <p data-trigger-error role="alert"></p>`;
                 body.querySelectorAll('[data-list-item]').forEach(row => {
                     if (expanded.includes(row.dataset.listItem)) row.querySelector('.editor-list-advanced')?.setAttribute('open', '');
                 });
                 body.scrollTop = scroll;
                 this.fillDatalist(body, 'sc-trigger-tags', this.scenarioMobTags(scope));
-                this.fillDatalist(body, 'sc-trigger-vars', new Set([
-                    ...draft.map(trigger => trigger.do?.variable),
-                    ...steps.flatMap(step => (step.components || []).map(c => c.variable))
-                ].filter(Boolean)));
             }
 
             setupTriggers() {
@@ -2242,6 +2647,7 @@
                 for (const trigger of this.getRunTriggers(scope) || []) {
                     if (trigger?.do?.variable) names.add(trigger.do.variable);
                 }
+                for (const def of this.getVariableDefs()) names.add(def.name);
                 const list = panel.querySelector('datalist');
                 const tokens = form.querySelector('[data-variable-tokens]');
                 for (const name of names) {
@@ -2259,9 +2665,13 @@
                     });
                     tokens.appendChild(button);
                 }
+                // variable names come from the scenario list (with descriptions)
                 for (const key of ['variable','source_variable','route_variable','route_source','execution_time_variable']) {
                     const input = field(key);
-                    if (input) input.setAttribute('list', list.id);
+                    if (input) {
+                        input.dataset.scenarioVarName = 'true';
+                        input.setAttribute('autocomplete', 'off');
+                    }
                 }
                 const t = (text, vars) => {
                     const translated = EditorCore.I18n?.t?.(text, vars);
@@ -2753,6 +3163,9 @@
                 // Quick-settings popover wiring
                 this.setupQuickPopover();
                 this.setupTriggers();
+                this.setupVariables();
+                EditorCore.ScenarioExprInput?.setVariableProvider(() => this.collectScenarioVariables());
+                this.setupStudioChrome();
 
                 const handleEditorEvent = (e) => {
                     const stepCard = e.target.closest('.step-card');
@@ -2766,6 +3179,9 @@
                         if (logicSeg) { this.setStepCompletionLogic(stepId, logicSeg.dataset.logic); return; }
                         // header logic mini-badge cycles the logic
                         if (e.target.closest('.step-logic-badge')) { this.cycleCompletionLogic(stepId); return; }
+                        // the step timer chip opens the settings where the timer lives
+                        const timerChip = e.target.closest('.sc-step-timer');
+                        if (timerChip) { this.openStepQuickPopover(stepId, timerChip.getBoundingClientRect()); return; }
                         // click the ID chip in the header to rename inline
                         if (e.target.closest('.step-header .step-id-display')) {
                             e.stopPropagation();
@@ -2895,6 +3311,8 @@
                 this.renderScenarioOverview(groups, ungroupedSteps);
                 this.updateTriggerCount();
                 if (this.triggerPanel?.open) this.renderTriggers();
+                this.updateVariableCount();
+                if (this.variablePanel?.open) this.renderVariables();
 
                 if (this.scenarioData.steps.length === 0) {
                     this.renderEmptyState();
@@ -3423,6 +3841,7 @@
                 });
                 
                 this.updateStepCollapsedPreview(stepCard, step);
+                this.updateStepTimerChip(stepCard, step);
                 if (this.uiState.collapsedSteps.has(step.id)) {
                     stepCard.querySelector('.step-body').classList.add('hidden');
                     stepCard.querySelector('.toggle-icon').classList.add('rotate-[-90deg]');
@@ -3430,6 +3849,25 @@
                 }
 
                 return stepCard;
+            }
+
+            // The step timer is set in the quick settings; the header shows it as
+            // an amber ⏱ chip (the same colour as timer wires in the graph).
+            updateStepTimerChip(stepCard, step) {
+                stepCard.querySelector('.sc-step-timer')?.remove();
+                if (!step?.timeout) return;
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'sc-step-timer sc-link is-timer';
+                const target = step.timeout_step_id === '::end' ? '::end' : step.timeout_step_id;
+                chip.innerHTML = `⏱ ${this.formulaHtml(step.timeout)}<small>s</small>${target ? ` → <b>${this.escapeHtml(target)}</b>` : ''}`;
+                chip.title = EditorCore.I18n?.t?.('Step timeout') || 'Step timeout';
+                stepCard.querySelector('.step-logic-badge')?.before(chip);
+            }
+
+            refreshStepTimerChip(step) {
+                const card = step && document.getElementById(`step-card-${step.id}`);
+                if (card) this.updateStepTimerChip(card, step);
             }
 
             updateStepDelayDisplay(stepCard, delay) {
@@ -3457,6 +3895,14 @@
                 return stepCard;
             }
 
+            // Shape of the icon tile: ◆ branches (several outcomes), ● objectives
+            // (wait for players), ■ actions (run and continue).
+            componentKind(info) {
+                if (info?.timedObjective || info?.class === 'combat') return 'objective';
+                if ((info?.linkTargets || []).length > 1 || info?.class === 'condition') return 'branch';
+                return 'action';
+            }
+
             createComponentElement(component, step, index) {
                 const item = this.templates.component.content.cloneNode(true).firstElementChild;
                 item.id = `component-item-${component.component_id}`;
@@ -3464,6 +3910,7 @@
                 
                 const info = this.allComponentTypes[component.type] || { class: 'info', name: component.type, icon: 'fa-solid fa-question-circle' };
                 item.dataset.category = info.category || '';
+                item.dataset.kind = this.componentKind(info);
                 item.querySelector('.component-icon').className = `component-icon ${info.icon}`;
                 item.querySelector('.component-type').textContent = info.name;
                 item.querySelector('.component-summary').innerHTML = this.getComponentSummary(component);
@@ -3739,7 +4186,7 @@
 
                 const componentCount = (step.components || []).filter(Boolean).length;
                 const componentInfo = componentCount
-                    ? `<span class="text-xs font-normal editor-muted-text">(${componentCount} comp.)</span>`
+                    ? `<span class="nav-step-count text-xs font-normal editor-muted-text" title="${this.escapeHtml(this.translateText('Components'))}">${componentCount}</span>`
                     : `<span class="nav-step-empty">${this.escapeHtml(this.translateText('Empty'))}</span>`;
                 // A warning on the step row itself (not only on the component
                 // sub-row) so dead links are visible while scanning the tree.
@@ -3777,12 +4224,16 @@
                     const linksText = links.map((link) => {
                         const isBroken = link.targetId !== '::end' && !allStepIds.has(link.targetId);
                         const tag = link.label ? `${this.escapeHtml(link.label)}: ` : '';
-                        return `<span class="text-[11px] font-normal text-purple-300 break-all text-right">${isBroken ? '⚠️' : '→'} ${tag}${this.escapeHtml(link.targetId)}</span>`;
+                        const kind = link.field === 'pass_step_id' ? 'pass'
+                            : link.field === 'fail_step_id' ? 'fail' : 'next';
+                        return `<span class="nav-comp-link is-${kind}${isBroken ? ' is-broken' : ''}" title="${tag}${this.escapeHtml(link.targetId)}">${isBroken ? '⚠️' : kind === 'pass' ? '✓' : kind === 'fail' ? '✗' : '→'} ${this.escapeHtml(link.targetId)}</span>`;
                     }).join('');
                     const safeCompId = this.escapeHtml(comp.component_id || '');
                     const safeCompType = this.escapeHtml(comp.type || '');
+                    const compInfo = this.componentTypes?.[comp.type] || this.allComponentTypes?.[comp.type] || {};
+                    compLi.dataset.category = compInfo.category || '';
                     compLi.innerHTML = `<a href="#step-card-${safeStepId}" data-step-href-id="${safeStepId}" data-nav-id="${safeCompId}" class="flex items-center p-1.5 rounded-md border-b border-transparent editor-hover text-xs"><i class="fa-solid fa-grip-vertical nav-handle editor-muted-text editor-hover-text mr-2 cursor-grab"></i><div class="flex-grow min-w-0 flex justify-between items-start gap-2 editor-muted-text">
-                                                <span class="break-all">↳ ${safeCompType}</span>
+                                                <span class="nav-comp-type" title="${safeCompType}">${this.escapeHtml(compInfo.name || comp.type || '')}</span>
                                                 ${linksText}
                                             </div>
                                         </a>`;
@@ -3834,8 +4285,8 @@
 
             // Phones keep only «List/Graph · Save · ⋯» in the header; the rest of
             // the actions live behind the «⋯» toggle.
-            toggleHeaderExtras() {
-                const expanded = this.scenarioHeader?.classList.toggle('is-expanded');
+            toggleHeaderExtras(force) {
+                const expanded = this.scenarioHeader?.classList.toggle('is-expanded', force);
                 this.moreBtn?.setAttribute('aria-expanded', String(!!expanded));
                 // The header changes height → the sticky offsets and the arrow
                 // overlay have to be recalculated.
@@ -3843,6 +4294,98 @@
                     window.dispatchEvent(new Event('resize'));
                     this.scheduleDrawConnections();
                 });
+            }
+
+            /**
+             * The «⋯» menu closes on an outside click or Esc; «Save as» shows its
+             * target next to Save, so a name typed in the closed menu is never a
+             * surprise; the «ƒx Formulas» chip opens the reference of every field
+             * that takes formulas or ${variables}.
+             */
+            setupStudioChrome() {
+                const header = this.scenarioHeader;
+                const menu = document.getElementById('scenario-more-menu');
+                if (!header || !menu) return;
+                document.addEventListener('pointerdown', (event) => {
+                    if (!header.classList.contains('is-expanded')) return;
+                    if (event.target.closest?.('#scenario-more-menu, #scenario-more-btn')) return;
+                    // on phones the toggle also reveals header controls: keep them while used
+                    if (window.matchMedia?.('(max-width: 767px)').matches && event.target.closest?.('#scenario-header')) return;
+                    this.toggleHeaderExtras(false);
+                });
+                menu.addEventListener('keydown', (event) => {
+                    if (event.key !== 'Escape') return;
+                    event.stopPropagation();
+                    this.toggleHeaderExtras(false);
+                    this.moreBtn?.focus();
+                });
+                menu.addEventListener('click', (event) => {
+                    if (event.target.closest('button.sc-menu-item')) this.toggleHeaderExtras(false);
+                });
+                const saveAs = document.getElementById('save-as-filename');
+                const showSaveAs = () => {
+                    const name = saveAs?.value.trim() || '';
+                    if (name) this.saveButton?.setAttribute('data-save-as', name);
+                    else this.saveButton?.removeAttribute('data-save-as');
+                };
+                saveAs?.addEventListener('input', showSaveAs);
+                showSaveAs();
+
+                const helpButton = document.getElementById('sc-formula-help');
+                const card = document.getElementById('sc-formula-card');
+                helpButton?.addEventListener('click', () => {
+                    const open = card.hidden;
+                    if (open) card.innerHTML = this.buildFormulaReference();
+                    card.hidden = !open;
+                    helpButton.setAttribute('aria-expanded', String(open));
+                    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+                });
+            }
+
+            // Every place where the server evaluates a formula or expands
+            // ${variable}, read from the registry so it never drifts from the forms.
+            buildFormulaReference() {
+                const E = (v) => this.escapeHtml(v);
+                const T = (text, vars) => (EditorCore.I18n?.t ? EditorCore.I18n.t(text, vars)
+                    : String(text).replace(/\{(\d+)\}/g, (whole, index) => (vars?.[Number(index)] ?? whole)));
+                const formulas = [];
+                const texts = [];
+                const timers = [];
+                const walk = (fields, out) => {
+                    for (const field of Object.values(fields || {})) {
+                        if (field?.expr) out.formulas.push(field.label);
+                        if (field?.textVars) out.texts.push(field.label);
+                        if (field?.itemFields) walk(field.itemFields, out);
+                    }
+                    return out;
+                };
+                for (const [type, schema] of Object.entries(EditorCore.schemas?.componentSchemas || {})) {
+                    const found = walk(schema.fields, { formulas: [], texts: [] });
+                    const name = this.componentTypes?.[type]?.name || schema.name || type;
+                    const row = list => `<li data-category="${E(schema.category || '')}"><b>${E(name)}</b> <span>${[...new Set(list)].map(label => E(T(label))).join(' · ')}</span></li>`;
+                    const own = found.formulas.filter(label => !/^Timeout in seconds/.test(label));
+                    if (own.length) formulas.push(row(own));
+                    if (own.length < found.formulas.length) timers.push(`<span data-category="${E(schema.category || '')}">${E(name)}</span>`);
+                    if (found.texts.length) texts.push(row(found.texts));
+                }
+                formulas.unshift(`<li><b>${E(T('Step'))}</b> <span>${E(T('Timeout (seconds or expression)'))}</span></li>`);
+                if (timers.length) formulas.push(`<li class="is-timer"><b>⏱ ${E(T('Timeout in seconds (0 disables timer)'))}</b> <span>${timers.join(' · ')}</span></li>`);
+                formulas.push(`<li><b>${E(T('Triggers'))}</b> <span>${E(T('Condition'))} · ${E(T('Value'))} · <span class="sx-event">event_value</span></span></li>`);
+                texts.unshift(`<li><b>${E(T('Step'))}</b> <span>${E(T('Message to the player'))}</span></li>`);
+                const view = EditorCore.ScenarioExprInput;
+                const names = view ? Object.entries(view.names()).map(([name, hint]) => `<span class="sx-name" title="${E(T(hint))}">${name}</span>`).join(' ') : '';
+                const fns = view ? view.functions().map(name => `<span class="sx-fn">${name}()</span>`).join(' ') : '';
+                const vars = [...this.collectScenarioVariables().keys()].sort().map(name => `<span class="sx-var">\${${E(name)}}</span>`).join(' ')
+                    || `<i>${E(T('No variables yet: set them with «Change variable» or a trigger.'))}</i>`;
+                return `
+                    <section><h3><span class="sx-badge-inline">ƒx</span> ${E(T('Formulas'))}</h3><ul>${formulas.join('')}</ul></section>
+                    <section><h3><span class="sx-badge-inline is-text">\${}</span> ${E(T('Text with variables'))}</h3><ul>${texts.join('')}</ul>
+                        <h3>${E(T('Building blocks'))}</h3>
+                        <p class="sc-formula-legend">${names} <span class="sx-event">event_value</span> ${fns}
+                            <span class="sx-num">42</span> <span class="sx-op">+ − * / %</span> <span class="sx-cmp">&lt; &lt;= == != &gt;= &gt;</span> <span class="sx-logic">&amp;&amp; || !</span></p>
+                        <p class="sc-formula-legend">${vars}</p>
+                        <p class="sc-formula-note">${E(T('Type a letter or $ in a ƒx field for suggestions, Ctrl+Space shows them all. event_value works only in triggers; an unknown ${name} in a text stays as typed.'))}</p>
+                    </section>`;
             }
 
             /**
@@ -3862,6 +4405,8 @@
                         el.classList.remove('scenario-extra');
                         return;
                     }
+                    // the «⋯» menu has its own open/close rule
+                    if (el.id === 'scenario-more-menu') return;
                     const essential = el.id === 'save-button'
                         || el.classList.contains('bp-viewmode')
                         || keep.has(el.id);
@@ -4869,6 +5414,8 @@
                     // editor_data must NOT carry the blueprint block — keep its
                     // shape exactly (groups + ungrouped_steps + any legacy keys).
                     const { blueprint: _bpIgnored, ...edRest } = ed;
+                    // the variable descriptions are stored once, with the main block
+                    if (!includeUngrouped) delete edRest.variables;
                     return {
                         scenario_mode: this.currentMode,
                         editor_data: {
@@ -4952,11 +5499,20 @@
                         color: typeof c.color === 'string' ? c.color : undefined
                     }));
 
-                if (Object.keys(positions).length === 0 && Object.keys(groupRects).length === 0 && comments.length === 0) {
+                // Where the graph keeps the trigger and variable columns.
+                const frames = {};
+                Object.entries(bp.frames || {}).forEach(([key, p]) => {
+                    if (['triggers', 'variables'].includes(key) && p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+                        frames[key] = { x: Math.round(p.x), y: Math.round(p.y) };
+                    }
+                });
+
+                if (Object.keys(positions).length === 0 && Object.keys(groupRects).length === 0 && comments.length === 0 && !Object.keys(frames).length) {
                     return null;
                 }
                 const block = { version: 1, positions, groupRects };
                 if (comments.length) block.comments = comments;
+                if (Object.keys(frames).length) block.frames = frames;
                 return block;
             }
 
@@ -4969,10 +5525,16 @@
                 const ed = this.scenarioData.editor_data || (this.scenarioData.editor_data = {});
                 const positions = {};
                 const groupRects = {};
+                const frames = {};
                 let comments = [];
 
                 const merge = (block, stepIdMap = null) => {
                     if (!block || typeof block !== 'object') return;
+                    if (block.frames && typeof block.frames === 'object') {
+                        Object.entries(block.frames).forEach(([key, p]) => {
+                            if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) frames[key] = { x: p.x, y: p.y };
+                        });
+                    }
                     if (block.positions && typeof block.positions === 'object') {
                         Object.entries(block.positions).forEach(([id, p]) => {
                             if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
@@ -5014,7 +5576,7 @@
                     merge(raw.blueprint);
                 }
 
-                ed.blueprint = { positions, groupRects, comments };
+                ed.blueprint = { positions, groupRects, comments, frames };
             }
 
             async saveScenario() {
@@ -5042,6 +5604,7 @@
                         this.scenarioSelect.value = filename;
                         this.currentFilename = filename;
                         this.saveAsInput.value = '';
+                        this.saveButton?.removeAttribute('data-save-as');
                         this.dirty.setClean();
                     } else this.showToast(result.error, 'error');
                 } catch (error) {
@@ -5423,9 +5986,29 @@
             resetLinksToStepIds(stepIds, options) {
                 const links = this.findLinksToStepIds(stepIds, options);
                 const reset = this.scenarioLinksModule()?.resetLinks;
-                if (reset) return reset(links);
-                links.forEach((link) => { delete link.component[link.field]; });
-                return links;
+                const result = reset ? reset(links) : (links.forEach((link) => { delete link.component[link.field]; }), links);
+                return [...(Array.isArray(result) ? result : links), ...this.resetStepTargetsTo(stepIds)];
+            }
+            // Step timers and trigger jumps name steps too: a deleted target
+            // falls back to the default (time out → next step, trigger → nothing).
+            resetStepTargetsTo(stepIds) {
+                const gone = stepIds instanceof Set ? stepIds : new Set([].concat(stepIds));
+                const reset = [];
+                for (const step of this.scenarioData?.steps || []) {
+                    if (step && gone.has(step.timeout_step_id)) {
+                        reset.push({ stepId: step.id, field: 'timeout_step_id', targetId: step.timeout_step_id });
+                        delete step.timeout_step_id;
+                    }
+                }
+                for (const scope of ['', ...Object.keys(this.scenarioData?.eventTriggers || {})]) {
+                    (this.getRunTriggers(scope) || []).forEach((trigger) => {
+                        if (trigger && gone.has(trigger.goto)) {
+                            reset.push({ trigger: true, scope, field: 'goto', targetId: trigger.goto });
+                            trigger.goto = '';
+                        }
+                    });
+                }
+                return reset;
             }
             findDanglingLinks() {
                 const index = this.buildLinkIndex();
@@ -5588,16 +6171,20 @@
                 return EditorCore.utils.escapeHtml(value ?? '');
             }
             // Short suffix describing dynamic branching/timeout for condition components.
+            // Outcome chips: ✓ success (green), ✗ failure (red), ⏱ timer (amber).
+            // The graph draws the same outcomes as pins, so it hides these chips.
             formatBranchSuffix(data) {
                 const E = (v) => this.escapeHtml(v);
+                const chip = (kind, icon, body) => `<span class="sc-link is-${kind}">${icon} ${body}</span>`;
                 const parts = [];
-                if (data?.pass_step_id) parts.push(`✓→ <b>${E(data.pass_step_id)}</b>`);
+                if (data?.pass_step_id) parts.push(chip('pass', '✓', `<b>${E(data.pass_step_id)}</b>`));
                 const to = data?.timeout || 0;
-                if (!to && data?.fail_step_id) parts.push(`✗→ <b>${E(data.fail_step_id)}</b>`);
+                if (!to && data?.fail_step_id) parts.push(chip('fail', '✗', `<b>${E(data.fail_step_id)}</b>`));
                 if (typeof to === 'string' || to > 0) {
-                    parts.push(`⏱ <b>${E(to)}s</b>${data.fail_step_id ? ` ✗→ <b>${E(data.fail_step_id)}</b>` : ''}`);
+                    parts.push(chip('timer', '⏱', `${this.formulaHtml(to)}<small>s</small>`));
+                    if (data.fail_step_id) parts.push(chip('fail', '✗', `<b>${E(data.fail_step_id)}</b>`));
                 }
-                return parts.length ? ` · ${parts.join(', ')}` : '';
+                return parts.length ? ` <span class="sc-links">${parts.join('')}</span>` : '';
             }
             getComponentSummary(data) {
                 // Подпись собирается одной фразой через I18n.t. Если склеивать её
@@ -5610,10 +6197,15 @@
                     : String(text).replace(/\{(\d+)\}/g, (whole, index) => (vars?.[Number(index)] ?? whole)));
                 try {
                     switch (data.type) {
-                        case 'message': return `"${E(String(data.text || '').substring(0, 50))}..."`;
-                        case 'random_variable': return `⚄ <b>${E(data.variable)}</b> ∈ [${E(data.minimum)}, ${E(data.maximum)}]`;
-                        case 'set_variable': return `<b>${E(data.variable)}</b> ${E(({set:'=',add:'+=',sub:'−=',min:'min',max:'max'})[data.operation] || '=')} ${E(data.source_variable || String(data.value ?? 0))}`;
-                        case 'branch_variable': return `<b>${E(data.route_variable)}</b> ⇄ ${E(data.route_source || String(data.route_value ?? 0))}`;
+                        case 'message': {
+                            const text = String(data.text || '');
+                            const short = text.length > 60 ? `${text.slice(0, 60)}…` : text;
+                            const view = typeof EditorCore !== 'undefined' ? EditorCore.ScenarioExprInput : null;
+                            return `<span class="sc-quote">${view ? view.highlightText(short) : E(short)}</span>`;
+                        }
+                        case 'random_variable': return `⚄ <span class="sx-var">${E(data.variable)}</span> ∈ [<span class="sx-num">${E(data.minimum)}</span>, <span class="sx-num">${E(data.maximum)}</span>]`;
+                        case 'set_variable': return `<span class="sx-var">${E(data.variable)}</span> <span class="sx-op">${E(({set:'=',add:'+=',sub:'−=',min:'min',max:'max'})[data.operation] || '=')}</span> ${data.source_variable ? `<span class="sx-var">${E(data.source_variable)}</span>` : this.formulaHtml(data.value ?? 0)}`;
+                        case 'branch_variable': return `<span class="sx-var">${E(data.route_variable)}</span> ⇄ ${data.route_source ? `<span class="sx-var">${E(data.route_source)}</span>` : `<span class="sx-num">${E(data.route_value ?? 0)}</span>`}`;
                         case 'branch_random': return T('Random branch: <b>{0}%</b> (T → <b>{1}</b>, F → <b>{2}</b>)', [E(data.chance_percent ?? 50), E(data.true_step_id || '?'), E(data.false_step_id || '?')]);
                         case 'door_control': return T('Action: <b>{0}</b>, Key: <b>{1}</b>', [E(data.action), E(data.key || T('none'))]);
                         case 'use_chat_code': return T('Code: "<b>{0}</b>", go to → <b>{1}</b>', [E(data.code), E(data.next_step_id || '?')]);
@@ -5636,12 +6228,12 @@
                         }
                         case 'pick_item_task': return T('Pick up item: <b>{0}</b> x <b>{1}</b>', [E(data.item?.id || '?'), E(data.item?.value || 0)]);
                         case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
-                        case 'check': return `<code>${E(data.expr)}</code>${this.formatBranchSuffix(data)}`;
+                        case 'check': return `${this.formulaHtml(data.expr)}${this.formatBranchSuffix(data)}`;
                         case 'spawn_mobs': return `<b>${E(data.tag)}</b> · ${T('Mob templates: {0}', [data.mobs?.length || 0])} · ${data.keep === 'scenario' ? T('Kept until the end of the scenario') : T('Kept until the end of the step')}`;
                         case 'mob_condition': return `<b>${E(data.tag)}</b> · ${data.all_dead ? T('All defeated') : T('HP &lt; {0}%', [E(data.hp_below_percent)])}${this.formatBranchSuffix(data)}`;
                         case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
                         case 'defeat_mobs': return T('Mode: <b>{0}</b>, {1} group(s)', [E(data.mode || 'annihilation'), E(data.mobs?.length || 0)]);
-                        case 'wait': return T('Wait: <b>{0}</b> sec.', [E(data.duration)]);
+                        case 'wait': return T('Wait: <b>{0}</b> sec.', [this.formulaHtml(data.duration)]);
                         case 'follow_camera': return T('To the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.smooth ? T('smoothly') : T('instantly')]);
                         case 'condition_movement': return T('Reach the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.entire_group ? T('the whole group') : T('one player')]) + this.formatBranchSuffix(data);
                         case 'teleport': return T('To the point (<b>{0}, {1}</b>)', [E(data.position?.x), E(data.position?.y)]);
