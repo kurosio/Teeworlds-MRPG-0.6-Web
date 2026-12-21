@@ -91,6 +91,7 @@
             </div>
             <div class="editor-modal-body">
               <p class="editor-muted-text text-sm">Choose whether to delete only the group frame or the scenario steps inside it as well.</p>
+              <p data-delete-group-warning class="sc-delete-group-warning" hidden></p>
             </div>
             <div class="editor-modal-foot">
               <button id="delete-group-cancel-btn" class="editor-btn editor-btn-secondary">Cancel</button>

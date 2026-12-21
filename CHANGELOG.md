@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- Scenarios (component form layout): the component-edit fields moved from a
+  flex-wrap packing (ragged rows, empty row tails, misaligned labels) to a
+  strict adaptive grid — two equal columns on wide screens, one column under
+  720px; list/tag/textarea fields span the whole row, number/toggle fields
+  keep their column without stretching the control to half the modal, and
+  label/help spacing inside each field card is unified so neighbouring labels
+  sit on one line. The "Try values" row stops squeezing its labels on phones.
+- Scenarios (list view work polish): a full re-render no longer jumps the page —
+  `renderAll` captures and synchronously restores the page and navigator scroll
+  positions (scrolling to a freshly added/duplicated step still wins); the
+  navigator marks the step currently in view (scrollspy) and keeps its row
+  visible; "Collapse all" / "Expand all" navigator buttons fold/unfold every
+  step at once; the overview stat cards gained tinted icon chips (the context
+  card swaps to a warning icon with its amber state); group headings stick
+  under the top chrome while their steps scroll by.
+- Scenarios (graph view): fixed entering graph mode becoming impossible after
+  leaving a fullscreen graph back to the step list — the `bp-fullscreen` body
+  class (which hides the header with the List/Graph tabs) leaked into the list;
+  every exit from the graph (tab, toolbar button, re-entry) now clears it, and a
+  stale view-mode state re-activates the canvas instead of leaving it dead.
+  Visual refresh: deeper backdrop with a top glow and bluer grid, gradient node
+  cards with stronger hover/selection depth, pin halos on the hovered row,
+  node actions kept visible on touch screens (no hover), distinct Fit vs
+  Fullscreen icons, and clicking the zoom percentage resets it to 100%.
+- Scenarios: collapsed steps now show a one-line preview in the header (player
+  message, component names, outgoing link targets); component rows flag links to
+  missing steps (red) and to other events (amber) with a named pill, mirroring the
+  graph; the navigator marks steps with dead links and labels empty steps; group
+  headings show a step-count pill; the header overview context card turns amber with
+  a broken-link count and click/Enter focuses the first offender, and the
+  "Add a new step" button carries the step count.
+- Scenarios: deleting a step (or a group with its steps) now resets every link that
+  targeted it back to the initial empty value — the default transition
+  (*Continue chain* / *Keep waiting*) — instead of leaving a `⚠ missing` target that
+  blocked saving. The step header shows an inbound-link count, the delete dialogs name
+  the links that will be reset, a loaded file with dangling links is healed the same
+  way (with a warning and an unsaved-changes mark), and the component form marks dead
+  targets in red with an explanation, a per-card "Empty: …" hint and a one-click
+  **Reset** button. The outcome cards in the component window were restyled (icon
+  chips, equal cards that stack on narrow screens) and their duplicated component-name
+  heading replaced by an *Outcomes* label.
+
 - Scenarios: a component name now says where the component lives, and the palette of every mode
   is the same split the server enforces: no prefix — every scenario type and both forms, `group_`
   — a group only, `dungeon_` — a dungeon only. `universal_door_control` and `dungeon_door_control`

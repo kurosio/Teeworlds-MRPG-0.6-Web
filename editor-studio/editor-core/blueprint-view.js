@@ -260,8 +260,21 @@
     }
 
     // ---- show / hide ------------------------------------------
+    // Fullscreen is a property of the graph session, never of the document:
+    // leaving the graph (to the step list, by any path) must always drop it,
+    // otherwise its CSS keeps hiding the header with the List/Graph tabs and
+    // the user is stranded in the list with no way back into the graph.
+    clearFullscreen() {
+      document.body.classList.remove('bp-fullscreen');
+      const btn = this.canvas?.querySelector?.('#bp-fullscreen');
+      const icon = btn?.querySelector?.('i');
+      if (icon) icon.className = 'fa-solid fa-expand';
+      if (btn) { btn.title = 'Full screen'; btn.setAttribute('aria-pressed', 'false'); }
+    }
+
     show() {
       this.active = true;
+      this.clearFullscreen();
       document.body.classList.add('bp-mode');
       const restored = this.loadView();
       this.render();
@@ -277,6 +290,7 @@
       this.cancelConnect();
       this.clearSelection();
       this.closeCreateMenu();
+      this.clearFullscreen();
       document.body.classList.remove('bp-mode');
     }
 
