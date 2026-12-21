@@ -1,23 +1,33 @@
 # Editor Studio tests on GitHub Actions.
 #
-# What runs on every push / pull request:
-#   1. `node tools/check.mjs` — syntax + repo rules (module wiring, i18n, tokens)
-#   2. the node:test suites under editor-studio/tests/ (jsdom is a devDependency,
-#      installed by `npm ci`; most DOM suites skip when it is absent, so it is
-#      REQUIRED for a meaningful run — that is why this job installs deps first)
-#   3. a smoke check that editor-studio actually serves: the scenario editor
-#      page and its core modules must return HTTP 200 with expected markers
+# Jobs:
+#   test        — `node tools/check.mjs` + the node:test suites (jsdom is a
+#                 devDependency, installed by `npm ci`; most DOM suites skip
+#                 or crash at load without it — that absence is what produced
+#                 misleading local failures, so deps install comes first).
+#   ui-smoke    — real-browser check (Playwright/Chromium): serves
+#                 editor-studio statically, drives the scenario editor
+#                 (List <-> Graph views, fullscreen round-trip, mobile
+#                 viewport), asserts the UI behaves, and uploads screenshots
+#                 + a log as the `editor-ui-screenshots` artifact of the run.
+#   deploy-pages— publishes editor-studio/ to GitHub Pages (static hosting).
+#                 Runs automatically only for pushes to main, or manually via
+#                 workflow_dispatch from any branch to preview that branch's
+#                 UI at the live URL:
+#                 https://kurosio.github.io/Teeworlds-MRPG-0.6-Web/editor-studio/scenario-editor.html
+#                 NOTE: Pages has no PHP, so api.php is absent there and the
+#                 editor boots into its empty state — fine for UI/layout
+#                 testing, not for data-backed editing.
 #
 # Known gap: the tests/map-*.test.cjs files have 11 pre-existing failures on
 # main (verified on a clean checkout), so they are excluded from the gating
-# run below and executed once more as a non-gating informational step.
-# When those are fixed, delete the exclusion in step "Run test suites" and
-# drop the informational step.
+# run in the `test` job and executed once more as a non-gating informational
+# step. When those are fixed, delete the exclusion there and drop that step.
 #
 # Optional follow-ups (not enabled here):
 #   - PHP harness: `npm install --no-save @php-wasm/node @php-wasm/universal`
 #     followed by `npm run test:php` (the script exits 0 = skip without them).
-#   - Node version matrix: setup-node `node-version: [20, 22]`.
+#   - Node version matrix in the `test` job: `node-version: [20, 22]`.
 #   - Restrict the push trigger to `branches: [main]` once PRs are the norm.
 
 name: Editor Studio tests
@@ -26,6 +36,9 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+
+env:
+  PLAYWRIGHT_VERSION: '1.66.1'
 
 permissions:
   contents: read
@@ -106,3 +119,96 @@ jobs:
         continue-on-error: true
         working-directory: editor-studio
         run: npm test
+
+  ui-smoke:
+    name: UI smoke (Playwright browser + screenshots)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: editor-studio/package-lock.json
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: Install dependencies and Playwright Chromium
+        working-directory: editor-studio
+        run: |
+          npm ci --ignore-scripts
+          npm install --no-save playwright@${{ env.PLAYWRIGHT_VERSION }}
+          npx playwright install --with-deps chromium
+
+      - name: Serve editor-studio and run the browser UI smoke
+        working-directory: ${{ github.workspace }}
+        env:
+          UI_SMOKE_BASE_URL: http://127.0.0.1:8765
+          UI_SMOKE_SHOT_DIR: ${{ github.workspace }}/ui-smoke-artifacts
+        run: |
+          python3 -m http.server 8765 --directory editor-studio >/tmp/http.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          ok=""
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/scenario-editor.html -o /dev/null 2>/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          test -n "$ok"
+          cd editor-studio && node tests/ui-smoke.mjs
+
+      - name: Upload UI screenshots and smoke log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editor-ui-screenshots
+          path: ui-smoke-artifacts
+          if-no-files-found: warn
+          retention-days: 14
+
+  deploy-pages:
+    name: Deploy editor-studio to GitHub Pages
+    # Production URL (main) auto-updates on push to main once the `test` job
+    # is green. workflow_dispatch from any branch previews that branch's UI
+    # at the same URL — use it deliberately, it overwrites the live preview.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # enablement: true turns Pages on (source = GitHub Actions) if the
+      # repository has no Pages site yet, so no manual Settings step is needed.
+      - name: Set up Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload editor-studio as the Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: editor-studio
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
