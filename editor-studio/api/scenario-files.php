@@ -308,6 +308,10 @@ function scenario_known_component_types(): array
         'random_variable',
         'set_variable',
         'branch_variable',
+        'check',
+        'spawn_mobs',
+        'mob_condition',
+        'mob_control',
         'branch_random',
         'use_chat_code',
         'message',
@@ -629,7 +633,7 @@ function scenario_validate_content(
     $legacyTypes = array_flip(scenario_legacy_component_types());
     $componentAliases = scenario_component_aliases();
 
-    $validateStepGroup = static function (array $steps, string $scopePrefix) use (
+    $validateStepGroup = static function (array $steps, string $scopePrefix, mixed $triggers = null) use (
         $knownTypes,
         $legacyTypes,
         $componentAliases,
@@ -638,6 +642,10 @@ function scenario_validate_content(
     ): void {
         $stepIds = [];
         $linkChecks = [];
+
+        $isExpression = static fn(mixed $value): bool => is_string($value) && trim($value) !== '' && strlen($value) <= 4096;
+        $isNumber = static fn(mixed $value): bool => (is_int($value) && $value >= -2147483648 && $value <= 2147483647)
+            || $isExpression($value);
 
         foreach ($steps as $idx => $step) {
             $stepPath = "{$scopePrefix}[{$idx}]";
@@ -673,6 +681,16 @@ function scenario_validate_content(
                 if (array_key_exists($field, $step) && !is_string($step[$field])) {
                     $errors[] = ['code' => 'invalid_field_type', 'field' => "{$stepPath}.{$field}",
                         'message' => "Поле {$field} должно быть строкой."];
+                }
+            }
+            if (array_key_exists('timeout', $step) && !$isNumber($step['timeout'])) {
+                $errors[] = ['code'=>'invalid_number', 'field'=>"{$stepPath}.timeout", 'message'=>'Укажите секунды или выражение.'];
+            }
+            if (array_key_exists('timeout_step_id', $step)) {
+                if (!is_string($step['timeout_step_id'])) {
+                    $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$stepPath}.timeout_step_id", 'message'=>'ID шага должен быть строкой.'];
+                } elseif ($step['timeout_step_id'] !== '') {
+                    $linkChecks[] = ['field'=>"{$stepPath}.timeout_step_id", 'target'=>$step['timeout_step_id']];
                 }
             }
             if (array_key_exists('delay', $step) && !is_int($step['delay'])) {
@@ -743,11 +761,11 @@ function scenario_validate_content(
 
                         $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
                         $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'], true);
-                        if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && ($comp['timeout'] ?? 0) <= 0) {
+                        if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && (!$isNumber($comp['timeout'] ?? 0) || (is_int($comp['timeout'] ?? 0) && ($comp['timeout'] ?? 0) <= 0))) {
                             $errors[] = ['code'=>'missing_timeout', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите время для перехода по тайм-ауту.'];
                         }
-                        if (array_key_exists('timeout', $comp) && (!is_int($comp['timeout']) || $comp['timeout'] < 0 || $comp['timeout'] > 999999)) {
-                            $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите время в секундах от 0 до 999999.'];
+                        if (array_key_exists('timeout', $comp) && (!$isNumber($comp['timeout']) || (is_int($comp['timeout']) && $comp['timeout'] < 0))) {
+                            $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите целое число секунд или выражение.'];
                         }
                         if ($cType === 'random_variable' && ($comp['minimum'] ?? 0) > ($comp['maximum'] ?? 0)) {
                             $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.maximum", 'message'=>'Максимум меньше минимума.'];
@@ -768,7 +786,7 @@ function scenario_validate_content(
                             $errors[] = ['code'=>'invalid_enum_value', 'field'=>"{$cPath}.operation", 'message'=>'Неизвестная операция.'];
                         }
                         $numbers = match ($cType) {
-                            'set_variable' => ['value', 'route_value'],
+                            'set_variable' => ['route_value'],
                             'random_variable' => ['minimum','maximum','route_value'],
                             default => ['route_value'],
                         };
@@ -776,6 +794,19 @@ function scenario_validate_content(
                             if (array_key_exists($key, $comp) && (!is_int($comp[$key]) || $comp[$key] < -2147483648 || $comp[$key] > 2147483647)) {
                                 $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.{$key}", 'message'=>'Нужно целое 32-битное число.'];
                             }
+                        }
+                        $expressionFields = match ($cType) {
+                            'set_variable' => ['value'],
+                            'wait' => ['duration'],
+                            default => [],
+                        };
+                        foreach ($expressionFields as $key) {
+                            if (array_key_exists($key, $comp) && !$isNumber($comp[$key])) {
+                                $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.{$key}", 'message'=>'Укажите целое число или выражение.'];
+                            }
+                        }
+                        if ($cType === 'check' && !$isExpression($comp['expr'] ?? null)) {
+                            $errors[] = ['code'=>'invalid_expression', 'field'=>"{$cPath}.expr", 'message'=>'Укажите выражение условия.'];
                         }
                         if (array_key_exists('entire_group', $comp) && !is_bool($comp['entire_group'])) {
                             $errors[] = ['code' => 'invalid_field_type', 'field' => "{$cPath}.entire_group",
@@ -813,6 +844,34 @@ function scenario_validate_content(
             }
         }
 
+        if ($triggers !== null) {
+            $triggerPath = substr($scopePrefix, 0, -strlen('steps')) . 'triggers';
+            if (!is_array($triggers) || !array_is_list($triggers)) {
+                $errors[] = ['code'=>'invalid_field_type', 'field'=>$triggerPath, 'message'=>'Триггеры должны быть массивом.'];
+            } else {
+                foreach ($triggers as $index => $trigger) {
+                    $path = "{$triggerPath}[{$index}]";
+                    if (!is_array($trigger) || !in_array($trigger['event'] ?? '', ['CharacterDeath', 'CharacterDamage', 'PlayerGotItem', 'BossSpawn', 'BossDeath'], true)) {
+                        $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.event", 'message'=>'Укажите поддерживаемое событие.'];
+                        continue;
+                    }
+                    if (array_key_exists('when', $trigger) && !$isExpression($trigger['when'])) {
+                        $errors[] = ['code'=>'invalid_expression', 'field'=>"{$path}.when", 'message'=>'Укажите выражение условия.'];
+                    }
+                    $hasGoto = array_key_exists('goto', $trigger);
+                    if ($hasGoto === array_key_exists('do', $trigger)) {
+                        $errors[] = ['code'=>'invalid_trigger', 'field'=>$path, 'message'=>'Укажите одно действие триггера.'];
+                    } elseif ($hasGoto) {
+                        if (!is_string($trigger['goto']) || !isset($stepIds[$trigger['goto']])) {
+                            $errors[] = ['code'=>'broken_step_link', 'field'=>"{$path}.goto", 'message'=>'Укажите существующий шаг этого блока.'];
+                        }
+                    } elseif (!is_array($trigger['do']) || !$isNumber($trigger['do']['value'] ?? 0)) {
+                        $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.do.value", 'message'=>'Укажите целое число или выражение.'];
+                    }
+                }
+            }
+        }
+
         foreach ($linkChecks as $link) {
             if ($link['target'] !== '::end' && !isset($stepIds[$link['target']])) {
                 $errors[] = [
@@ -833,7 +892,7 @@ function scenario_validate_content(
                 'message' => 'Поле steps должно быть массивом (или объектом) шагов сценария.',
             ];
         } else {
-            $validateStepGroup($steps, 'content.steps');
+            $validateStepGroup($steps, 'content.steps', $content['triggers'] ?? null);
         }
     }
 
@@ -849,7 +908,7 @@ function scenario_validate_content(
                     'message' => "Поле {$eventKey}.steps должно быть массивом шагов.",
                 ];
             } else {
-                $validateStepGroup($eventVal['steps'], "content.{$eventKey}.steps");
+                $validateStepGroup($eventVal['steps'], "content.{$eventKey}.steps", $eventVal['triggers'] ?? null);
             }
         }
     }

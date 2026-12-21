@@ -146,7 +146,7 @@ body.bp-mode #bp-canvas { display: block; }
   text-overflow: ellipsis;
 }
 .bp-node-actions { display: flex; gap: 2px; opacity: 0; transition: opacity .12s ease; }
-.bp-node:hover .bp-node-actions { opacity: 1; }
+.bp-node:is(:hover, :focus-within, .is-selected) .bp-node-actions { opacity: 1; }
 .bp-node-actions button {
   width: 20px; height: 20px;
   display: flex; align-items: center; justify-content: center;
@@ -1227,3 +1227,21 @@ html[data-editor-theme="light"] .bp-group.is-event .bp-group-event { color: colo
   border-color: var(--bp-wire-false, #ff7c87) !important;
   background: color-mix(in srgb, var(--bp-wire-false, #ff7c87) 10%, transparent);
 }
+
+.bp-step-timer {
+  position: relative;
+  padding: .3rem .5rem;
+  color: var(--editor-warning, #e1a64d);
+}
+.bp-step-timer button {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  width: 100%;
+  color: inherit;
+  font-size: .75rem;
+  text-align: start;
+}
+.bp-step-timer button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-step-timer button[data-invalid] { color: var(--bp-wire-false); }
+.bp-wire-timeout { stroke-dasharray: 6 3; }

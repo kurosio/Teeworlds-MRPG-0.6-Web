@@ -375,3 +375,129 @@ test('saving mob modes removes stale settings from the stored component', () => 
     }
   });
 });
+test('dynamic boss blueprint loads and exports with its timers, tags and triggers intact', () => {
+  const e = editor();
+  e.scenarioEvents = { general: 'General', on_end: 'End' };
+  e.uiState = { collapsedSteps: new Set() };
+  e.dirty.setClean = () => {};
+  e.resetHistory = () => {};
+  e.buildBlueprintBlock = () => null;
+  const example = JSON.parse(fs.readFileSync(path.join(root, 'scenarios/dynamic_boss.json'), 'utf8'));
+  e.loadScenarioData(JSON.parse(JSON.stringify(example)), 'dynamic_boss.json');
+  assert.equal(e.validateComponentsForSave(), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(e.buildScenarioContent())), example);
+});
+
+test('legacy blueprint export is stable with the advanced fields collapsed', () => {
+  const data = {scenario_mode:'world', editor_data:{groups:[], ungrouped_steps:['a']}, steps:[
+    {id:'a', components:[{type:'wait', duration:5}]}
+  ]};
+  const e = editor();
+  e.scenarioEvents = {general:'General'};
+  e.uiState = {collapsedSteps:new Set()};
+  e.dirty.setClean = () => {};
+  e.resetHistory = () => {};
+  e.buildBlueprintBlock = () => null;
+  e.loadScenarioData(JSON.parse(JSON.stringify(data)), 'legacy.json');
+  assert.deepEqual(JSON.parse(JSON.stringify(e.buildScenarioContent())), data);
+});
+
+test('expression controls show inline errors and preserve numbers as JSON integers', () => {
+  withComponentForm(({w,e,body,show}) => {
+    w.eval(fs.readFileSync(path.join(root, 'editor-core/scenario-expr.js'), 'utf8'));
+    show({type:'wait', duration:'1 + players'});
+    const input = body.querySelector('[name="duration"]');
+    assert.equal(input.type, 'text');
+    assert.equal(e.collectModalFormData().duration, '1 + players');
+    assert.equal(body.querySelector('.sc-advanced').open, false);
+    input.value = 'players +';
+    assert.match(w.EditorCore.FieldRenderer.updateExpressionError(input), /at 9/);
+    assert.equal(input.getAttribute('aria-invalid'), 'true');
+    input.value = '12';
+    assert.equal(e.collectModalFormData().duration, 12);
+    assert.equal(w.EditorCore.FieldRenderer.updateExpressionError(input), '');
+    show({type:'wait', duration:1, execution_time:10});
+    assert.equal(body.querySelector('.sc-advanced').open, true);
+  });
+});
+
+test('trigger form switches actions and limits item filters to item events', () => {
+  withComponentForm(({w,e}) => {
+    w.eval(fs.readFileSync(path.join(root, 'editor-core/scenario-expr.js'), 'utf8'));
+    w.document.body.innerHTML = '<details id="sc-trigger-panel" open><div id="sc-trigger-body"></div></details>';
+    e.dirty = {markDirty() {}};
+    e.scenarioEvents = {general:'General'};
+    e.setupTriggers();
+    e.renderTriggers();
+    const field = name => w.document.querySelector(`[name="triggers.0.${name}"]`);
+    const change = (name, value) => {
+      const input = field(name);
+      input.value = value;
+      input.dispatchEvent(new w.Event('change', {bubbles:true}));
+    };
+    w.document.querySelector('[data-list-action="add"]').click();
+    assert.equal(field('filter.item_id'), null);
+    change('event', 'PlayerGotItem');
+    assert.ok(field('filter.item_id'));
+    change('do.variable', 'crystals');
+    change('do.value', 'event_value');
+    assert.equal(e.scenarioData.triggers[0].do.value, 'event_value');
+    change('_action', 'goto');
+    assert.equal(field('do.value'), null);
+    change('goto', 'b');
+    assert.equal(e.scenarioData.triggers[0].goto, 'b');
+    assert.equal(e.scenarioData.triggers[0].do, undefined);
+    assert.equal(e.triggerFieldError('', new Set(['a', 'b'])), null);
+    change('_action', 'do');
+    assert.equal(field('do.variable').value, 'crystals');
+    assert.equal(field('do.value').value, 'event_value');
+    change('_action', 'goto');
+    assert.equal(field('goto').value, 'b');
+    change('filter.item_id', '412');
+    change('event', 'BossDeath');
+    assert.equal(e.scenarioData.triggers[0].filter, undefined);
+    change('event', 'PlayerGotItem');
+    assert.equal(field('filter.item_id').value, '412');
+  });
+});
+
+test('JSON import preserves trigger blocks and redirects timeout and trigger links after ID collisions', () => {
+  const e = editor();
+  e.scenarioEvents = { general: 'Main', on_end: 'End', on_use: 'Use' };
+  e.scenarioData.steps = [{id:'a', components:[]}];
+  e.scenarioData.triggers = [{event:'BossSpawn', goto:'a'}];
+  e.jsonImportModal = {mode:{value:'append'}, input:{value: JSON.stringify({
+    steps:[{id:'a', timeout:2, timeout_step_id:'a', components:[]}],
+    triggers:[{event:'BossDeath', goto:'a'}],
+    on_end:{steps:[{id:'a', timeout:3, timeout_step_id:'a'}], triggers:[{event:'BossDeath', goto:'a'}]},
+    on_use:{steps:[{id:'a'}], triggers:[{event:'BossSpawn', goto:'a'}]}
+  })}};
+  e.uiState = {collapsedSteps:new Set()};
+  e.closeJsonImport = () => {};
+  e.applyJsonImport();
+  assert.equal(e.scenarioData.steps.map(s => s.id).join(','), 'a,a_1,a_2,a_3');
+  assert.equal(e.scenarioData.steps[1].timeout_step_id, 'a_1');
+  assert.equal(e.scenarioData.steps[2].timeout_step_id, 'a_2');
+  assert.equal(e.scenarioData.triggers[0].goto, 'a');
+  const content = e.buildScenarioContent();
+  assert.equal(content.triggers[1].goto, 'a_1');
+  assert.equal(content.on_end.triggers[0].goto, 'a_2');
+  assert.equal(content.on_use.triggers[0].goto, 'a_3');
+  assert.equal(e.validateComponentsForSave(), true);
+});
+
+test('replacing a blueprint removes trigger routes from the previous document', () => {
+  const e = editor();
+  e.scenarioEvents = {general:'Main', on_end:'End'};
+  e.scenarioData.triggers = [{event:'BossSpawn', goto:'old'}];
+  e.scenarioData.eventTriggers = {on_end:[{event:'BossSpawn', goto:'old'}]};
+  e.jsonImportModal = {mode:{value:'replace'}, input:{value: JSON.stringify({
+    on_end:{steps:[{id:'arrival'}], triggers:[{event:'BossSpawn', goto:'arrival'}]}
+  })}};
+  e.uiState = {collapsedSteps:new Set()};
+  e.closeJsonImport = () => {};
+  e.applyJsonImport();
+  assert.equal(e.scenarioData.triggers, undefined);
+  assert.equal(e.scenarioData.eventTriggers.on_end[0].goto, 'arrival');
+  assert.equal(e.validateComponentsForSave(), true);
+});

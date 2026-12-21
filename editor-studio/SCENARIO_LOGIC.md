@@ -54,6 +54,10 @@ not necessarily end its step: the step completion logic, other components and st
 | `pick_item_task` | Creates personal drops for eligible participants and waits for the pickups (all of them with `entire_group`); unused drops are cleaned up at step end. |
 | `shootmarkers` | Creates markers and waits until participants destroy all of them with projectiles; remaining markers are cleaned up at step end. |
 | `defeat_mobs` | Spawns configured mobs. Annihilation waits until none remain, wave counts kills, and survival waits for a timer; scenario mobs are cleaned up at step end. |
+| `check` | Проверяет выражение при входе или ждёт выполнения условия до таймаута. |
+| `spawn_mobs` | Призывает мобов с тегом и сразу завершает действие. |
+| `mob_condition` | Проверяет здоровье живого моба либо гибель всей группы с тегом. |
+| `mob_control` | Добавляет поведение, меняет неуязвимость или удаляет группу с тегом. |
 | `activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
 
 ## Doors
@@ -226,3 +230,37 @@ MRPG_SERVER_ROOT=/path/to/server SCENARIO_SQL_DUMP=/path/to/server/mrpg_shared.s
 The SQL test is read-only. It loads each scenario through the editor and compares event,
 step and normalized component data after export; item-name placeholders are reported
 separately. It does not test the C++ loader or a live database or multiplayer session.
+
+## Динамические сценарии
+
+Введите число или выражение в полях количества, силы и уровня мобов, задержки
+компонента `wait` в секундах, таймаута и значения переменной. Под полем видна
+ошибка разбора с позицией. Целое число сохраняется в JSON как число.
+Примеры выражений — `1 + players`, `max_level`, `${deaths} >= 3`.
+
+Двойной щелчок по заголовку шага открывает настройки. Рядом с задержкой в тиках
+можно задать таймаут в секундах и выбрать его целевой шаг. На графе таймаут
+показан отдельной линией. Нажатие на строку таймаута открывает настройки шага. Для развилки по
+выражению добавьте **Check expression** из категории **Logic & conditions**.
+Положительный таймаут позволяет дождаться истинного условия.
+
+В категории **Mobs** задайте тег для **Spawn mobs** или **Defeat mobs**.
+Один тег можно использовать для нескольких групп. Подсказки появляются при
+вводе тега в том же блоке. **Mob condition** ждёт снижения здоровья или гибели
+всей группы. **Control mobs** управляет неуязвимостью, добавляет поведения или
+удаляет группу. Параметр **Keep mobs until** определяет время удаления группы.
+
+Откройте **Triggers** над редактором, чтобы выбрать событие, фильтры и одно
+действие: изменить переменную или перейти к шагу. Поле предмета появляется
+для `PlayerGotItem`. В условии и значении действия доступно `event_value`.
+При нескольких блоках список целей ограничен выбранным блоком.
+
+Редко используемые поля находятся в **Advanced**. Секция раскрывается при
+отклонении от умолчания. Действия над строкой показываются при наведении или
+фокусе клавиатуры. Проверка перед сохранением помогает найти ошибочные
+выражения, отсутствующие теги и ссылки. [Бой с двумя фазами](scenarios/dynamic_boss.json)
+показывает щит, подкрепление и три пути к победе.
+
+Импорт JSON переносит триггеры вместе с шагами каждого блока. Если при
+добавлении шаг получает новый ID из-за совпадения, в импортированном блоке
+обновляются обычные переходы, цели таймаутов и переходы из триггеров.

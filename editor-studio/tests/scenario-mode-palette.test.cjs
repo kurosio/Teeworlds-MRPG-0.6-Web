@@ -11,7 +11,7 @@ vm.runInNewContext(read('editor-core/registry.js'), context);
 const { componentSchemas, scenarioModeSchemas, componentAliases } = context.window.EditorCore.schemas;
 const html = read('scenario-editor.html');
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
-const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, { EditorCore: { utils: { cloneData: value => JSON.parse(JSON.stringify(value)), escapeHtml: value => String(value) } } });
+const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, { EditorCore: { schemas: context.window.EditorCore.schemas, utils: { cloneData: value => JSON.parse(JSON.stringify(value)), escapeHtml: value => String(value) } } });
 function editor() {
   const instance = Object.create(ScenarioEditor.prototype);
   instance.allComponentTypes = componentSchemas;
@@ -25,7 +25,7 @@ test('palette offers all registered components once in every mode', () => {
   const e = editor();
   for (const mode of Object.keys(scenarioModeSchemas)) {
     const items = e.getComponentTypesByMode(mode);
-    for (const type of ['scenario_complete', 'door_control', 'item_condition', 'pick_item_task', 'shootmarkers', 'dynamic_condition']) {
+    for (const type of ['scenario_complete', 'door_control', 'item_condition', 'pick_item_task', 'shootmarkers', 'dynamic_condition', 'check', 'spawn_mobs', 'mob_condition', 'mob_control']) {
       assert.ok(items[type], `${mode}: missing shared ${type}`);
     }
     assert.deepEqual(Object.keys(items).sort(), Object.keys(componentSchemas).sort());
@@ -40,6 +40,18 @@ test('palette offers all registered components once in every mode', () => {
       assert.ok(items[type], `${mode}: ${type}`);
     }
   }
+});
+
+test('every component is listed in a palette category and advanced fields have defaults', () => {
+  const { componentCategories } = context.window.EditorCore.schemas;
+  for (const [type, schema] of Object.entries(componentSchemas)) {
+    assert.ok(Object.hasOwn(componentCategories, schema.category), type);
+    for (const [key, field] of Object.entries(schema.fields)) {
+      if (field.group === 'advanced') assert.notEqual(field.default, undefined, `${type}.${key}`);
+    }
+  }
+  assert.equal(componentSchemas.check.category, 'logic');
+  assert.equal(componentSchemas.mob_control.category, 'mobs');
 });
 
 test('changing mode keeps the full palette and preserves existing components', () => {

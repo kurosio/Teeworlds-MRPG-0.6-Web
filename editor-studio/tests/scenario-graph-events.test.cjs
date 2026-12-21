@@ -263,3 +263,19 @@ test('implicit paths reflect waiting, immediate decisions and timeouts', { skip:
     assert.equal(exits({type:'shootmarkers',pass_step_id:'step_d',timeout:3}),true);
   } finally {window.close();}
 });
+
+test('step timeout has its own wire without suppressing the ordinary route', { skip: SKIP }, () => {
+  const { window, view, editor } = renderGraph();
+  try {
+    const step = editor.findStep('step_a');
+    Object.assign(step, { timeout: '30 + players', timeout_step_id: 'step_d' });
+    view.render();
+    assert.match(window.document.querySelector('.bp-step-timer').textContent, /30 \+ players.*step_d/);
+    assert.equal(window.document.querySelectorAll('.bp-wire-timeout').length, 1);
+    assert.equal(window.document.querySelectorAll('.bp-wire-implicit').length, 1);
+    step.timeout_step_id = 'step_b';
+    view.render();
+    assert.equal(window.document.querySelectorAll('.bp-wire-timeout').length, 0);
+    assert.ok(window.document.querySelector('.bp-step-timer [data-invalid]'));
+  } finally { window.close(); }
+});

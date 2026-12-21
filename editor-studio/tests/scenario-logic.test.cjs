@@ -19,8 +19,10 @@ test('conditional decision defaults to the compatible waiting mode and exposes b
 
 test('picker groups are searchable and preserve input focus when clearing search', () => {
   const html = read('scenario-editor.html');
-  assert.match(html, /Logic & conditions/);
-  assert.match(html, /Messages & presentation/);
+  const registry = read('editor-core/registry.js');
+  assert.match(registry, /Logic & conditions/);
+  assert.match(registry, /Messages & presentation/);
+  assert.match(html, /Object\.entries\(EditorCore\.schemas\.componentCategories\)/);
   assert.match(html, /_renderAddComponentList\(e.target.value, true\)/);
   assert.match(html, /escape\(info.name\)/);
   assert.match(html, /escapeHtml\(s.id\)/);
@@ -51,5 +53,5 @@ test('one-shot branch survives serialization and server resets transient jumps o
   } else {
     assert.match(gate, /int64_t\(m_TimeoutSeconds\) \* pServer->TickSpeed\(\)/);
   }
-  assert.match(gate, /void OnStartImpl\(\) final { StartBranchTimer\(\); }/);
+  assert.match(gate, /void OnStartImpl\(\) final\s*\{\s*StartBranchTimer\(\);\s*OnBranchStarted\(\);\s*\}/);
 });
