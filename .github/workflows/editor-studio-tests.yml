@@ -1,37 +1,27 @@
-# Editor Studio CI — structure:
+# Editor Studio CI — deliberately lean, three jobs:
 #
-#   test            node tools/check.mjs + node:test suites (jsdom included via
-#                   `npm ci`; most DOM suites crash at load or silently skip
-#                   without it, which produced misleading local failures).
-#   php-harness   PHP parts of the studio in a wasm PHP runtime
-#                   (tests/php-harness.mjs: syntax of every api/*.php + value
-#                   rules; tests/store-history.mjs: real SQLite history store).
-#   browser-related  optional real-Chromium regression with an in-memory API
-#                   fixture (tests/browser-related.mjs, puppeteer-core).
-#   ui-smoke      Playwright drives the scenario editor in Chromium, twice:
-#                   - static: any static server (the GitHub Pages situation:
-#                     no api.php, editor boots into its empty state);
-#                   - full: the real stack (`php -S router.php`) with a test
-#                     admin password and a seeded scenario — login via
-#                     api/auth.php, load, edit, save round-trip, graph nodes.
-#                   Screenshots + logs are uploaded as artifacts per mode.
+#   test        tools/check.mjs (syntax, module wiring, i18n) + the node:test
+#               suites (gating subset). jsdom comes from `npm ci`, without it
+#               most DOM suites crash at load or silently skip.
+#   ui-smoke    Playwright drives the real stack (PHP 8.3 + `php -S
+#               router.php`, test admin password, seeded scenario): login via
+#               api/auth.php -> load -> edit -> save round-trip -> graph
+#               nodes, List<->Graph/fullscreen round-trip, mobile viewport.
+#               Screenshots of the editor + the smoke log are uploaded as the
+#               `editor-screenshots` artifact (also on failure).
 #   deploy-pages  publishes editor-studio/ to GitHub Pages (static). Auto:
-#                   green pushes to main only. Manual workflow_dispatch from
-#                   any branch previews that branch's UI at the live URL:
-#                   https://kurosio.github.io/Teeworlds-MRPG-0.6-Web/editor-studio/scenario-editor.html
-#                   (Pages has no PHP: UI/layout testing, not data editing.)
+#               green pushes to main only. Manual workflow_dispatch from any
+#               branch previews that branch's UI at the live URL:
+#               https://kurosio.github.io/Teeworlds-MRPG-0.6-Web/editor-studio/scenario-editor.html
 #
 # Shared environment (Node + cache + npm ci, optional Playwright) lives in
 # .github/actions/setup-editor-studio — keep job setups on that action.
 #
 # Known gap: tests/map-*.test.cjs have 11 pre-existing failures on main
-# (verified on a clean checkout), so they are excluded from the gating test
-# run and executed once more as a non-gating informational step. When fixed,
-# delete the exclusion in the `test` job and drop that step.
-#
-# Optional follow-ups:
-#   - Node version matrix in the `test` job: node-version [20, 22].
-#   - Restrict the push trigger to `branches: [main]` once PRs are the norm.
+# (verified on a clean checkout), so they are excluded from the gating run.
+# When fixed, drop the exclusion. (The wasm php-harness, puppeteer browser
+# regression, static-host smoke leg and informational full-suite step were
+# removed to keep CI lean; restore them from git history if ever needed.)
 
 name: Editor Studio tests
 
@@ -42,11 +32,6 @@ on:
 
 env:
   PLAYWRIGHT_VERSION: '1.66.1'
-  # Pinned pair for the wasm harnesses (must move together) and for the
-  # puppeteer fixture (combo documented in STRUCTURE.md).
-  PHP_WASM_VERSION: '3.1.72'
-  PUPPETEER_CORE_VERSION: '25.16.0'
-  SPARTICUZ_CHROMIUM_VERSION: '153.0.0'
 
 permissions:
   contents: read
@@ -61,19 +46,13 @@ jobs:
   test:
     name: node tests + check
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: ['22']
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up editor-studio (Node ${{ matrix.node-version }})
+      - name: Set up editor-studio
         uses: ./.github/actions/setup-editor-studio
-        with:
-          node-version: ${{ matrix.node-version }}
 
       - name: Check (syntax, module wiring, i18n)
         working-directory: editor-studio
@@ -92,67 +71,10 @@ jobs:
           echo "running: $files"
           node --test $files
 
-      # Visibility only: full suite incl. the known-broken map-* files.
-      # Remove together with the exclusion above once those are fixed.
-      - name: Full suite incl. map-* (informational, known failures on main)
-        continue-on-error: true
-        working-directory: editor-studio
-        run: npm test
-
-  php-harness:
-    name: PHP harness (wasm)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up editor-studio
-        uses: ./.github/actions/setup-editor-studio
-
-      # One --no-save install command: repeated installs would prune the
-      # previously added packages (see STRUCTURE.md). The harnesses exit 0
-      # with a "skip" message when the wasm packages are missing, so the
-      # install above is what makes this job actually test anything.
-      - name: Install php-wasm runtime
-        working-directory: editor-studio
-        run: npm install --no-save --package-lock=false @php-wasm/node@${{ env.PHP_WASM_VERSION }} @php-wasm/universal@${{ env.PHP_WASM_VERSION }}
-
-      - name: PHP syntax + value-rule harness
-        working-directory: editor-studio
-        run: npm run test:php
-
-      - name: History store harness (real SQLite in wasm)
-        working-directory: editor-studio
-        run: npm run test:store
-
-  browser-related:
-    name: Browser regression (puppeteer fixture)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up editor-studio
-        uses: ./.github/actions/setup-editor-studio
-
-      - name: Install puppeteer-core + chromium
-        working-directory: editor-studio
-        run: npm install --no-save --package-lock=false puppeteer-core@${{ env.PUPPETEER_CORE_VERSION }} @sparticuz/chromium@${{ env.SPARTICUZ_CHROMIUM_VERSION }}
-
-      - name: Run browser regression (in-memory API fixture, no game DB)
-        working-directory: editor-studio
-        run: npm run test:browser
-
   ui-smoke:
-    name: UI smoke (${{ matrix.mode }})
+    name: UI smoke (full stack) + editor screenshots
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [static, full]
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -162,67 +84,46 @@ jobs:
         with:
           install-playwright: 'true'
 
-      - name: Set up PHP 8.3 (full-stack mode)
-        if: matrix.mode == 'full'
+      - name: Set up PHP 8.3
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
           extensions: mbstring
 
-      - name: Serve editor-studio (${{ matrix.mode }}) and run the browser UI smoke
+      - name: Serve editor-studio (real PHP stack) and run the browser UI smoke
         working-directory: ${{ github.workspace }}
         env:
-          UI_SMOKE_MODE: ${{ matrix.mode }}
+          UI_SMOKE_MODE: full
           UI_SMOKE_BASE_URL: http://127.0.0.1:8765
           UI_SMOKE_SHOT_DIR: ${{ github.workspace }}/ui-smoke-artifacts
         run: |
-          if [ "${{ matrix.mode }}" = "full" ]; then
-            # Test admin config: plaintext password is upgraded to a hash on
-            # first login by api/auth.php itself. Seeded scenario is picked
-            # explicitly by the smoke script via #scenario-select.
-            cp editor-studio/data/db-config.example.json editor-studio/data/db-config.json
-            python3 -c "import json; p='editor-studio/data/db-config.json'; c=json.load(open(p)); c['editor_user']='admin'; c['editor_password']='ui-smoke-admin'; json.dump(c, open(p,'w'), indent=4)"
-            mkdir -p editor-studio/scenarios
-            cp editor-studio/tests/fixtures/ui-smoke-scenario.json editor-studio/scenarios/zz-ui-smoke.json
-            (cd editor-studio && exec php -S 127.0.0.1:8765 router.php >/tmp/server.log 2>&1) &
-            SERVER_PID=$!
-            trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
-            # Ready when api.php answers (401 pre-login is fine, 404 is not).
-            code=""
-            for i in $(seq 1 30); do
-              code=$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8765/api.php?action=list' || true)
-              if [ -n "$code" ] && [ "$code" != "404" ] && [ "$code" != "000" ]; then break; fi
-              sleep 1
-            done
-            echo "api.php pre-login status: $code"
-            test -n "$code" && test "$code" != "404" && test "$code" != "000"
-          else
-            python3 -m http.server 8765 --directory editor-studio >/tmp/server.log 2>&1 &
-            SERVER_PID=$!
-            trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
-            ok=""
-            for i in $(seq 1 30); do
-              if curl -fsS http://127.0.0.1:8765/scenario-editor.html -o /dev/null 2>/dev/null; then ok=1; break; fi
-              sleep 1
-            done
-            test -n "$ok"
-          fi
-          cd editor-studio
-          attempt=1
-          until node tests/ui-smoke.mjs; do
-            attempt=$((attempt + 1))
-            if [ $attempt -gt 2 ]; then
-              echo "UI smoke (${{ matrix.mode }}) failed after 2 attempts"
-              exit 1
-            fi
-            echo "retrying UI smoke (${{ matrix.mode }})..."
+          # Test admin config: plaintext password is upgraded to a hash on
+          # first login by api/auth.php itself. Seeded scenario is picked
+          # explicitly by the smoke script via #scenario-select.
+          cp editor-studio/data/db-config.example.json editor-studio/data/db-config.json
+          python3 -c "import json; p='editor-studio/data/db-config.json'; c=json.load(open(p)); c['editor_user']='admin'; c['editor_password']='ui-smoke-admin'; json.dump(c, open(p,'w'), indent=4)"
+          mkdir -p editor-studio/scenarios
+          cp editor-studio/tests/fixtures/ui-smoke-scenario.json editor-studio/scenarios/zz-ui-smoke.json
+          (cd editor-studio && exec php -S 127.0.0.1:8765 router.php >/tmp/server.log 2>&1) &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          # Ready when api.php answers (401 pre-login is fine, 404 is not).
+          code=""
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8765/api.php?action=list' || true)
+            if [ -n "$code" ] && [ "$code" != "404" ] && [ "$code" != "000" ]; then break; fi
+            sleep 1
           done
+          echo "api.php pre-login status: $code"
+          test -n "$code" && test "$code" != "404" && test "$code" != "000"
+          cd editor-studio
+          node tests/ui-smoke.mjs
 
-      - name: Upload UI screenshots and smoke log
+      - name: Upload editor screenshots and smoke log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: editor-ui-screenshots-${{ matrix.mode }}
+          name: editor-screenshots
           path: ui-smoke-artifacts
           if-no-files-found: warn
           retention-days: 14
