@@ -1,0 +1,39 @@
+{
+    "scenario_mode": "universal",
+    "editor_data": {
+        "groups": [
+            {
+                "id": "group_ui_smoke",
+                "name": "UI Smoke",
+                "steps": ["welcome_start", "hallway"],
+                "collapsed": false
+            }
+        ],
+        "ungrouped_steps": []
+    },
+    "steps": [
+        {
+            "id": "welcome_start",
+            "msg_info": "Find the exit",
+            "completion_logic": "all_of",
+            "components": [
+                {
+                    "type": "message",
+                    "component_id": "ui_smoke_c1",
+                    "text": "Welcome, traveler!",
+                    "next_step_id": "hallway"
+                }
+            ]
+        },
+        {
+            "id": "hallway",
+            "components": [
+                {
+                    "type": "message",
+                    "component_id": "ui_smoke_c2",
+                    "text": "Mind the timer."
+                }
+            ]
+        }
+    ]
+}
