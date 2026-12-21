@@ -510,6 +510,108 @@ test('outcome form flags a missing target and resets it in one click', () => {
   } finally { w.close(); }
 });
 
+function withScenarioDom(testFn) {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM(html, { url: 'https://studio.test/scenario-editor.html', runScripts: 'outside-only' });
+  const w = dom.window;
+  try {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'ui']) {
+      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+    }
+    const Editor = w.eval(source + '\nScenarioEditor');
+    const e = Object.create(Editor.prototype);
+    const sc = w.EditorCore.schemas;
+    const stepA = { id: 'a', msg_info: 'Find the reactor', components: [
+      { type: 'defeat_mobs', component_id: 'c1', pass_step_id: 'b' },
+      { type: 'message', component_id: 'c2', next_step_id: 'gone' },
+      { type: 'item_condition', component_id: 'c3', pass_step_id: 'other' }
+    ] };
+    const stepB = { id: 'b', components: [] };
+    const stepOther = { id: 'other', components: [{ type: 'message', component_id: 'c4' }] };
+    const toasts = [];
+    Object.assign(e, {
+      scenarioModes: sc.scenarioModeSchemas, allComponentTypes: sc.componentSchemas,
+      currentMode: 'world', scenarioEvents: { general: 'General', on_end: 'On step end' },
+      scenarioData: { steps: [stepA, stepB, stepOther], editor_data: { groups: [
+        { id: 'g0', steps: ['a', 'b'] },
+        { id: 'g1', event_key: 'on_end', steps: ['other'] }
+      ] } },
+      embed: { enabled: false }, uiState: { collapsedSteps: new Set(['a']) },
+      templates: {
+        step: w.document.getElementById('step-card-template'),
+        component: w.document.getElementById('component-item-template')
+      },
+      stats: {
+        steps: w.document.getElementById('scenario-stat-steps'),
+        components: w.document.getElementById('scenario-stat-components'),
+        groups: w.document.getElementById('scenario-stat-groups'),
+        context: w.document.getElementById('scenario-stat-context')
+      },
+      addStepButton: w.document.getElementById('add-step-button'),
+      showToast: (text) => toasts.push(text), renderAll() {}, dirty: { markDirty() {} },
+      generateUUID: (() => { let i = 0; return () => `uuid${++i}`; })()
+    });
+    e.componentTypes = e.getComponentTypesByMode('world');
+    e.rebuildDataIndexes();
+    testFn({ w, e, stepA, stepB, stepOther, toasts });
+  } finally { w.close(); }
+}
+
+test('collapsed step header previews message, components and outgoing links', () => {
+  withScenarioDom(({ e, stepA, stepB }) => {
+    const cardA = e.createStepElement(stepA);
+    assert.ok(cardA.classList.contains('is-collapsed'));
+    const preview = cardA.querySelector('.step-collapsed-preview');
+    assert.match(preview.textContent, /Find the reactor/);
+    assert.match(preview.textContent, /3 component\(s\):/);
+    assert.match(preview.textContent, /→ b, gone, other/);
+    const cardB = e.createStepElement(stepB);
+    assert.equal(cardB.classList.contains('is-collapsed'), false);
+    assert.equal(cardB.querySelector('.step-collapsed-preview').textContent, 'Empty step');
+  });
+});
+
+test('component rows flag missing and cross-event links; healthy rows stay clean', () => {
+  withScenarioDom(({ e, stepA }) => {
+    const [kill, msg, cross] = stepA.components;
+    const broken = e.createComponentElement(msg, stepA, 1);
+    assert.ok(broken.classList.contains('is-broken-link'));
+    assert.match(broken.querySelector('.comp-link-tag').textContent, /missing link → gone/);
+    const foreign = e.createComponentElement(cross, stepA, 2);
+    assert.ok(foreign.classList.contains('is-cross-event'));
+    assert.match(foreign.querySelector('.comp-link-tag').textContent, /other event → other/);
+    const healthy = e.createComponentElement(kill, stepA, 0);
+    assert.equal(healthy.classList.contains('is-broken-link'), false);
+    assert.equal(healthy.classList.contains('is-cross-event'), false);
+    assert.equal(healthy.querySelector('.comp-link-tag'), null);
+  });
+});
+
+test('navigator and overview surface dead links; the card focuses the first one', () => {
+  withScenarioDom(({ w, e, stepA, stepB, toasts }) => {
+    const ids = new Set(['a', 'b', 'other']);
+    const navA = e.createNavStepElement(stepA, ids);
+    assert.match(navA.querySelector('.nav-step-broken').textContent, /⚠ 2/);
+    const navB = e.createNavStepElement(stepB, ids);
+    assert.equal(navB.querySelector('.nav-step-empty').textContent, 'Empty');
+    assert.equal(navB.querySelector('.nav-step-broken'), null);
+
+    e.renderScenarioOverview(e.scenarioData.editor_data.groups, []);
+    assert.match(e.stats.context.textContent, /2 broken link\(s\)/);
+    assert.ok(e.stats.context.closest('.scenario-overview-card').classList.contains('is-warning'));
+    assert.equal(w.document.querySelector('[data-add-step-count]').textContent, '3');
+
+    w.document.body.appendChild(e.createStepElement(stepA));
+    assert.equal(e.focusFirstProblemLink(), true);
+    assert.ok(w.document.getElementById('component-item-c2').classList.contains('ring-red-500'));
+
+    stepA.components[1].next_step_id = '';
+    stepA.components[2].pass_step_id = '';
+    assert.equal(e.focusFirstProblemLink(), false);
+    assert.ok(toasts.includes('No broken links.'));
+  });
+});
+
 test('saving mob modes removes stale settings from the stored component', () => {
   withComponentForm(({e,show}) => {
     e.closeModal = e.renderAll = () => {};

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Scenarios: collapsed steps now show a one-line preview in the header (player
+  message, component names, outgoing link targets); component rows flag links to
+  missing steps (red) and to other events (amber) with a named pill, mirroring the
+  graph; the navigator marks steps with dead links and labels empty steps; group
+  headings show a step-count pill; the header overview context card turns amber with
+  a broken-link count and click/Enter focuses the first offender, and the
+  "Add a new step" button carries the step count.
 - Scenarios: deleting a step (or a group with its steps) now resets every link that
   targeted it back to the initial empty value — the default transition
   (*Continue chain* / *Keep waiting*) — instead of leaving a `⚠ missing` target that
