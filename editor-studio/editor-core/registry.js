@@ -42,6 +42,37 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         duration: createField('number', 'Duration (seconds)', 0, { ui: { min: 0, max: 9999 } })
       }
     },
+    random_variable: {
+      name: 'Roll a number', class: 'logic', icon: 'fa-solid fa-dice',
+      desc: 'Roll an integer once per visit and store it for later branches, timers and messages.',
+      fields: {
+        variable: createField('text', 'Variable name', 'roll'),
+        minimum: createField('number', 'Minimum (inclusive)', 1, {ui:{min:-2147483648,max:2147483647,step:1}}),
+        maximum: createField('number', 'Maximum (inclusive)', 6, {ui:{min:-2147483648,max:2147483647,step:1}})
+      }
+    },
+    set_variable: {
+      name: 'Change variable', class: 'logic', icon: 'fa-solid fa-calculator',
+      desc: 'Set a counter, add, subtract or limit its value once per visit. Everyone in the run shares it.',
+      fields: {
+        variable: createField('text', 'Variable name', 'score'),
+        operation: createField('text', 'Operation', 'set', {ui: {type: 'select', options: [
+          {value:'set', label:'= Assign'}, {value:'add', label:'+ Add'}, {value:'sub', label:'− Subtract'},
+          {value:'min', label:'min · Upper limit'}, {value:'max', label:'max · Lower limit'}
+        ]}}),
+        value: createField('number', 'Number', 0, {ui:{min:-2147483648, max:2147483647, step:1}}),
+        source_variable: createField('text', 'Use variable instead of number', '')
+      }
+    },
+    branch_variable: {
+      name: 'Compare variable', class: 'logic', icon: 'fa-solid fa-code-branch',
+      desc: 'Compare a counter with a number or another counter on entry. Choose separate paths for less, equal and greater.',
+      fields: {
+        route_variable: createField('text', 'Compare variable', 'score'),
+        route_value: createField('number', 'Threshold', 0)
+      },
+      linkTargets: ['less_step_id', 'equal_step_id', 'greater_step_id']
+    },
     branch_random: {
       name: 'Random branch',
       class: 'logic',
@@ -99,7 +130,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },
 	group_set_lives: {
-      name: 'Group lives control',
+      name: 'Scenario lives',
       class: 'logic',
       icon: 'fa-solid fa-earth-europe',
       desc: 'Set, add or subtract scenario lives; the result cannot be negative.',
@@ -114,7 +145,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },	
 	group_set_spawn: {
-      name: 'Group respawn point',
+      name: 'Scenario respawn point',
       class: 'logic',
       icon: 'fa-solid fa-flag',
       desc: 'Set the scenario respawn position or reset it to the default.',
@@ -143,7 +174,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Item check',
       class: 'condition',
       icon: 'fa-solid fa-box-open',
-      desc: 'Wait until the participants have the required item quantity; optionally remove it from each.',
+      desc: 'Check item quantity. Route immediately on presence or absence, or wait for the item if no branch is set.',
       fields: {
         item_id: createDbSelect('Item', 0, 'item', { ui: { placeholder: '— select an item —' } }),
         required: createField('number', 'Quantity', 1, { ui: { min: 1, max: 9999 } }),
@@ -343,8 +374,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           ui: { showWhen: { path: 'condition_type', in: ['quest_state', 'item_count'] } }
         }),
         invert: createField('boolean', 'Invert the result', false),
-        check_once: createField('boolean', 'Decide immediately', false, { ui: { help: 'Check once and take the failure path immediately if false; otherwise wait until success or timeout.' } }),
-        timeout: createField('number', 'Timeout (seconds; 0 = wait)', 0, { ui: { min: 0, max: 999999, help: 'Ignored when Decide immediately is enabled.' } }),
+        check_once: createField('boolean', 'Decide immediately', false, { ui: { help: 'Check once even without a failure link. Empty paths use the normal transition.' } }),
+        timeout: createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: { min: 0, max: 999999, help: 'Ignored when Decide immediately is enabled.' } }),
         pass_step_id: createField('text', 'Step on success', ''),
         fail_step_id: createField('text', 'Step on failure or timeout', ''),
         show_progress: createField('boolean', 'Show a reminder to players', true)
@@ -359,7 +390,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       fields: {
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
         entire_group: createField('boolean', 'Whole group', false),
-        timeout: createField('number', 'Timeout (seconds; 0 = wait)', 0, { ui: { min: 0, max: 999999 } }),
+        timeout: createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: { min: 0, max: 999999 } }),
         pass_step_id: createField('text', 'Step on success', ''),
         fail_step_id: createField('text', 'Step on failure or timeout', '')
       },
@@ -440,10 +471,31 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   // off; the server reads the same `successful` field, so the preset writes it.
   componentSchemas.dungeon_complete = makePreset(
     'scenario_complete',
-    'Dungeon: finish the dungeon',
+    'Silent completion',
     'Complete the scenario without this component playing sounds or granting rewards.',
     { forced: { successful: true } }
   );
+
+  for (const [type, labels] of Object.entries({
+    item_condition: ['Has enough', 'Not enough'],
+    condition_movement: ['Inside area', 'Outside area'],
+    dynamic_condition: ['Condition met', 'Not met'],
+    use_chat_code: ['Code entered', 'Time ran out'],
+    activate_point: ['Captured', 'Time ran out'],
+    pick_item_task: ['Collected', 'Time ran out'],
+    shootmarkers: ['Targets destroyed', 'Time ran out'],
+    defeat_mobs: ['Objective met', 'Time ran out'],
+    branch_random: ['True', 'False']
+  })) {
+    const schema = componentSchemas[type];
+    schema.outcomes = labels;
+    if (type === 'branch_random') continue;
+    schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'].includes(type);
+    schema.linkTargets = ['pass_step_id','fail_step_id'];
+    schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, {ui:{min:0,max:999999,step:1}});
+    schema.fields.pass_step_id ??= createField('text', labels[0], '');
+    schema.fields.fail_step_id ??= createField('text', labels[1], '');
+  }
 
   // `execution_time` is read by every server component, so the editor shows it everywhere.
   Object.values(componentSchemas).forEach((schema) => {
@@ -556,29 +608,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   // Scenario modes
   // -------------------------------------------------------
 
-  // The palette of each scenario mode is the same split the server enforces (scenario_kind.h):
-  // universal types work in every mode, group types need a group, the dungeon and the world keep
-  // their own targeted types. All registered schemas stay available for loading and editing
-  // existing files, including the legacy presets that are not offered in the add menu.
-  const groupComponentTypes = ['group_set_flags', 'group_set_lives', 'group_set_spawn'];
-  const dungeonOnlyComponentTypes = ['dungeon_complete'];
-  // no world-only type is left: the world names were group state and the plain completion
-  const worldOnlyComponentTypes = [];
-  const universalComponentTypes = Object.keys(componentSchemas).filter(type =>
-    !groupComponentTypes.includes(type) &&
-    !dungeonOnlyComponentTypes.includes(type) &&
-    !worldOnlyComponentTypes.includes(type)
-  );
-
-  // The rule behind the palette, one entry per type that is not universal: the kinds it belongs
-  // to (null = every kind) and the form it needs. The server refuses everything else, so the
-  // editor can warn about a stored component the current mode would lose.
-  const componentAvailability = {
-    dungeon_complete: { kinds: ['dungeon'], form: 'group' },
-    group_set_flags: { kinds: null, form: 'group' },
-    group_set_lives: { kinds: null, form: 'group' },
-    group_set_spawn: { kinds: null, form: 'group' }
-  };
+  const universalComponentTypes = Object.keys(componentSchemas);
+  const componentAvailability = {};
 
   const scenarioModeSchemas = {
     default: {
@@ -591,7 +622,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       label: 'Dungeon',
       description: 'A group scenario started by a dungeon',
       form: 'group',
-      componentTypes: [...universalComponentTypes, ...groupComponentTypes, ...dungeonOnlyComponentTypes]
+      componentTypes: [...universalComponentTypes]
     },
     universal: {
       label: 'Universal',
@@ -603,7 +634,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       label: 'World',
       description: 'A scenario for every player in the world',
       form: 'group',
-      componentTypes: [...universalComponentTypes, ...groupComponentTypes, ...worldOnlyComponentTypes]
+      componentTypes: [...universalComponentTypes]
     }
   };
 

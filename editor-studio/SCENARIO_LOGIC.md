@@ -4,33 +4,12 @@ The components in the add menu are grouped by purpose; the search looks through 
 
 ## Component palette by scenario mode
 
-The server and the editor share one split of the components, on two axes (`scenario_kind.h`):
-the **kind** (universal, dungeon, world) and the **form** (one participant or a group). A type
-outside its kind or form is not created by the server — the step keeps the entry and logs it —
-so the palette below is a rule, not only an authoring aid.
-
-| mode | form | palette |
-| --- | --- | --- |
-| Universal | single player | universal types |
-| Dungeon | group | universal types + group types + dungeon types |
-| World | group | universal types + group types + world types |
-| Default | any | universal types (a scenario without a dungeon or world binding) |
-
-- **universal types** work everywhere: the actions, the conditions, the objectives (doors,
-  markers, drops, mobs, capture points), and `world_complete` — the completion with the sound and the rewards.
-- **group types** need several participants: `set_group_flags`, `set_group_lives`,
-  `set_group_spawn`.
-- **dungeon types**: `dungeon_complete` (the silent dungeon finish). Capture points are universal;
-  `dungeon_activate_point` is a legacy alias for `activate_point`.
-- **world types**: the legacy preset `world_group_lives`. The world mode itself is a group mode,
-  so it also gets the group types.
-
-Legacy duplicate presets (`dungeon_door_control`, `world_group_lives`, `quest_condition`) are
-not offered for new components: the general behaviour appears once (`universal_door_control`,
-`set_group_lives`, `universal_condition_item`). Existing components of every registered type
-remain visible and editable in any mode; changing mode does not convert or remove them. The editor
-warns about unknown or incompatible components and blocks saving or applying until they are replaced
-or removed. JSON preview remains available for recovering the original data.
+Every mode offers the full catalogue. Universal and default run for one participant,
+world and dungeon use a shared group. The historical group_ names also work for one
+player. An extra life keeps a universal scenario paused until respawn. Without one,
+death ends that run. PvP between participants applies only when there are peers.
+The historical dungeon_complete is a silent finish in every mode. Mode-specific
+completion hooks (including dungeon rewards) stay with the host.
 In the standalone editor select the scenario type in the header; embedded editors use the
 type supplied by the parent record and keep the selector disabled.
 
@@ -44,7 +23,7 @@ character, so a group is not split.
 
 ## Component catalogue
 
-The following describes the server behaviour (source: `impl/components/`, revision `9c41e3a`).
+The following describes the server behaviour (source: `impl/components/`).
 The common completion-time and transition fields below also apply. A component finishing does
 not necessarily end its step: the step completion logic, other components and step delay apply.
 
@@ -66,8 +45,11 @@ not necessarily end its step: the step completion logic, other components and st
 | `wait` | Waits `duration` seconds from component start; zero or less finishes on the next active update. |
 | `dynamic_condition` | Checks participant count, alive count, item count or quest state. It can wait, decide once, invert the result, and branch on success or timeout. |
 | `condition_movement` | Waits for any participant within 128 units or, with `entire_group`, all within 256 units. It supports success and timeout branches. |
+| `random_variable` | Roll once per visit in the inclusive integer range minimum…maximum and store it in variable. |
+| `set_variable` | Update a counter once on entry. Choose set, add, sub, min (upper bound) or max (lower bound). |
+| `branch_variable` | Compare a counter on entry and immediately follow the less, equal or greater output. |
 | `branch_random` | Rolls once using `chance_percent` and selects the true or false step. |
-| `use_chat_code` | Waits for an exact chat message from any participant. `hidden` hides the objective reminder, not the chat message itself. |
+| `use_chat_code` | Waits for an exact chat message from one participant or everyone with `entire_group`. `hidden` hides the objective reminder, not the chat message itself. |
 | `item_condition` | Waits until the participants (one of them, or all of them with `entire_group`) have the required quantity, optionally removing that quantity from each. |
 | `pick_item_task` | Creates personal drops for eligible participants and waits for the pickups (all of them with `entire_group`); unused drops are cleaned up at step end. |
 | `shootmarkers` | Creates markers and waits until participants destroy all of them with projectiles; remaining markers are cleaned up at step end. |
@@ -105,11 +87,41 @@ Every component reads these fields; the form exposes group selection where the s
   reads: `false` needs one participant, `true` needs all of them. The item and pick-up objectives
   default to `true`, because that is what their names always meant.
 
+## Outcome links
+
+For item_condition, condition_movement and dynamic_condition, a matching pass_step_id or
+fail_step_id jumps out of the step immediately, including sequential and all_of steps.
+Already started actions are not undone. Use sequential mode for mutually exclusive effects.
+A positive timeout delays the failure decision. With no timeout, no check_once and no
+failure link, a false condition waits. An unlinked success continues normally.
+For group item checks, Any requires one eligible owner and All requires every participant.
+Removal applies only on success and only to participants with the full amount.
+
+For chat, pickups, targets, capture and mob objectives the negative path needs a positive
+timeout in seconds. Success wins on the deadline tick. Explicit outcome links take priority
+over a counter comparison. An empty random branch uses the default transition.
+
+## Variables and branches
+
+Each event run starts with an empty set of signed 32-bit counters, shared by its participants.
+Names match `[A-Za-z_][A-Za-z0-9_]{0,47}` and are case-sensitive. Numeric reads default to zero.
+Use `source_variable` instead of `value` to copy or combine counters. Arithmetic saturates.
+In message text or step msg_info, `${score}` shows the current value. Unknown placeholders stay literal.
+
+Open **Variables and branching** on an action or objective. Set `route_variable`, then
+`route_value` or `route_source` (takes priority). Try sample values without changing the saved
+data. The selected `less_step_id`, `equal_step_id` or `greater_step_id` overrides the ordinary
+output of that component. Leave it empty to keep the ordinary output. The first finished
+component with a target wins in list order. Explicit completion ends the run before routing.
+`execution_time_variable` replaces the minimum tick count at component start, clamped to at least zero.
+
+Example: on a step named `round`, add `set_variable` with `variable=rounds`, `operation=add`,
+`value=1`. Set `route_variable=rounds`, `route_value=3`, `less_step_id=round` and
+`equal_step_id=::end`. The step executes exactly three times.
+
 ## Legacy names
 
-A component name carries its scope, so a name only says where the component lives: no prefix —
-every scenario type and both forms, `group_` — a group only, `dungeon_` — a dungeon only. The names
-from before that rule are aliases of the current components, in the server
+Historical names are aliases of the current components, in the server
 (`ComponentRegistry::Aliases()`) and in the editor (`componentAliases`), so an old file keeps its
 steps:
 
@@ -169,22 +181,17 @@ add menu offers the same names in every mode.
 
 ## Transitions
 
-Transitions are configured in the fields "Transition on completion" and "Transition on
-timeout", or on the graph.
+Connect outputs on the graph or select steps in the component form. Targets must belong
+to the same event. Use `::end` to stop without entering the next step.
 
-- **Waiting.** By default the condition waits until it is met. With a timeout greater than zero
-  it ends through the failure branch. Zero means an unlimited wait.
-- **"Decide immediately".** One check is performed and the success or failure branch is picked
-  without waiting; the timeout is ignored. Without a corresponding transition the normal order
-  of steps continues (or the common `next_step_id`). Old scenarios without this option keep
-  waiting as before.
-- **When a transition runs.** It runs when a **step** ends, not instantly in the middle of it.
-  If several components define a transition, the first one in order is chosen. To make the
-  decision unambiguous, put it into a separate step. The all/any/sequential settings and the
-  step delay still affect the completion.
-- **Where transitions are possible.** Only inside one event; different events start separately.
-  Branches that are not set continue the normal order, so place the branches and their final
-  transitions explicitly to avoid jumping into a neighbouring branch by accident.
+- A linked condition, objective result, random choice or dedicated variable comparison
+  exits the step on the first matching update. The first match in component order wins.
+  Step delay and minimum completion time apply only to ordinary transitions.
+- With a failure link and a zero timeout, conditions decide immediately. Set a positive
+  timeout to allow a retry. **Decide immediately** also ends an unlinked false condition
+  in `dynamic_condition` and ignores the timeout.
+- An ordinary transition follows the step completion logic. A counter comparison attached
+  to an action reads the value at step exit. Use `branch_variable` for a decision on entry.
 
 ## Examples
 
@@ -201,7 +208,7 @@ timeout", or on the graph.
 
 ## Replaying a step
 
-To replay a step use transitions between different steps. Avoid endless loops without a wait
+To replay a step, target its own ID or return from a later step. Avoid endless loops without a wait
 and an exit. An empty or invalid transition assignment can end the scenario: check the links
 on the graph and with the editor validation.
 
@@ -219,8 +226,3 @@ MRPG_SERVER_ROOT=/path/to/server SCENARIO_SQL_DUMP=/path/to/server/mrpg_shared.s
 The SQL test is read-only. It loads each scenario through the editor and compares event,
 step and normalized component data after export; item-name placeholders are reported
 separately. It does not test the C++ loader or a live database or multiplayer session.
-
-The checked server source (`9c41e3a`) shares shootmarker progress and updates participant
-masks. Its marker tick does not validate a projectile owner before passing it to the mask
-bit shift, and does not stop consuming projectiles immediately when target health reaches
-zero. These server-side edge cases require a fix and game-level tests in the C++ repository.

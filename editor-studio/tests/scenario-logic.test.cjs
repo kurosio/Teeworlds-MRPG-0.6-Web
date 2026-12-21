@@ -41,9 +41,10 @@ test('one-shot branch survives serialization and server resets transient jumps o
 
   // The universal gate keeps the one-shot decision, the gate base owns the timer.
   const conditions = read(serverConditionsPath);
-  assert.match(conditions, /m_CheckOnce = j\.value\("check_once", false\)/);
-  assert.match(conditions, /if\(m_CheckOnce\)[\s\S]*?FinishPassed\(\);[\s\S]*?FinishTimedOut\(\);/);
+  assert.match(conditions, /class ItemConditionComponent final : public ConditionBranchComponent/);
   const gate = read(serverGateBasePath);
+  assert.match(gate, /m_CheckOnce = j\.value\("check_once", false\)/);
+  assert.match(gate, /m_CheckOnce \|\| \(!m_FailStepId.empty\(\) && !m_TimeoutSeconds\)/);
   assert.match(gate, /int64_t\(m_TimeoutSeconds\) \* pServer->TickSpeed\(\)/);
   assert.match(gate, /void OnStartImpl\(\) final { StartBranchTimer\(\); }/);
 });

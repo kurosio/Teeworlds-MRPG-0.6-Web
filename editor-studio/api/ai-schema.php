@@ -313,17 +313,7 @@ function ai_schema_scenario_definitions(): array
         return $cache;
     }
 
-    // The palette of each mode is the same split the server enforces (scenario_kind.h):
-    // universal types work everywhere, group types need a group, the dungeon and the world keep
-    // their own targeted types. A type outside its mode is not created by the server.
-    $groupComponents = ['group_set_flags', 'group_set_lives', 'group_set_spawn'];
-    $dungeonOnlyComponents = ['dungeon_complete'];
-    // the prefix of a type is its scope: none — every mode, group_ — the group form, dungeon_ — the dungeon
-    $universalComponents = array_values(array_diff(
-        scenario_known_component_types(),
-        $groupComponents,
-        $dungeonOnlyComponents
-    ));
+    $universalComponents = scenario_known_component_types();
     $cache = [
         'modes' => [
             'default' => [
@@ -336,7 +326,7 @@ function ai_schema_scenario_definitions(): array
                 'label' => 'Dungeon',
                 'description' => 'A group scenario started by a dungeon',
                 'form' => 'group',
-                'components' => array_merge($universalComponents, $groupComponents, $dungeonOnlyComponents),
+                'components' => $universalComponents,
             ],
             'universal' => [
                 'label' => 'Universal',
@@ -348,7 +338,7 @@ function ai_schema_scenario_definitions(): array
                 'label' => 'World',
                 'description' => 'A scenario for every player in the world',
                 'form' => 'group',
-                'components' => array_merge($universalComponents, $groupComponents),
+                'components' => $universalComponents,
             ],
         ],
         'events' => [
@@ -356,7 +346,7 @@ function ai_schema_scenario_definitions(): array
             'on_got', 'on_lost', 'on_equip', 'on_unequip', 'on_use',
         ],
         'step_completion_logic' => ['all_of', 'any_of', 'sequential'],
-        'link_fields' => ['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id'],
+        'link_fields' => ['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id', 'less_step_id', 'equal_step_id', 'greater_step_id'],
         'known_components' => scenario_known_component_types(),
         'legacy_components' => scenario_legacy_component_types(),
         // старое имя => компонент, который его заменил (редактор переименовывает при загрузке)

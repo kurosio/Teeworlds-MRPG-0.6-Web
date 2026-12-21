@@ -21,34 +21,34 @@ function editor() {
   return instance;
 }
 
-test('palette offers common actions once and scopes group and dungeon components', () => {
+test('palette offers all registered components once in every mode', () => {
   const e = editor();
   for (const mode of Object.keys(scenarioModeSchemas)) {
     const items = e.getComponentTypesByMode(mode);
     for (const type of ['scenario_complete', 'door_control', 'item_condition', 'pick_item_task', 'shootmarkers', 'dynamic_condition']) {
       assert.ok(items[type], `${mode}: missing shared ${type}`);
     }
-    // a dungeon type is offered by the dungeon only, and it is the same door/lives/finish elsewhere
+    assert.deepEqual(Object.keys(items).sort(), Object.keys(componentSchemas).sort());
     assert.ok(items.activate_point, `${mode}: capture point is universal`);
     for (const type of ['dungeon_door_control', 'dungeon_activate_point', 'world_group_lives', 'quest_condition']) {
       assert.equal(items[type], undefined, `${mode}: the old name is an alias ${type}`);
       assert.equal(componentSchemas[type], undefined, `${type} is not a component of its own`);
       assert.ok(componentAliases[type], `${type} still loads through its alias`);
     }
-    assert.equal(Boolean(items.dungeon_complete), mode === 'dungeon');
+    assert.ok(items.dungeon_complete);
     for (const type of ['group_set_lives', 'group_set_flags', 'group_set_spawn']) {
-      assert.equal(Boolean(items[type]), mode === 'dungeon' || mode === 'world', `${mode}: ${type}`);
+      assert.ok(items[type], `${mode}: ${type}`);
     }
   }
 });
 
-test('changing mode only changes the palette and preserves existing components', () => {
+test('changing mode keeps the full palette and preserves existing components', () => {
   const e = editor();
   e.scenarioData.steps = [{ id: 'one', components: [{ type: 'dungeon_complete', successful: false }, { type: 'group_set_lives', action: 'add', value: 4 }] }];
   const before = JSON.stringify(e.scenarioData.steps);
   e.applyMode('universal');
   assert.equal(JSON.stringify(e.scenarioData.steps), before);
-  assert.equal(e.componentTypes.dungeon_complete, undefined);
+  assert.ok(e.componentTypes.dungeon_complete);
   assert.ok(e.allComponentTypes.dungeon_complete);
   assert.ok(e.allComponentTypes.group_set_lives);
   e.applyMode('dungeon');
@@ -104,11 +104,11 @@ test('rendered add menu reflects the selected mode, including search', { skip: !
   e.addComponentMenu = { element: document.getElementById('menu') };
   e.applyMode('universal');
   e._renderAddComponentList('');
-  assert.equal(e.addComponentMenu.element.querySelector('[data-type="dungeon_complete"]'), null);
-  assert.equal(e.addComponentMenu.element.querySelector('[data-type="group_set_lives"]'), null);
+  assert.ok(e.addComponentMenu.element.querySelector('[data-type="dungeon_complete"]'));
+  assert.ok(e.addComponentMenu.element.querySelector('[data-type="group_set_lives"]'));
   assert.ok(e.addComponentMenu.element.querySelector('[data-type="scenario_complete"]'));
   e._renderAddComponentList('dungeon');
-  assert.equal(e.addComponentMenu.element.querySelector('[data-type="dungeon_complete"]'), null);
+  assert.ok(e.addComponentMenu.element.querySelector('[data-type="dungeon_complete"]'));
   e.applyMode('dungeon');
   e._renderAddComponentList('');
   assert.ok(e.addComponentMenu.element.querySelector('[data-type="dungeon_complete"]'));
