@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Scenarios (graph view): fixed entering graph mode becoming impossible after
+  leaving a fullscreen graph back to the step list — the `bp-fullscreen` body
+  class (which hides the header with the List/Graph tabs) leaked into the list;
+  every exit from the graph (tab, toolbar button, re-entry) now clears it, and a
+  stale view-mode state re-activates the canvas instead of leaving it dead.
+  Visual refresh: deeper backdrop with a top glow and bluer grid, gradient node
+  cards with stronger hover/selection depth, pin halos on the hovered row,
+  node actions kept visible on touch screens (no hover), distinct Fit vs
+  Fullscreen icons, and clicking the zoom percentage resets it to 100%.
 - Scenarios: collapsed steps now show a one-line preview in the header (player
   message, component names, outgoing link targets); component rows flag links to
   missing steps (red) and to other events (amber) with a named pill, mirroring the

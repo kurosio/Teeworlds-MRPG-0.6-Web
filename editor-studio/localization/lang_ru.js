@@ -911,6 +911,8 @@ window.EditorCoreLocalization.register({
     "Find and switch editor": "Найти и переключить редактор",
     "Fishing": "Рыбалка",
     "Fit to screen (F)": "Вписать в экран (F)",
+    "Fit graph to screen (F)": "Вписать граф в экран (F)",
+    "Reset zoom to 100%": "Сбросить масштаб к 100%",
     "Fix the errors in the draft": "Исправьте ошибки в черновике",
     "Flags": "Флаги",
     "Flags: ": "Свойства: ",
