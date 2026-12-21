@@ -21,6 +21,8 @@ for (const row of cases) {
     assert.equal(parsed.eval({
       names: row.names,
       vars: row.vars,
+      tags: row.tags,
+      hp: row.hp,
       random(a, b) {
         const value = queue.shift();
         assert.ok(value >= a && value <= b);
@@ -30,3 +32,9 @@ for (const row of cases) {
     assert.deepEqual(queue, []);
   });
 }
+
+test('formulas report the mob groups they read', () => {
+  const parsed = ScenarioExpr.parse('hp(@boss) < 50 || @wave == 0 && @boss');
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(parsed.tags)), ['boss', 'wave']);
+});

@@ -17,6 +17,9 @@
     if (op === 'variable') {
       return BigInt(ctx.vars && Object.hasOwn(ctx.vars, args[0]) ? ctx.vars[args[0]] : 0);
     }
+    // @tag: living + pending mobs of a group; hp(@tag): lowest health % (100 when unknown)
+    if (op === 'tag') return BigInt(ctx.tags && Object.hasOwn(ctx.tags, args[0]) ? ctx.tags[args[0]] : 0);
+    if (op === 'hp') return BigInt(ctx.hp && Object.hasOwn(ctx.hp, args[0]) ? ctx.hp[args[0]] : 100);
     const a = evaluate(args[0], ctx);
     switch (op) {
       case '||': return boolean(a || evaluate(args[1], ctx));
@@ -59,6 +62,7 @@
 
   function parse(text, { allowEventValue = false } = {}) {
     let pos = 0;
+    const tags = new Set();
     const match = pattern => {
       const result = pattern.exec(text.slice(pos))?.[0];
       if (result !== undefined) pos += result.length;
@@ -70,6 +74,12 @@
       if (!text.startsWith(token, pos)) return false;
       pos += token.length;
       return true;
+    };
+    const tagName = () => {
+      const tag = match(/^[a-zA-Z0-9_]+/);
+      if (!tag) fail('Invalid tag');
+      tags.add(tag);
+      return tag;
     };
     const fail = (message, at = pos) => {
       throw Object.assign(new SyntaxError(`${message} at ${at}`), { pos: at, errorKey: message });
@@ -102,6 +112,7 @@
         pos++;
         return ['variable', name];
       }
+      if (consume('@')) return ['tag', tagName()];
       const number = match(/^\d+/);
       if (number) return ['number', bound(BigInt(number))];
       const start = pos;
@@ -110,6 +121,13 @@
       if (!consume('(')) {
         if (!names.includes(name) && !(allowEventValue && name === 'event_value')) fail('Unknown name', start);
         return ['name', name];
+      }
+      if (name === 'hp') {
+        skip();
+        if (!consume('@')) fail('Expected @tag');
+        const tag = tagName();
+        if (!consume(')')) fail("Expected ')'");
+        return ['hp', tag];
       }
       if (!['min', 'max', 'clamp', 'rand'].includes(name)) fail('Unknown function', start);
       const args = [];
@@ -129,7 +147,7 @@
       const root = expression(1, 0);
       skip();
       if (pos !== text.length) fail('Unexpected text');
-      return { ok: true, error: null, pos: null, eval: (ctx = {}) => asInt(evaluate(root, ctx)) };
+      return { ok: true, error: null, pos: null, tags: [...tags], eval: (ctx = {}) => asInt(evaluate(root, ctx)) };
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       return { ok: false, error: error.message, errorKey: error.errorKey, pos: error.pos };
@@ -138,5 +156,5 @@
 
   const root = typeof window === 'undefined' ? globalThis : window;
   root.EditorCore ??= {};
-  root.EditorCore.ScenarioExpr = { parse };
+  root.EditorCore.ScenarioExpr = { parse, functions: ['min', 'max', 'clamp', 'rand', 'hp'], names };
 })();

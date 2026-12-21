@@ -104,7 +104,32 @@ test('the module knows exactly the names and functions of the server parser', ()
   const view = loadInput();
   const cpp = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
   assert.deepEqual(plain(Object.keys(view.names())), cpp);
-  assert.deepEqual(plain(view.functions()), ['min', 'max', 'clamp', 'rand']);
+  assert.deepEqual(plain(view.functions()), ['min', 'max', 'clamp', 'rand', 'hp']);
+});
+
+test('@tag and hp(@tag): colours, completion and tag pickers', () => {
+  const view = loadInput();
+  view.setTagProvider(() => new Map([['boss', { spawns: 1, where: '#2 fight', keep: 'scenario' }], ['wave', { spawns: 2 }]]));
+  const colours = spans(view.highlight('hp(@boss) < 50 && @ghost == 0', { errors: false }));
+  assert.deepEqual(colours.filter(([text]) => text.startsWith('@')), [['@boss', 'sx-tag'], ['@ghost', 'sx-tag is-unknown']]);
+  assert.deepEqual(colours.find(([text]) => text === 'hp'), ['hp', 'sx-fn']);
+  // after '@' only the groups are offered, with where they spawn
+  const tags = plain(view.suggestions('hp(@b', 5));
+  assert.deepEqual(tags.map(item => item.insert), ['@boss']);
+  assert.match(tags[0].desc, /#2 fight/);
+  // a letter offers hp() (inserted with the '@' ready) and the groups next to names
+  const any = plain(view.suggestions('h', 1));
+  assert.equal(any.find(item => item.key === 'hp').insert, 'hp(@)');
+  assert.ok(plain(view.suggestions('', 0)).some(item => item.insert === '@wave'));
+  // in a message text a group is read inside ${…}; outside it '@' is plain text
+  assert.deepEqual(plain(view.suggestions('HP: ${hp(@', 10, { mode: 'text' })).map(item => item.insert), ['@boss', '@wave']);
+  assert.equal(strip(view.highlightText('mail@boss ${hp(@boss)}')), 'mail@boss ${hp(@boss)}');
+  assert.match(view.highlightText('${hp(@boss)} ${kills} ${nope}'), /sx-var is-formula[^]*sx-var"[^]*sx-var is-unknown/);
+  // tag inputs: a new name where a group is created, a warning where one is read
+  assert.match(view.highlightTag('boss'), /class="sx-tag"/);
+  assert.match(view.highlightTag('elite', { role: 'spawn' }), /sx-tag is-new/);
+  assert.match(view.highlightTag('elite', { role: 'read' }), /sx-tag is-unknown/);
+  assert.match(view.highlightTag('bad-tag'), /sx-bad/);
 });
 
 // ---- editor side -------------------------------------------------------------

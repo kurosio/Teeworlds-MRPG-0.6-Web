@@ -124,17 +124,137 @@
         const meta = this._wireMeta.get(ev.target);
         if (!meta) return;
         ev.stopPropagation();
-        this.flashNode(meta.to);
+        // Alt+click cuts the wire (as in Unreal); a plain click shows where it goes
+        if (ev.altKey && !meta.knot) {
+          if (meta.trigger) this.applyTriggerLink(meta.trigger.scope, meta.trigger.index, '');
+          else this.clearLink(meta.from, meta.compId, meta.field);
+          return;
+        }
+        if (ev.altKey && meta.knot) { this.removeKnot(meta.key, meta.knot.index); return; }
+        if (!meta.knot) this.flashNode(meta.to);
       });
+      // Double-click on a wire drops a reroute knot there; on a knot removes it.
+      // (Deleting a link stays on its pin: double-click the pin, or Alt+click the wire.)
       this.wires.addEventListener('dblclick', (ev) => {
         const meta = this._wireMeta.get(ev.target);
         if (!meta) return;
         ev.preventDefault();
         ev.stopPropagation();
-        if (meta.trigger) this.applyTriggerLink(meta.trigger.scope, meta.trigger.index, '');
-        else this.clearLink(meta.from, meta.compId, meta.field);
+        if (meta.knot) this.removeKnot(meta.key, meta.knot.index);
+        else if (meta.key) this.addKnot(meta.key, this.clientToWorld(ev.clientX, ev.clientY), meta.a, meta.b);
+      });
+      this.wires.addEventListener('pointerdown', (ev) => {
+        const meta = this._wireMeta.get(ev.target);
+        if (!meta?.knot || ev.button > 0) return;
+        ev.stopPropagation();
+        // Alt+click removes the knot at once: a drag would redraw the wires
+        // before the click arrives, and the click would miss the old knot.
+        if (ev.altKey) { ev.preventDefault(); this.removeKnot(meta.key, meta.knot.index); return; }
+        this.dragKnot(meta, ev);
       });
     }
+
+    // ---- reroute knots ------------------------------------------
+    // A knot only bends the drawing of one wire (editor metadata in
+    // editor_data.blueprint.reroutes, saved in the top-level blueprint block);
+    // the scenario logic never sees it. Keys follow the pins:
+    //   component link  `${stepId}:${componentId}:${field}` (step timer: componentId '')
+    //   trigger link    `@${scope}#${index}`
+    wireKey(spec) {
+      return spec.trigger ? `@${spec.trigger.scope}#${spec.trigger.index}` : `${spec.from}:${spec.compId ?? ''}:${spec.field}`;
+    }
+
+    knotsOf(key) {
+      const list = this.bp.reroutes[key];
+      return Array.isArray(list) ? list.filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)) : [];
+    }
+
+    // Smooth path through the knots: every knot is passed horizontally, like
+    // the reroute nodes of an Unreal blueprint. A knot on a wire that runs back
+    // to the left is passed leftwards, so a returning wire does not loop.
+    routedPath(a, knots, b) {
+      if (!knots.length) return this.bezier(a, b);
+      const points = [a, ...knots, b];
+      const dir = points.map((p, i) => (i === 0 || i === points.length - 1) ? 1
+        : Math.sign(points[i + 1].x - points[i - 1].x) || 1);
+      let d = `M ${a.x} ${a.y}`;
+      for (let i = 1; i < points.length; i++) {
+        const p = points[i - 1];
+        const q = points[i];
+        const dx = Math.max(i === 1 || i === points.length - 1 ? 40 : 24, Math.abs(q.x - p.x) * 0.5);
+        d += ` C ${p.x + dir[i - 1] * dx} ${p.y}, ${q.x - dir[i] * dx} ${q.y}, ${q.x} ${q.y}`;
+      }
+      return d;
+    }
+
+    addKnot(key, point, a, b) {
+      const knots = this.knotsOf(key);
+      // insert where the detour is shortest, so the knot lands on the clicked stretch
+      const points = [a || point, ...knots, b || point];
+      const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+      let at = knots.length;
+      let best = Infinity;
+      for (let i = 1; i < points.length; i++) {
+        const extra = dist(points[i - 1], point) + dist(point, points[i]) - dist(points[i - 1], points[i]);
+        if (extra < best) { best = extra; at = i - 1; }
+      }
+      knots.splice(at, 0, { x: Math.round(point.x), y: Math.round(point.y) });
+      this.bp.reroutes[key] = knots;
+      this.editor.dirty?.markDirty?.();
+      this.drawWires();
+    }
+
+    removeKnot(key, index) {
+      const knots = this.knotsOf(key);
+      if (!knots[index]) return;
+      knots.splice(index, 1);
+      if (knots.length) this.bp.reroutes[key] = knots; else delete this.bp.reroutes[key];
+      this.editor.dirty?.markDirty?.();
+      this.drawWires();
+    }
+
+    dragKnot(meta, e) {
+      const knot = this.knotsOf(meta.key)[meta.knot.index];
+      if (!knot) return;
+      this.bp.reroutes[meta.key] = this.knotsOf(meta.key);
+      const live = this.bp.reroutes[meta.key][meta.knot.index];
+      const start = { x: live.x, y: live.y };
+      const drag = this.dragOrigin(e);
+      const grid = 8;
+      this.startPointerDrag(e, {
+        move: ev => {
+          const { dx, dy } = drag.delta(ev);
+          // Shift keeps the knot free; otherwise it snaps to a small grid so wires line up
+          const snap = v => ev.shiftKey ? Math.round(v) : Math.round(v / grid) * grid;
+          live.x = snap(start.x + dx);
+          live.y = snap(start.y + dy);
+          this.scheduleWireRedraw();
+        },
+        end: (ev, cancelled) => {
+          // A plain click must keep the same knot element, so that its
+          // dblclick (remove) still reaches it: redraw only after a move.
+          if (cancelled) { live.x = start.x; live.y = start.y; this.drawWires(); }
+          else if (drag.isMoved()) { this.editor.dirty?.markDirty?.(); this.drawWires(); }
+        }
+      });
+    }
+
+    // Knots of a link that no longer exists are dropped (renamed or removed pins).
+    pruneKnots() {
+      const reroutes = this.bp.reroutes;
+      const keys = Object.keys(reroutes);
+      if (!keys.length) return;
+      const links = new Set(this.getEdges().map(({ from, comp, field }) => this.wireKey({ from, compId: comp?.component_id ?? '', field })));
+      for (const key of keys) {
+        if (key.startsWith('@')) {
+          const [, scope, index] = key.match(/^@(.*)#(\d+)$/) || [];
+          if (scope === undefined || !this.editor.getRunTriggers?.(scope)?.[Number(index)]?.goto) delete reroutes[key];
+        } else if (!links.has(key)) {
+          delete reroutes[key];
+        }
+      }
+    }
+
 
     // ---- pointer plumbing (mouse / touch / pen) ----------------
     // Every drag in the graph goes through this one helper. Pointer events
@@ -228,6 +348,8 @@
       // if members exceed the manual box (union), so groups grow with content.
       if (!ed.blueprint.groupRects || typeof ed.blueprint.groupRects !== 'object') ed.blueprint.groupRects = {};
       if (!Array.isArray(ed.blueprint.comments)) ed.blueprint.comments = [];
+      // Reroute knots of a wire: wireKey -> [{ x, y }, …] (see wireKey()).
+      if (!ed.blueprint.reroutes || typeof ed.blueprint.reroutes !== 'object' || Array.isArray(ed.blueprint.reroutes)) ed.blueprint.reroutes = {};
       // Migrate the older `groupPos` (anchor-only) format into groupRects.
       if (ed.blueprint.groupPos && typeof ed.blueprint.groupPos === 'object') {
         Object.entries(ed.blueprint.groupPos).forEach(([gid, p]) => {
@@ -1483,6 +1605,7 @@
       }
       trigger.goto = targetId;
       delete trigger.do;
+      if (!targetId) delete this.bp.reroutes[this.wireKey({ trigger: { scope, index } })];
       this.invalidateEdgeCache();
       this.editor.dirty?.markDirty?.();
       this.editor.renderAll?.();
@@ -1885,7 +2008,10 @@
         if (!target || !allIds.has(target)) return;
         const a = this.triggerPinPos(scope, index);
         const b = readInPin(target);
-        if (a && b) triggerSpecs.push({ d: this.bezier(a, b), scope, index, to: target });
+        if (!a || !b) return;
+        const key = this.wireKey({ trigger: { scope, index } });
+        const knots = this.knotsOf(key);
+        triggerSpecs.push({ d: this.routedPath(a, knots, b), scope, index, to: target, key, knots, a, b });
       });
 
       const explicitSpecs = [];
@@ -1895,13 +2021,17 @@
         const a = readPinOut(from, comp?.component_id ?? '', field);
         const b = readInPin(to);
         if (!a || !b) return;
+        const compId = comp ? comp.component_id : '';
+        const key = this.wireKey({ from, compId, field });
+        const knots = this.knotsOf(key);
         explicitSpecs.push({
           from,
           to,
-          compId: comp ? comp.component_id : '',
+          compId,
           field,
           color: WIRE_COLORS[field] || WIRE_COLORS._data,
-          d: this.bezier(a, b),
+          d: this.routedPath(a, knots, b),
+          key, knots, a, b,
         });
       });
 
@@ -1929,9 +2059,11 @@
         const hit = document.createElementNS(SVG_NS, 'path');
         hit.setAttribute('d', spec.d);
         hit.setAttribute('class', 'bp-wire-hit');
-        this._wireMeta.set(hit, { path, to: spec.to, trigger: { scope: spec.scope, index: spec.index } });
+        const meta = { path, to: spec.to, trigger: { scope: spec.scope, index: spec.index }, key: spec.key, a: spec.a, b: spec.b };
+        this._wireMeta.set(hit, meta);
         frag.appendChild(path);
         frag.appendChild(hit);
+        this.appendKnots(frag, meta, spec.knots, TRIGGER_COLOR);
       }
 
       for (const spec of explicitSpecs) {
@@ -1947,9 +2079,12 @@
 
         frag.appendChild(path);
         if (!spec.compId) path.classList.add('bp-wire-timeout');
-        this._wireMeta.set(hit, { path, from: spec.from, to: spec.to, compId: spec.compId, field: spec.field });
+        const meta = { path, from: spec.from, to: spec.to, compId: spec.compId, field: spec.field, key: spec.key, a: spec.a, b: spec.b };
+        this._wireMeta.set(hit, meta);
         frag.appendChild(hit);
+        this.appendKnots(frag, meta, spec.knots, spec.color);
       }
+      this.pruneKnots();
 
       if (typeof this.wires.replaceChildren === 'function') {
         this.wires.replaceChildren(frag);
@@ -1957,6 +2092,29 @@
         this.clearWires();
         this.wires.appendChild(frag);
       }
+    }
+
+    appendKnots(frag, meta, knots, color) {
+      if (!knots?.length) return;
+      const T = text => window.EditorCore?.I18n?.t?.(text) || text;
+      // the pin says what the branch means (route value, outcome, timer) — the knot repeats it
+      const pinTitle = (meta.trigger ? this.triggerPins?.get?.(`${meta.trigger.scope}#${meta.trigger.index}`)?.pin?.title
+        : this.pinOut.get(meta.key)?.pin?.title) || '';
+      const label = pinTitle.replace(/\s*\(.*$/, '') || `${meta.trigger ? 'Trigger' : meta.field} → ${meta.to}`;
+      knots.forEach((knot, index) => {
+        const dot = document.createElementNS(SVG_NS, 'circle');
+        dot.setAttribute('cx', knot.x);
+        dot.setAttribute('cy', knot.y);
+        dot.setAttribute('r', 6);
+        dot.setAttribute('class', 'bp-knot');
+        dot.style.stroke = color;
+        dot.style.color = color;
+        const title = document.createElementNS(SVG_NS, 'title');
+        title.textContent = `${label} · ${T('drag to move (Shift: no snapping); double-click or Alt+click to remove')}`;
+        dot.appendChild(title);
+        this._wireMeta.set(dot, { ...meta, knot: { index } });
+        frag.appendChild(dot);
+      });
     }
 
     bezier(a, b) {
@@ -2074,14 +2232,21 @@
               this.drawWires();
               return;
             }
-            // a step of an event block is created inside that block
-            const group = dropGroup || this.homeGroupFor(fromKey, stepId);
-            const newId = this.editor.addNewStepAt?.(b.x - NODE_W / 2, b.y, {
-              group: group || null,
-              ungrouped: !group
-            });
-            if (newId) link(newId);
-            else this.drawWires();
+            // A release on empty space asks what to do instead of creating a
+            // step at once: a slipped drag no longer leaves a stray step behind,
+            // and a far-away step can be linked without scrolling to it.
+            const create = () => {
+              // a step of an event block is created inside that block
+              const group = dropGroup || this.homeGroupFor(fromKey, stepId);
+              const newId = this.editor.addNewStepAt?.(b.x - NODE_W / 2, b.y, {
+                group: group || null,
+                ungrouped: !group
+              });
+              if (newId) link(newId);
+              else this.drawWires();
+            };
+            this.drawWires();
+            this.openLinkMenu(ev.clientX, ev.clientY, { fromKey, stepId, create, link, color });
           }
         }
       });
@@ -2237,6 +2402,7 @@
       if (!comp) return;
       if (!comp[field]) return;
       delete comp[field];
+      delete this.bp.reroutes[this.wireKey({ from: stepId, compId: componentId, field })];
       this.invalidateEdgeCache();
       this.editor.dirty.markDirty?.();
       this.editor.renderAll();
@@ -2249,6 +2415,9 @@
       // GPU-composited layer are what cause the intermittent text blur.
       this.world.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) scale(${scale})`;
       if (this.zoomLabel) this.zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+      // Keep wires and knots easy to hit when zoomed out: the hit stroke stays
+      // at least ~14 screen pixels wide, whatever the zoom.
+      this.world.style.setProperty?.('--bp-zoom-inv', String(Math.max(1, 1 / (scale || 1))));
       this.markAnimating();
       this.drawMinimap();
     }
@@ -2756,9 +2925,10 @@
             || e.target.closest('.bp-event-legend') || e.target.closest('.bp-frame')) return;
         if (e.target.closest('.bp-comment')) return;
         if (e.target.closest('.bp-group-header') || e.target.closest('.bp-group-resize')) return;
-        // Ignore double-clicks that land on a connection wire (those delete the
-        // link via the wire's own handler) — never create anything on top of it.
-        if (e.target.closest && e.target.closest('.bp-wire-hit')) return;
+        // Ignore double-clicks that land on a connection wire or a knot (those add
+        // or remove a reroute knot via their own handlers) — never create anything
+        // on top of them.
+        if (e.target.closest && e.target.closest('.bp-wire-hit, .bp-knot')) return;
         if (e.target.tagName === 'path') return;
         e.preventDefault();
         // Open a small picker near the cursor instead of creating a step directly.
@@ -2869,6 +3039,68 @@
       this._createMenuDismiss = (ev) => {
         if(ev.type === 'keydown' && ev.key !== 'Escape') return;
         if((ev.type === 'pointerdown' || ev.type === 'mousedown') && menu.contains(ev.target)) return;
+        this.closeCreateMenu();
+      };
+      setTimeout(() => {
+        document.addEventListener('pointerdown', this._createMenuDismiss, true);
+        document.addEventListener('keydown', this._createMenuDismiss, true);
+        this.canvas.addEventListener('wheel', this._createMenuDismiss, { passive: true });
+      }, 0);
+    }
+
+    // ---- release a wire on empty space: new step or any step of the run ----
+    openLinkMenu(clientX, clientY, { fromKey, stepId, create, link, color }) {
+      this.closeCreateMenu();
+      const T = text => window.EditorCore?.I18n?.t?.(text) || text;
+      const steps = (this.editor.scenarioData.steps || [])
+        .filter(step => step.id !== stepId && this.eventKeyOfStep(step.id) === fromKey)
+        .map(step => step.id);
+      const menu = document.createElement('div');
+      menu.className = 'bp-create-menu bp-link-menu';
+      menu.style.setProperty('--bp-link-color', color || 'currentColor');
+      menu.innerHTML = `
+        <button type="button" data-link-new><i class="fa-solid fa-square-plus"></i> ${this.esc(T('New step here'))}</button>
+        ${steps.length ? `<input type="search" class="bp-link-filter" placeholder="${this.esc(T('Link to a step…'))}" aria-label="${this.esc(T('Link to a step…'))}" autocomplete="off" spellcheck="false">
+        <div class="bp-link-list" role="listbox"></div>` : ''}`;
+      document.body.appendChild(menu);
+      this._createMenu = menu;
+      const list = menu.querySelector('.bp-link-list');
+      const filter = menu.querySelector('.bp-link-filter');
+      const draw = () => {
+        if (!list) return;
+        const q = (filter?.value || '').trim().toLowerCase();
+        const found = steps.filter(id => id.toLowerCase().includes(q)).slice(0, 8);
+        list.innerHTML = found.map((id, i) => `<button type="button" role="option" data-link-step="${this.esc(id)}"${i === 0 && q ? ' class="is-active"' : ''}><i class="fa-solid fa-arrow-right-to-bracket"></i> ${this.esc(id)}</button>`).join('')
+          || `<div class="bp-link-empty">${this.esc(T('No step of this run matches'))}</div>`;
+      };
+      draw();
+      const margin = 8;
+      const mw = menu.offsetWidth || 220;
+      const mh = menu.offsetHeight || 200;
+      menu.style.left = `${Math.max(margin, Math.min(clientX + 2, window.innerWidth - mw - margin))}px`;
+      menu.style.top = `${Math.max(margin, Math.min(clientY + 2, window.innerHeight - mh - margin))}px`;
+      const done = fn => { this.closeCreateMenu(); fn(); };
+      menu.addEventListener('pointerdown', ev => ev.stopPropagation());
+      menu.addEventListener('click', ev => {
+        const button = ev.target.closest('button');
+        if (!button) return;
+        ev.stopPropagation();
+        if (button.hasAttribute('data-link-new')) done(create);
+        else if (button.dataset.linkStep) done(() => link(button.dataset.linkStep));
+      });
+      filter?.addEventListener('input', draw);
+      filter?.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          const first = list?.querySelector('[data-link-step]');
+          if (first && filter.value.trim()) done(() => link(first.dataset.linkStep));
+          else done(create);
+        }
+      });
+      (filter || menu.querySelector('[data-link-new]'))?.focus({ preventScroll: true });
+      this._createMenuDismiss = (ev) => {
+        if (ev.type === 'keydown' && ev.key !== 'Escape') return;
+        if ((ev.type === 'pointerdown' || ev.type === 'mousedown') && menu.contains(ev.target)) return;
         this.closeCreateMenu();
       };
       setTimeout(() => {

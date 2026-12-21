@@ -1043,11 +1043,13 @@
         <summary><span class="sx-kind sx-kind-var" aria-hidden="true">$</span> Variables <span data-variable-count hidden></span></summary>
         <div id="sc-variable-body"></div>
     </details>
-    <button type="button" id="sc-formula-help" class="sc-formula-help" aria-expanded="false" title="Where formulas and variables work">
+    <div id="sc-formula-pop" class="sc-formula-pop">
+    <button type="button" id="sc-formula-help" class="sc-formula-help" aria-expanded="false" aria-controls="sc-formula-card" title="Where formulas and variables work">
         <span class="sx-badge-inline">ƒx</span> <span>Formulas</span>
     </button>
-    </div>
     <div id="sc-formula-card" class="sc-formula-card" hidden></div>
+    </div>
+    </div>
 </div>
 
     <div class="main-container flex flex-col md:flex-row items-start">
@@ -2354,6 +2356,32 @@
                 return this.collectMobTagsByRun(scope).get(scope) || new Set();
             }
 
+            /**
+             * Mob groups for the tag pickers and `@tag` in formulas: only the
+             * run being edited (a component form or the trigger list of a run),
+             * because a group never crosses from one run to another.
+             * Map(tag -> { spawns, where, keep }).
+             */
+            collectScenarioTags() {
+                const stepId = this.modal?.context?.stepId;
+                const scope = stepId ? this.getStepEventKey(stepId)
+                    : this.triggerPanel?.open ? (this.triggerScope || '') : undefined;
+                const tags = new Map();
+                for (const [index, step] of (this.scenarioData?.steps || []).entries()) {
+                    if (scope !== undefined && this.getStepEventKey(step.id) !== scope) continue;
+                    for (const component of step.components || []) {
+                        if (!['defeat_mobs', 'spawn_mobs'].includes(component?.type) || !component.tag) continue;
+                        const entry = tags.get(component.tag) || { spawns: 0, where: [], keep: 'step' };
+                        entry.spawns++;
+                        entry.where.push(`#${index + 1} ${step.id}`);
+                        if (component.keep === 'scenario') entry.keep = 'scenario';
+                        tags.set(component.tag, entry);
+                    }
+                }
+                for (const entry of tags.values()) entry.where = entry.where.slice(0, 3).join(', ') + (entry.where.length > 3 ? ' …' : '');
+                return tags;
+            }
+
             collectMobTagsByRun(scope) {
                 const runs = new Map();
                 for (const step of this.scenarioData.steps) {
@@ -2403,6 +2431,16 @@
                         return at('event', 'Only PlayerGotItem can filter by item ID.');
                     const when = expressionError?.(trigger.when, { textOnly: true, eventExpr: true });
                     if (when) return at('when', when);
+                    // a filter or formula on a group this run never spawns never matches
+                    const runTags = this.scenarioMobTags(scope);
+                    const filterTag = trigger.filter?.tag;
+                    if (filterTag && !runTags.has(filterTag))
+                        return [`triggers.${index}.filter.tag`, this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => filterTag)];
+                    for (const [key, value] of [['when', trigger.when], ['do.value', trigger.do?.value]]) {
+                        const tag = typeof value === 'string' && value.includes('@')
+                            ? (EditorCore.ScenarioExpr?.parse?.(value)?.tags || []).find(name => !runTags.has(name)) : null;
+                        if (tag) return [`triggers.${index}.${key}`, this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => tag)];
+                    }
                     if (trigger.goto !== undefined) {
                         if (trigger.do !== undefined || !ids.has(trigger.goto) || this.getStepEventKey(trigger.goto) !== scope)
                             return at('goto', 'Choose an existing trigger target in this run.');
@@ -2597,6 +2635,36 @@
                 }
                 if (['spawn_mobs', 'mob_condition', 'mob_control'].includes(component.type) && !component.tag?.trim?.())
                     return ['tag', this.translateText('Enter a mob tag.')];
+                // the server tracks only tagged mobs, so «until the end of the scenario» needs a tag
+                if (component.keep === 'scenario' && !component.tag?.trim?.())
+                    return ['tag', this.translateText('Keeping mobs until the end of the scenario needs a mob tag.')];
+                // `@tag` / `hp(@tag)` of a group nobody spawns in this run would read 0 / 100 forever
+                const parse = EditorCore.ScenarioExpr?.parse;
+                if (parse) {
+                    const runTags = () => tagsByRun ? (tagsByRun.get(this.getStepEventKey(step.id)) || new Set())
+                        : this.scenarioMobTags(this.getStepEventKey(step.id));
+                    const unknownTag = value => {
+                        if (typeof value !== 'string' || !value.includes('@')) return null;
+                        const found = parse(value)?.tags || [];
+                        const known = runTags();
+                        return found.find(tag => !known.has(tag)) || null;
+                    };
+                    const tagIssue = (path, tag) => [path, this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => tag)];
+                    for (const [key, field] of Object.entries(fields)) {
+                        if (field.expr) {
+                            const tag = unknownTag(component[key]);
+                            if (tag) return tagIssue(key, tag);
+                        }
+                        if (field.itemFields && Array.isArray(component[key])) {
+                            for (const [index, item] of component[key].entries()) {
+                                for (const [name, subfield] of Object.entries(field.itemFields)) {
+                                    const tag = subfield.expr ? unknownTag(item?.[name]) : null;
+                                    if (tag) return tagIssue(`${key}.${index}.${name}`, tag);
+                                }
+                            }
+                        }
+                    }
+                }
                 if (['mob_condition', 'mob_control'].includes(component.type)) {
                     const scope = this.getStepEventKey(step.id);
                     const tags = tagsByRun ? tagsByRun.get(scope) : this.scenarioMobTags(scope);
@@ -3165,6 +3233,7 @@
                 this.setupTriggers();
                 this.setupVariables();
                 EditorCore.ScenarioExprInput?.setVariableProvider(() => this.collectScenarioVariables());
+                EditorCore.ScenarioExprInput?.setTagProvider?.(() => this.collectScenarioTags());
                 this.setupStudioChrome();
 
                 const handleEditorEvent = (e) => {
@@ -4331,14 +4400,123 @@
                 saveAs?.addEventListener('input', showSaveAs);
                 showSaveAs();
 
+                this.setupStripPopovers();
+            }
+
+            /**
+             * Triggers, Variables and Formulas of the summary strip are
+             * dropdowns: hovering or clicking a chip shows its list below it,
+             * leaving the chip and its list (or clicking elsewhere, or Esc)
+             * hides it. A list stays while one of its fields is being edited,
+             * so a slipping pointer never throws away a half-typed value.
+             */
+            setupStripPopovers() {
                 const helpButton = document.getElementById('sc-formula-help');
                 const card = document.getElementById('sc-formula-card');
-                helpButton?.addEventListener('click', () => {
-                    const open = card.hidden;
+                const pops = [];
+                const details = panel => panel && {
+                    root: panel,
+                    handle: panel.querySelector(':scope > summary'),
+                    panel: panel.querySelector(':scope > div'),
+                    isOpen: () => panel.open,
+                    open: () => { panel.open = true; },
+                    close: () => { panel.open = false; }
+                };
+                const setCard = open => {
+                    if (!card || !helpButton) return;
                     if (open) card.innerHTML = this.buildFormulaReference();
                     card.hidden = !open;
                     helpButton.setAttribute('aria-expanded', String(open));
-                    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+                };
+                [details(this.triggerPanel), details(this.variablePanel), helpButton && card && {
+                    root: helpButton.parentElement,
+                    handle: helpButton,
+                    panel: card,
+                    isOpen: () => !card.hidden,
+                    open: () => setCard(true),
+                    close: () => setCard(false)
+                }].forEach(pop => pop?.root && pop.handle && pops.push(pop));
+                if (!pops.length) return;
+                const hoverable = typeof matchMedia !== 'function' || matchMedia('(hover: hover)').matches;
+                const editing = pop => {
+                    const active = document.activeElement;
+                    if (!active || !pop.root.contains(active) || active === pop.handle) return false;
+                    return active.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select, [contenteditable="true"]');
+                };
+                // the formula suggestions and confirm dialogs live outside the strip
+                const outsideParts = '.sx-suggest, .ec-dialog-backdrop, [role="dialog"], [role="alertdialog"]';
+                let timer = 0;
+                const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+                const closeOthers = keep => pops.forEach(pop => { if (pop !== keep && pop.isOpen()) pop.close(); });
+                // the chips sit on the right of the strip: keep the list inside the window
+                const place = pop => {
+                    const list = pop.panel;
+                    if (!list?.getBoundingClientRect) return;
+                    list.style.left = '';
+                    list.style.right = '';
+                    const viewport = document.documentElement.clientWidth || 0;
+                    const rect = list.getBoundingClientRect();
+                    const anchor = pop.root.getBoundingClientRect();
+                    if (!viewport || !rect.width) return;
+                    const left = Math.max(8, Math.min(rect.left, viewport - rect.width - 8));
+                    if (left !== rect.left) { list.style.right = 'auto'; list.style.left = `${left - anchor.left}px`; }
+                };
+                const show = pop => { closeOthers(pop); if (!pop.isOpen()) pop.open(); place(pop); };
+                const hide = pop => { if (pop.isOpen() && !editing(pop)) pop.close(); };
+                this.closeStripPopovers = () => pops.forEach(pop => pop.isOpen() && pop.close());
+
+                for (const pop of pops) {
+                    pop.root.classList.add('sc-pop');
+                    if (pop.root.localName === 'details') {
+                        // programmatic opens (graph, «Check») also keep only one list
+                        pop.root.addEventListener('toggle', () => { if (pop.root.open) { closeOthers(pop); place(pop); } });
+                    }
+                    pop.handle.addEventListener('click', event => {
+                        event.preventDefault();
+                        clearTimeout(timer);
+                        // a click on a list that hovering just opened keeps it instead of closing it
+                        if (pop.isOpen() && Date.now() - (pop.hoverAt || 0) > 600) pop.close();
+                        else show(pop);
+                        pop.hoverAt = 0;
+                    });
+                    if (!hoverable) continue;
+                    pop.root.addEventListener('pointerenter', event => {
+                        if (event.pointerType && event.pointerType !== 'mouse') return;
+                        pop.hovered = true;
+                        if (pop.isOpen()) { clearTimeout(timer); return; }
+                        // passing over a chip never closes a list that is being edited
+                        if (pops.some(other => other !== pop && other.isOpen() && editing(other))) return;
+                        later(() => { pop.hoverAt = Date.now(); show(pop); }, 140);
+                    });
+                    pop.root.addEventListener('pointerleave', event => {
+                        if (event.pointerType && event.pointerType !== 'mouse') return;
+                        pop.hovered = false;
+                        if (event.relatedTarget?.closest?.(outsideParts)) return;
+                        later(() => hide(pop), pop.isOpen() ? 260 : 0);
+                    });
+                    // Tab out of a list the pointer already left
+                    pop.root.addEventListener('focusout', event => {
+                        if (pop.root.contains(event.relatedTarget)) return;
+                        const field = event.target;
+                        setTimeout(() => {
+                            // a re-render replaced the field: that is not leaving
+                            if (!field.isConnected) return;
+                            if (!pop.hovered && !pop.root.contains(document.activeElement) && !document.querySelector('.ec-dialog-backdrop')) hide(pop);
+                        }, 0);
+                    });
+                }
+                document.addEventListener('pointerdown', event => {
+                    const target = event.target;
+                    if (typeof target?.closest !== 'function' || target.closest(outsideParts)) return;
+                    pops.forEach(pop => { if (pop.isOpen() && !pop.root.contains(target)) pop.close(); });
+                }, true);
+                document.addEventListener('keydown', event => {
+                    if (event.key !== 'Escape' || event.defaultPrevented) return;
+                    if (document.querySelector('.sx-suggest:not([hidden])')) return;
+                    const pop = pops.find(item => item.isOpen());
+                    if (!pop) return;
+                    pop.close();
+                    pop.handle.focus({ preventScroll: true });
                 });
             }
 
@@ -4374,7 +4552,8 @@
                 texts.unshift(`<li><b>${E(T('Step'))}</b> <span>${E(T('Message to the player'))}</span></li>`);
                 const view = EditorCore.ScenarioExprInput;
                 const names = view ? Object.entries(view.names()).map(([name, hint]) => `<span class="sx-name" title="${E(T(hint))}">${name}</span>`).join(' ') : '';
-                const fns = view ? view.functions().map(name => `<span class="sx-fn">${name}()</span>`).join(' ') : '';
+                const fns = view ? view.functions().map(name => `<span class="sx-fn">${name === 'hp' ? 'hp(<span class="sx-tag">@tag</span>)' : `${name}()`}</span>`).join(' ') : '';
+                const groups = [...(view?.tags?.() || new Map()).keys()].sort().map(tag => `<span class="sx-tag">@${E(tag)}</span>`).join(' ');
                 const vars = [...this.collectScenarioVariables().keys()].sort().map(name => `<span class="sx-var">\${${E(name)}}</span>`).join(' ')
                     || `<i>${E(T('No variables yet: set them with «Change variable» or a trigger.'))}</i>`;
                 return `
@@ -4384,7 +4563,9 @@
                         <p class="sc-formula-legend">${names} <span class="sx-event">event_value</span> ${fns}
                             <span class="sx-num">42</span> <span class="sx-op">+ − * / %</span> <span class="sx-cmp">&lt; &lt;= == != &gt;= &gt;</span> <span class="sx-logic">&amp;&amp; || !</span></p>
                         <p class="sc-formula-legend">${vars}</p>
+                        <p class="sc-formula-legend"><span class="sx-tag" title="${E(T('Tagged mobs alive (and still spawning) in this group'))}">@tag</span> ${groups || `<i>${E(T('No mob groups yet: give «Spawn mobs» or «Kill mobs» a tag.'))}</i>`}</p>
                         <p class="sc-formula-note">${E(T('Type a letter or $ in a ƒx field for suggestions, Ctrl+Space shows them all. event_value works only in triggers; an unknown ${name} in a text stays as typed.'))}</p>
+                        <p class="sc-formula-note">${E(T('@tag counts the living mobs of a group, hp(@tag) is its lowest health in %. A text shows any formula as ${…}: ${@boss}, ${hp(@boss)}.'))}</p>
                     </section>`;
             }
 
@@ -5507,12 +5688,30 @@
                     }
                 });
 
-                if (Object.keys(positions).length === 0 && Object.keys(groupRects).length === 0 && comments.length === 0 && !Object.keys(frames).length) {
+                // Reroute knots of wires. In the editor a key is
+                // `${stepId}:${componentId}:${field}` or `@${scope}#${index}`; a
+                // component id is not saved in the file, so the file key stores
+                // the component's position in its step instead (`s1:0:next_step_id`).
+                const reroutes = {};
+                Object.entries(bp.reroutes || {}).forEach(([editorKey, list]) => {
+                    const key = this.rerouteKeyForFile(editorKey);
+                    if (!key) return;
+                    const from = key.startsWith('@') ? null : key.split(':')[0];
+                    if (from !== null && !stepIds.has(from)) return;
+                    const knots = (Array.isArray(list) ? list : [])
+                        .filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y))
+                        .slice(0, 32)
+                        .map(p => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+                    if (knots.length) reroutes[key] = knots;
+                });
+
+                if (Object.keys(positions).length === 0 && Object.keys(groupRects).length === 0 && comments.length === 0 && !Object.keys(frames).length && !Object.keys(reroutes).length) {
                     return null;
                 }
                 const block = { version: 1, positions, groupRects };
                 if (comments.length) block.comments = comments;
                 if (Object.keys(frames).length) block.frames = frames;
+                if (Object.keys(reroutes).length) block.reroutes = reroutes;
                 return block;
             }
 
@@ -5521,15 +5720,48 @@
             //   1) top-level `blueprint` block (new separate format)
             //   2) per-event `blueprint` blocks
             //   3) legacy `editor_data.blueprint`
+            // Direct lookup: the step index map is rebuilt only on render.
+            stepById(stepId) {
+                return (this.scenarioData?.steps || []).find(s => s?.id === stepId) || null;
+            }
+
+            // `s1:<component id>:field` -> `s1:<index>:field` (null if the component is gone).
+            rerouteKeyForFile(key) {
+                const parts = key.startsWith('@') ? null : key.split(':');
+                if (!parts || parts.length !== 3 || !parts[1]) return key;
+                const index = (this.stepById(parts[0])?.components || []).findIndex(c => c?.component_id === parts[1]);
+                return index < 0 ? null : `${parts[0]}:${index}:${parts[2]}`;
+            }
+
+            // `s1:<index>:field` -> `s1:<component id>:field` for the loaded steps.
+            rerouteKeyFromFile(stepId, rest) {
+                const m = rest.match(/^:(\d+):(.+)$/);
+                if (!m) return `${stepId}${rest}`;
+                const comp = this.stepById(stepId)?.components?.[Number(m[1])];
+                return comp?.component_id ? `${stepId}:${comp.component_id}:${m[2]}` : null;
+            }
+
             applyBlueprintBlock(raw, payload, eventStepIdMaps = null, baseIdMap = null) {
                 const ed = this.scenarioData.editor_data || (this.scenarioData.editor_data = {});
                 const positions = {};
                 const groupRects = {};
                 const frames = {};
+                const reroutes = {};
                 let comments = [];
 
                 const merge = (block, stepIdMap = null) => {
                     if (!block || typeof block !== 'object') return;
+                    if (block.reroutes && typeof block.reroutes === 'object' && !Array.isArray(block.reroutes)) {
+                        Object.entries(block.reroutes).forEach(([key, list]) => {
+                            if (!Array.isArray(list)) return;
+                            const cut = key.indexOf(':');
+                            const mapped = key.startsWith('@') || cut < 0 ? key
+                                : this.rerouteKeyFromFile(stepIdMap?.get(key.slice(0, cut)) || key.slice(0, cut), key.slice(cut));
+                            if (!mapped) return;
+                            const knots = list.filter(p => p && Number.isFinite(p.x) && Number.isFinite(p.y)).map(p => ({ x: p.x, y: p.y }));
+                            if (knots.length) reroutes[mapped] = knots;
+                        });
+                    }
                     if (block.frames && typeof block.frames === 'object') {
                         Object.entries(block.frames).forEach(([key, p]) => {
                             if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) frames[key] = { x: p.x, y: p.y };
@@ -5576,7 +5808,7 @@
                     merge(raw.blueprint);
                 }
 
-                ed.blueprint = { positions, groupRects, comments, frames };
+                ed.blueprint = { positions, groupRects, comments, frames, reroutes };
             }
 
             async saveScenario() {
@@ -6495,6 +6727,19 @@
             }
 
             updateStepIdInViewState(oldId, newId) {
+                // the node keeps its place on the graph and its wire knots
+                const layout = this.scenarioData.editor_data?.blueprint;
+                if (layout?.positions?.[oldId]) {
+                    layout.positions[newId] = layout.positions[oldId];
+                    delete layout.positions[oldId];
+                }
+                if (layout?.reroutes) {
+                    for (const key of Object.keys(layout.reroutes)) {
+                        if (!key.startsWith(`${oldId}:`)) continue;
+                        layout.reroutes[`${newId}${key.slice(oldId.length)}`] = layout.reroutes[key];
+                        delete layout.reroutes[key];
+                    }
+                }
                 const groups = this.scenarioData.editor_data.groups;
                 groups.forEach(g => {
                     const index = g.steps.indexOf(oldId);

@@ -96,7 +96,7 @@ body.bp-mode #bp-canvas { display: block; }
 }
 .bp-wire { fill: none; stroke-width: 2.5; stroke-linecap: round; }
 .bp-wire.is-highlight { stroke-width: 3.5; filter: drop-shadow(0 0 6px currentColor); }
-.bp-wire-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; cursor: pointer; }
+.bp-wire-hit { fill: none; stroke: transparent; stroke-width: calc(14px * var(--bp-zoom-inv, 1)); pointer-events: stroke; cursor: pointer; }
 
 /* ---- Node ------------------------------------------------------ */
 .bp-node {
@@ -1300,3 +1300,28 @@ html[data-editor-theme="light"] .bp-group.is-event .bp-group-event { color: colo
 /* an explicit timer link is a real link (solid); dashed lines are defaults */
 .bp-wire-timeout { stroke-dasharray: none; }
 html[data-editor-theme="light"] .bp-step-timer:not([data-inactive]) { color: #b7791f; }
+
+/* ---- reroute knots (double-click a wire) ------------------------ */
+.bp-knot {
+  fill: var(--bp-node-bg, #141b25);
+  stroke-width: 2.5;
+  pointer-events: all;
+  cursor: grab;
+  transition: r .08s ease;
+}
+.bp-knot:hover { r: 8; fill: currentColor; }
+.bp-knot:active { cursor: grabbing; }
+#bp-world.is-linking .bp-knot { pointer-events: none; }
+
+/* ---- release a wire on empty space ------------------------------ */
+.bp-link-menu { min-width: 220px; max-width: 300px; border-top: 3px solid var(--bp-link-color, currentColor); }
+.bp-link-filter {
+  margin: 4px 2px 2px; padding: 6px 9px; border-radius: 7px; font-size: 12.5px;
+  background: rgba(255,255,255,.05); border: 1px solid var(--editor-dropdown-border, rgba(255,255,255,.14));
+  color: var(--bp-text, #e7eefb);
+}
+.bp-link-filter:focus { outline: 2px solid var(--bp-link-color, #8ea8ff); outline-offset: 0; }
+.bp-link-list { display: flex; flex-direction: column; gap: 1px; max-height: 260px; overflow: auto; }
+.bp-link-list button { font-family: var(--editor-font-mono, monospace); font-weight: 500; padding: 6px 10px; }
+.bp-link-list button.is-active { background: rgba(142,168,255,.14); }
+.bp-link-empty { padding: 6px 10px; font-size: 12px; color: var(--bp-text-muted, #93a2b8); }

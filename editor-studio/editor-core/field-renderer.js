@@ -175,6 +175,8 @@
     if (field?.textVars) attrs.push('data-scenario-text-vars="true"');
     // scenario variable names: picked from a list of the scenario variables
     if (field?.varName) attrs.push('data-scenario-var-name="true" autocomplete="off" spellcheck="false"');
+    // mob tags: «spawn» creates a group, «read» uses one (picker + unknown-tag mark)
+    if (field?.ui?.tagRole) attrs.push(`data-scenario-tag="${escapeAttr(field.ui.tagRole)}" autocomplete="off" spellcheck="false"`);
     if (field?.ui?.min !== undefined) attrs.push(`min="${escapeAttr(field.ui.min)}"`);
     if (field?.ui?.max !== undefined) attrs.push(`max="${escapeAttr(field.ui.max)}"`);
     if (field?.ui?.step !== undefined) attrs.push(`step="${escapeAttr(field.ui.step)}"`);
@@ -913,6 +915,10 @@
       const id = 'sc-expr-error-' + path.replaceAll('.', '-');
       const attrs = `data-scenario-expr="${field.expr}" data-expr-optional="${!!field.allowEmpty}" data-event-expr="${!!field.eventExpr}" aria-label="${escapeAttr(label)}" aria-describedby="${escapeAttr(id)}" aria-invalid="${!!error}" spellcheck="false"`;
       return `<div class="${fieldWrapperClass} sc-expression" data-field-path="${escapeAttr(path)}">${labelHtml}${renderInput('text', current, attrs)}<p data-expression-error id="${escapeAttr(id)}" aria-live="polite">${escapeHtml(error)}</p>${footerHtml}</div>`;
+    }
+    if (ui.datalist && ui.tagRole) {
+      // the scenario-expr-input picker replaces the native datalist dropdown
+      return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}${renderInput('text', value ?? field.default ?? '')}${footerHtml}</div>`;
     }
     if (ui.datalist) {
       return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}${renderInput('text', value ?? field.default ?? '', `list="${escapeAttr(ui.datalist)}"`)}${footerHtml}</div>`;

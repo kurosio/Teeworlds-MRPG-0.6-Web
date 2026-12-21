@@ -1,0 +1,108 @@
+'use strict';
+// Mob tags: one picker for every tag field, and the errors that used to slip
+// through silently (keep without a tag, formulas or filters on a group that
+// this run never spawns).
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+
+const root = path.join(__dirname, '..');
+const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+const html = read('scenario-editor.html');
+const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
+
+function editor(t) {
+  const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' });
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links', 'scenario-expr']) {
+    w.eval(read(`editor-core/${file}.js`));
+  }
+  const Editor = w.eval(source + '\nScenarioEditor');
+  const e = Object.create(Editor.prototype);
+  e.scenarioData = {
+    steps: [
+      { id: 'fight', components: [{ component_id: 'a', type: 'spawn_mobs', tag: 'boss', keep: 'scenario', mobs: [{ bot_id: 1, count: 1 }] }] },
+      { id: 'wait', components: [] },
+    ],
+    triggers: [],
+    editor_data: { groups: [] },
+  };
+  e.allComponentTypes = w.EditorCore.schemas.componentSchemas;
+  e.getStepEventKey = () => '';
+  e.translateText = text => text;
+  return { w, e };
+}
+
+test('tag fields carry their role and drop the native datalist', (t) => {
+  const { w } = editor(t);
+  const schemas = w.EditorCore.schemas.componentSchemas;
+  assert.equal(schemas.spawn_mobs.fields.tag.ui.tagRole, 'spawn');
+  assert.equal(schemas.defeat_mobs.fields.tag.ui.tagRole, 'spawn');
+  assert.equal(schemas.mob_condition.fields.tag.ui.tagRole, 'read');
+  assert.equal(schemas.mob_control.fields.tag.ui.tagRole, 'read');
+  const html = w.EditorCore.FieldRenderer.renderField({ path: 'tag', field: schemas.mob_condition.fields.tag, data: { tag: 'boss' }, options: {} });
+  assert.match(html, /data-scenario-tag="read"/);
+  assert.doesNotMatch(html, /list="sc-mob-tags"/);
+});
+
+test('collectScenarioTags lists the groups with where they spawn and how long they live', (t) => {
+  const { e } = editor(t);
+  const tags = e.collectScenarioTags();
+  assert.deepEqual([...tags.keys()], ['boss']);
+  assert.equal(tags.get('boss').keep, 'scenario');
+  assert.equal(tags.get('boss').where, '#1 fight');
+});
+
+test('keep «scenario» without a tag and formulas on unknown groups are errors', (t) => {
+  const { e } = editor(t);
+  const step = { id: 'wait' };
+  const issue = component => JSON.parse(JSON.stringify(e.componentFieldError(component, step)));
+  assert.deepEqual(issue({ type: 'defeat_mobs', keep: 'scenario', mobs: [{ bot_id: 1, count: 1 }] }),
+    ['tag', 'Keeping mobs until the end of the scenario needs a mob tag.']);
+  assert.equal(issue({ type: 'check', expr: 'hp(@boss) < 50' }), null);
+  assert.deepEqual(issue({ type: 'check', expr: '@ghost == 0' }), ['expr', 'No mob group declares “ghost” in this run.']);
+});
+
+test('triggers: a filter or a formula on a group the run never spawns is an error', (t) => {
+  const { e } = editor(t);
+  e.scenarioData.triggers = [{ event: 'CharacterDeath', filter: { tag: 'ghost' }, do: { variable: 'kills', value: 1 } }];
+  const ids = new Set(['fight', 'wait']);
+  assert.equal(e.triggerFieldError('', ids)?.[0], 'triggers.0.filter.tag');
+  e.scenarioData.triggers = [{ event: 'CharacterDeath', filter: { tag: 'boss' }, when: '@ghost == 0', do: { variable: 'kills', value: 1 } }];
+  assert.equal(e.triggerFieldError('', ids)?.[0], 'triggers.0.when');
+  e.scenarioData.triggers = [{ event: 'CharacterDeath', filter: { tag: 'boss' }, when: '@boss == 0', do: { variable: 'kills', value: 1 } }];
+  assert.equal(e.triggerFieldError('', ids), null);
+});
+
+test('reroute knots survive save and reload although component ids are regenerated', (t) => {
+  const { e } = editor(t);
+  e.scenarioEvents = { general: {} };
+  e.scenarioData.steps[0].components.push({ component_id: 'b', type: 'message', next_step_id: 'wait' });
+  e.scenarioData.editor_data.blueprint = {
+    positions: {},
+    reroutes: {
+      'fight:b:next_step_id': [{ x: 10.4, y: 20 }],
+      'fight::timeout_step_id': [{ x: 1, y: 2 }],
+      'fight:gone:next_step_id': [{ x: 5, y: 5 }],
+      '@#0': [{ x: 3, y: 4 }],
+    },
+  };
+  const block = JSON.parse(JSON.stringify(e.buildBlueprintBlock()));
+  assert.deepEqual(block.reroutes, {
+    'fight:1:next_step_id': [{ x: 10, y: 20 }],
+    'fight::timeout_step_id': [{ x: 1, y: 2 }],
+    '@#0': [{ x: 3, y: 4 }],
+  });
+
+  // reload: the same steps get new runtime ids
+  e.scenarioData.steps[0].components.forEach((c, i) => { c.component_id = `new${i}`; });
+  e.applyBlueprintBlock({ blueprint: block }, {});
+  assert.deepEqual(JSON.parse(JSON.stringify(e.scenarioData.editor_data.blueprint.reroutes)), {
+    'fight:new1:next_step_id': [{ x: 10, y: 20 }],
+    'fight::timeout_step_id': [{ x: 1, y: 2 }],
+    '@#0': [{ x: 3, y: 4 }],
+  });
+});

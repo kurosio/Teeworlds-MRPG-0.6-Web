@@ -17,8 +17,14 @@
  *    routes, trigger actions) opens a list of the scenario variables with
  *    their descriptions on focus; picking one replaces the whole value.
  *
+ * 4. Formulas also read groups of tagged mobs: `@boss` (how many are alive)
+ *    and `hp(@boss)` (lowest health %). Tag inputs (`data-scenario-tag`:
+ *    «spawn» where a group is created, «read» where one is used) list the
+ *    groups of the scenario and mark a tag nobody spawns.
+ *
  * The editor supplies the variables with `setVariableProvider(fn)`, where
- * fn() returns Map(name -> { writes, reads, description?, declared? }).
+ * fn() returns Map(name -> { writes, reads, description?, declared? }), and
+ * the mob groups with `setTagProvider(fn)`: Map(tag -> { spawns, where?, keep? }).
  */
 (() => {
   const root = typeof window === 'undefined' ? globalThis : window;
@@ -44,8 +50,10 @@
     min: ['min(a, b, …)', 'Smallest of the values'],
     max: ['max(a, b, …)', 'Largest of the values'],
     clamp: ['clamp(x, low, high)', 'Keeps x between low and high'],
-    rand: ['rand(a, b)', 'Random whole number from a to b']
+    rand: ['rand(a, b)', 'Random whole number from a to b'],
+    hp: ['hp(@tag)', 'Lowest health % of a tagged mob group (100 until it spawns)', 'hp(@)']
   };
+  const TAG_HINT = 'Tagged mobs alive (and still spawning) in this group';
   const LOGIC = new Set(['&&', '||', '!']);
   const COMPARE = new Set(['==', '!=', '<=', '>=', '<', '>']);
 
@@ -53,9 +61,14 @@
   const variables = () => {
     try { return variableProvider() || new Map(); } catch { return new Map(); }
   };
+  let tagProvider = () => new Map();
+  const tags = () => {
+    try { return tagProvider() || new Map(); } catch { return new Map(); }
+  };
+  const TAG_NAME = /^[A-Za-z0-9_]{1,48}$/;
 
   // ---- tokens ----------------------------------------------------------
-  const TOKEN = /\s+|\$\{[A-Za-z0-9_.]*\}?|\d+|[A-Za-z_][A-Za-z0-9_]*|\|\||&&|==|!=|<=|>=|[<>+\-*/%!(),]|./gy;
+  const TOKEN = /\s+|\$\{[A-Za-z0-9_.]*\}?|@[A-Za-z0-9_]*|\d+|[A-Za-z_][A-Za-z0-9_]*|\|\||&&|==|!=|<=|>=|[<>+\-*/%!(),]|./gy;
   function tokens(text) {
     const out = [];
     TOKEN.lastIndex = 0;
@@ -64,9 +77,10 @@
     return out;
   }
 
-  function tokenClass(tok, next, { event, vars }) {
+  function tokenClass(tok, next, { event, vars, groups }) {
     const s = tok.text;
     if (/^\s+$/.test(s)) return '';
+    if (s.startsWith('@')) return s.length > 1 && groups.has(s.slice(1)) ? 'sx-tag' : 'sx-tag is-unknown';
     if (s.startsWith('${')) {
       const name = s.slice(2, s.endsWith('}') ? -1 : undefined);
       return vars.has(name) ? 'sx-var' : 'sx-var is-unknown';
@@ -94,6 +108,7 @@
   function highlight(value, { event = false, caret = -1, errors = true } = {}) {
     const text = String(value ?? '');
     const vars = variables();
+    const groups = tags();
     const list = tokens(text);
     let errorAt = -1;
     if (errors && text.trim() && !/^-?\d+$/.test(text.trim())) {
@@ -108,12 +123,12 @@
       if (caret >= tok.start && caret < tok.start + tok.text.length && caret !== -1) {
         // split the token at the caret so the completion popup can anchor there
         const cut = caret - tok.start;
-        const cls = tokenClass(tok, nextSolid(list, i), { event, vars });
+        const cls = tokenClass(tok, nextSolid(list, i), { event, vars, groups });
         const err = i === errorToken ? ' is-error' : '';
         html += `<span class="${cls}${err}">${esc(tok.text.slice(0, cut))}</span><span class="sx-caret"></span><span class="${cls}${err}">${esc(tok.text.slice(cut))}</span>`;
         return;
       }
-      const cls = tokenClass(tok, nextSolid(list, i), { event, vars });
+      const cls = tokenClass(tok, nextSolid(list, i), { event, vars, groups });
       const err = i === errorToken ? ' is-error' : '';
       html += cls || err ? `<span class="${cls}${err}">${esc(tok.text)}</span>` : esc(tok.text);
     });
@@ -128,7 +143,8 @@
     const vars = variables();
     let html = '';
     let last = 0;
-    const re = /\$\{([A-Za-z0-9_.]*)\}?/g;
+    // `${name}`, or a whole formula `${@boss}`, `${${kills} * 10}` (one nested level)
+    const re = /\$\{((?:[^{}]|\$\{[^{}]*\})*)\}?/g;
     const piece = (from, to) => {
       if (caret >= from && caret < to) return esc(text.slice(from, caret)) + '<span class="sx-caret"></span>' + esc(text.slice(caret, to));
       return esc(text.slice(from, to));
@@ -137,7 +153,8 @@
     while ((m = re.exec(text))) {
       html += piece(last, m.index);
       const closed = m[0].endsWith('}');
-      const cls = !closed ? 'sx-var is-open' : vars.has(m[1]) ? 'sx-var' : 'sx-var is-unknown';
+      const cls = !closed ? 'sx-var is-open' : vars.has(m[1]) ? 'sx-var'
+        : !/^[A-Za-z0-9_.]*$/.test(m[1]) && EC.ScenarioExpr?.parse?.(m[1])?.ok ? 'sx-var is-formula' : 'sx-var is-unknown';
       html += `<span class="${cls}">${piece(m.index, m.index + m[0].length)}</span>`;
       last = m.index + m[0].length;
     }
@@ -159,6 +176,18 @@
     return cls ? `<span class="${cls}">${body}</span>` : body;
   }
 
+  /** A tag of a mob group: known, created here, or used before anything spawns it. */
+  function highlightTag(value, { caret = -1, role = 'read' } = {}) {
+    const text = String(value ?? '');
+    const name = text.trim();
+    const cls = !name ? '' : !TAG_NAME.test(name) ? 'sx-bad is-error'
+      : tags().has(name) ? 'sx-tag' : role === 'spawn' ? 'sx-tag is-new' : 'sx-tag is-unknown';
+    const body = caret >= 0 && caret <= text.length
+      ? esc(text.slice(0, caret)) + '<span class="sx-caret"></span>' + esc(text.slice(caret))
+      : esc(text);
+    return cls ? `<span class="${cls}">${body}</span>` : body;
+  }
+
   /** HTML for a summary: numbers as numbers, formulas coloured in a chip. */
   function formulaHtml(value, opts = {}) {
     if (value === undefined || value === null || value === '') return '';
@@ -171,7 +200,11 @@
     const before = text.slice(0, caret);
     // a name field holds exactly one bare variable name
     if (mode === 'name') return { kind: 'var', prefix: text.trim(), from: 0, whole: true };
-    let m = before.match(/\$\{([A-Za-z0-9_.]*)$/);
+    if (mode === 'tag') return { kind: 'tag', prefix: text.trim(), from: 0, whole: true, bare: true };
+    let m = before.match(/@([A-Za-z0-9_]*)$/);
+    // in a text a group is read inside `${…}`: `${@boss}`, `${hp(@boss)}`
+    if (m && (mode !== 'text' || /\$\{[^{}]*$/.test(before))) return { kind: 'tag', prefix: m[1], from: caret - m[0].length };
+    m = before.match(/\$\{([A-Za-z0-9_.]*)$/);
     if (m) return { kind: 'var', prefix: m[1], from: caret - m[0].length };
     m = before.match(/\$$/);
     if (m) return { kind: 'var', prefix: '', from: caret - 1 };
@@ -196,15 +229,30 @@
     }));
   }
 
+  function tagItems(bare = false) {
+    return [...tags()].sort(([a], [b]) => a.localeCompare(b)).map(([name, info]) => ({
+      kind: 'tag', label: bare ? name : `@${name}`, insert: bare ? name : `@${name}`, key: name,
+      desc: info?.where ? t('Spawned in: {0}', [info.where]) : '',
+      hint: info?.keep === 'scenario' ? t('Lives until the end of the scenario') : t(TAG_HINT)
+    }));
+  }
+
   function suggestions(ctx, { mode, event }) {
     const prefix = (ctx?.prefix || '').toLowerCase();
+    if (ctx?.kind === 'tag') {
+      const items = tagItems(mode === 'tag');
+      if (!prefix) return items;
+      return [...items.filter(item => item.key.toLowerCase().startsWith(prefix)),
+        ...items.filter(item => !item.key.toLowerCase().startsWith(prefix) && item.key.toLowerCase().includes(prefix))];
+    }
     let items = variableItems(mode === 'name');
     if (mode !== 'text' && ctx?.kind !== 'var') {
       items = [
         ...Object.entries(NAMES).map(([name, hint]) => ({ kind: 'name', label: name, insert: name, key: name, hint: t(hint) })),
         ...(event ? [{ kind: 'event', label: 'event_value', insert: 'event_value', key: 'event_value', hint: t(EVENT_NAME) }] : []),
-        ...Object.entries(FUNCTIONS).map(([name, [sig, hint]]) => ({ kind: 'fn', label: sig, insert: `${name}()`, caretBack: 1, key: name, hint: t(hint) })),
-        ...items
+        ...Object.entries(FUNCTIONS).map(([name, [sig, hint, insert]]) => ({ kind: 'fn', label: sig, insert: insert || `${name}()`, caretBack: 1, key: name, hint: t(hint) })),
+        ...items,
+        ...tagItems()
       ];
     }
     if (!prefix) return items;
@@ -214,10 +262,11 @@
   }
 
   const KEYS = ['↑↓', 'Enter', 'Tab', 'Esc'];
-  const KIND_LABEL = { name: 'ƒ', fn: '( )', var: '$', event: 'e' };
+  const KIND_LABEL = { name: 'ƒ', fn: '( )', var: '$', event: 'e', tag: '@' };
   const HEAD = {
     text: 'Variables are substituted into this text',
     name: 'Scenario variables',
+    tag: 'Mob groups of this scenario',
     event: 'Formula · numbers, names, functions, variables, event_value',
     expr: 'Formula · numbers, names, functions, variables'
   };
@@ -251,10 +300,12 @@
   function renderPopup() {
     const box = ensurePopup();
     const { items, index, field } = active;
-    const where = t(HEAD[field.mode === 'expr' && field.event ? 'event' : field.mode]);
-    const empty = field.mode === 'name'
-      ? 'No variables yet: type a new name or add one in the Variables panel.'
-      : 'No variables yet: set them with «Change variable» or a trigger.';
+    const where = t(HEAD[active.ctx?.kind === 'tag' ? 'tag' : field.mode === 'expr' && field.event ? 'event' : field.mode]);
+    const empty = active.ctx?.kind === 'tag'
+      ? 'No mob groups yet: give «Spawn mobs» or «Kill mobs» a tag.'
+      : field.mode === 'name'
+        ? 'No variables yet: type a new name or add one in the Variables panel.'
+        : 'No variables yet: set them with «Change variable» or a trigger.';
     box.dataset.mode = field.mode;
     box.innerHTML = `<div class="sx-suggest-head">${esc(where)}</div>` + items.slice(0, 9).map((item, i) => `
       <div class="sx-suggest-row${i === index ? ' is-active' : ''}${item.desc ? ' has-desc' : ''}" role="option" id="sx-opt-${i}" data-sx-index="${i}" aria-selected="${i === index}">
@@ -286,13 +337,13 @@
     const input = field.input;
     const caret = input.selectionStart ?? input.value.length;
     let ctx = contextAt(input.value, caret, field.mode);
-    if (!ctx && force) ctx = { kind: field.mode === 'text' ? 'var' : 'any', prefix: '', from: caret, bare: true };
+    if (!ctx && force) ctx = { kind: field.mode === 'text' ? 'var' : field.mode === 'tag' ? 'tag' : 'any', prefix: '', from: caret, bare: true };
     if (!ctx) return closePopup();
     // a name field opened on purpose (focus, badge) lists every variable
     if (force && ctx.whole) ctx = { ...ctx, prefix: '' };
     const items = suggestions(ctx, field);
-    if (field.mode === 'name' && items.length === 1 && items[0].insert === input.value.trim() && !force) return closePopup();
-    if (!items.length && ctx.kind === 'var' && (field.mode === 'name' ? force : !ctx.prefix)) {
+    if (ctx.whole && items.length === 1 && items[0].insert === input.value.trim() && !force) return closePopup();
+    if (!items.length && ['var', 'tag'].includes(ctx.kind) && (ctx.whole ? force : !ctx.prefix)) {
       // say why nothing is offered instead of staying silent
       active = { field, items: [], index: 0, ctx };
       return renderPopup();
@@ -332,7 +383,9 @@
     constructor(input) {
       this.input = input;
       this.mode = input.matches('[data-scenario-var-name]') ? 'name'
-        : input.matches('[data-scenario-text-vars]') ? 'text' : 'expr';
+        : input.matches('[data-scenario-tag]') ? 'tag'
+          : input.matches('[data-scenario-text-vars]') ? 'text' : 'expr';
+      this.role = input.dataset.scenarioTag || 'read';
       this.event = input.dataset.eventExpr === 'true';
       this.multiline = input.localName === 'textarea';
       const host = input.parentElement;
@@ -344,10 +397,11 @@
       this.badge.type = 'button';
       this.badge.tabIndex = -1;
       this.badge.className = `sx-badge sx-badge-${this.mode}`;
-      this.badge.textContent = { text: '${}', name: '$', expr: 'ƒx' }[this.mode];
+      this.badge.textContent = { text: '${}', name: '$', expr: 'ƒx', tag: '@' }[this.mode];
       this.badge.title = t({
         text: 'Variables ${name} are replaced with their values in this text. Type $ to pick one.',
         name: 'Scenario variable: pick one from the list or type a new name.',
+        tag: 'Mob group: pick one of the scenario or type a new tag. Formulas read it as @tag and hp(@tag).',
         expr: 'Accepts a number or a formula. Type a letter or $, or press Ctrl+Space for suggestions.'
       }[this.mode]);
       this.badge.addEventListener('mousedown', event => {
@@ -366,7 +420,7 @@
         if (document.activeElement === input) openFor(this);
       });
       input.addEventListener('blur', () => { if (active?.field === this) closePopup(); });
-      if (this.mode === 'name') {
+      if (this.mode === 'name' || this.mode === 'tag') {
         // the list is the point of a name field: show it as soon as it is entered
         input.addEventListener('focus', () => openFor(this, { force: true }));
         input.addEventListener('mousedown', () => { if (document.activeElement === input && !active) openFor(this, { force: true }); });
@@ -463,7 +517,8 @@
       this.mirror.innerHTML = this.mode === 'text'
         ? highlightText(this.input.value, { caret })
         : this.mode === 'name' ? highlightName(this.input.value, { caret })
-          : highlight(this.input.value, { event: this.event, caret });
+          : this.mode === 'tag' ? highlightTag(this.input.value, { caret, role: this.role })
+            : highlight(this.input.value, { event: this.event, caret });
       this.mirror.scrollLeft = this.input.scrollLeft;
       this.mirror.scrollTop = this.input.scrollTop;
     }
@@ -478,7 +533,7 @@
   }
 
   const fields = new Map();
-  const SELECTOR = 'input[data-scenario-expr], input[data-scenario-text-vars], textarea[data-scenario-text-vars], input[data-scenario-var-name]';
+  const SELECTOR = 'input[data-scenario-expr], input[data-scenario-text-vars], textarea[data-scenario-text-vars], input[data-scenario-var-name], input[data-scenario-tag]';
 
   function attach(input) {
     if (!input || fields.has(input) || !input.parentElement) return null;
@@ -529,12 +584,15 @@
     highlight,
     highlightText,
     highlightName,
+    highlightTag,
     formulaHtml,
     suggestions: (text, caret, opts = {}) => suggestions(contextAt(text, caret, opts.mode || 'expr') || { kind: 'any', prefix: '' }, { mode: 'expr', ...opts }),
     variables: () => new Map(variables()),
     names: () => ({ ...NAMES }),
     functions: () => Object.keys(FUNCTIONS),
     setVariableProvider(fn) { variableProvider = typeof fn === 'function' ? fn : () => new Map(); refreshAll(); },
+    tags: () => new Map(tags()),
+    setTagProvider(fn) { tagProvider = typeof fn === 'function' ? fn : () => new Map(); refreshAll(); },
     attach,
     refresh: refreshAll
   };

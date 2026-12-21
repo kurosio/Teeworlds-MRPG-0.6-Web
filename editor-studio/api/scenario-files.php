@@ -665,6 +665,12 @@ function scenario_expression_error(mixed $text, bool $allowEventValue = false): 
             $pos++;
             return;
         }
+        if ($consume('@')) {
+            if ($match('/\G[a-zA-Z0-9_]+/') === null) {
+                $fail('Неверный тег', $pos);
+            }
+            return;
+        }
         if ($match('/\G[0-9]+/') !== null) {
             return;
         }
@@ -676,6 +682,18 @@ function scenario_expression_error(mixed $text, bool $allowEventValue = false): 
         if (!$consume('(')) {
             if (!in_array($name, $names, true)) {
                 $fail('Неизвестное имя', $start);
+            }
+            return;
+        }
+        if ($name === 'hp') {
+            if (!$consume('@')) {
+                $fail('Ожидается @тег', $pos);
+            }
+            if ($match('/\G[a-zA-Z0-9_]+/') === null) {
+                $fail('Неверный тег', $pos);
+            }
+            if (!$consume(')')) {
+                $fail("Ожидается ')'", $pos);
             }
             return;
         }

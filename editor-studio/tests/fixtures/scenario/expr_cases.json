@@ -273,5 +273,57 @@
   {
     "expr": "1 & 2",
     "error": true
+  },
+  {
+    "expr": "@wave + @boss * 10",
+    "result": 13,
+    "tags": {
+      "wave": 3,
+      "boss": 1
+    }
+  },
+  {
+    "expr": "@ghost == 0",
+    "result": 1
+  },
+  {
+    "expr": "hp( @boss ) < 50 && ${phase} == 2",
+    "result": 1,
+    "tags": {
+      "boss": 1
+    },
+    "hp": {
+      "boss": 40
+    },
+    "vars": {
+      "phase": 2
+    }
+  },
+  {
+    "expr": "hp(@ghost)",
+    "result": 100
+  },
+  {
+    "expr": "max(hp(@boss), 60)",
+    "result": 60,
+    "hp": {
+      "boss": 40
+    }
+  },
+  {
+    "expr": "@",
+    "error": true
+  },
+  {
+    "expr": "hp(boss)",
+    "error": true
+  },
+  {
+    "expr": "hp(@boss, 1)",
+    "error": true
+  },
+  {
+    "expr": "@wave@boss",
+    "error": true
   }
 ]

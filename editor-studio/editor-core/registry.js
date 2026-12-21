@@ -480,9 +480,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     { forced: { successful: true } }
   );
 
-  const tagField = (required = false) => createField('text', 'Mob tag', '', {
+  // role «spawn»: this component creates the group; «read»: it uses a group spawned elsewhere
+  const tagField = (required = false, tagRole = 'read') => createField('text', 'Mob tag', '', {
     optional: !required, validate: required ? { required: true } : null,
-    ui: { datalist: 'sc-mob-tags', placeholder: 'boss' }
+    ui: { datalist: 'sc-mob-tags', placeholder: 'boss', tagRole }
   });
   const keepField = createField('text', 'Keep mobs until', 'step', {
     optional: true, ui: { type: 'select', options: [
@@ -491,7 +492,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     ] }
   });
   const spawnFields = componentSchemas.defeat_mobs.fields;
-  spawnFields.tag = tagField();
+  spawnFields.tag = tagField(false, 'spawn');
   spawnFields.keep = keepField;
   const spawnMobsList = {
     ...spawnFields.mobs,
@@ -516,7 +517,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     name: 'Spawn mobs', icon: 'fa-solid fa-spaghetti-monster-flying', class: 'danger',
     desc: 'Create a tagged group and continue to the next component.',
     category: 'mobs',
-    fields: { tag: tagField(true), keep: keepField, position: spawnFields.position, mobs: spawnMobsList,
+    fields: { tag: tagField(true, 'spawn'), keep: keepField, position: spawnFields.position, mobs: spawnMobsList,
       radius: spawnFields.radius, activeradius: spawnFields.activeradius, wanderradius: spawnFields.wanderradius }
   };
   componentSchemas.mob_condition = {
@@ -599,7 +600,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         'filter.participant': createField('boolean', 'Participants only', false, { group: 'advanced' }),
         'filter.item_id': createField('number', 'Item ID', 0, { group: 'advanced', ui: { min: 0, step: 1, showWhen: (data, ctx) => row(data, ctx)?.event === 'PlayerGotItem' } }),
         'filter.bot_id': createField('number', 'Bot template ID', 0, { group: 'advanced', ui: { min: 0, step: 1 } }),
-        'filter.tag': { ...tagField(), group: 'advanced', ui: { datalist: 'sc-trigger-tags', placeholder: 'Any tag' } }
+        'filter.tag': { ...tagField(), group: 'advanced', ui: { datalist: 'sc-trigger-tags', placeholder: 'Any tag', tagRole: 'read' } }
       }
     });
   };
