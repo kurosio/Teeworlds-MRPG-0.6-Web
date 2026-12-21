@@ -305,6 +305,9 @@ function scenario_known_component_types(): array
 {
     return [
         // no prefix: created in every kind and every form
+        'random_variable',
+        'set_variable',
+        'branch_variable',
         'branch_random',
         'use_chat_code',
         'message',
@@ -625,14 +628,11 @@ function scenario_validate_content(
     $knownTypes = array_flip(scenario_known_component_types());
     $legacyTypes = array_flip(scenario_legacy_component_types());
     $componentAliases = scenario_component_aliases();
-    // A missing mode is common in older database records: do not guess its host.
-    $mode = $content['scenario_mode'] ?? null;
 
     $validateStepGroup = static function (array $steps, string $scopePrefix) use (
         $knownTypes,
         $legacyTypes,
         $componentAliases,
-        $mode,
         &$errors,
         &$warnings
     ): void {
@@ -741,15 +741,40 @@ function scenario_validate_content(
                             ];
                         }
 
-                        // Apply the same kind/form restrictions as the C++ registry when the
-                        // scenario explicitly declares its mode. Legacy aliases use the target's scope.
-                        $canonical = is_string($cType) ? ($componentAliases[$cType] ?? $cType) : '';
-                        if (is_string($mode) && in_array($mode, ['default', 'universal', 'dungeon', 'world'], true)) {
-                            $isGroup = in_array($mode, ['dungeon', 'world'], true);
-                            if (($canonical === 'dungeon_complete' && $mode !== 'dungeon') ||
-                                (in_array($canonical, ['group_set_flags', 'group_set_lives', 'group_set_spawn'], true) && !$isGroup)) {
-                                $errors[] = ['code' => 'incompatible_component', 'field' => "{$cPath}.type",
-                                    'message' => 'Компонент недоступен для выбранного типа сценария.'];
+                        $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
+                        $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'], true);
+                        if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && ($comp['timeout'] ?? 0) <= 0) {
+                            $errors[] = ['code'=>'missing_timeout', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите время для перехода по тайм-ауту.'];
+                        }
+                        if (array_key_exists('timeout', $comp) && (!is_int($comp['timeout']) || $comp['timeout'] < 0 || $comp['timeout'] > 999999)) {
+                            $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите время в секундах от 0 до 999999.'];
+                        }
+                        if ($cType === 'random_variable' && ($comp['minimum'] ?? 0) > ($comp['maximum'] ?? 0)) {
+                            $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.maximum", 'message'=>'Максимум меньше минимума.'];
+                        }
+                        foreach (['variable', 'source_variable', 'execution_time_variable', 'route_variable', 'route_source'] as $key) {
+                            if (in_array($key, ['variable', 'source_variable'], true) && !$writesVariable) continue;
+                            $required = ($key === 'variable' && $writesVariable) ||
+                                ($key === 'route_variable' && ($cType === 'branch_variable' || !empty($comp['less_step_id']) ||
+                                    !empty($comp['equal_step_id']) || !empty($comp['greater_step_id']) || !empty($comp['route_source'])));
+                            if (!$required && (!array_key_exists($key, $comp) || $comp[$key] === '')) continue;
+                            if (!is_string($comp[$key] ?? null) || !preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,47}$/D', $comp[$key])) {
+                                $errors[] = ['code'=>'invalid_variable', 'field'=>"{$cPath}.{$key}",
+                                    'message'=>'Имя переменной должно начинаться с буквы или _ и содержать до 48 знаков A–Z, a–z, 0–9, _.'];
+                            }
+                        }
+                        if ($cType === 'set_variable' && array_key_exists('operation', $comp) &&
+                            !in_array($comp['operation'], ['set', 'add', 'sub', 'min', 'max'], true)) {
+                            $errors[] = ['code'=>'invalid_enum_value', 'field'=>"{$cPath}.operation", 'message'=>'Неизвестная операция.'];
+                        }
+                        $numbers = match ($cType) {
+                            'set_variable' => ['value', 'route_value'],
+                            'random_variable' => ['minimum','maximum','route_value'],
+                            default => ['route_value'],
+                        };
+                        foreach ($numbers as $key) {
+                            if (array_key_exists($key, $comp) && (!is_int($comp[$key]) || $comp[$key] < -2147483648 || $comp[$key] > 2147483647)) {
+                                $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.{$key}", 'message'=>'Нужно целое 32-битное число.'];
                             }
                         }
                         if (array_key_exists('entire_group', $comp) && !is_bool($comp['entire_group'])) {
@@ -775,7 +800,10 @@ function scenario_validate_content(
                             }
                         }
 
-                        foreach (['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id'] as $linkKey) {
+                        foreach (['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id', 'less_step_id', 'equal_step_id', 'greater_step_id'] as $linkKey) {
+                            if (array_key_exists($linkKey, $comp) && !is_string($comp[$linkKey])) {
+                                $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$linkKey}", 'message'=>'ID шага должен быть строкой.'];
+                            }
                             if (isset($comp[$linkKey]) && is_string($comp[$linkKey]) && trim($comp[$linkKey]) !== '') {
                                 $linkChecks[] = ['field' => "{$cPath}.{$linkKey}", 'target' => trim($comp[$linkKey])];
                             }

@@ -78,7 +78,7 @@ mainRepoTest('editor can represent every registered server scenario component', 
     .flatMap(file => [...fs.readFileSync(path.join(repo, dir, file), 'utf8')
       .matchAll(/static constexpr std::string_view Name = "([^"]+)";/g)].map(m => m[1]));
 
-  assert.equal(names.length, 23, 'the server registers 23 components');
+  assert.equal(names.length, 26, 'the server registers 26 components');
   assert.deepEqual(sorted(Object.keys(componentSchemas)), sorted(names),
     'componentSchemas must be exactly the components the server registers');
 
@@ -94,9 +94,9 @@ mainRepoTest('editor can represent every registered server scenario component', 
     'set_group_lives', 'world_group_lives', 'set_group_spawn', 'quest_condition']) {
     assert.equal(componentSchemas[alias], undefined, `${alias} is not a component of its own`);
   }
-  // A name says where a component lives: no prefix is every mode, group_ and dungeon_ are scoped.
+  // Historical prefixes remain valid in every mode.
   for (const [type, schema] of Object.entries(componentSchemas)) {
-    if (type.startsWith('group_')) assert.ok(true, type);
+    for (const mode of Object.values(scenarioModeSchemas)) assert.ok(mode.componentTypes.includes(type), type);
     assert.doesNotMatch(type, /^universal_|^set_group_|^world_/, `${type} keeps a legacy scope prefix`);
     assert.ok(schema, type);
   }

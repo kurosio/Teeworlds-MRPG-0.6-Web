@@ -26,19 +26,19 @@ function editor() {
   return e;
 }
 
-test('unknown and incompatible types cannot be added or saved, even when called directly', () => {
+test('unknown types cannot be added or saved, even when called directly', () => {
   const e = editor();
   const step = {id: 'a', components: []};
   e.scenarioData.steps.push(step);
   e.findStep = () => step;
   e.addComponentMenu = {targetStepId: 'a', element: {classList: {add() {}}}};
-  e._addComponentOfType('dungeon_complete');
+  e._addComponentOfType('missing_type');
   e._addComponentOfType('missing');
   assert.equal(step.components.length, 0);
   e._addComponentOfType('message');
   assert.equal(step.components.length, 1);
   step.components.push({type:'dungeon_complete'}, {type:'unknown'});
-  assert.equal(e.countComponentsOutsideMode(), 2);
+  assert.equal(e.countComponentsOutsideMode(), 1);
   assert.equal(e.validateComponentsForSave(), false);
 });
 
@@ -280,4 +280,81 @@ test('preflight catches stalled empty any_of and invalid timers without rewritin
   step.delay = 0;
   step.components[0].execution_time = -1;
   assert.equal(e.validateComponentsForSave(), false);
+});
+
+function withComponentForm(testForm) {
+  const {JSDOM} = require('jsdom');
+  const dom = new JSDOM('<main></main>', {runScripts:'outside-only'});
+  const w = dom.window;
+  try {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer']) {
+      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+    }
+    const Editor = w.eval(source + '\nScenarioEditor');
+    const e = Object.create(Editor.prototype);
+    const sc = w.EditorCore.schemas;
+    const c = {type:'set_variable', variable:'score', operation:'add', value:1,
+      route_variable:'score', route_value:5, less_step_id:'a', equal_step_id:'b', greater_step_id:'::end'};
+    const a = {id:'a', components:[c]};
+    const body = w.document.querySelector('main');
+    Object.assign(e, {scenarioModes:sc.scenarioModeSchemas, allComponentTypes:sc.componentSchemas,
+      currentMode:'world', scenarioData:{steps:[a, {id:'b',components:[]},
+        {id:'c',components:[{type:'set_variable',variable:'foreign'}]}]},
+      modal:{formContainer:body,context:{data:c}}, embed:{enabled:false}});
+    e.getStepEventKey = id => id === 'c' ? 'on_end' : '';
+    e.getStepEventStyle = () => ({isEvent:false});
+    e.componentTypes = e.getComponentTypesByMode('world');
+    const show = data => {
+      a.components = [data];
+      e.modal.context.data = data;
+      body.innerHTML = e.buildModalForm(data,a);
+      e.bindVariablePanel(body,a);
+    };
+    testForm({w,e,c,body,show});
+  } finally {w.close();}
+}
+
+test('variable panel previews all routes and collects only configured inputs from the current event', () => {
+  withComponentForm(({w,e,c,body,show}) => {
+    show(c);
+    assert.deepEqual([...body.querySelectorAll('datalist option')].map(o=>o.value), ['score']);
+    const sample = body.querySelector('[data-sample]');
+    for (const [value,target] of [[4,'a'],[5,'b'],[6,'End scenario']]) {
+      sample.value = value;
+      sample.dispatchEvent(new w.Event('input',{bubbles:true}));
+      assert.ok(body.querySelector('output').textContent.endsWith('→ '+target));
+      assert.equal(body.querySelectorAll('.sc-match').length,1);
+    }
+    const saved = e.collectModalFormData();
+    for (const key of Object.keys(c)) assert.equal(saved[key],c[key],key);
+    assert.ok(!('sample' in saved));
+    assert.equal(e.variableError({...c,variable:'bad key'}).length > 0,true);
+    assert.equal(e.variableError({...c,route_value:1.5}).length > 0,true);
+    assert.equal(e.variableError(c),'');
+  });
+});
+
+test('outcome controls show waiting and branching and save only selected links', () => {
+  withComponentForm(({w,e,body,show}) => {
+    const item = {type:'item_condition',item_id:1,required:2,pass_step_id:'b',fail_step_id:'::end'};
+    show(item);
+    const paths = body.querySelector('.sc-outcomes');
+    assert.match(paths.textContent,/Has enough/);
+    assert.match(paths.textContent,/Not enough/);
+    assert.match(paths.querySelector('p').textContent,/Check now/);
+    assert.equal(paths.querySelector('option[value="c"]'),null);
+    const fail = paths.querySelector('[name=fail_step_id]');
+    assert.equal(e.collectModalFormData().fail_step_id,'::end');
+    fail.value = '';
+    fail.dispatchEvent(new w.Event('change',{bubbles:true}));
+    assert.match(paths.querySelector('p').textContent,/Wait until/);
+    const saved = e.collectModalFormData();
+    assert.ok(!saved.fail_step_id);
+    assert.equal(saved.pass_step_id,'b');
+    for (const type of ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs']) {
+      const obj = {type,fail_step_id:'b',timeout:0};
+      assert.ok(e.variableError(obj),type);
+      assert.equal(e.variableError({...obj,timeout:10}),'',type);
+    }
+  });
 });

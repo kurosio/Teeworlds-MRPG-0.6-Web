@@ -224,6 +224,27 @@
             border: 1px solid var(--editor-soft-border);
             background: var(--editor-field-bg);
         }
+        .sc-outcomes { margin-bottom: 12px; text-align: center; }
+        .sc-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 10px; }
+        .sc-paths .sc-modal-nav-row { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: 10px; border-radius: 10px; background: #10b98114; border-top: 3px solid #10b981; }
+        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row { background: #f9731614; border-color: #f97316; }
+        .sc-paths .sc-modal-nav-label { text-align: center; width: auto; max-width: none; white-space: normal; }
+        .sc-paths select { min-width: 0; text-overflow: ellipsis; }
+        .sc-paths .sc-modal-nav-label::before { content: '✓ '; }
+        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row .sc-modal-nav-label::before { content: '✗ '; }
+        .sc-outcomes p { font-size: 13px; margin-top: 8px; }
+        .sc-routes { border: 1px solid var(--editor-border, #64748b66); border-radius: 12px; padding: 12px; margin-top: 12px; }
+        .sc-routes summary { font-weight: 650; cursor: pointer; }
+        .sc-routes p { font-size: 13px; margin: 10px 0; opacity: .85; }
+        .sc-operands { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)); gap: 10px; }
+        .sc-routes label { font-size: 12px; min-width: 0; }
+        .sc-routes input { width: 100%; margin-top: 4px; }
+        .sc-routes .sc-modal-nav-row { border-left: 3px solid #94a3b8; padding: 6px 10px; margin: 4px 0; }
+        .sc-routes .sc-match { background: #14b8a621; border-color: #14b8a6; }
+        .sc-match .sc-modal-nav-label::before { content: '✓ '; }
+        .sc-trial { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px; margin: 10px 0; background: #64748b15; border-radius: 8px; }
+        .sc-trial label { width: 105px; overflow-wrap: anywhere; }
+        .sc-trial output { font: 600 13px monospace; overflow-wrap: anywhere; }
         .sc-modal-nav-row {
             display: flex;
             align-items: center;
@@ -654,8 +675,8 @@
             <button id="import-json-button" title="Import steps from JSON" class="editor-btn editor-btn-secondary flex items-center gap-2">
                 <i class="fa-solid fa-file-import"></i> Import
             </button>
-            <button id="check-scenario" type="button" class="editor-btn editor-btn-secondary flex items-center gap-2" title="Проверить шаги и переходы без сохранения">
-                <i class="fa-solid fa-list-check" aria-hidden="true"></i> Проверить
+            <button id="check-scenario" type="button" class="editor-btn editor-btn-secondary flex items-center gap-2" title="Check steps and links without saving">
+                <i class="fa-solid fa-list-check" aria-hidden="true"></i> Check
             </button>
             <button id="save-button" title="Save the current scenario" class="editor-btn editor-btn-primary flex items-center gap-2">
                 <i class="fa-solid fa-save"></i> Save
@@ -1509,6 +1530,118 @@
                 return count;
             }
 
+            variableError(c) {
+                if (c.timeout !== undefined && (!Number.isInteger(c.timeout) || c.timeout < 0 || c.timeout > 999999))
+                    return 'Enter a timeout in whole seconds from 0 to 999999.';
+                if (this.allComponentTypes[c.type]?.timedObjective && c.fail_step_id && !c.timeout)
+                    return 'Set a positive timeout to use the timeout path.';
+                const keys = ['execution_time_variable', 'route_variable', 'route_source'];
+                if (c.type === 'random_variable') {
+                    keys.push('variable');
+                    if (!c.variable) return 'Enter a variable name.';
+                    if (![c.minimum,c.maximum].every(n => Number.isInteger(n) && n >= -2147483648 && n <= 2147483647) || c.minimum > c.maximum)
+                        return 'Enter whole numbers with the minimum first.';
+                }
+                if (c.type === 'set_variable') {
+                    keys.push('variable', 'source_variable');
+                    if (!c.variable) return 'Enter a variable name.';
+                    if (c.operation !== undefined && !['set','add','sub','min','max'].includes(c.operation)) return 'Choose an operation.';
+                }
+                if (!c.route_variable && (c.type === 'branch_variable' || c.route_source || c.less_step_id || c.equal_step_id || c.greater_step_id))
+                    return 'Choose a variable to compare or clear the branches.';
+                for (const key of keys) {
+                    if (c[key] !== undefined && c[key] !== '' && (typeof c[key] !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,47}$/.test(c[key])))
+                        return 'Use up to 48 letters (A–Z, a–z), digits or underscores. Start with a letter or underscore.';
+                }
+                for (const key of c.type === 'set_variable' ? ['value','route_value'] : ['route_value']) {
+                    if (c[key] !== undefined && (!Number.isInteger(c[key]) || c[key] < -2147483648 || c[key] > 2147483647))
+                        return 'Enter an integer from −2147483648 to 2147483647.';
+                }
+                return '';
+            }
+
+            bindVariablePanel(body, step) {
+                const panel = body.querySelector('[data-variable-panel]');
+                if (!panel) return;
+                const form = panel.closest('form');
+                const field = name => form.elements.namedItem(name);
+                const names = new Set();
+                const scope = this.getStepEventKey(step?.id);
+                for (const item of this.scenarioData.steps) {
+                    if (this.getStepEventKey(item.id) !== scope) continue;
+                    for (const c of item.components || []) {
+                        if (['set_variable','random_variable'].includes(c.type) && c.variable) names.add(c.variable);
+                    }
+                }
+                const list = panel.querySelector('datalist');
+                const tokens = form.querySelector('[data-variable-tokens]');
+                for (const name of names) {
+                    list.appendChild(new Option(name, name));
+                    if (!tokens) continue;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'editor-btn editor-btn-secondary';
+                    button.textContent = '${' + name + '}';
+                    button.addEventListener('click', () => {
+                        const text = field('text');
+                        text.setRangeText(button.textContent, text.selectionStart, text.selectionEnd, 'end');
+                        text.focus();
+                        text.dispatchEvent(new Event('input', {bubbles:true}));
+                    });
+                    tokens.appendChild(button);
+                }
+                for (const key of ['variable','source_variable','route_variable','route_source','execution_time_variable']) {
+                    const input = field(key);
+                    if (input) input.setAttribute('list', list.id);
+                }
+                const t = text => EditorCore.I18n?.t?.(text) || text;
+                const preview = panel.querySelector('output');
+                const sample = panel.querySelector('[data-sample]');
+                const right = panel.querySelector('[data-right]');
+                const outcomes = form.querySelector('[data-outcomes]');
+                const refresh = () => {
+                    if (outcomes) {
+                        const timeout = Number(field('timeout')?.value || 0);
+                        const once = !!field('check_once')?.checked;
+                        const timed = outcomes.dataset.outcomes === 'timed';
+                        const failure = field('fail_step_id')?.value;
+                        const hint = outcomes.querySelector('p');
+                        if (timed) hint.textContent = t(failure && !timeout ? 'Set a timeout in seconds for the second output.' :
+                            'Success takes the first path. The second runs only when time expires.');
+                        else if (field('true_step_id')) hint.textContent = t('Roll once. A linked result exits the step immediately. An empty path uses the normal transition.');
+                        else hint.textContent = t(once ? 'Check once. An empty path uses the normal transition.' :
+                            timeout ? 'Wait until success or timeout. A matching link exits the entire step.' :
+                            failure ? 'Check now. A matching link exits the entire step. Otherwise continue normally.' :
+                            'Wait until the check passes. Without a success link the normal chain continues.');
+                        for (const select of outcomes.querySelectorAll('select')) {
+                            const missing = select.name === 'fail_step_id';
+                            const end = select.querySelector('option[value="::end"]');
+                            if (end) end.textContent = t('End scenario');
+                            select.options[0].textContent = t(missing && !once && (timed || !timeout) ? 'Keep waiting' : 'Continue chain');
+                            select.title = select.selectedOptions[0]?.textContent || '';
+                        }
+                    }
+                    const key = field('route_variable')?.value;
+                    const source = field('route_source')?.value;
+                    if (field('source_variable')) field('value').disabled = !!field('source_variable').value;
+                    if (!sample) return;
+                    field('route_value').disabled = !!source;
+                    right.parentElement.hidden = !source;
+                    right.previousElementSibling.textContent = source;
+                    sample.previousElementSibling.textContent = key || t('Value');
+                    const a = Number(sample.value), b = Number(source ? right.value : field('route_value').value);
+                    const branch = a < b ? 'less_step_id' : a > b ? 'greater_step_id' : 'equal_step_id';
+                    for (const row of panel.querySelectorAll('.sc-modal-nav-row'))
+                        row.classList.toggle('sc-match', !!key && row.dataset.fieldPath === branch);
+                    const target = field(branch).value || field('next_step_id').value;
+                    preview.textContent = key ? a + (a < b ? ' < ' : a > b ? ' > ' : ' = ') + b + ' → ' +
+                        (target === '::end' ? t('End scenario') : target || t('Normal transition')) : t('Enter a variable to compare');
+                };
+                form.addEventListener('input', refresh);
+                form.addEventListener('change', refresh);
+                refresh();
+            }
+
             validateComponentsForSave() {
                 const steps = this.scenarioData.steps;
                 const ids = new Set(steps.map(step => step.id));
@@ -1517,26 +1650,30 @@
                     (Number.isInteger(value) && value >= min && value <= 2147483647);
                 for (const step of steps) {
                     const fail = message => {
-                        this.showToast(`Шаг «${step.id}». ${message}`, 'error');
+                        const t = EditorCore.I18n?.t;
+                        this.showToast(t ? t('Step “{0}”. {1}', [step.id, message]) : `Step “${step.id}”. ${message}`, 'error');
                         if (this.viewMode === 'graph') this.blueprint?.focusStep?.(step.id);
                         else this.editorContainer?.ownerDocument.getElementById(`step-card-${step.id}`)
                             ?.scrollIntoView({block: 'center'});
                         return false;
                     };
-                    if (!validTicks(step.delay, -2147483648)) return fail('Укажите целое число тиков задержки.');
-                    if (step.msg_info !== undefined && typeof step.msg_info !== 'string') return fail('Сообщение должно быть текстом.');
-                    if (step.completion_logic !== undefined && typeof step.completion_logic !== 'string') return fail('Выберите правило завершения.');
+                    if (!validTicks(step.delay, -2147483648)) return fail('Enter a delay in whole ticks.');
+                    if (step.msg_info !== undefined && typeof step.msg_info !== 'string') return fail('The message must be text.');
+                    if (step.completion_logic !== undefined && typeof step.completion_logic !== 'string') return fail('Choose a completion rule.');
                     if (step.completion_logic === 'any_of' && !step.components?.length)
-                        return fail('Добавьте хотя бы один компонент или смените правило завершения. Иначе шаг не завершится.');
+                        return fail('Add a component or change the completion rule so the step can finish.');
                     for (const [index, component] of (step.components || []).entries()) {
                         const name = `№${index + 1} (${component?.type})`;
-                        if (!this.componentAllowedInMode(component?.type)) return fail(`${name} недоступен. Замените компонент или смените тип сценария.`);
-                        if (!validTicks(component.execution_time, 0)) return fail(`${name}. Минимальное время должно быть целым числом тиков от 0 до 2147483647.`);
+                        if (!this.componentAllowedInMode(component?.type)) return fail(`${name} is unavailable. Replace it or change the scenario type.`);
+                        const problem = this.variableError(component);
+                        if (problem) return fail(`${name}. ${EditorCore.I18n?.t?.(problem) || problem}`);
+                        if (!validTicks(component.execution_time, 0)) return fail(`${name}. Minimum time must be a whole number of ticks from 0 to 2147483647.`);
                         for (const field of this.getComponentLinkFields(component)) {
                             const target = component[field];
+                            if (target !== undefined && typeof target !== 'string') return fail(`${name}. The target ID must be a string.`);
                             if (!target || target === '::end') continue;
-                            if (!ids.has(target)) return fail(`${name}. Шаг «${target}» не найден. Исправьте переход ${field}.`);
-                            if (!this.stepsShareEvent(step.id, target)) return fail(`${name}. Выберите шаг из того же события вместо «${target}».`);
+                            if (!ids.has(target)) return fail(`${name}. Step “${target}” was not found. Fix the ${field} link.`);
+                            if (!this.stepsShareEvent(step.id, target)) return fail(`${name}. Choose a step in the same event instead of “${target}”.`);
                         }
                     }
                 }
@@ -1758,7 +1895,7 @@
                 this.importJsonButton?.addEventListener('click', () => this.openJsonImport());
                 document.getElementById('check-scenario')?.addEventListener('click', () => {
                     if (this.validateAllStepIds(true) && this.validateComponentsForSave()) {
-                        this.showToast('Проверка шагов и переходов пройдена.');
+                        this.showToast('Steps and links passed validation.');
                     }
                 });
                 this.saveButton.addEventListener('click', () => {
@@ -2983,6 +3120,7 @@
                 else delete body.dataset.mapWorldId;
                 const scrollTop = body.scrollTop;
                 body.innerHTML = this.buildModalForm(data, step);
+                this.bindVariablePanel(body, step);
                 const markerPreview = body.querySelector('[data-marker-progress]');
                 if (markerPreview) {
                     const updatePreview = () => {
@@ -3044,6 +3182,12 @@
                     return;
                 }
                 const editedData = this.collectModalFormData();
+                const problem = this.variableError(editedData);
+                if (problem) {
+                    this.modal.formContainer.querySelector('[data-variable-panel]')?.setAttribute('open', '');
+                    this.showToast(problem, 'error');
+                    return;
+                }
                 if (editedData.type === 'defeat_mobs') {
                     if (editedData.mode !== 'survival') delete editedData.duration;
                     if (editedData.mode !== 'wave') delete editedData.kill_target;
@@ -3062,6 +3206,10 @@
 
                 const originalComponent = this.findComponent(this.modal.context.stepId, this.modal.context.componentId);
                 Object.assign(originalComponent, editedData);
+                for (const key of ['execution_time_variable','route_variable','route_source','source_variable','less_step_id','equal_step_id','greater_step_id']) {
+                    if (originalComponent[key] === '') delete originalComponent[key];
+                }
+                if (!originalComponent.route_variable) delete originalComponent.route_value;
 
                 if (originalComponent.type === 'dynamic_condition') {
                     const type = originalComponent.condition_type || 'players_count';
@@ -3191,7 +3339,7 @@
                     this.populateStepDropdown(stepSelect, value, excludeStepId, eventScope);
                     navRows.push(
                         `<div class="sc-modal-nav-row" data-field-path="${this.escapeHtml(name)}">` +
-                        `<label class="sc-modal-nav-label" for="sc-nav-${this.escapeHtml(name)}">${this.escapeHtml(label)}:</label>` +
+                        `<label class="sc-modal-nav-label" for="sc-nav-${this.escapeHtml(name)}">${this.escapeHtml(EditorCore.I18n?.t?.(label) || label)}:</label>` +
                         `${stepSelect.outerHTML.replace('<select ', `<select id="sc-nav-${this.escapeHtml(name)}" `)}` +
                         `</div>`
                     );
@@ -3202,13 +3350,20 @@
                 // the run time is rendered from the schema, the jump from the nav rows.
                 const componentSchema = this.componentTypes[data.type] || this.allComponentTypes[data.type] || {};
                 const componentFields = componentSchema.fields || {};
-                const componentLinkFields = Array.isArray(componentSchema.linkTargets) ? componentSchema.linkTargets : [];
-                const filteredFields = Object.fromEntries(Object.entries(componentFields).filter(([key]) => key !== 'next_step_id' && key !== 'delay' && !componentLinkFields.includes(key)));
+                const componentLinkFields = data.type !== 'branch_variable' && Array.isArray(componentSchema.linkTargets) ? componentSchema.linkTargets : [];
+                const filteredFields = Object.fromEntries(Object.entries(componentFields).filter(([key]) => key !== 'next_step_id' && key !== 'delay' && !['route_variable','route_value'].includes(key) && !componentLinkFields.includes(key)));
 
                 // Ветки (TRUE/FALSE и подобные) — такие же строки переходов.
-                componentLinkFields.forEach((field) => {
-                    pushNavRow(field, this.formatLinkFieldLabel(field), data[field], step?.id);
+                const branchStart = navRows.length;
+                componentLinkFields.forEach((field, index) => {
+                    const label = componentSchema.outcomes?.[index] || this.formatLinkFieldLabel(field);
+                    pushNavRow(field, label, data[field]);
                 });
+                const outcomes = componentSchema.outcomes
+                    ? `<section class="sc-outcomes" data-outcomes="${componentSchema.timedObjective ? 'timed' : 'condition'}">
+                        <strong>${this.escapeHtml(componentSchema.name)}</strong>
+                        <div class="sc-paths">${navRows.splice(branchStart).join('')}</div>
+                        <p aria-live="polite"></p></section>` : '';
 
                 Object.entries(filteredFields).forEach(([path, field]) => {
                     const group = this.scenarioModes[this.currentMode]?.form === 'group';
@@ -3227,9 +3382,44 @@
                     pushField(html, this.modalFieldSize(field));
                 });
 
+                const variablePanel = () => {
+                    const terminal = ['scenario_complete', 'dungeon_complete'].includes(data.type);
+                    if (terminal) return '';
+                    const input = (key, label, numeric = false) => `<label>${label}
+                        <input name="${key}" class="${renderOptions.classes.input}" ${numeric ? 'type="number" step="1" min="-2147483648" max="2147483647"' : 'maxlength="48" autocomplete="off" placeholder="score"'}
+                            value="${this.escapeHtml(String(data[key] ?? (numeric ? 0 : '')))}"></label>`;
+                    const rows = navRows.length;
+                    for (const key of ['less_step_id', 'equal_step_id', 'greater_step_id'])
+                        pushNavRow(key, this.formatLinkFieldLabel(key), data[key]);
+                    const open = data.type === 'branch_variable' || data.route_variable || data.execution_time_variable || data.less_step_id || data.greater_step_id || data.equal_step_id;
+                    return `<details data-variable-panel class="sc-routes" ${open ? 'open' : ''}>
+                        <summary>Variables and branching</summary>
+                        <datalist id="sc-variables"></datalist>
+                        <p>Each event run has its own counters. The group shares them. Numeric values start at zero.</p>
+                        <div class="sc-operands">
+                            ${input('route_variable','Compare counter')}
+                            ${input('route_value','With number',true)}
+                            ${input('route_source','Or with variable')}
+                        </div>
+                        <p>${data.type === 'branch_variable'
+                            ? 'Compare on entry. A linked result exits the step immediately. An empty path uses the normal transition.'
+                            : 'Compare at step exit. Empty branches keep the usual transition. The first matching component in list order wins.'}</p>
+                        ${navRows.splice(rows).join('')}
+                        <div class="sc-trial">
+                            <strong>Try values</strong>
+                            <label><span></span><input class="editor-input" data-sample type="number" value="0"></label>
+                            <label hidden><span></span><input class="editor-input" data-right type="number" value="0"></label>
+                            <output aria-live="polite"></output>
+                        </div>
+                        ${input('execution_time_variable','Use a variable for minimum ticks instead of a number')}
+                    </details>`;
+                };
+                const panel = variablePanel();
+                const help = data.type === 'message' ? '<p class="editor-muted-text">Insert a counter into the message using the buttons below.</p><div class="flex flex-wrap gap-2" data-variable-tokens></div>'
+                    : data.type === 'set_variable' ? '<p class="editor-muted-text">Runs once per visit. Enter a number or choose another variable. To build a loop, set the branches below.</p>' : '';
                 const navHtml = navRows.length ? `<div class="sc-modal-nav">${navRows.join('')}</div>` : '';
                 const markerPreview = data.type === 'shootmarkers' ? '<p data-marker-progress aria-live="polite"></p>' : '';
-                return `<form class="sc-modal-form" onsubmit="return false;">${navHtml}${markerPreview}<div class="sc-modal-fields">${fields.join('')}</div></form>`;
+                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}<div class="sc-modal-fields">${fields.join('')}</div>${panel}</form>`;
             }
 
             async loadScenarioList() {
@@ -3973,11 +4163,13 @@
                 const schema = this.componentTypes[component.type] || this.allComponentTypes[component.type] || {};
                 const schemaLinks = Array.isArray(schema.linkTargets) ? schema.linkTargets.filter(Boolean) : [];
                 const fallbackLinks = ['next_step_id'];
+                if (component.route_variable || component.less_step_id || component.equal_step_id || component.greater_step_id)
+                    fallbackLinks.push('less_step_id', 'equal_step_id', 'greater_step_id');
                 const knownFields = [...new Set([...schemaLinks, ...fallbackLinks])];
                 return knownFields;
             }
-            getComponentLinks(component) {
-                return this.getComponentLinkFields(component)
+            getComponentLinks(component, fields = this.getComponentLinkFields(component)) {
+                return fields
                     .map((field) => ({
                         field,
                         label: field === 'next_step_id' ? '' : field.replace('_step_id', '').replaceAll('_', ' '),
@@ -3987,6 +4179,9 @@
             }
             formatLinkFieldLabel(field) {
                 const map = {
+                    less_step_id: '< Less',
+                    equal_step_id: '= Equal',
+                    greater_step_id: '> Greater',
                     next_step_id: 'Go to step (if needed)',
                     target_step_id: 'Target step',
                     true_step_id: 'Step for TRUE',
@@ -4022,6 +4217,7 @@
                 if (selectedValue && !options.some(s => s.id === selectedValue)) {
                     const current = all.find(s => s.id === selectedValue);
                     if (current) options.push(current);
+                    else if (selectedValue !== '::end') options.push({id:selectedValue, missing:true});
                 }
                 const optionLabel = (stepId) => {
                     const style = this.getStepEventStyle(stepId);
@@ -4030,7 +4226,7 @@
                 select.innerHTML = `<option value="">-- Not selected --</option><option value="::end" ${selectedValue === '::end' ? 'selected' : ''}>Stop scenario (::end)</option>` + options
                     .map((s) => {
                         const foreign = eventKey !== null && this.getStepEventKey(s.id) !== eventKey;
-                        return `<option value="${EditorCore.utils.escapeHtml(s.id)}" ${s.id === selectedValue ? 'selected' : ''}>${EditorCore.utils.escapeHtml(optionLabel(s.id))}${foreign ? ' ⚠ other event' : ''}</option>`;
+                        return `<option value="${EditorCore.utils.escapeHtml(s.id)}" ${s.id === selectedValue ? 'selected' : ''}>${EditorCore.utils.escapeHtml(optionLabel(s.id))}${s.missing ? ' ⚠ missing' : foreign ? ' ⚠ other event' : ''}</option>`;
                     })
                     .join('');
             }
@@ -4047,7 +4243,7 @@
                     } else ids.set(currentId, input);
                 });
                 if (report && !allValid) {
-                    this.showToast('Укажите уникальные ID шагов. Используйте латинские буквы, цифры и знак подчёркивания.', 'error');
+                    this.showToast('Use unique step IDs containing Latin letters, digits and underscores.', 'error');
                     if (this.viewMode === 'graph') this.switchViewMode('list');
                     this.editorContainer.querySelector('.step-id-input.ring-red-500')?.focus();
                 }
@@ -4114,6 +4310,7 @@
                 const parts = [];
                 if (data?.pass_step_id) parts.push(`✓→ <b>${E(data.pass_step_id)}</b>`);
                 const to = Number(data?.timeout) || 0;
+                if (!to && data?.fail_step_id) parts.push(`✗→ <b>${E(data.fail_step_id)}</b>`);
                 if (to > 0) {
                     parts.push(`⏱ <b>${E(to)}s</b>${data.fail_step_id ? ` ✗→ <b>${E(data.fail_step_id)}</b>` : ''}`);
                 }
@@ -4131,13 +4328,16 @@
                 try {
                     switch (data.type) {
                         case 'message': return `"${E(String(data.text || '').substring(0, 50))}..."`;
+                        case 'random_variable': return `⚄ <b>${E(data.variable)}</b> ∈ [${E(data.minimum)}, ${E(data.maximum)}]`;
+                        case 'set_variable': return `<b>${E(data.variable)}</b> ${E(({set:'=',add:'+=',sub:'−=',min:'min',max:'max'})[data.operation] || '=')} ${E(data.source_variable || String(data.value ?? 0))}`;
+                        case 'branch_variable': return `<b>${E(data.route_variable)}</b> ⇄ ${E(data.route_source || String(data.route_value ?? 0))}`;
                         case 'branch_random': return T('Random branch: <b>{0}%</b> (T → <b>{1}</b>, F → <b>{2}</b>)', [E(data.chance_percent ?? 50), E(data.true_step_id || '?'), E(data.false_step_id || '?')]);
                         case 'door_control': return T('Action: <b>{0}</b>, Key: <b>{1}</b>', [E(data.action), E(data.key || T('none'))]);
                         case 'use_chat_code': return T('Code: "<b>{0}</b>", go to → <b>{1}</b>', [E(data.code), E(data.next_step_id || '?')]);
                         case 'restore_resources': return T('Resources: HP <b>{0}</b>, MP <b>{1}</b>, Ammo <b>{2}</b>', [data.restore_hp ? 'ON' : 'OFF', data.restore_mp ? 'ON' : 'OFF', data.restore_ammo ? 'ON' : 'OFF']);
                         case 'group_set_lives': return T('Group lives: <b>{0}</b> → <b>{1}</b>', [E(data.action || 'set'), E(data.value ?? 0)]);
                         case 'group_set_spawn': return T('Group respawn (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.enable_spawn ? T('on') : T('off')]);
-                        case 'item_condition': return T('Item: <b>{0}</b>, required: <b>{1}</b>', [E(data.item_id || '?'), E(data.required || 1)]);
+                        case 'item_condition': return T('Item: <b>{0}</b>, required: <b>{1}</b>', [E(data.item_id || '?'), E(data.required || 1)]) + this.formatBranchSuffix(data);
                         case 'quest_action': return T('Quest: <b>{0}</b>, action: <b>{1}</b>', [E(data.quest_id || '?'), E(data.action || '?')]);
                         case 'dynamic_condition': {
                             const labels = {
@@ -4607,14 +4807,16 @@
                 const q = String(query || '').trim().toLowerCase();
                 const entries = Object.entries(this.componentTypes).filter(([type, info]) => {
                     if (!q) return true;
-                    return `${type} ${info.name} ${info.desc || ''}`.toLowerCase().includes(q);
+                    const translate = text => EditorCore.I18n?.t?.(text) || text;
+                    return `${type} ${info.name} ${info.desc || ''} ${translate(info.name)} ${translate(info.desc || '')}`.toLowerCase().includes(q);
                 });
                 const categories = [
+                    ['Variables', ['set_variable', 'random_variable', 'branch_variable']],
                     ['Logic & conditions', ['branch_random', 'dynamic_condition', 'condition_movement', 'defeat_mobs', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers']],
                     ['Messages & presentation', ['message', 'wait', 'follow_camera', 'emote']],
                     ['Player & quests', ['teleport', 'moving_disable', 'quest_action', 'restore_resources']],
                     ['Scenario actions', ['activate_point', 'door_control', 'scenario_complete']],
-                    ['Group & dungeon', ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']]
+                    ['Scenario settings', ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']]
                 ];
                 const assigned = new Set(categories.flatMap(([, types]) => types));
                 categories.push(['Other', entries.map(([type]) => type).filter(type => !assigned.has(type))]);

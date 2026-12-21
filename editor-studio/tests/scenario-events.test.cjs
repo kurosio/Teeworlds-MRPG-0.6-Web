@@ -171,3 +171,17 @@ test('the graph preview page stays in sync with the editor palette', () => {
   const html = read('scenario-editor.html');
   assert.match(html, /window\.EditorCore\?\.ScenarioEvents\?\.COLORS/);
 });
+
+test('variable branches retain list fallback until every result has a target', () => {
+  const {instance} = buildGraph();
+  const component = instance.editor.findStep('a1').components[0];
+  Object.assign(component, {type:'branch_variable', route_variable:'score', less_step_id:'::end'});
+  instance.editor.getComponentLinks = c => Object.keys(c).filter(k => k.endsWith('_step_id') && c[k])
+    .map(field => ({field, targetId:c[field]}));
+  const fallsThrough = () => instance.getImplicitEdges().some(edge => edge.from === 'a1' && edge.to === 'a2');
+  assert.equal(fallsThrough(), true);
+  component.equal_step_id = 'a2';
+  assert.equal(fallsThrough(), true);
+  component.greater_step_id = '::end';
+  assert.equal(fallsThrough(), false);
+});

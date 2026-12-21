@@ -31,6 +31,9 @@
   };
 
   const WIRE_COLORS = {
+    less_step_id: '#f59e0b',
+    equal_step_id: '#a78bfa',
+    greater_step_id: '#14b8a6',
     next_step_id: 'var(--bp-wire-exec)',
     true_step_id: 'var(--bp-wire-true)',
     false_step_id: 'var(--bp-wire-false)',
@@ -43,6 +46,9 @@
 
   // Short pin labels for fields when a component exposes several.
   const FIELD_SHORT = {
+    less_step_id: '<',
+    equal_step_id: '=',
+    greater_step_id: '>',
     next_step_id: '',
     true_step_id: 'T',
     false_step_id: 'F',
@@ -335,9 +341,9 @@
         this.groupEls.set(group.id, frame);
       });
 
-      // nodes
+      const incoming = this.incomingSteps();
       steps.forEach(step => {
-        const node = this.buildNode(step, allIds);
+        const node = this.buildNode(step, allIds, incoming);
         this.world.appendChild(node);
         this.nodeEls.set(step.id, node);
       });
@@ -813,13 +819,13 @@
     }
 
     // ---- nodes ------------------------------------------------
-    buildNode(step, allIds) {
+    buildNode(step, allIds, incoming = this.incomingSteps()) {
       const node = document.createElement('div');
       node.className = 'bp-node';
       node.dataset.stepId = step.id;
 
       const components = (step.components || []).filter(Boolean);
-      const isRoot = !this.hasIncoming(step.id);
+      const isRoot = !incoming.has(step.id);
       // Which event block the step runs in — drives the accent colour and the
       // "start of an event" marker on the node.
       const eventStyle = this.eventStyle(this.eventKeyOfStep(step.id));
@@ -893,12 +899,16 @@
           || { name: comp.type, icon: 'fa-solid fa-question-circle', class: 'default' };
         const color = CLASS_COLORS[info.class] || CLASS_COLORS.default;
         const fields = this.editor.getComponentLinkFields(comp) || ['next_step_id'];
-        const links = this.editor.getComponentLinks(comp) || [];
+        const links = this.editor.getComponentLinks(comp, fields) || [];
         const linkByField = new Map(links.map(l => [l.field, l.targetId]));
 
         const row = document.createElement('div');
         row.className = 'bp-comp';
         row.dataset.componentId = comp.component_id;
+        if (fields.length > 1) {
+          row.classList.add('bp-multi-output');
+          row.style.setProperty('--bp-outputs', fields.length + 1);
+        }
         row.style.setProperty('--bp-comp-color', color);
 
         const broken = links.some(l => l.targetId !== '::end' && !allIds.has(l.targetId));
@@ -928,6 +938,31 @@
             <button data-bp-comp-action="duplicate" title="Duplicate the component"><i class="fa-regular fa-copy"></i></button>
             <button data-bp-comp-action="delete" title="Delete the component"><i class="fa-regular fa-trash-can"></i></button>
           </span>`;
+
+        if (info.outcomes) {
+          const paths = document.createElement('div');
+          paths.className = 'bp-outcomes';
+          info.linkTargets.forEach((key, index) => {
+            const line = document.createElement('span');
+            const wait = index === 1 && key === 'fail_step_id' && !comp.check_once && (!comp.timeout || info.timedObjective);
+            const label = info.outcomes[index];
+            const target = comp[key] || (wait ? '…' : comp.next_step_id || '↓');
+            line.textContent = (index ? '✗ ' : '✓ ') + (window.EditorCore.I18n?.t?.(label) || label) + ' → ' + target;
+            line.title = line.textContent;
+            paths.appendChild(line);
+          });
+          row.querySelector('.bp-comp-text').appendChild(paths);
+        }
+        if ((comp.route_variable && comp.type !== 'branch_variable') || comp.execution_time_variable) {
+          const badge = document.createElement('div');
+          badge.className = 'bp-variable';
+          const parts = [];
+          if (comp.route_variable && comp.type !== 'branch_variable') parts.push(`${comp.route_variable} ⇄ ${comp.route_source || (comp.route_value ?? 0)}`);
+          if (comp.execution_time_variable) parts.push(`◷ ${comp.execution_time_variable}`);
+          badge.textContent = parts.join(' · ');
+          badge.title = badge.textContent;
+          row.querySelector('.bp-comp-text').appendChild(badge);
+        }
 
         // Component action buttons (edit / duplicate / delete) — don't start a drag.
         row.querySelectorAll('[data-bp-comp-action]').forEach(btn => {
@@ -960,12 +995,14 @@
           const connected = !!linkByField.get(field);
           const targetId = linkByField.get(field);
           const targetEvent = connected ? this.eventStyle(this.eventKeyOfStep(targetId)) : null;
-          const pinCrossEvent = !!connected && this.eventKeyOfStep(targetId) !== this.eventKeyOfStep(step.id);
+          const pinCrossEvent = !!connected && targetId !== '::end' && this.eventKeyOfStep(targetId) !== this.eventKeyOfStep(step.id);
           pin.className = `bp-pin bp-pin-out bp-pin-dot${connected ? ' is-connected' : ''}${pinCrossEvent ? ' is-cross-event' : ''}`;
           const color2 = pinCrossEvent ? 'var(--bp-wire-false)' : (WIRE_COLORS[field] || WIRE_COLORS._data);
           pin.style.setProperty('--bp-pin-color', color2);
           pin.dataset.field = field;
-          const short = FIELD_SHORT[field] ?? '';
+          const outcome = info.linkTargets?.indexOf(field);
+          const label = info.outcomes?.[outcome];
+          const short = (label ? (outcome === 0 ? '✓' : '✗') : FIELD_SHORT[field] || (fields.length > 1 ? '→' : '')) + (targetId === '::end' ? '■' : '');
           if (short) {
             const lbl = document.createElement('span');
             lbl.className = 'bp-pin-label';
@@ -977,6 +1014,10 @@
             : connected
               ? `Link: ${field} → ${targetId} (drag to redirect; double-click to delete)`
               : `Drag to create a link (${field})`;
+          if (label) {
+            const caption = window.EditorCore.I18n?.t?.(label) || label;
+            pin.title = caption + ' · ' + pin.title;
+          }
           pin.addEventListener('pointerdown', ev => {
             if (ev.button !== 0) return;
             ev.preventDefault();
@@ -1063,48 +1104,34 @@
     }
 
     // ---- link/topology helpers --------------------------------
-    // Any component of the SAME event block links explicitly to this step.
-    hasExplicitIncoming(stepId) {
-      const steps = this.editor.scenarioData.steps || [];
-      const scope = this.eventKeyOfStep(stepId);
-      for (const s of steps) {
-        if (this.eventKeyOfStep(s.id) !== scope) continue;
-        for (const c of (s.components || [])) {
-          if (!c) continue;
-          for (const l of (this.editor.getComponentLinks(c) || [])) {
-            if (l.targetId === stepId) return true;
-          }
-        }
+    incomingSteps() {
+      const incoming = new Set();
+      for (const edge of this.getEdges()) {
+        if (!edge.crossEvent) incoming.add(edge.to);
       }
-      return false;
+      for (const edge of this.getImplicitEdges()) incoming.add(edge.to);
+      return incoming;
     }
 
     hasIncoming(stepId) {
-      if (this.hasExplicitIncoming(stepId)) return true;
-      // A step also has an incoming edge if the PREVIOUS step in list order
-      // falls through to it (i.e. there is a valid implicit edge into it).
-      const order = this.flatOrder || [];
-      const idx = order.indexOf(stepId);
-      if (idx > 0) {
-        const prev = order[idx - 1];
-        const prevStep = this.editor.findStep?.(prev);
-        // Same condition as getImplicitEdges(): prev has no explicit out AND
-        // this step is not itself an explicit jump target — and both steps
-        // must belong to the same event block.
-        if (prevStep && this.stepsShareEvent(prev, stepId)
-            && !this.stepHasExplicitOut(prevStep) && !this.hasExplicitIncoming(stepId)) {
-          return true;
-        }
-      }
-      return false;
+      return this.incomingSteps().has(stepId);
     }
 
-    // Only links that can actually fire count: a stored link into another
-    // event never runs, so it must not suppress the fall-through of its block.
     stepHasExplicitOut(step) {
       const key = this.eventKeyOfStep(step.id);
-      return (step.components || []).some(c => (this.editor.getComponentLinks(c) || [])
-        .some(l => l.targetId === '::end' || this.eventKeyOfStep(l.targetId) === key));
+      const exits = (step.components || []).filter(Boolean).map(c => {
+        if (c.type === 'scenario_complete' || c.type === 'dungeon_complete') return true;
+        const fields = new Set(this.editor.getComponentLinks(c)
+          .filter(l => l.targetId === '::end' || this.eventKeyOfStep(l.targetId) === key)
+          .map(l => l.field));
+        if (fields.has('next_step_id')) return true;
+        if (c.route_variable && ['less_step_id', 'equal_step_id', 'greater_step_id'].every(f => fields.has(f))) return true;
+        if (c.type === 'branch_random') return fields.has('true_step_id') && fields.has('false_step_id');
+        if (!fields.has('pass_step_id')) return false;
+        const info = this.editor.componentTypes[c.type] || this.editor.allComponentTypes[c.type];
+        return fields.has('fail_step_id') || info?.timedObjective || (!c.check_once && !c.timeout);
+      });
+      return step.completion_logic === 'any_of' ? exits.length > 0 && exits.every(Boolean) : exits.some(Boolean);
     }
 
     // `crossEvent` edges exist in the data but are never drawn: the two steps
@@ -1129,22 +1156,15 @@
     getImplicitEdges() {
       const order = this.flatOrder || [];
       const edges = [];
-      for (let i = 0; i < order.length - 1; i++) {
-        const fromId = order[i];
-        const toId = order[i + 1];
-        const fromStep = this.editor.findStep?.(fromId);
-        if (!fromStep) continue;
-        // "Next step in list order" only means something inside ONE event
-        // block: after the last step of `on_end` the flow does not continue
-        // into `on_recieve_objectives` — that block has its own trigger.
-        if (!this.stepsShareEvent(fromId, toId)) continue;
-        // The step's own explicit links define its flow -> no fall-through.
-        if (this.stepHasExplicitOut(fromStep)) continue;
-        // Don't draw a fall-through INTO a step that is an explicit jump target:
-        // that step is reached via the explicit wire, not "by list order".
-        // (Fixes the spurious dashed line between two branch endpoints.)
-        if (this.hasExplicitIncoming(toId)) continue;
-        edges.push({ from: fromId, to: toId, eventKey: this.eventKeyOfStep(fromId) });
+      // The server walks each event's exported order, even when another wire also targets the next step.
+      const previous = new Map();
+      for (const to of order) {
+        const eventKey = this.eventKeyOfStep(to);
+        const from = previous.get(eventKey);
+        previous.set(eventKey, to);
+        if (!from) continue;
+        const step = this.editor.findStep?.(from);
+        if (step && !this.stepHasExplicitOut(step)) edges.push({from, to, eventKey});
       }
       return edges;
     }

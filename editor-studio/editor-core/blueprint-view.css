@@ -172,6 +172,28 @@ body.bp-mode #bp-canvas { display: block; }
   border-left: 3px solid var(--bp-comp-color, #64748b);
   cursor: pointer;
 }
+.bp-comp.bp-multi-output {
+  min-height: calc(var(--bp-outputs) * 21px);
+  padding-right: 32px;
+}
+@media (pointer: coarse) {
+  .bp-comp.bp-multi-output { min-height: calc(var(--bp-outputs) * 30px); }
+}
+.bp-outcomes { margin-top: 4px; font-size: 11px; }
+.bp-outcomes span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--bp-wire-true); }
+.bp-outcomes span + span { color: var(--bp-wire-false); }
+.bp-variable {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #8b5cf622;
+  color: var(--bp-text);
+  font: 600 11px monospace;
+  overflow-wrap: anywhere;
+}
 .bp-comp:hover { background: var(--bp-row-hover); }
 .bp-comp .bp-comp-icon { width: 16px; text-align: center; color: var(--bp-comp-color, #94a3b8); }
 .bp-comp .bp-comp-text { min-width: 0; flex: 1 1 auto; }

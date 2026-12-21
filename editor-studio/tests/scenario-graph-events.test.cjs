@@ -144,11 +144,10 @@ test('graph draws no wire between different events', { skip: SKIP }, () => {
   assert.ok(nodePos('step_a') && nodePos('step_b'), 'узлы не разложены');
 
   const implicit = wires.filter((p) => p.classList.contains('bp-wire-implicit'));
-  // step_a — единственный шаг on_end (плюс step_d в другом его группе, но связь
-  // между группами одного события допустима: она остаётся). Единственная
-  // допустимая пунктирная стрелка здесь — step_d → ничего (последний шаг).
-  // step_b — единственный шаг objectives, поэтому пунктирных стрелок нет вовсе.
-  assert.equal(implicit.length, 0, `лишние пунктирные связи: ${implicit.length}`);
+  // Export joins the two on_end groups even though different events are between them.
+  assert.deepEqual(Array.from(view.getImplicitEdges(), edge => [edge.from, edge.to]), [['step_a','step_d']]);
+  assert.equal(implicit.length, 1);
+  assert.ok(view.getImplicitEdges().every(edge => view.stepsShareEvent(edge.from,edge.to)));
 });
 
 test('dashed arrows inside one event are still drawn', { skip: SKIP }, () => {
@@ -245,4 +244,22 @@ test('stop-scenario target is neither broken nor a cross-event wire', { skip: SK
     assert.equal(view.stepHasExplicitOut(view.editor.findStep('step_a')), true);
     assert.equal(window.document.querySelector('.bp-node[data-step-id="step_a"] .bp-comp.is-broken'), null);
   } finally { window.close(); }
+});
+
+test('implicit paths reflect waiting, immediate decisions and timeouts', { skip: SKIP }, () => {
+  const { window, view, editor } = renderGraph();
+  try {
+    editor.getComponentLinks = c => Object.keys(c).filter(k => k.endsWith('_step_id') && c[k])
+      .map(field => ({field, targetId:c[field]}));
+    editor.componentTypes.shootmarkers = {timedObjective:true};
+    const exits = c => !!view.stepHasExplicitOut({id:'step_a',components:[{type:'item_condition',...c}]});
+    assert.equal(exits({}),false);
+    assert.equal(exits({fail_step_id:'step_d'}),false);
+    assert.equal(exits({pass_step_id:'step_d'}),true);
+    assert.equal(exits({pass_step_id:'step_b'}),false);
+    assert.equal(exits({pass_step_id:'step_d',timeout:3}),false);
+    assert.equal(exits({pass_step_id:'step_d',timeout:3,fail_step_id:'::end'}),true);
+    assert.equal(exits({type:'dynamic_condition',pass_step_id:'step_d',check_once:true}),false);
+    assert.equal(exits({type:'shootmarkers',pass_step_id:'step_d',timeout:3}),true);
+  } finally {window.close();}
 });
