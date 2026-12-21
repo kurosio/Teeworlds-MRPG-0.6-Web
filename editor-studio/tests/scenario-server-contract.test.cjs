@@ -81,3 +81,25 @@ test('PHP rejects incompatible types, validates booleans and accepts stop links'
   assert.ok(codes[2].includes('invalid_field_type'));
   assert.equal(codes[3].length, 0);
 });
+
+
+test('PHP rejects malformed step fields without PHP warnings', t => {
+  const result = require('node:child_process').spawnSync('php', ['-d', 'display_errors=1', '-r', `
+    require 'api/scenario-files.php';
+    $cases = [
+      ['id'=>'a', 'msg_info'=>[]],
+      ['id'=>'a', 'delay'=>'5'],
+      ['id'=>'a', 'completion_logic'=>[]],
+      ['id'=>'a', 'completion_logic'=>'any_of'],
+      ['id'=>'a', 'delay'=>2147483648],
+      ['id'=>'a', 'completion_logic'=>'all_of', 'delay'=>0, 'msg_info'=>'ok'],
+    ];
+    echo json_encode(array_map(fn($step) => array_column(scenario_validate_content(['steps'=>[$step]])['errors'], 'field'), $cases));
+  `], {cwd:studio, encoding:'utf8'});
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [
+    ['content.steps[0].msg_info'], ['content.steps[0].delay'],
+    ['content.steps[0].completion_logic'], ['content.steps[0].components'], ['content.steps[0].delay'], [],
+  ]);
+});

@@ -654,6 +654,9 @@
             <button id="import-json-button" title="Import steps from JSON" class="editor-btn editor-btn-secondary flex items-center gap-2">
                 <i class="fa-solid fa-file-import"></i> Import
             </button>
+            <button id="check-scenario" type="button" class="editor-btn editor-btn-secondary flex items-center gap-2" title="Проверить шаги и переходы без сохранения">
+                <i class="fa-solid fa-list-check" aria-hidden="true"></i> Проверить
+            </button>
             <button id="save-button" title="Save the current scenario" class="editor-btn editor-btn-primary flex items-center gap-2">
                 <i class="fa-solid fa-save"></i> Save
             </button>
@@ -754,7 +757,7 @@
             </div>
             <div>
                 <label>Delay (ticks)</label>
-                <input type="number" id="qp-delay" class="form-input w-full text-sm" placeholder="0">
+                <input type="number" id="qp-delay" step="1" max="2147483647" class="form-input w-full text-sm" placeholder="0">
             </div>
         </div>
         <label>Message to the player</label>
@@ -839,7 +842,7 @@
                     </div>
                     <div>
                         <label class="block text-sm font-medium editor-text mb-1">Delay (ticks)</label>
-                        <input type="number" class="step-delay-input editor-input form-input" placeholder="0">
+                        <input type="number" step="1" max="2147483647" class="step-delay-input editor-input form-input" placeholder="0">
                     </div>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
@@ -1507,10 +1510,37 @@
             }
 
             validateComponentsForSave() {
-                const count = this.countComponentsOutsideMode();
-                if (!count) return true;
-                this.showToast(`${count} component(s) are unknown or unavailable in this scenario type. Replace or remove them before saving.`, 'error');
-                return false;
+                const steps = this.scenarioData.steps;
+                const ids = new Set(steps.map(step => step.id));
+                this._stepEventKeyCache = null;
+                const validTicks = (value, min) => value === undefined ||
+                    (Number.isInteger(value) && value >= min && value <= 2147483647);
+                for (const step of steps) {
+                    const fail = message => {
+                        this.showToast(`Шаг «${step.id}». ${message}`, 'error');
+                        if (this.viewMode === 'graph') this.blueprint?.focusStep?.(step.id);
+                        else this.editorContainer?.ownerDocument.getElementById(`step-card-${step.id}`)
+                            ?.scrollIntoView({block: 'center'});
+                        return false;
+                    };
+                    if (!validTicks(step.delay, -2147483648)) return fail('Укажите целое число тиков задержки.');
+                    if (step.msg_info !== undefined && typeof step.msg_info !== 'string') return fail('Сообщение должно быть текстом.');
+                    if (step.completion_logic !== undefined && typeof step.completion_logic !== 'string') return fail('Выберите правило завершения.');
+                    if (step.completion_logic === 'any_of' && !step.components?.length)
+                        return fail('Добавьте хотя бы один компонент или смените правило завершения. Иначе шаг не завершится.');
+                    for (const [index, component] of (step.components || []).entries()) {
+                        const name = `№${index + 1} (${component?.type})`;
+                        if (!this.componentAllowedInMode(component?.type)) return fail(`${name} недоступен. Замените компонент или смените тип сценария.`);
+                        if (!validTicks(component.execution_time, 0)) return fail(`${name}. Минимальное время должно быть целым числом тиков от 0 до 2147483647.`);
+                        for (const field of this.getComponentLinkFields(component)) {
+                            const target = component[field];
+                            if (!target || target === '::end') continue;
+                            if (!ids.has(target)) return fail(`${name}. Шаг «${target}» не найден. Исправьте переход ${field}.`);
+                            if (!this.stepsShareEvent(step.id, target)) return fail(`${name}. Выберите шаг из того же события вместо «${target}».`);
+                        }
+                    }
+                }
+                return true;
             }
 
             // The file names its own mode. Only a file written before the mode was stored
@@ -1681,7 +1711,7 @@
                     this.showToast('The original value is not a scenario. Add a step before replacing it.', 'error');
                     return;
                 }
-                if (!this.validateAllStepIds() || !this.validateComponentsForSave()) return;
+                if (!this.validateAllStepIds(true) || !this.validateComponentsForSave()) return;
                 const scenarioText = JSON.stringify(this.buildScenarioContent(), null, 2);
                 if (window.parent && window.parent !== window) {
                     window.parent.postMessage({
@@ -1726,6 +1756,11 @@
             addEventListeners() {
                 this.previewJsonButton?.addEventListener('click', () => this.openJsonPreview());
                 this.importJsonButton?.addEventListener('click', () => this.openJsonImport());
+                document.getElementById('check-scenario')?.addEventListener('click', () => {
+                    if (this.validateAllStepIds(true) && this.validateComponentsForSave()) {
+                        this.showToast('Проверка шагов и переходов пройдена.');
+                    }
+                });
                 this.saveButton.addEventListener('click', () => {
                     if (this.embed.enabled) this.applyEmbeddedScenario();
                     else this.saveScenario();
@@ -2385,7 +2420,7 @@
                     const delayWrapper = document.createElement('div');
                     delayWrapper.className = 'mt-2 flex items-center gap-2';
                     delayWrapper.innerHTML = `<label class="text-xs font-medium editor-muted-text">Minimum completion time (ticks):</label>
-                                            <input type="number" class="component-delay-input editor-input form-input w-24 text-sm" value="${this.escapeHtml(component.execution_time || 0)}">`;
+                                            <input type="number" min="0" step="1" max="2147483647" class="component-delay-input editor-input form-input w-24 text-sm" value="${this.escapeHtml(component.execution_time || 0)}">`;
                     item.querySelector('.component-text-wrapper').appendChild(delayWrapper);
                 }
 
@@ -3634,7 +3669,7 @@
             }
 
             async saveScenario() {
-                if (!this.validateAllStepIds()) return this.showToast('Some steps have invalid IDs. Fix them!', 'error');
+                if (!this.validateAllStepIds(true)) return;
                 if (!this.validateComponentsForSave()) return;
                 let filename = this.saveAsInput.value.trim() || this.scenarioSelect.value;
                 if (!filename) return this.showToast('Enter a file name to save!', 'error');
@@ -3999,7 +4034,7 @@
                     })
                     .join('');
             }
-            validateAllStepIds() {
+            validateAllStepIds(report = false) {
                 const ids = new Map();
                 let allValid = true;
                 this.editorContainer.querySelectorAll('.step-id-input').forEach(input => {
@@ -4011,6 +4046,11 @@
                         if (ids.has(currentId)) ids.get(currentId).classList.add('ring-2', 'ring-red-500');
                     } else ids.set(currentId, input);
                 });
+                if (report && !allValid) {
+                    this.showToast('Укажите уникальные ID шагов. Используйте латинские буквы, цифры и знак подчёркивания.', 'error');
+                    if (this.viewMode === 'graph') this.switchViewMode('list');
+                    this.editorContainer.querySelector('.step-id-input.ring-red-500')?.focus();
+                }
                 return allValid;
             }
             collectAllDoorKeys() {

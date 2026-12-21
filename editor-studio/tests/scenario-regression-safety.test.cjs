@@ -243,3 +243,41 @@ test('event-only legacy scenario infers the mode from its targeted completion', 
   e.loadScenarioData({on_end:{steps:[{id:'finish',components:[{type:'dungeon_complete'}]}]}}, 'legacy.json');
   assert.equal(e.currentMode, 'dungeon');
 });
+
+test('preflight locates broken branches and accepts stop and same-event links', () => {
+  const e = editor();
+  const branch = {type:'branch_random', true_step_id:'b', false_step_id:'::end'};
+  e.scenarioData.steps = [{id:'a', components:[branch]}, {id:'b', components:[]}];
+  e.viewMode = 'graph';
+  let focused, message;
+  e.blueprint = {focusStep(id) { focused = id; }};
+  e.showToast = text => { message = text; };
+  assert.equal(e.validateComponentsForSave(), true);
+  branch.true_step_id = 'missing';
+  assert.equal(e.validateComponentsForSave(), false);
+  assert.equal(focused, 'a');
+  assert.match(message, /missing/);
+  branch.true_step_id = 'b';
+  e.isKnownScenarioEvent = key => key === 'on_start';
+  e.scenarioData.editor_data.groups.push({event_key:'on_start', steps:['b']});
+  assert.equal(e.validateComponentsForSave(), false);
+  e.scenarioData.editor_data.groups[0].steps.push('a');
+  assert.equal(e.validateComponentsForSave(), true);
+});
+
+test('preflight catches stalled empty any_of and invalid timers without rewriting data', () => {
+  const e = editor();
+  const step = {id:'a', completion_logic:'any_of', components:[], delay:-1};
+  e.scenarioData.steps.push(step);
+  assert.equal(e.validateComponentsForSave(), false);
+  step.components.push({type:'wait', execution_time:0});
+  assert.equal(e.validateComponentsForSave(), true);
+  for (const delay of [1.2, 2147483648, '4', null]) {
+    step.delay = delay;
+    assert.equal(e.validateComponentsForSave(), false);
+    assert.equal(step.delay, delay);
+  }
+  step.delay = 0;
+  step.components[0].execution_time = -1;
+  assert.equal(e.validateComponentsForSave(), false);
+});
