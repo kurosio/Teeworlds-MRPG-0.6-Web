@@ -224,15 +224,46 @@
             border: 1px solid var(--editor-soft-border);
             background: var(--editor-field-bg);
         }
-        .sc-outcomes { margin-bottom: 12px; text-align: center; }
-        .sc-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 10px; }
-        .sc-paths .sc-modal-nav-row { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: 10px; border-radius: 10px; background: #10b98114; border-top: 3px solid #10b981; }
-        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row { background: #f9731614; border-color: #f97316; }
-        .sc-paths .sc-modal-nav-label { text-align: center; width: auto; max-width: none; white-space: normal; }
+        .sc-outcomes {
+            margin-bottom: 14px; padding: 12px;
+            border: 1px solid var(--editor-soft-border); border-radius: 14px;
+            background: color-mix(in srgb, var(--editor-field-bg) 72%, transparent);
+        }
+        .sc-outcomes-title {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 12px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase;
+            color: var(--editor-text-muted);
+        }
+        .sc-outcomes-title i { color: var(--editor-primary); font-size: 13px; }
+        .sc-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 10px; align-items: stretch; }
+        .sc-paths .sc-modal-nav-row {
+            display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; align-content: start;
+            padding: 12px 10px 10px; border-radius: 12px;
+            background: color-mix(in srgb, #10b981 9%, transparent);
+            border: 1px solid color-mix(in srgb, #10b981 38%, transparent); border-top: 3px solid #10b981;
+        }
+        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row {
+            background: color-mix(in srgb, #f97316 10%, transparent);
+            border-color: color-mix(in srgb, #f97316 42%, transparent); border-top-color: #f97316;
+        }
+        .sc-paths .sc-modal-nav-label {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            text-align: center; width: auto; max-width: none; white-space: normal;
+            color: var(--editor-text); font-size: 13px;
+        }
         .sc-paths select { min-width: 0; text-overflow: ellipsis; }
-        .sc-paths .sc-modal-nav-label::before { content: '✓ '; }
-        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row .sc-modal-nav-label::before { content: '✗ '; }
-        .sc-outcomes p { font-size: 13px; margin-top: 8px; }
+        .sc-paths .sc-modal-nav-label::before {
+            content: '✓'; flex: 0 0 auto;
+            width: 19px; height: 19px; border-radius: 50%;
+            display: inline-grid; place-items: center;
+            background: #10b981; color: #fff; font-size: 11px; font-weight: 800; line-height: 1;
+        }
+        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row .sc-modal-nav-label::before { content: '✗'; background: #f97316; }
+        .sc-outcomes p { font-size: 12.5px; margin-top: 10px; text-align: center; color: var(--editor-text-muted); }
+        /* On a phone two path cards squeeze the select to a stub: stack them. */
+        @media (max-width: 640px) {
+            .sc-paths { grid-template-columns: minmax(0, 1fr); }
+        }
         .sc-routes { border: 1px solid var(--editor-border, #64748b66); border-radius: 12px; padding: 12px; margin-top: 12px; }
         .sc-routes summary { font-weight: 650; cursor: pointer; }
         .sc-routes p { font-size: 13px; margin: 10px 0; opacity: .85; }
@@ -247,10 +278,12 @@
         .sc-trial output { font: 600 13px monospace; overflow-wrap: anywhere; }
         .sc-modal-nav-row {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 10px;
             min-width: 0;
         }
+        .sc-modal-nav-row .sc-nav-warning { flex: 1 1 100%; }
         .sc-modal-nav-label {
             flex: 0 0 auto;
             font-size: 12.5px;
@@ -260,14 +293,52 @@
         }
         .sc-modal-nav-row .editor-input,
         .sc-modal-nav-row select { flex: 1 1 auto; min-width: 0; width: auto; }
+        .sc-modal-nav-row select:focus-visible { outline: 2px solid var(--editor-primary); outline-offset: 1px; }
+        /* Select + one-click reset to the default (empty) transition, in one row. */
+        .sc-nav-control { flex: 1 1 auto; display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+        .sc-nav-control select { flex: 1 1 auto; min-width: 0; width: auto; }
+        .sc-nav-reset {
+            flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+            padding: 0 10px; min-height: 34px;
+            border-radius: 9px; border: 1px solid var(--editor-soft-border);
+            background: var(--editor-surface); color: var(--editor-text-muted);
+            font-size: 12px; font-weight: 650; cursor: pointer; white-space: nowrap;
+            transition: color .14s ease, border-color .14s ease, background-color .14s ease;
+        }
+        .sc-nav-reset:hover { color: var(--editor-text); border-color: var(--editor-primary); }
+        .sc-nav-reset:focus-visible { outline: 2px solid var(--editor-primary); outline-offset: 1px; }
+        .sc-nav-reset[hidden] { display: none; }
+        .sc-nav-hint { display: block; font-size: 11px; font-weight: 600; color: var(--editor-text-muted); }
+        .sc-paths .sc-nav-hint { text-align: center; }
+        .sc-nav-warning {
+            display: flex; align-items: flex-start; gap: 6px;
+            font-size: 11.5px; font-weight: 700; line-height: 1.35; color: #f87171;
+        }
+        .sc-nav-warning[hidden] { display: none; }
+        .sc-paths .sc-nav-warning { justify-content: center; text-align: center; }
+        /* A stored target that no longer exists (or lives in another event):
+           the card itself turns red, so the dead link is visible before the
+           dropdown is even opened. */
+        .sc-modal-nav-row.is-invalid-link {
+            border-color: #f87171 !important;
+            background: color-mix(in srgb, #ef4444 12%, transparent) !important;
+        }
+        .sc-modal-nav-row.is-invalid-link select { border-color: #f87171; box-shadow: 0 0 0 2px color-mix(in srgb, #ef4444 28%, transparent); }
+        .sc-modal-nav-row.is-invalid-link .sc-nav-reset { border-color: #f87171; color: #f87171; }
+        html[data-editor-theme="light"] .sc-nav-warning,
+        html[data-editor-theme="light"] .sc-modal-nav-row.is-invalid-link .sc-nav-reset { color: #b91c1c; }
+        html[data-editor-theme="light"] .sc-modal-nav-row.is-invalid-link { border-color: #dc2626 !important; }
+        html[data-editor-theme="light"] .sc-modal-nav-row.is-invalid-link select { border-color: #dc2626; }
 
         /* На узком экране подпись уходит над полем — сама строка остаётся одна. */
         @media (max-width: 560px) {
             .sc-modal-field { flex-basis: 100%; max-width: none; }
             .sc-modal-nav-row { flex-wrap: wrap; gap: 6px; }
             .sc-modal-nav-label { white-space: normal; }
-            .sc-modal-nav-row .editor-input,
-            .sc-modal-nav-row select { flex-basis: 100%; }
+            .sc-modal-nav-row > .editor-input { flex-basis: 100%; }
+            .sc-nav-control { flex-basis: 100%; }
+            .sc-nav-reset span { display: none; }
+            .sc-nav-reset { padding: 0 9px; }
         }
 
         /* Поля компонента внутри окна: та же сетка, но спокойнее — без
@@ -503,6 +574,32 @@
         .step-logic-badge[data-logic="all_of"]{ background:rgba(90,162,255,.16); color:#bcd6ff; border-color:rgba(90,162,255,.34); }
         .step-logic-badge[data-logic="any_of"]{ background:rgba(255,194,127,.16); color:#ffd9a8; border-color:rgba(255,194,127,.34); }
         .step-logic-badge[data-logic="sequential"]{ background:rgba(114,214,192,.16); color:#a9ece0; border-color:rgba(114,214,192,.34); }
+
+        /* Inbound-link count in the step header: warns, before the click on the
+           trash can, that other steps point here and will be reset on delete. */
+        .step-links-badge{
+            display:inline-flex; align-items:center; gap:5px; flex:0 0 auto;
+            font-size:11px; font-weight:700; line-height:1;
+            padding:5px 9px; border-radius:999px; white-space:nowrap;
+            margin-right:8px;
+            border:1px solid rgba(255,194,127,.38);
+            background:rgba(255,194,127,.13); color:#ffd9a8;
+        }
+        .step-links-badge i{ font-size:10px; }
+        html[data-editor-theme="light"] .step-links-badge{
+            background:rgba(217,119,6,.13); color:#92400e; border-color:rgba(217,119,6,.34);
+        }
+        @media (max-width: 767px){
+            .step-links-badge{ font-size:10px; padding:4px 7px; margin-right:4px; }
+        }
+
+        /* Warning line inside the shared delete-group dialog. */
+        .sc-delete-group-warning{
+            margin-top:10px; padding:9px 11px; border-radius:10px;
+            border:1px solid rgba(245,158,11,.42); background:rgba(245,158,11,.12);
+            color:var(--editor-text); font-size:12.5px; line-height:1.45;
+        }
+        .sc-delete-group-warning[hidden]{ display:none; }
 
         /* AND / OR separators between component rows */
         .comp-separator{
@@ -1594,7 +1691,11 @@
                     const input = field(key);
                     if (input) input.setAttribute('list', list.id);
                 }
-                const t = text => EditorCore.I18n?.t?.(text) || text;
+                const t = (text, vars) => {
+                    const translated = EditorCore.I18n?.t?.(text, vars);
+                    if (translated) return translated;
+                    return String(text).replace(/\{(\d+)\}/g, (whole, index) => (vars?.[Number(index)] ?? whole));
+                };
                 const preview = panel.querySelector('output');
                 const sample = panel.querySelector('[data-sample]');
                 const right = panel.querySelector('[data-right]');
@@ -1617,8 +1718,39 @@
                             const missing = select.name === 'fail_step_id';
                             const end = select.querySelector('option[value="::end"]');
                             if (end) end.textContent = t('End scenario');
-                            select.options[0].textContent = t(missing && !once && (timed || !timeout) ? 'Keep waiting' : 'Continue chain');
+                            const defaultLabel = t(missing && !once && (timed || !timeout) ? 'Keep waiting' : 'Continue chain');
+                            select.options[0].textContent = defaultLabel;
                             select.title = select.selectedOptions[0]?.textContent || '';
+                            // Spell out what the empty choice means on this card
+                            // and make the reset button say where it leads back to.
+                            const row = select.closest('.sc-modal-nav-row');
+                            const cardHint = row?.querySelector('[data-nav-default-hint]');
+                            if (cardHint) cardHint.textContent = t('Empty: {0}', [defaultLabel]);
+                            const reset = row?.querySelector('[data-nav-reset]');
+                            if (reset) {
+                                const resetTitle = t('Reset to {0}', [defaultLabel]);
+                                reset.title = resetTitle;
+                                reset.setAttribute('aria-label', resetTitle);
+                            }
+                        }
+                    }
+                    // Keep every transition row in sync: reset button visibility
+                    // and the red invalid-link state follow the live select value
+                    // (options carry data-link-state from populateStepDropdown).
+                    for (const select of form.querySelectorAll('.sc-modal-nav-row select')) {
+                        const row = select.closest('.sc-modal-nav-row');
+                        if (!row) continue;
+                        const reset = row.querySelector('[data-nav-reset]');
+                        if (reset) reset.hidden = !select.value;
+                        const linkState = select.selectedOptions?.[0]?.dataset?.linkState || '';
+                        row.classList.toggle('is-invalid-link', !!linkState);
+                        row.classList.toggle('is-missing-link', linkState === 'missing');
+                        const warning = row.querySelector('[data-nav-warning]');
+                        if (warning) {
+                            warning.hidden = !linkState;
+                            if (linkState) warning.textContent = '⚠ ' + t(linkState === 'missing'
+                                ? 'Step no longer exists. Reset it to the default transition.'
+                                : 'Step is in another event. Reset it to the default transition.');
                         }
                     }
                     const key = field('route_variable')?.value;
@@ -2481,6 +2613,25 @@
                 stepCard.querySelector('.msg-info-input').value = step.msg_info || '';
                 this.applyStepLogicVisuals(stepCard, step);
 
+                // Inbound-link badge: other steps point here, so deleting this
+                // step will reset those links to the default transition. The
+                // count is visible before the delete button is even pressed.
+                const inboundLinks = this.findLinksToStepIds(step.id, { excludeStepIds: new Set([step.id]) });
+                if (inboundLinks.length) {
+                    const badge = document.createElement('span');
+                    badge.className = 'step-links-badge';
+                    badge.innerHTML = `<i class="fa-solid fa-link" aria-hidden="true"></i> ${inboundLinks.length}`;
+                    badge.title = this.translateText(
+                        'Linked from {0} place(s). Deleting this step resets those links to the default transition.',
+                        [inboundLinks.length]);
+                    stepCard.querySelector('.step-header .controls-container')?.before(badge);
+                    const deleteBtn = stepCard.querySelector('.delete-btn');
+                    if (deleteBtn) {
+                        deleteBtn.title = this.translateText(
+                            'Delete the step ({0} link(s) will be reset)', [inboundLinks.length]);
+                    }
+                }
+
                 const logic = this.getCompletionLogic(step);
                 const meta = this.completionLogicMeta(logic);
                 const componentsContainer = stepCard.querySelector('.components-container');
@@ -3012,6 +3163,7 @@
             }
 
             async handleDelete(stepId, componentId) {
+                let resetLinks = [];
                 if (componentId) {
                     const step = this.findStep(stepId);
                     if (!step || !Array.isArray(step.components)) return;
@@ -3022,12 +3174,30 @@
                     if (!await EditorCore.Page.confirm(`Delete the component “${label}”?`)) return;
                     step.components = step.components.filter(c => c && c.component_id !== componentId);
                 } else {
-                    if (!await EditorCore.Page.confirm(`Are you sure you want to delete the step "${stepId}"?`)) return;
+                    // Warn before deleting: links from surviving steps would
+                    // otherwise dangle ("step missing") and block saving. They
+                    // are reset to the default transition automatically below.
+                    const inbound = this.findLinksToStepIds(stepId, { excludeStepIds: new Set([stepId]) });
+                    let message = this.translateText('Are you sure you want to delete the step "{0}"?', [stepId]);
+                    if (inbound.length) {
+                        const sourceIds = [...new Set(inbound.map((link) => link.stepId))];
+                        const shown = sourceIds.slice(0, 3).join(', ');
+                        const more = sourceIds.length > 3 ? ` +${sourceIds.length - 3}` : '';
+                        message += '\n' + this.translateText(
+                            '{0} link(s) from step(s) {1}{2} will be reset to the default transition (Continue chain / Keep waiting).',
+                            [inbound.length, shown, more]);
+                    }
+                    if (!await EditorCore.Page.confirm(message, { danger: true, confirmText: 'Delete', title: 'Delete step' })) return;
                     this.scenarioData.steps = this.scenarioData.steps.filter(s => s.id !== stepId);
                     this.removeStepFromViewState(stepId);
+                    resetLinks = this.resetLinksToStepIds(stepId);
                 }
                 this.renderAll();
                 this.dirty.markDirty();
+                if (resetLinks.length) {
+                    this.showToast(this.translateText(
+                        'Step deleted. {0} link(s) reset to the default transition.', [resetLinks.length]), 'warning');
+                }
             }
 
             handleDuplicate(stepId, componentId) {
@@ -3120,6 +3290,23 @@
                 else delete body.dataset.mapWorldId;
                 const scrollTop = body.scrollTop;
                 body.innerHTML = this.buildModalForm(data, step);
+                // One-click reset of a transition back to its initial (empty)
+                // value — the same state deleting the target step produces.
+                body.querySelectorAll('[data-nav-reset]').forEach((button) => {
+                    button.addEventListener('click', () => {
+                        const row = button.closest('.sc-modal-nav-row');
+                        const select = row?.querySelector('select');
+                        if (!select) return;
+                        select.value = '';
+                        button.hidden = true;
+                        row.classList.remove('is-invalid-link', 'is-missing-link');
+                        const warning = row.querySelector('[data-nav-warning]');
+                        if (warning) warning.hidden = true;
+                        select.dispatchEvent(new Event('input', { bubbles: true }));
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                        select.focus();
+                    });
+                });
                 this.bindVariablePanel(body, step);
                 const markerPreview = body.querySelector('[data-marker-progress]');
                 if (markerPreview) {
@@ -3330,15 +3517,34 @@
                 // runs every event as a separate scenario). The dropdown therefore
                 // lists that event's steps, labelled with the event name.
                 const eventScope = step ? this.getStepEventKey(step.id) : null;
-                const pushNavRow = (name, label, value, excludeStepId) => {
+                const allStepIds = new Set((this.scenarioData?.steps || []).map((s) => s?.id).filter(Boolean));
+                const pushNavRow = (name, label, value, excludeStepId, { hint = false } = {}) => {
                     const stepSelect = document.createElement('select');
                     stepSelect.name = name;
                     stepSelect.className = renderOptions.classes.input;
                     this.populateStepDropdown(stepSelect, value, excludeStepId, eventScope);
+                    // A stored target that is gone (or in another event) gets a
+                    // red row, an explanation and a one-click reset instead of
+                    // a cryptic "⚠ missing" entry in the dropdown.
+                    const target = String(value || '').trim();
+                    const linkState = !target || target === '::end' ? ''
+                        : !allStepIds.has(target) ? 'missing'
+                        : (eventScope !== null && this.getStepEventKey(target) !== eventScope ? 'foreign' : '');
+                    const warningText = linkState === 'missing'
+                        ? this.translateText('Step no longer exists. Reset it to the default transition.')
+                        : linkState === 'foreign'
+                            ? this.translateText('Step is in another event. Reset it to the default transition.')
+                            : '';
+                    const rowClass = `sc-modal-nav-row${linkState ? ' is-invalid-link' : ''}${linkState === 'missing' ? ' is-missing-link' : ''}`;
                     navRows.push(
-                        `<div class="sc-modal-nav-row" data-field-path="${this.escapeHtml(name)}">` +
+                        `<div class="${rowClass}" data-field-path="${this.escapeHtml(name)}">` +
                         `<label class="sc-modal-nav-label" for="sc-nav-${this.escapeHtml(name)}">${this.escapeHtml(EditorCore.I18n?.t?.(label) || label)}:</label>` +
+                        `<div class="sc-nav-control">` +
                         `${stepSelect.outerHTML.replace('<select ', `<select id="sc-nav-${this.escapeHtml(name)}" `)}` +
+                        `<button type="button" class="sc-nav-reset" data-nav-reset="${this.escapeHtml(name)}" title="${this.escapeHtml(this.translateText('Reset to the default transition'))}" aria-label="${this.escapeHtml(this.translateText('Reset to the default transition'))}" ${target ? '' : 'hidden'}><i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>${this.escapeHtml(EditorCore.I18n?.t?.('Reset') || 'Reset')}</span></button>` +
+                        `</div>` +
+                        (hint ? `<small class="sc-nav-hint" data-nav-default-hint>${this.escapeHtml(this.translateText('Empty = the default transition'))}</small>` : '') +
+                        `<small class="sc-nav-warning" data-nav-warning ${linkState ? '' : 'hidden'}>${warningText ? '⚠ ' + this.escapeHtml(warningText) : ''}</small>` +
                         `</div>`
                     );
                 };
@@ -3355,11 +3561,11 @@
                 const branchStart = navRows.length;
                 componentLinkFields.forEach((field, index) => {
                     const label = componentSchema.outcomes?.[index] || this.formatLinkFieldLabel(field);
-                    pushNavRow(field, label, data[field]);
+                    pushNavRow(field, label, data[field], null, { hint: !!componentSchema.outcomes });
                 });
                 const outcomes = componentSchema.outcomes
                     ? `<section class="sc-outcomes" data-outcomes="${componentSchema.timedObjective ? 'timed' : 'condition'}">
-                        <strong>${this.escapeHtml(componentSchema.name)}</strong>
+                        <strong class="sc-outcomes-title"><i class="fa-solid fa-code-branch" aria-hidden="true"></i>${this.escapeHtml(EditorCore.I18n?.t?.('Outcomes') || 'Outcomes')}</strong>
                         <div class="sc-paths">${navRows.splice(branchStart).join('')}</div>
                         <p aria-live="polite"></p></section>` : '';
 
@@ -3579,6 +3785,7 @@
                     };
                 }
 
+                let danglingLinks = [];
                 if (!payload || !Array.isArray(payload.steps)) {
                     this.showToast("Error: the scenario file format is invalid.", "error");
                     this.scenarioData = { steps: [], editor_data: { groups: [] } };
@@ -3607,6 +3814,11 @@
                             if (!c.component_id) c.component_id = this.generateUUID();
                         });
                     });
+                    // A file saved by an older editor (or written by hand) may
+                    // still link to steps that were deleted back then. Reset
+                    // those links to the default transition right away instead
+                    // of leaving "step missing" selects that block saving.
+                    danglingLinks = this.pruneDanglingLinks();
 
                     // Load the graph layout. Preferred source is the separate
                     // top-level `blueprint` block; fall back to a legacy
@@ -3624,6 +3836,13 @@
                 this.uiState.collapsedSteps.clear(); // Clear old state on new scenario load
                 this.renderAll();
                 this.dirty.setClean();
+
+                if (danglingLinks.length) {
+                    this.showToast(this.translateText(
+                        'Reset {0} broken link(s) to steps that no longer exist. The default transition is used; save the scenario to keep this fix.',
+                        [danglingLinks.length]), 'warning');
+                    this.dirty.markDirty();
+                }
 
                 // A converted file differs from the one on disk, so it has to be saved again.
                 if (this.convertedComponentCount > 0) {
@@ -4119,14 +4338,22 @@
                     }
                 }
 
+                // Imported links may target steps that are not part of the
+                // import (replace mode) — reset those to the default
+                // transition instead of importing a broken chain.
+                const resetLinks = this.pruneDanglingLinks();
+
                 this.uiState.collapsedSteps.clear();
                 this.renderAll();
                 this.dirty.markDirty();
                 this.closeJsonImport();
                 const outsideMode = this.countComponentsOutsideMode();
-                this.showToast(outsideMode
-                    ? `Steps imported: ${safeImportedSteps.length}. ${outsideMode} component(s) are unavailable in this scenario type; replace or remove them before saving.`
-                    : `Steps imported: ${safeImportedSteps.length}.`, outsideMode ? 'warning' : 'success');
+                const resetNote = resetLinks.length
+                    ? ' ' + this.translateText('{0} link(s) to missing steps were reset to the default transition.', [resetLinks.length])
+                    : '';
+                this.showToast(`Steps imported: ${safeImportedSteps.length}.${resetNote}` + (outsideMode
+                    ? ` ${outsideMode} component(s) are unavailable in this scenario type; replace or remove them before saving.`
+                    : ''), (outsideMode || resetLinks.length) ? 'warning' : 'success');
             }
 
             showToast(message, type = 'success') {
@@ -4174,6 +4401,81 @@
                         targetId: String(component?.[field] || '').trim()
                     }))
                     .filter((link) => !!link.targetId);
+            }
+            // Placeholder-aware translation for messages built in code (the
+            // confirm dialog and toasts only translate whole ready strings).
+            translateText(text, vars) {
+                const t = typeof EditorCore !== 'undefined' ? EditorCore.I18n?.t : null;
+                if (typeof t === 'function') return t(text, vars);
+                return String(text).replace(/\{(\d+)\}/g, (whole, index) => (vars?.[Number(index)] ?? whole));
+            }
+            // Every field that can hold a step reference on a component: the
+            // schema links plus any other *_step_id a stored/legacy component
+            // may carry, so a reset never leaves a stray reference behind.
+            getStepLinkFields(component) {
+                const known = this.getComponentLinkFields(component);
+                const extra = component && typeof component === 'object'
+                    ? Object.keys(component).filter((key) => /_step_id$/.test(key))
+                    : [];
+                return [...new Set([...known, ...extra])];
+            }
+            // All links pointing at the given step(s). `excludeStepIds` skips
+            // the steps being deleted themselves: their own links disappear
+            // with them and must not be reported as resets.
+            findLinksToStepIds(stepIds, { excludeStepIds = new Set() } = {}) {
+                const wanted = stepIds instanceof Set ? stepIds : new Set([].concat(stepIds || []));
+                const links = [];
+                (this.scenarioData?.steps || []).forEach((step) => {
+                    if (!step || excludeStepIds.has(step.id)) return;
+                    (step.components || []).filter(Boolean).forEach((component) => {
+                        this.getStepLinkFields(component).forEach((field) => {
+                            const targetId = String(component[field] || '').trim();
+                            if (wanted.has(targetId)) {
+                                links.push({
+                                    stepId: step.id, componentId: component.component_id || '',
+                                    componentType: component.type || '', field, targetId, component
+                                });
+                            }
+                        });
+                    });
+                });
+                return links;
+            }
+            // Reset every link to the given step(s) to its initial value: the
+            // field is removed, so the server applies the default transition
+            // (Continue chain / Keep waiting) exactly as for an empty select.
+            resetLinksToStepIds(stepIds, options) {
+                const links = this.findLinksToStepIds(stepIds, options);
+                links.forEach((link) => { delete link.component[link.field]; });
+                return links;
+            }
+            findDanglingLinks() {
+                const ids = new Set((this.scenarioData?.steps || []).map((step) => step?.id).filter(Boolean));
+                const links = [];
+                (this.scenarioData?.steps || []).forEach((step) => {
+                    if (!step) return;
+                    (step.components || []).filter(Boolean).forEach((component) => {
+                        this.getStepLinkFields(component).forEach((field) => {
+                            const targetId = String(component[field] || '').trim();
+                            if (targetId && targetId !== '::end' && !ids.has(targetId)) {
+                                links.push({
+                                    stepId: step.id, componentId: component.component_id || '',
+                                    componentType: component.type || '', field, targetId, component
+                                });
+                            }
+                        });
+                    });
+                });
+                return links;
+            }
+            // Self-heal a document whose links point at steps that are gone
+            // (saved by an older editor, hand-written or AI-written): reset
+            // them to the default transition instead of stranding the author
+            // with a "step missing" select and an unsavable scenario.
+            pruneDanglingLinks() {
+                const links = this.findDanglingLinks();
+                links.forEach((link) => { delete link.component[link.field]; });
+                return links;
             }
             formatLinkFieldLabel(field) {
                 const map = {
@@ -4224,7 +4526,8 @@
                 select.innerHTML = `<option value="">-- Not selected --</option><option value="::end" ${selectedValue === '::end' ? 'selected' : ''}>Stop scenario (::end)</option>` + options
                     .map((s) => {
                         const foreign = eventKey !== null && this.getStepEventKey(s.id) !== eventKey;
-                        return `<option value="${EditorCore.utils.escapeHtml(s.id)}" ${s.id === selectedValue ? 'selected' : ''}>${EditorCore.utils.escapeHtml(optionLabel(s.id))}${s.missing ? ' ⚠ missing' : foreign ? ' ⚠ other event' : ''}</option>`;
+                        const linkState = s.missing ? 'missing' : foreign ? 'foreign' : '';
+                        return `<option value="${EditorCore.utils.escapeHtml(s.id)}" ${linkState ? `data-link-state="${linkState}"` : ''} ${s.id === selectedValue ? 'selected' : ''}>${EditorCore.utils.escapeHtml(optionLabel(s.id))}${s.missing ? ' ⚠ missing' : foreign ? ' ⚠ other event' : ''}</option>`;
                     })
                     .join('');
             }
@@ -4435,6 +4738,24 @@
             
             openDeleteGroupModal(groupId) {
                 this.deleteGroupModal.contextGroupId = groupId;
+                // Explain, before the choice, that deleting the steps resets
+                // inbound links from the steps that stay behind.
+                const warning = this.deleteGroupModal.backdrop?.querySelector?.('[data-delete-group-warning]');
+                if (warning) {
+                    const groups = this.scenarioData?.editor_data?.groups || [];
+                    const group = groups.find(g => g.id === groupId);
+                    const existingIds = new Set((this.scenarioData?.steps || []).map((step) => step?.id).filter(Boolean));
+                    const stepsToDelete = new Set((group?.steps || []).filter((id) => existingIds.has(id)));
+                    const inbound = stepsToDelete.size
+                        ? this.findLinksToStepIds(stepsToDelete, { excludeStepIds: stepsToDelete })
+                        : [];
+                    warning.textContent = inbound.length
+                        ? this.translateText(
+                            'Deleting the steps will also reset {0} link(s) from other steps to the default transition (Continue chain / Keep waiting).',
+                            [inbound.length])
+                        : '';
+                    warning.hidden = !inbound.length;
+                }
                 this.deleteGroupModal.backdrop.classList.remove('hidden');
             }
 
@@ -4450,13 +4771,23 @@
                 const groups = this.scenarioData.editor_data.groups;
                 const groupIndex = groups.findIndex(g => g.id === groupId);
                 if (groupIndex > -1) {
+                    let resetLinks = [];
                     if (deleteSteps) {
                         const stepsToDelete = new Set(groups[groupIndex].steps);
                         this.scenarioData.steps = this.scenarioData.steps.filter(s => !stepsToDelete.has(s.id));
+                        groups.splice(groupIndex, 1);
+                        // Links from surviving steps to the deleted ones fall
+                        // back to the default transition instead of dangling.
+                        resetLinks = this.resetLinksToStepIds(stepsToDelete);
+                    } else {
+                        groups.splice(groupIndex, 1);
                     }
-                    groups.splice(groupIndex, 1);
                     this.renderAll();
                     this.dirty.markDirty();
+                    if (resetLinks.length) {
+                        this.showToast(this.translateText(
+                            'Group and steps deleted. {0} link(s) reset to the default transition.', [resetLinks.length]), 'warning');
+                    }
                 }
                 this.closeDeleteGroupModal();
             }

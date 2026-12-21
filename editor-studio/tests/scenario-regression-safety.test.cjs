@@ -10,7 +10,8 @@ const registry = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/registry.js'), 'utf8'), registry);
 const schemas = registry.window.EditorCore.schemas;
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
-const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, { EditorCore: { schemas, utils: { cloneData: x => JSON.parse(JSON.stringify(x)) } } });
+const sandbox = { EditorCore: { schemas, utils: { cloneData: x => JSON.parse(JSON.stringify(x)) }, Page: { confirm: async () => true } } };
+const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, sandbox);
 function editor() {
   const e = Object.create(ScenarioEditor.prototype);
   e.allComponentTypes = schemas.componentSchemas;
@@ -357,6 +358,156 @@ test('outcome controls show waiting and branching and save only selected links',
       assert.equal(e.variableError({...obj,timeout:10}),'',type);
     }
   });
+});
+
+test('deleting a step resets every inbound link to the initial empty value', async () => {
+  const e = editor();
+  const toasts = [];
+  e.showToast = (text, type) => toasts.push({ text, type });
+  const confirms = [];
+  sandbox.EditorCore.Page.confirm = async (message, options) => { confirms.push({ message, options }); return true; };
+  const kill = { type: 'defeat_mobs', component_id: 'kill', timeout: 30, pass_step_id: 'gone', fail_step_id: 'keep', next_step_id: 'keep' };
+  const branch = { type: 'branch_random', component_id: 'branch', true_step_id: 'gone', false_step_id: 'keep' };
+  const counter = { type: 'set_variable', component_id: 'counter', variable: 'score', route_variable: 'score',
+    less_step_id: 'gone', equal_step_id: 'gone', greater_step_id: '::end', next_step_id: 'gone' };
+  e.scenarioData.steps = [
+    { id: 'a', components: [kill] },
+    { id: 'b', components: [branch] },
+    { id: 'c', components: [counter] },
+    { id: 'keep', components: [{ type: 'message', component_id: 'msg', next_step_id: 'keep' }] },
+    { id: 'gone', components: [{ type: 'wait', component_id: 'wait', next_step_id: 'gone' }] }
+  ];
+  e.scenarioData.editor_data.groups = [{ id: 'g', name: 'G', steps: ['a', 'b', 'c', 'keep', 'gone'] }];
+  // The confirmation names the links that will be reset before anything changes.
+  assert.equal(e.findLinksToStepIds('gone', { excludeStepIds: new Set(['gone']) }).length, 5);
+  await e.handleDelete('gone');
+  assert.deepEqual(e.scenarioData.steps.map(s => s.id), ['a', 'b', 'c', 'keep']);
+  assert.match(confirms[0].message, /5 link\(s\) from step\(s\) a, b, c/);
+  assert.equal(confirms[0].options.danger, true);
+  // Every link kind (pass/true/less/equal/next) is back to the initial value:
+  // the field is gone, so the default transition applies.
+  for (const [component, fields] of [
+    [kill, ['pass_step_id']],
+    [branch, ['true_step_id']],
+    [counter, ['less_step_id', 'equal_step_id', 'next_step_id']],
+  ]) {
+    for (const field of fields) assert.equal(component[field], undefined, `${component.type}.${field}`);
+  }
+  // Links to surviving steps (and ::end) are untouched.
+  assert.equal(kill.fail_step_id, 'keep');
+  assert.equal(kill.next_step_id, 'keep');
+  assert.equal(branch.false_step_id, 'keep');
+  assert.equal(counter.greater_step_id, '::end');
+  assert.equal(e.validateComponentsForSave(), true);
+  assert.match(toasts.at(-1).text, /5 link\(s\) reset/);
+});
+
+test('cancelling step deletion keeps the step and its links', async () => {
+  const e = editor();
+  sandbox.EditorCore.Page.confirm = async () => false;
+  const component = { type: 'message', component_id: 'm', next_step_id: 'b' };
+  e.scenarioData.steps = [
+    { id: 'a', components: [component] },
+    { id: 'b', components: [] }
+  ];
+  e.scenarioData.editor_data.groups = [{ id: 'g', name: 'G', steps: ['a', 'b'] }];
+  await e.handleDelete('b');
+  assert.deepEqual(e.scenarioData.steps.map(s => s.id), ['a', 'b']);
+  assert.equal(component.next_step_id, 'b');
+});
+
+test('deleting a group with its steps resets links from surviving steps', () => {
+  const make = () => {
+    const e = editor();
+    const toasts = [];
+    e.showToast = (text, type) => toasts.push({ text, type });
+    const inside = { type: 'message', component_id: 'in', next_step_id: 'outside' };
+    const outside = { type: 'item_condition', component_id: 'out', pass_step_id: 'inside', fail_step_id: 'outside' };
+    e.scenarioData.steps = [
+      { id: 'inside', components: [inside] },
+      { id: 'outside', components: [outside] }
+    ];
+    e.scenarioData.editor_data.groups = [
+      { id: 'g1', name: 'G1', steps: ['inside'] },
+      { id: 'g2', name: 'G2', steps: ['outside'] }
+    ];
+    e.deleteGroupModal = { contextGroupId: 'g1', backdrop: { classList: { add() {}, remove() {} } } };
+    return { e, inside, outside, toasts };
+  };
+  // Group only: the step and the link to it stay.
+  const only = make();
+  only.e.handleDeleteGroup(false);
+  assert.equal(only.e.scenarioData.steps.length, 2);
+  assert.equal(only.outside.pass_step_id, 'inside');
+  // Group and steps: the surviving link falls back to the default transition.
+  const both = make();
+  both.e.handleDeleteGroup(true);
+  assert.deepEqual(both.e.scenarioData.steps.map(s => s.id), ['outside']);
+  assert.equal(both.outside.pass_step_id, undefined);
+  assert.equal(both.outside.fail_step_id, 'outside');
+  assert.match(both.toasts.at(-1).text, /1 link\(s\) reset/);
+});
+
+test('loading heals links to deleted steps instead of stranding the chain', () => {
+  const e = editor();
+  const toasts = [];
+  e.showToast = (text, type) => toasts.push({ text, type });
+  e.scenarioEvents = { general: 'General' };
+  e.uiState = { collapsedSteps: new Set() };
+  e.dirty.setClean = () => {};
+  e.resetHistory = () => {};
+  const kill = { type: 'defeat_mobs', mode: 'wave', timeout: 30, pass_step_id: 'deleted_step', fail_step_id: '', next_step_id: 'deleted_too' };
+  e.loadScenarioData({ steps: [
+    { id: 'kill', components: [kill] },
+    { id: 'after', components: [{ type: 'branch_random', true_step_id: 'kill', false_step_id: '::end' }] }
+  ] }, 'broken.json');
+  // The screenshot case: pass_step_id pointed at a deleted step (⚠ missing).
+  assert.equal(kill.pass_step_id, undefined);
+  assert.equal(kill.next_step_id, undefined);
+  assert.equal(e.validateComponentsForSave(), true);
+  assert.match(toasts.map(t => t.text).join('\n'), /Reset 2 broken link\(s\)/);
+  // The healed document differs from disk, so it is marked unsaved.
+  assert.equal(e.changed, true);
+});
+
+test('outcome form flags a missing target and resets it in one click', () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' });
+  const w = dom.window;
+  try {
+    for (const file of ['registry', 'utils', 'defaults', 'field-renderer']) {
+      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+    }
+    const Editor = w.eval(source + '\nScenarioEditor');
+    const e = Object.create(Editor.prototype);
+    const sc = w.EditorCore.schemas;
+    const killStep = { id: 'kill', components: [] };
+    const component = { type: 'defeat_mobs', mode: 'wave', timeout: 30, pass_step_id: 'deleted_step', fail_step_id: '', mobs: [] };
+    Object.assign(e, { scenarioModes: sc.scenarioModeSchemas, allComponentTypes: sc.componentSchemas,
+      currentMode: 'world',
+      scenarioData: { steps: [killStep, { id: 'after', components: [] }], editor_data: { groups: [] } },
+      embed: { enabled: false }, showToast() {}, renderAll() {}, dirty: { markDirty() {} } });
+    e.componentTypes = e.getComponentTypesByMode('world');
+    e.getStepEventKey = () => '';
+    e.getStepEventStyle = () => ({ isEvent: false, label: '' });
+    const body = w.document.querySelector('main');
+    e.modal = { formContainer: body, context: { data: component } };
+    e.renderModalForm(component, killStep);
+    const passSelect = body.querySelector('[name="pass_step_id"]');
+    const passRow = passSelect.closest('.sc-modal-nav-row');
+    assert.ok(passRow.classList.contains('is-invalid-link'), 'missing target row is flagged');
+    assert.match(passRow.querySelector('[data-nav-warning]').textContent, /no longer exists/);
+    assert.match(passRow.querySelector('[data-nav-default-hint]').textContent, /Continue chain/);
+    assert.match(body.querySelector('[name="fail_step_id"]').closest('.sc-modal-nav-row')
+      .querySelector('[data-nav-default-hint]').textContent, /Keep waiting/);
+    const reset = passRow.querySelector('[data-nav-reset]');
+    assert.equal(reset.hidden, false);
+    assert.match(reset.title, /Continue chain/);
+    reset.click();
+    assert.equal(passSelect.value, '');
+    assert.equal(passRow.classList.contains('is-invalid-link'), false);
+    assert.equal(e.collectModalFormData().pass_step_id, '');
+  } finally { w.close(); }
 });
 
 test('saving mob modes removes stale settings from the stored component', () => {

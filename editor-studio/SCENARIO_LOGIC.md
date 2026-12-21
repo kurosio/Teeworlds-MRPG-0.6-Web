@@ -192,6 +192,14 @@ to the same event. Use `::end` to stop without entering the next step.
   in `dynamic_condition` and ignores the timeout.
 - An ordinary transition follows the step completion logic. A counter comparison attached
   to an action reads the value at step exit. Use `branch_variable` for a decision on entry.
+- Deleting a step (or a group together with its steps) resets every link from the
+  surviving steps that targeted it back to the initial, empty value — the default
+  transition (`Continue chain`, or `Keep waiting` for a timed failure path). The step
+  header counts inbound links, the delete confirmation names them, and the component
+  form offers a one-click **Reset** for any stored target. A scenario file that
+  arrives with links to steps that no longer exist is healed the same way on load
+  (with a warning; save to keep the fix), so a deleted step can no longer strand a
+  chain on a `⚠ missing` select or block saving.
 
 ## Examples
 
@@ -209,8 +217,9 @@ to the same event. Use `::end` to stop without entering the next step.
 ## Replaying a step
 
 To replay a step, target its own ID or return from a later step. Avoid endless loops without a wait
-and an exit. An empty or invalid transition assignment can end the scenario: check the links
-on the graph and with the editor validation.
+and an exit. An empty transition assignment uses the default transition of its output; in the
+editor a link to a deleted step is reset to that empty value automatically (see Transitions),
+while hand-written files are still reported by the server-side validation.
 
 ## Offline compatibility checks
 

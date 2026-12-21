@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Scenarios: deleting a step (or a group with its steps) now resets every link that
+  targeted it back to the initial empty value — the default transition
+  (*Continue chain* / *Keep waiting*) — instead of leaving a `⚠ missing` target that
+  blocked saving. The step header shows an inbound-link count, the delete dialogs name
+  the links that will be reset, a loaded file with dangling links is healed the same
+  way (with a warning and an unsaved-changes mark), and the component form marks dead
+  targets in red with an explanation, a per-card "Empty: …" hint and a one-click
+  **Reset** button. The outcome cards in the component window were restyled (icon
+  chips, equal cards that stack on narrow screens) and their duplicated component-name
+  heading replaced by an *Outcomes* label.
+
 - Scenarios: a component name now says where the component lives, and the palette of every mode
   is the same split the server enforces: no prefix — every scenario type and both forms, `group_`
   — a group only, `dungeon_` — a dungeon only. `universal_door_control` and `dungeon_door_control`
