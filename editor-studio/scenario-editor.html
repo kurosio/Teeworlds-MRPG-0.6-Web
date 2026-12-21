@@ -3189,8 +3189,6 @@
                     return;
                 }
                 if (editedData.type === 'defeat_mobs') {
-                    if (editedData.mode !== 'survival') delete editedData.duration;
-                    if (editedData.mode !== 'wave') delete editedData.kill_target;
                     if (Array.isArray(editedData.mobs)) {
                         editedData.mobs = editedData.mobs.map((mob) => {
                             const normalized = { ...mob };
@@ -3206,6 +3204,10 @@
 
                 const originalComponent = this.findComponent(this.modal.context.stepId, this.modal.context.componentId);
                 Object.assign(originalComponent, editedData);
+                if (originalComponent.type === 'defeat_mobs') {
+                    if (originalComponent.mode !== 'survival') delete originalComponent.duration;
+                    if (originalComponent.mode !== 'wave') delete originalComponent.kill_target;
+                }
                 for (const key of ['execution_time_variable','route_variable','route_source','source_variable','less_step_id','equal_step_id','greater_step_id']) {
                     if (originalComponent[key] === '') delete originalComponent[key];
                 }
@@ -3233,10 +3235,6 @@
 
                 // a preset writes the values that keep the meaning of its legacy name
                 Object.assign(originalComponent, this.allComponentTypes[originalComponent.type]?.preset?.forced || {});
-
-                if (originalComponent.type === 'dynamic_condition' && originalComponent.condition_type === 'quest_state' && originalComponent.quest_state !== 'step_finished') {
-                    delete originalComponent.step;
-                }
 
                 if (originalComponent.type === 'door_control' && originalComponent.action === 'remove') {
                     delete originalComponent.position;

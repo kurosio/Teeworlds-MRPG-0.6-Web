@@ -358,3 +358,20 @@ test('outcome controls show waiting and branching and save only selected links',
     }
   });
 });
+
+test('saving mob modes removes stale settings from the stored component', () => {
+  withComponentForm(({e,show}) => {
+    e.closeModal = e.renderAll = () => {};
+    e.dirty = {markDirty() {}};
+    for (const mode of ['survival','wave','annihilation']) {
+      const component = {type:'defeat_mobs',mode:'wave',duration:30,kill_target:5,mobs:[],next_step_id:'b'};
+      show(component);
+      e.findComponent = () => component;
+      e.collectModalFormData = () => ({...component, mode});
+      e.saveModalChanges();
+      assert.equal(component.duration,mode === 'survival' ? 30 : undefined);
+      assert.equal(component.kill_target,mode === 'wave' ? 5 : undefined);
+      assert.equal(component.next_step_id,'b');
+    }
+  });
+});
