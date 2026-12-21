@@ -65,7 +65,7 @@ not necessarily end its step: the step completion logic, other components and st
 | `mob_condition` | Проверяет здоровье живого моба либо гибель всей группы с тегом. |
 | `mob_control` | Добавляет поведение, меняет неуязвимость или удаляет группу с тегом. |
 | `actor_create` | Creates the actor of a tag: a database bot (`bot_id` gives the name, skin and equipment) at `position` that only the participants see. It cannot be damaged, hooked or pushed and stays until `actor_remove` or the end of the scenario. Its role (`behavior`) lasts until another role replaces it: `idle` stands, `patrol` walks `points` (`wait` seconds each, `loop` around or back and forth), `follow` keeps `distance` from the group (default: the participant in the middle of the group), the nearest player or an actor (`target`, `target_tag`) and appears next to it beyond `catch_up`. `fight` on top of any role attacks this scenario's mobs (`fight_tag`, or all) within `radius` with the given `power`, then returns to the role. An optional `dialog` answers a hammer hit like an NPC dialogue; the role waits while a participant reads it. Creating the same tag again replaces the actor. |
-| `actor_action` | One action of the actor of a tag. `move_to` walks (or runs) along the path finder to a point, the group, the nearest player or an actor (`target`, `distance`) and waits for the arrival unless `wait` is false; after `timeout` seconds the actor is placed at the target; the role only pauses meanwhile. `wait_move` waits for a background walk. `teleport`, `look_at`, `say`, `emote`, `emoticon` act at once; `talk` posts `lines` of several actors to chat every `interval` seconds with the speakers facing each other; `dialog` opens a window for every participant and waits until all have read it; `behavior` replaces the role (with `fight`). A missing actor is logged and skipped. |
+| `actor_action` | One action of the actor of a tag. `move_to` walks (or runs) along the path finder to a point, the group, the nearest player or an actor (`target`, `distance`) and waits for the arrival unless `wait` is false; after `timeout` seconds (a number or expression) the actor is placed at the target or stops in place with `on_move_timeout: "stop"`; the role only pauses meanwhile. `wait_move` waits for a background walk. `teleport`, `look_at`, `say`, `emote`, `emoticon` act at once; `talk` posts `lines` of several actors to chat every `interval` seconds with the speakers facing each other; `dialog` opens a window for every participant and waits until all have read it; `hammer_dialog` replaces the dialogue triggered by a hammer hit (an empty list clears it); `behavior` replaces the role (with `fight`). Set `camera_smooth: false` for an immediate camera transition. A missing actor is logged and skipped. |
 | `actor_remove` | Removes the actor of a tag without a death, kill message or respawn. |
 | `activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
 
@@ -282,3 +282,16 @@ separately. It does not test the C++ loader or a live database or multiplayer se
 Импорт JSON переносит триггеры вместе с шагами каждого блока. Если при
 добавлении шаг получает новый ID из-за совпадения, в импортированном блоке
 обновляются обычные переходы, цели таймаутов и переходы из триггеров.
+
+## Примеры для редактора
+
+Откройте JSON в списке файлов редактора сценариев. Координаты рассчитаны на
+условную карту. Перед запуском расставьте точки на своей карте и проверьте
+шаблоны ботов 51 и 52 и предмет 412 в базе своего сервера.
+
+| Пример | Что можно изучить |
+| --- | --- |
+| [Смотритель на заставе](scenarios/example_01_waystation.json) | Одиночная сцена, неподвижный NPC, диалог по удару молотком, пароль в чате и переход по тайм-ауту. |
+| [Два пути в хранилище](scenarios/example_02_two_routes.json) | Дверь, плита или код, правило `any_of`, условный маршрут и стрельба по мишеням. |
+| [Сопровождение через мост](scenarios/example_03_bridge_escort.json) | Патруль, параллельные фоновые перемещения, ожидание актёров, разговор с камерой, сопровождение группы и бой с засадой. |
+| [Сигнальная башня](scenarios/example_04_signal_tower.json) | Групповой сбор и захват, точка возрождения, две фазы боя, неуязвимость, счётчики потерь и переходы по событиям. |

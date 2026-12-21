@@ -101,7 +101,7 @@ test('the server defaults are the form defaults', (t) => {
   assert.equal(f.fight.default, false);
   // the server's ParseAction list
   assert.deepEqual(plain(f.action.ui.options.map(o => o.value)).sort(),
-    ['behavior', 'dialog', 'emote', 'emoticon', 'look_at', 'move_to', 'say', 'talk', 'teleport', 'wait_move']);
+    ['behavior', 'dialog', 'emote', 'emoticon', 'hammer_dialog', 'look_at', 'move_to', 'say', 'talk', 'teleport', 'wait_move']);
   // roles; fighting is a switch on top of any of them
   assert.deepEqual(plain(f.behavior.ui.options.map(o => o.value)), ['idle', 'patrol', 'follow']);
   assert.equal(f.behavior.label, 'Role');
@@ -114,9 +114,9 @@ test('each action, target and role shows only its own fields', (t) => {
     .map(([key]) => key).sort();
   const common = ['execution_time', 'tag', 'action', 'follow_camera'];
   const own = {
-    move_to: ['target', 'position', 'run', 'wait', 'timeout'], wait_move: [], teleport: ['target', 'position'],
+    move_to: ['target', 'position', 'run', 'wait', 'timeout', 'on_move_timeout'], wait_move: [], teleport: ['target', 'position'],
     look_at: ['target', 'position'], say: ['text'], talk: ['lines', 'interval'], emote: ['emote_type', 'duration'],
-    emoticon: ['emoticon_type'], dialog: ['dialog'], behavior: ['behavior', 'fight']
+    emoticon: ['emoticon_type'], dialog: ['dialog'], hammer_dialog: ['dialog'], behavior: ['behavior', 'fight']
   };
   for (const [action, keys] of Object.entries(own)) {
     assert.deepEqual(shown('actor_action', { action }), [...common, ...keys].sort(), action);
@@ -125,9 +125,9 @@ test('each action, target and role shows only its own fields', (t) => {
   }
   // an actor or player target trades the point for a distance (a look needs none)
   assert.deepEqual(shown('actor_action', { action: 'move_to', target: 'actor' }),
-    [...common, 'target', 'target_tag', 'distance', 'run', 'wait', 'timeout'].sort());
+    [...common, 'target', 'target_tag', 'distance', 'run', 'wait', 'timeout', 'on_move_timeout'].sort());
   assert.deepEqual(shown('actor_action', { action: 'teleport', target: 'player' }), [...common, 'target', 'distance'].sort());
-  assert.deepEqual(shown('actor_action', { action: 'move_to', target: 'group' }), [...common, 'target', 'distance', 'run', 'wait', 'timeout'].sort());
+  assert.deepEqual(shown('actor_action', { action: 'move_to', target: 'group' }), [...common, 'target', 'distance', 'run', 'wait', 'timeout', 'on_move_timeout'].sort());
   assert.deepEqual(shown('actor_action', { action: 'look_at', target: 'actor' }), [...common, 'target', 'target_tag'].sort());
   // roles, on the action and on the creation alike; the fight switch adds its own settings to any role
   const role = ['behavior', 'fight'];
@@ -288,4 +288,17 @@ test('an older blueprint with the role «fight» opens as a standing fighter', (
   const old = { type: 'actor_create', tag: 'guard', bot_id: 3, behavior: 'fight', fight_tag: 'wolves' };
   assert.equal(schemas.normalizeComponent(old), true);
   assert.deepEqual(plain(old), { type: 'actor_create', tag: 'guard', bot_id: 3, behavior: 'idle', fight: true, fight_tag: 'wolves' });
+});
+
+test('actor timeout policy, formula and camera survive the form without leaking into other actions', (t) => {
+  const { w, e, schemas } = editor(t);
+  const move = { type: 'actor_action', tag: 'guide', action: 'move_to', timeout: '10 + players',
+    on_move_timeout: 'stop', follow_camera: true, camera_smooth: false };
+  assert.equal(e.componentFieldError(move, { id: 'walk' }), null);
+  const camera = schemas.componentSchemas.actor_action.fields.camera_smooth;
+  assert.match(w.EditorCore.FieldRenderer.renderField({ path: 'camera_smooth', field: camera, data: move, options: {} }), /name="camera_smooth"/);
+  assert.deepEqual(plain(schemas.pruneActorComponent({ ...move })), move);
+  assert.deepEqual(plain(schemas.pruneActorComponent({ ...move, action: 'say', follow_camera: false, text: 'Ready' })),
+    { type: 'actor_action', tag: 'guide', action: 'say', follow_camera: false, text: 'Ready' });
+  assert.equal(e.componentFieldError({ type: 'actor_action', tag: 'guide', action: 'hammer_dialog' }, { id: 'walk' }), null);
 });

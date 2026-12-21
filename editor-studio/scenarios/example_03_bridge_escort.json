@@ -1,0 +1,197 @@
+{
+  "scenario_mode": "world",
+  "steps": [
+    {
+      "id": "rendezvous",
+      "components": [
+        {
+          "type": "actor_create",
+          "tag": "guide",
+          "bot_id": 51,
+          "position": {
+            "x": 1920,
+            "y": 682
+          }
+        },
+        {
+          "type": "actor_create",
+          "tag": "guard",
+          "bot_id": 52,
+          "position": {
+            "x": 2400,
+            "y": 682
+          },
+          "behavior": "patrol",
+          "points": [
+            {
+              "position": {
+                "x": 2336,
+                "y": 682
+              },
+              "wait": 1
+            },
+            {
+              "position": {
+                "x": 2496,
+                "y": 682
+              },
+              "wait": 1
+            }
+          ],
+          "loop": false
+        }
+      ]
+    },
+    {
+      "id": "approach",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "guide",
+          "action": "move_to",
+          "position": {
+            "x": 2160,
+            "y": 682
+          },
+          "wait": false,
+          "timeout": "8 + players",
+          "on_move_timeout": "stop"
+        },
+        {
+          "type": "actor_action",
+          "tag": "guard",
+          "action": "move_to",
+          "target": "actor",
+          "target_tag": "guide",
+          "distance": 72,
+          "wait": false,
+          "run": true,
+          "timeout": 12
+        }
+      ]
+    },
+    {
+      "id": "meet",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "guide",
+          "action": "wait_move",
+          "follow_camera": true,
+          "camera_smooth": false
+        },
+        {
+          "type": "actor_action",
+          "tag": "guard",
+          "action": "wait_move",
+          "follow_camera": true
+        }
+      ]
+    },
+    {
+      "id": "briefing",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "guide",
+          "action": "talk",
+          "follow_camera": true,
+          "interval": 2,
+          "lines": [
+            {
+              "tag": "guide",
+              "text": "Тропа через мост занята. Нас ${players}."
+            },
+            {
+              "tag": "guard",
+              "text": "Я прикрою группу.",
+              "emoticon": 1
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "guard",
+          "action": "behavior",
+          "behavior": "follow",
+          "target": "group",
+          "catch_up": 1000,
+          "fight": true,
+          "fight_tag": "ambush",
+          "power": "20 + 4 * players"
+        },
+        {
+          "type": "actor_remove",
+          "tag": "guide"
+        }
+      ]
+    },
+    {
+      "id": "escort",
+      "timeout": "60 + 10 * players",
+      "timeout_step_id": "retreat",
+      "components": [
+        {
+          "type": "spawn_mobs",
+          "tag": "ambush",
+          "keep": "scenario",
+          "position": {
+            "x": 2550,
+            "y": 682
+          },
+          "radius": 64,
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "max(1, players)",
+              "power": "12 + players"
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "ambush",
+          "all_dead": true
+        },
+        {
+          "type": "condition_movement",
+          "position": {
+            "x": 2784,
+            "y": 682
+          }
+        }
+      ]
+    },
+    {
+      "id": "success",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "Группа переправилась.",
+          "mode": "chat"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "retreat",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "Охрана приказала отступить.",
+          "mode": "chat"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}

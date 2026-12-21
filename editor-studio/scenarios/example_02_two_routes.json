@@ -1,0 +1,164 @@
+{
+  "scenario_mode": "universal",
+  "steps": [
+    {
+      "id": "lock",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "create",
+          "key": "cellar",
+          "position": {
+            "x": 1344,
+            "y": 540
+          }
+        },
+        {
+          "type": "set_variable",
+          "variable": "alarm",
+          "value": 0
+        },
+        {
+          "type": "message",
+          "text": "Найди плиту или введи код «звезда».",
+          "mode": "chat"
+        }
+      ]
+    },
+    {
+      "id": "pick_route",
+      "completion_logic": "any_of",
+      "timeout": 35,
+      "timeout_step_id": "expired",
+      "components": [
+        {
+          "type": "activate_point",
+          "position": {
+            "x": 1088,
+            "y": 608
+          },
+          "duration": 3,
+          "action_text": "Удерживай плиту",
+          "pass_step_id": "quiet"
+        },
+        {
+          "type": "use_chat_code",
+          "code": "звезда",
+          "hidden": false,
+          "pass_step_id": "alarm"
+        }
+      ]
+    },
+    {
+      "id": "quiet",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "alarm",
+          "value": 0,
+          "next_step_id": "open"
+        }
+      ]
+    },
+    {
+      "id": "alarm",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "alarm",
+          "value": 1,
+          "next_step_id": "open"
+        }
+      ]
+    },
+    {
+      "id": "open",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "cellar"
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "alarm",
+          "route_value": 1,
+          "equal_step_id": "targets",
+          "less_step_id": "exit"
+        }
+      ]
+    },
+    {
+      "id": "targets",
+      "components": [
+        {
+          "type": "shootmarkers",
+          "markers": [
+            {
+              "position": {
+                "x": 1508,
+                "y": 530
+              },
+              "health": 2
+            },
+            {
+              "position": {
+                "x": 1556,
+                "y": 565
+              },
+              "health": 1
+            }
+          ],
+          "timeout": 25,
+          "pass_step_id": "exit",
+          "fail_step_id": "expired"
+        }
+      ]
+    },
+    {
+      "id": "exit",
+      "components": [
+        {
+          "type": "condition_movement",
+          "position": {
+            "x": 1664,
+            "y": 608
+          },
+          "timeout": 20,
+          "pass_step_id": "success",
+          "fail_step_id": "expired"
+        }
+      ]
+    },
+    {
+      "id": "success",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "Хранилище пройдено. Тревога: ${alarm}.",
+          "mode": "chat"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "expired",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "Хранилище закрыто. Время вышло.",
+          "mode": "chat"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}
