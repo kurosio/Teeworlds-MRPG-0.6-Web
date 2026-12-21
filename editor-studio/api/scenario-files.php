@@ -679,6 +679,14 @@ function scenario_validate_content(
                 $errors[] = ['code' => 'invalid_integer', 'field' => "{$stepPath}.delay",
                     'message' => 'Поле delay должно быть целым числом тиков.'];
             }
+            if (is_int($step['delay'] ?? null) && ($step['delay'] < -2147483648 || $step['delay'] > 2147483647)) {
+                $errors[] = ['code' => 'out_of_range', 'field' => "{$stepPath}.delay",
+                    'message' => 'Задержка выходит за пределы 32-битного целого числа.'];
+            }
+            if (($step['completion_logic'] ?? null) === 'any_of' && empty($step['components'])) {
+                $errors[] = ['code' => 'missing_required_field', 'field' => "{$stepPath}.components",
+                    'message' => 'Для any_of нужен хотя бы один компонент.'];
+            }
             if (isset($step['completion_logic']) && is_string($step['completion_logic']) && $step['completion_logic'] !== '') {
                 $allowedLogic = ['all_of', 'any_of', 'sequential'];
                 if (!in_array($step['completion_logic'], $allowedLogic, true)) {

@@ -95,6 +95,7 @@ test('SQL dump scenarios round-trip through the editor without changing componen
       });
       editor.loadScenarioData(w.JSON.parse(JSON.stringify(original)), row.ID);
       assert.equal(editor.countComponentsOutsideMode(), 0, `${table}/${row.ID}: incompatible type`);
+      assert.equal(editor.validateComponentsForSave(), true, `${table}/${row.ID}: preflight failed`);
       const saved = JSON.parse(JSON.stringify(editor.buildScenarioContent()));
       const eventBlocks = doc => Object.entries({base:doc, ...doc}).filter(([,v]) => Array.isArray(v?.steps) && v.steps.length);
       const before = eventBlocks(original), after = eventBlocks(saved);

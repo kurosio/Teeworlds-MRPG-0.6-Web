@@ -90,7 +90,9 @@ test('PHP rejects malformed step fields without PHP warnings', t => {
       ['id'=>'a', 'msg_info'=>[]],
       ['id'=>'a', 'delay'=>'5'],
       ['id'=>'a', 'completion_logic'=>[]],
-      ['id'=>'a', 'completion_logic'=>'any_of', 'delay'=>0, 'msg_info'=>'ok'],
+      ['id'=>'a', 'completion_logic'=>'any_of'],
+      ['id'=>'a', 'delay'=>2147483648],
+      ['id'=>'a', 'completion_logic'=>'all_of', 'delay'=>0, 'msg_info'=>'ok'],
     ];
     echo json_encode(array_map(fn($step) => array_column(scenario_validate_content(['steps'=>[$step]])['errors'], 'field'), $cases));
   `], {cwd:studio, encoding:'utf8'});
@@ -98,6 +100,6 @@ test('PHP rejects malformed step fields without PHP warnings', t => {
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), [
     ['content.steps[0].msg_info'], ['content.steps[0].delay'],
-    ['content.steps[0].completion_logic'], [],
+    ['content.steps[0].completion_logic'], ['content.steps[0].components'], ['content.steps[0].delay'], [],
   ]);
 });
