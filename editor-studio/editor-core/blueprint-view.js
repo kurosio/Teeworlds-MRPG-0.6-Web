@@ -317,6 +317,9 @@
       const steps = this.editor.scenarioData.steps || [];
 
       this.snapshotViewState();
+      // Edges depend on the data and on flatOrder (just refreshed): recompute
+      // lazily once, then reuse for incomingSteps/drawWires of this render.
+      this.invalidateEdgeCache();
 
       // reset layers (keep the wire svg element)
       Array.from(this.world.querySelectorAll('.bp-node, .bp-group, .bp-comment')).forEach(n => n.remove());
@@ -1148,9 +1151,18 @@
       return step.completion_logic === 'any_of' ? exits.length > 0 && exits.every(Boolean) : exits.some(Boolean);
     }
 
+    // Edge topology is recomputed on every render, but drawWires also runs on
+    // each connect-drag mousemove — caching per data version keeps those
+    // redraws O(wires) instead of O(steps x components) per frame.
+    invalidateEdgeCache() {
+      this._edgesCache = null;
+      this._implicitEdgesCache = null;
+    }
+
     // `crossEvent` edges exist in the data but are never drawn: the two steps
     // belong to different scenario blocks, which the server runs separately.
     getEdges() {
+      if (this._edgesCache) return this._edgesCache;
       const edges = [];
       (this.editor.scenarioData.steps || []).forEach(step => {
         const fromKey = this.eventKeyOfStep(step.id);
@@ -1164,10 +1176,12 @@
           });
         });
       });
+      this._edgesCache = edges;
       return edges;
     }
 
     getImplicitEdges() {
+      if (this._implicitEdgesCache) return this._implicitEdgesCache;
       const order = this.flatOrder || [];
       const edges = [];
       // The server walks each event's exported order, even when another wire also targets the next step.
@@ -1180,6 +1194,7 @@
         const step = this.editor.findStep?.(from);
         if (step && !this.stepHasExplicitOut(step)) edges.push({from, to, eventKey});
       }
+      this._implicitEdgesCache = edges;
       return edges;
     }
 
@@ -1187,14 +1202,22 @@
     computeDepths(steps) {
       const depth = new Map();
       // Cross-event links are dead data — they must not stretch the layout.
-      const edges = this.getEdges().filter(e => !e.crossEvent);
+      // Incoming adjacency once: the depth walk then costs O(steps + edges)
+      // instead of scanning every edge for every node.
+      const incoming = new Map();
+      this.getEdges().forEach(({ from, to, crossEvent }) => {
+        if (crossEvent || from === to) return;
+        const list = incoming.get(to);
+        if (list) list.push(from);
+        else incoming.set(to, [from]);
+      });
       const calc = (id, guard) => {
         if (depth.has(id)) return depth.get(id);
         if (guard.has(id)) return 0;
         guard.add(id);
         let d = 0;
-        edges.forEach(({ from, to }) => {
-          if (to === id && from !== id) d = Math.max(d, calc(from, guard) + 1);
+        (incoming.get(id) || []).forEach((from) => {
+          d = Math.max(d, calc(from, guard) + 1);
         });
         guard.delete(id);
         depth.set(id, d);
@@ -1656,6 +1679,7 @@
       const comp = this.editor.findComponent?.(stepId, componentId);
       if (!comp) { this.render(); return false; }
       comp[field] = targetId;
+      this.invalidateEdgeCache();
       this.editor.dirty.markDirty?.();
       this.editor.renderAll();   // keeps list + graph in sync
       this.flashNode(targetId);
@@ -1691,6 +1715,7 @@
       if (!comp) return;
       if (!comp[field]) return;
       delete comp[field];
+      this.invalidateEdgeCache();
       this.editor.dirty.markDirty?.();
       this.editor.renderAll();
     }

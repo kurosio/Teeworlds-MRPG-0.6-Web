@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Scenarios (performance/refactor): link analysis is now a single-pass index in
+  the new pure module `editor-core/scenario-links.js` (`EditorCore.ScenarioLinks`
+  — inbound/outgoing/dangling/cross-event/problems per step), rebuilt with the
+  editor indexes on every render. Step cards, component flags, collapsed
+  previews, navigator counts, the overview warning and the list arrows read the
+  index instead of each re-scanning all steps/components (previously O(n²) per
+  render: one full scan per step for its inbound badge alone); delete/reset/
+  prune flows build a fresh index so they never act on stale data. Schema link
+  field lists are cached per component type. In the graph, edge topology is
+  cached per data version (invalidated on render/applyLink/clearLink) instead
+  of being recomputed on every connect-drag frame, and auto-layout depth
+  computation is O(steps+edges) via an incoming-adjacency map instead of
+  scanning all edges per node. `renderNavigator` reuses the view state already
+  computed by `renderAll`.
 - Scenarios (component form layout): the component-edit fields moved from a
   flex-wrap packing (ragged rows, empty row tails, misaligned labels) to a
   strict adaptive grid — two equal columns on wide screens, one column under
