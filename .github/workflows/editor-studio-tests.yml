@@ -1,0 +1,108 @@
+# Editor Studio tests on GitHub Actions.
+#
+# What runs on every push / pull request:
+#   1. `node tools/check.mjs` — syntax + repo rules (module wiring, i18n, tokens)
+#   2. the node:test suites under editor-studio/tests/ (jsdom is a devDependency,
+#      installed by `npm ci`; most DOM suites skip when it is absent, so it is
+#      REQUIRED for a meaningful run — that is why this job installs deps first)
+#   3. a smoke check that editor-studio actually serves: the scenario editor
+#      page and its core modules must return HTTP 200 with expected markers
+#
+# Known gap: the tests/map-*.test.cjs files have 11 pre-existing failures on
+# main (verified on a clean checkout), so they are excluded from the gating
+# run below and executed once more as a non-gating informational step.
+# When those are fixed, delete the exclusion in step "Run test suites" and
+# drop the informational step.
+#
+# Optional follow-ups (not enabled here):
+#   - PHP harness: `npm install --no-save @php-wasm/node @php-wasm/universal`
+#     followed by `npm run test:php` (the script exits 0 = skip without them).
+#   - Node version matrix: setup-node `node-version: [20, 22]`.
+#   - Restrict the push trigger to `branches: [main]` once PRs are the norm.
+
+name: Editor Studio tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: editor-studio (node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['22']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: editor-studio/package-lock.json
+
+      # jsdom/tailwindcss are pure JS in this repo; --ignore-scripts only
+      # skips lifecycle hooks, lockfile integrity is still verified.
+      - name: Install dependencies
+        working-directory: editor-studio
+        run: npm ci --ignore-scripts
+
+      - name: Check (syntax, module wiring, i18n)
+        working-directory: editor-studio
+        run: node tools/check.mjs
+
+      - name: Run test suites (excluding pre-existing map-* failures)
+        working-directory: editor-studio
+        run: |
+          files=""
+          for f in tests/*.test.cjs; do
+            case "$f" in
+              tests/map-*) echo "skip (pre-existing failures on main): $f" ;;
+              *) files="$files $f" ;;
+            esac
+          done
+          echo "running: $files"
+          node --test $files
+
+      - name: Smoke check — editor-studio serves the scenario editor
+        working-directory: ${{ github.workspace }}
+        run: |
+          python3 -m http.server 8765 --directory editor-studio >/tmp/http.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          ok=""
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8765/scenario-editor.html -o /tmp/scenario.html 2>/dev/null; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          test -n "$ok"
+          grep -q 'id="scenario-header"' /tmp/scenario.html
+          grep -q 'id="bp-canvas"' /tmp/scenario.html
+          grep -q 'editor-core/scenario-links.js' /tmp/scenario.html
+          curl -fsS http://127.0.0.1:8765/editor-core/scenario-links.js -o /dev/null
+          curl -fsS http://127.0.0.1:8765/editor-core/blueprint-view.js -o /dev/null
+          curl -fsS http://127.0.0.1:8765/editor-core/scenario-events.js -o /dev/null
+          echo "editor-studio smoke OK"
+
+      # Visibility only: full suite incl. the known-broken map-* files.
+      # Remove together with the exclusion above once those are fixed.
+      - name: Full suite incl. map-* (informational, known failures on main)
+        continue-on-error: true
+        working-directory: editor-studio
+        run: npm test
