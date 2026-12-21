@@ -29,14 +29,34 @@ fs.mkdirSync(SHOT_DIR, { recursive: true });
 
 const failures = [];
 const notes = [];
+const logFile = path.join(SHOT_DIR, `ui-smoke-${MODE}.log`);
+// Flush every line immediately: the smoke log must survive a hung or killed
+// browser step, and ::error:: lines surface failures as GitHub Actions
+// annotations instead of burying them in a job log download.
+const emit = (line) => {
+  notes.push(line);
+  try { fs.appendFileSync(logFile, `${line}\n`); } catch { /* artifact dir is best-effort */ }
+  console.log(line);
+};
+const annotate = (msg) => {
+  const clean = String(msg).replace(/%/g, '%25').replace(/\r?\n/g, ' ').slice(0, 400);
+  console.log(`::error::${clean}`);
+};
 const check = (cond, label) => {
-  if (cond) notes.push(`ok   ${label}`);
-  else { failures.push(label); notes.push(`FAIL ${label}`); }
-  return !!cond;
+  if (cond) { emit(`ok   ${label}`); return true; }
+  failures.push(label);
+  emit(`FAIL ${label}`);
+  annotate(`UI smoke (${MODE}): ${label}`);
+  return false;
 };
 const step = async (name, fn) => {
   try { await fn(); }
-  catch (err) { failures.push(`${name}: ${err?.message || err}`); notes.push(`FAIL ${name}: ${err?.message || err}`); }
+  catch (err) {
+    const text = `${name}: ${err?.message || err}`;
+    failures.push(text);
+    emit(`FAIL ${text}`);
+    annotate(`UI smoke (${MODE}) step failed: ${text}`);
+  }
 };
 
 // Without the backend, api.php 404s and the scenario-list load fails into a
@@ -93,15 +113,44 @@ try {
       check(loggedIn, 'admin login via api/auth.php');
       await page.reload({ waitUntil: 'domcontentloaded' });
       // An <option> inside a closed <select> is never 'visible' to Playwright
-      // (it keeps resolving as 'hidden'), so poll the DOM directly instead;
-      // selectOption below picks it without any visibility requirement.
+      // (it keeps resolving as 'hidden'), so poll the DOM directly instead.
       await page.waitForFunction(
-        (val) => Array.from(document.querySelectorAll('#scenario-select option')).some((o) => o.value === val),
-        'zz-ui-smoke.json',
+        () => !!document.querySelector('#scenario-select option[value="zz-ui-smoke.json"]'),
+        null,
         { timeout: 30000 }
       );
-      await page.selectOption('#scenario-select', 'zz-ui-smoke.json');
-      await page.waitForSelector('.step-card[data-step-id="welcome_start"]', { timeout: 30000 });
+      // The editor auto-loads files[0] — glob-sorted, that is 4errerer.json
+      // in CI, which also has a welcome_start step, so presence of that card
+      // proves nothing. Switching files can raise the discard-confirmation
+      // dialog (.ec-dialog) when the auto-loaded document was left dirty by
+      // load-time fixes (dangling links / legacy component conversion);
+      // confirm it if it appears. The 'hallway' step exists only in the
+      // seeded fixture — it is the proof the right scenario loaded.
+      const currentValue = await page.locator('#scenario-select').inputValue().catch(() => '');
+      if (currentValue !== 'zz-ui-smoke.json') {
+        await page.selectOption('#scenario-select', 'zz-ui-smoke.json');
+        const dialogBtn = page.locator('.ec-dialog .ec-ok').first();
+        try {
+          await dialogBtn.waitFor({ state: 'visible', timeout: 3000 });
+          await dialogBtn.click();
+        } catch { /* no discard dialog: clean document, selection proceeded */ }
+      }
+      try {
+        await page.waitForFunction(
+          () => !!document.querySelector('.step-card[data-step-id="hallway"]'),
+          null,
+          { timeout: 30000 }
+        );
+      } catch {
+        const dump = await page.evaluate(() => ({
+          select: document.querySelector('#scenario-select')?.value || '',
+          cards: Array.from(document.querySelectorAll('.step-card[data-step-id]'))
+            .slice(0, 8).map((el) => el.dataset.stepId).join(','),
+          dialogs: Array.from(document.querySelectorAll('.ec-dialog button'))
+            .filter((b) => b.offsetParent).map((b) => b.textContent.trim()).join('|')
+        })).catch(() => ({}));
+        throw new Error(`seeded scenario did not load (select="${dump.select}", cards=[${dump.cards}], dialogButtons="${dump.dialogs}")`);
+      }
       const cards = await page.locator('.step-card[data-step-id]').count();
       check(cards >= 2, `seeded scenario renders its step cards (got ${cards})`);
       const navCount = ((await page.locator('#navigator-count').textContent()) || '').trim();
@@ -115,8 +164,22 @@ try {
         (r) => r.request().method() === 'POST' && r.url().includes('api.php') && !r.url().includes('auth'),
         { timeout: 30000 }
       );
-      await page.click('#save-button');
-      const resp = await saveResponse;
+      let resp;
+      try {
+        await page.click('#save-button');
+        resp = await saveResponse;
+      } catch {
+        // A validation dialog or an error toast instead of a POST is the
+        // usual reason save never fires — dump both before failing.
+        const dump = await page.evaluate(() => ({
+          dialogs: Array.from(document.querySelectorAll('.ec-dialog button'))
+            .filter((b) => b.offsetParent).map((b) => b.textContent.trim()).join('|'),
+          toasts: Array.from(document.querySelectorAll('[class*="toast"]'))
+            .filter((el) => el.offsetParent).slice(0, 3)
+            .map((el) => (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 120)).join(' // ')
+        })).catch(() => ({}));
+        throw new Error(`save POST never arrived (dialogButtons="${dump.dialogs}", toasts="${dump.toasts}")`);
+      }
       check(resp.ok(), `save POST answered OK (HTTP ${resp.status()})`);
     });
   }

@@ -15,13 +15,13 @@
         {
             "id": "welcome_start",
             "msg_info": "Find the exit",
-            "completion_logic": "all_of",
+            "completion_logic": "sequential",
             "components": [
                 {
                     "type": "message",
-                    "component_id": "ui_smoke_c1",
+                    "mode": "chat",
                     "text": "Welcome, traveler!",
-                    "next_step_id": "hallway"
+                    "delay": 200
                 }
             ]
         },
@@ -30,8 +30,9 @@
             "components": [
                 {
                     "type": "message",
-                    "component_id": "ui_smoke_c2",
-                    "text": "Mind the timer."
+                    "mode": "broadcast",
+                    "text": "Mind the timer.",
+                    "delay": 200
                 }
             ]
         }
