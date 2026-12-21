@@ -246,6 +246,48 @@ test('stop-scenario target is neither broken nor a cross-event wire', { skip: SK
   } finally { window.close(); }
 });
 
+// ── «Свернул граф → вернулся в список → больше нельзя войти в граф» ────────
+// Полноэкранный класс прячет шапку с вкладками List/Graph; если он протекает
+// в список, вернуться в граф нечем. Оба выхода из графа обязаны его снимать.
+
+test('hide() and show() always clear the graph fullscreen class', { skip: SKIP }, () => {
+  const { window, view } = renderGraph();
+  try {
+    window.document.body.classList.add('bp-fullscreen');
+    view.hide();
+    assert.equal(window.document.body.classList.contains('bp-fullscreen'), false,
+      'fullscreen протекает в список после hide()');
+    assert.equal(window.document.body.classList.contains('bp-mode'), false);
+
+    // Повторный вход: show() тоже чистит stale-класс и ставит bp-mode обратно.
+    window.document.body.classList.add('bp-fullscreen');
+    view.show();
+    assert.equal(window.document.body.classList.contains('bp-fullscreen'), false,
+      'stale fullscreen пережил повторный вход в граф');
+    assert.equal(window.document.body.classList.contains('bp-mode'), true);
+  } finally { window.close(); }
+});
+
+test('switching back to the list clears fullscreen at the editor level too', () => {
+  const html = read('scenario-editor.html');
+  assert.ok(html.includes('this.clearGraphFullscreen();\n                    this.blueprint?.hide();'),
+    'list-ветка switchViewMode не чистит bp-fullscreen перед hide()');
+  // Повторный клик по вкладке Graph при рассинхроне обязан оживить канвас.
+  assert.match(html, /if \(bp\.active\) bp\.render\(\);\s*\n\s*else bp\.show\(\);/);
+  // Клик по индикатору зума — сброс к 100%.
+  assert.match(html, /bp-zoom-label'\)\?\.addEventListener\('click'/);
+  // Иконки Fit и Fullscreen больше не совпадают.
+  assert.match(html, /id="bp-fit"[\s\S]{0,120}?fa-arrows-to-dot/);
+  assert.match(html, /id="bp-fullscreen"[^>]*aria-pressed="false"/);
+});
+
+test('graph cards have depth and node actions stay reachable on touch', () => {
+  const css = read('editor-core/blueprint-view.css');
+  assert.match(css, /--bp-node-bg: linear-gradient/);
+  assert.match(css, /@media \(pointer: coarse\) \{\s*\.bp-node-actions \{ opacity: \.65; \}/);
+  assert.match(css, /\.bp-comp:hover \.bp-pin::after/);
+});
+
 test('implicit paths reflect waiting, immediate decisions and timeouts', { skip: SKIP }, () => {
   const { window, view, editor } = renderGraph();
   try {

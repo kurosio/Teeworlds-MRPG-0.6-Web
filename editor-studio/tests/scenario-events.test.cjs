@@ -178,10 +178,15 @@ test('variable branches retain list fallback until every result has a target', (
   Object.assign(component, {type:'branch_variable', route_variable:'score', less_step_id:'::end'});
   instance.editor.getComponentLinks = c => Object.keys(c).filter(k => k.endsWith('_step_id') && c[k])
     .map(field => ({field, targetId:c[field]}));
+  // Прямая мутация данных мимо applyLink/render: кэш рёбер сбрасываем явно —
+  // в приложении та же мутация всегда проходит через editor.renderAll().
   const fallsThrough = () => instance.getImplicitEdges().some(edge => edge.from === 'a1' && edge.to === 'a2');
+  instance.invalidateEdgeCache();
   assert.equal(fallsThrough(), true);
   component.equal_step_id = 'a2';
+  instance.invalidateEdgeCache();
   assert.equal(fallsThrough(), true);
   component.greater_step_id = '::end';
+  instance.invalidateEdgeCache();
   assert.equal(fallsThrough(), false);
 });

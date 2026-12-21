@@ -11,6 +11,7 @@
 
     <!-- Blueprint (Unreal-style) graph view -->
     <link rel="stylesheet" href="editor-core/blueprint-view.css">
+    <script src="editor-core/scenario-links.js"></script>
     <script src="editor-core/scenario-events.js"></script>
     <script src="editor-core/scenario-expr.js"></script>
     <script src="editor-core/blueprint-view.js"></script>
@@ -199,19 +200,36 @@
             max-width: min(1180px, 96vw);
         }
 
-        /* Поля компонента укладываются в строки сами: число узкое, выбор
-           средний, списки и теги — на всю строку. Ни медиазапросов, ни пустых
-           мест в конце строки: последняя ячейка дотягивается до края. */
+        /* Поля компонента — строгая адаптивная сетка: две равные колонки,
+           широкие поля (списки, теги, многострочный текст) — на всю строку,
+           числа и галочки — в своей колонке, но контрол не растягивается
+           на пол-экрана. Прежний flex-wrap с разной шириной ячеек давал
+           рваные ряды, пустые хвосты строк и несоосные подписи. */
         .sc-modal-fields {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 12px;
-            align-items: flex-start;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 14px 16px;
+            align-items: start;
         }
-        /* Верхняя граница ширины: одинокое число не растянется на весь экран. */
-        .sc-modal-field { flex: 1 1 300px; max-width: 560px; min-width: 0; }
-        .sc-modal-field--narrow { flex: 1 1 176px; max-width: 320px; }
-        .sc-modal-field--wide { flex: 1 1 100%; max-width: none; }
+        .sc-modal-field { min-width: 0; }
+        .sc-modal-field--wide { grid-column: 1 / -1; }
+        .sc-modal-field--narrow .form-input,
+        .sc-modal-field--narrow input,
+        .sc-modal-field--narrow select { max-width: 260px; }
+        /* Единый ритм внутри ячейки: подпись — отступ — контрол — подсказка,
+           поэтому подписи полей в одном ряду стоят на одной линии.
+           Селекторы длиннее базовых в .editor-modal-body — иначе их
+           margin-bottom:4px перебивал бы эти правила по порядку файла. */
+        .sc-modal-fields .sc-modal-field .editor-field > .editor-label { margin-bottom: 6px; }
+        .sc-modal-fields .sc-modal-field .editor-help-text { margin-top: 6px; }
+        /* Узкая модалка (планшет/телефон): одна колонка с читаемым порядком
+           сверху вниз вместо сжатых в половину полей. */
+        @media (max-width: 720px) {
+            .sc-modal-fields { grid-template-columns: minmax(0, 1fr); }
+            .sc-modal-field--narrow .form-input,
+            .sc-modal-field--narrow input,
+            .sc-modal-field--narrow select { max-width: none; }
+        }
 
         /* Переходы к шагам — всегда отдельной строкой сверху: подпись слева,
            выбор справа. Так поле одинаково выглядит во всех компонентах. */
@@ -225,15 +243,46 @@
             border: 1px solid var(--editor-soft-border);
             background: var(--editor-field-bg);
         }
-        .sc-outcomes { margin-bottom: 12px; text-align: center; }
-        .sc-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 10px; }
-        .sc-paths .sc-modal-nav-row { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; padding: 10px; border-radius: 10px; background: #10b98114; border-top: 3px solid #10b981; }
-        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row { background: #f9731614; border-color: #f97316; }
-        .sc-paths .sc-modal-nav-label { text-align: center; width: auto; max-width: none; white-space: normal; }
+        .sc-outcomes {
+            margin-bottom: 14px; padding: 12px;
+            border: 1px solid var(--editor-soft-border); border-radius: 14px;
+            background: color-mix(in srgb, var(--editor-field-bg) 72%, transparent);
+        }
+        .sc-outcomes-title {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 12px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase;
+            color: var(--editor-text-muted);
+        }
+        .sc-outcomes-title i { color: var(--editor-primary); font-size: 13px; }
+        .sc-paths { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 10px; align-items: stretch; }
+        .sc-paths .sc-modal-nav-row {
+            display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; align-content: start;
+            padding: 12px 10px 10px; border-radius: 12px;
+            background: color-mix(in srgb, #10b981 9%, transparent);
+            border: 1px solid color-mix(in srgb, #10b981 38%, transparent); border-top: 3px solid #10b981;
+        }
+        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row {
+            background: color-mix(in srgb, #f97316 10%, transparent);
+            border-color: color-mix(in srgb, #f97316 42%, transparent); border-top-color: #f97316;
+        }
+        .sc-paths .sc-modal-nav-label {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            text-align: center; width: auto; max-width: none; white-space: normal;
+            color: var(--editor-text); font-size: 13px;
+        }
         .sc-paths select { min-width: 0; text-overflow: ellipsis; }
-        .sc-paths .sc-modal-nav-label::before { content: '✓ '; }
-        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row .sc-modal-nav-label::before { content: '✗ '; }
-        .sc-outcomes p { font-size: 13px; margin-top: 8px; }
+        .sc-paths .sc-modal-nav-label::before {
+            content: '✓'; flex: 0 0 auto;
+            width: 19px; height: 19px; border-radius: 50%;
+            display: inline-grid; place-items: center;
+            background: #10b981; color: #fff; font-size: 11px; font-weight: 800; line-height: 1;
+        }
+        .sc-paths .sc-modal-nav-row + .sc-modal-nav-row .sc-modal-nav-label::before { content: '✗'; background: #f97316; }
+        .sc-outcomes p { font-size: 12.5px; margin-top: 10px; text-align: center; color: var(--editor-text-muted); }
+        /* On a phone two path cards squeeze the select to a stub: stack them. */
+        @media (max-width: 640px) {
+            .sc-paths { grid-template-columns: minmax(0, 1fr); }
+        }
         .sc-routes { border: 1px solid var(--editor-border, #64748b66); border-radius: 12px; padding: 12px; margin-top: 12px; }
         .sc-routes summary { font-weight: 650; cursor: pointer; }
         .sc-routes p { font-size: 13px; margin: 10px 0; opacity: .85; }
@@ -248,10 +297,12 @@
         .sc-trial output { font: 600 13px monospace; overflow-wrap: anywhere; }
         .sc-modal-nav-row {
             display: flex;
+            flex-wrap: wrap;
             align-items: center;
             gap: 10px;
             min-width: 0;
         }
+        .sc-modal-nav-row .sc-nav-warning { flex: 1 1 100%; }
         .sc-modal-nav-label {
             flex: 0 0 auto;
             font-size: 12.5px;
@@ -261,14 +312,54 @@
         }
         .sc-modal-nav-row .editor-input,
         .sc-modal-nav-row select { flex: 1 1 auto; min-width: 0; width: auto; }
+        .sc-modal-nav-row select:focus-visible { outline: 2px solid var(--editor-primary); outline-offset: 1px; }
+        /* Select + one-click reset to the default (empty) transition, in one row. */
+        .sc-nav-control { flex: 1 1 auto; display: flex; gap: 8px; align-items: stretch; min-width: 0; }
+        .sc-nav-control select { flex: 1 1 auto; min-width: 0; width: auto; }
+        .sc-nav-reset {
+            flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+            padding: 0 10px; min-height: 34px;
+            border-radius: 9px; border: 1px solid var(--editor-soft-border);
+            background: var(--editor-surface); color: var(--editor-text-muted);
+            font-size: 12px; font-weight: 650; cursor: pointer; white-space: nowrap;
+            transition: color .14s ease, border-color .14s ease, background-color .14s ease;
+        }
+        .sc-nav-reset:hover { color: var(--editor-text); border-color: var(--editor-primary); }
+        .sc-nav-reset:focus-visible { outline: 2px solid var(--editor-primary); outline-offset: 1px; }
+        .sc-nav-reset[hidden] { display: none; }
+        .sc-nav-hint { display: block; font-size: 11px; font-weight: 600; color: var(--editor-text-muted); }
+        .sc-paths .sc-nav-hint { text-align: center; }
+        .sc-nav-warning {
+            display: flex; align-items: flex-start; gap: 6px;
+            font-size: 11.5px; font-weight: 700; line-height: 1.35; color: #f87171;
+        }
+        .sc-nav-warning[hidden] { display: none; }
+        .sc-paths .sc-nav-warning { justify-content: center; text-align: center; }
+        /* A stored target that no longer exists (or lives in another event):
+           the card itself turns red, so the dead link is visible before the
+           dropdown is even opened. */
+        .sc-modal-nav-row.is-invalid-link {
+            border-color: #f87171 !important;
+            background: color-mix(in srgb, #ef4444 12%, transparent) !important;
+        }
+        .sc-modal-nav-row.is-invalid-link select { border-color: #f87171; box-shadow: 0 0 0 2px color-mix(in srgb, #ef4444 28%, transparent); }
+        .sc-modal-nav-row.is-invalid-link .sc-nav-reset { border-color: #f87171; color: #f87171; }
+        html[data-editor-theme="light"] .sc-nav-warning,
+        html[data-editor-theme="light"] .sc-modal-nav-row.is-invalid-link .sc-nav-reset { color: #b91c1c; }
+        html[data-editor-theme="light"] .sc-modal-nav-row.is-invalid-link { border-color: #dc2626 !important; }
+        html[data-editor-theme="light"] .sc-modal-nav-row.is-invalid-link select { border-color: #dc2626; }
 
-        /* На узком экране подпись уходит над полем — сама строка остаётся одна. */
+        /* На узком экране подпись уходит над полем — сама строка остаётся одна,
+           а подписи/результат «Try values» не сжимаются в огрызок 105px. */
         @media (max-width: 560px) {
-            .sc-modal-field { flex-basis: 100%; max-width: none; }
+            .sc-trial label { width: auto; flex: 1 1 120px; }
+            .sc-trial output { flex-basis: 100%; }
             .sc-modal-nav-row { flex-wrap: wrap; gap: 6px; }
             .sc-modal-nav-label { white-space: normal; }
-            .sc-modal-nav-row .editor-input,
-            .sc-modal-nav-row select { flex-basis: 100%; }
+            .sc-modal-nav-row > .editor-input { flex-basis: 100%; }
+            .sc-nav-control { flex-basis: 100%; }
+            .sc-nav-reset span { display: none; }
+            .sc-nav-reset { padding: 0 9px; }
         }
 
         /* Поля компонента внутри окна: та же сетка, но спокойнее — без
@@ -504,6 +595,161 @@
         .step-logic-badge[data-logic="all_of"]{ background:rgba(90,162,255,.16); color:#bcd6ff; border-color:rgba(90,162,255,.34); }
         .step-logic-badge[data-logic="any_of"]{ background:rgba(255,194,127,.16); color:#ffd9a8; border-color:rgba(255,194,127,.34); }
         .step-logic-badge[data-logic="sequential"]{ background:rgba(114,214,192,.16); color:#a9ece0; border-color:rgba(114,214,192,.34); }
+
+        /* Inbound-link count in the step header: warns, before the click on the
+           trash can, that other steps point here and will be reset on delete. */
+        .step-links-badge{
+            display:inline-flex; align-items:center; gap:5px; flex:0 0 auto;
+            font-size:11px; font-weight:700; line-height:1;
+            padding:5px 9px; border-radius:999px; white-space:nowrap;
+            margin-right:8px;
+            border:1px solid rgba(255,194,127,.38);
+            background:rgba(255,194,127,.13); color:#ffd9a8;
+        }
+        .step-links-badge i{ font-size:10px; }
+        html[data-editor-theme="light"] .step-links-badge{
+            background:rgba(217,119,6,.13); color:#92400e; border-color:rgba(217,119,6,.34);
+        }
+        @media (max-width: 767px){
+            .step-links-badge{ font-size:10px; padding:4px 7px; margin-right:4px; }
+        }
+
+        /* Collapsed step preview: a one-line summary (message, components,
+           outgoing links) so a folded card is still scannable at a glance. */
+        .step-card .step-header .title .step-id-display{ flex:0 0 auto; }
+        .step-collapsed-preview{
+            display:none; flex:1 1 140px; min-width:0;
+            overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+            font-size:12.5px; font-weight:500; color:var(--editor-text-muted);
+        }
+        .step-card.is-collapsed .step-collapsed-preview{ display:block; }
+        @media (max-width: 767px){
+            .step-collapsed-preview{ font-size:11.5px; flex-basis:100%; }
+        }
+
+        /* Component rows with dead links (list view mirrors the graph flags):
+           the left edge turns red/amber and a pill names the target. */
+        .component-item.is-broken-link{ border-left-color:#f87171 !important; }
+        .component-item.is-cross-event{ border-left-color:#f59e0b !important; }
+        html[data-editor-theme="light"] .component-item.is-broken-link{ border-left-color:#dc2626 !important; }
+        html[data-editor-theme="light"] .component-item.is-cross-event{ border-left-color:#d97706 !important; }
+        .comp-link-tag{
+            display:inline-flex; align-items:center; margin-left:8px; vertical-align:1px;
+            padding:1px 7px; border-radius:999px;
+            font-size:10.5px; font-weight:700; letter-spacing:.02em; white-space:nowrap;
+            border:1px solid rgba(248,113,113,.45); background:rgba(248,113,113,.13); color:#f87171;
+        }
+        .comp-link-tag.is-cross-event{
+            border-color:rgba(245,158,11,.45); background:rgba(245,158,11,.13); color:#fbbf24;
+        }
+        html[data-editor-theme="light"] .comp-link-tag{ color:#b91c1c; }
+        html[data-editor-theme="light"] .comp-link-tag.is-cross-event{ color:#b45309; }
+
+        /* Navigator step row markers. */
+        .nav-step-broken{
+            display:inline-flex; align-items:center; flex:0 0 auto;
+            padding:0 6px; border-radius:999px;
+            font-size:10.5px; font-weight:800; line-height:1.5;
+            border:1px solid rgba(245,158,11,.45); background:rgba(245,158,11,.13); color:#fbbf24;
+        }
+        html[data-editor-theme="light"] .nav-step-broken{ color:#b45309; }
+        .nav-step-empty{ font-size:11px; font-style:italic; font-weight:500; color:var(--editor-text-muted); }
+
+        /* Overview: the context card doubles as the problem indicator. */
+        .scenario-overview-card.is-warning{
+            border-color:rgba(245,158,11,.55);
+            background:color-mix(in srgb, #f59e0b 10%, var(--editor-soft-bg));
+            cursor:pointer;
+        }
+        .scenario-overview-card.is-warning .value{ color:#fbbf24; }
+        html[data-editor-theme="light"] .scenario-overview-card.is-warning{ border-color:rgba(217,119,6,.55); }
+        html[data-editor-theme="light"] .scenario-overview-card.is-warning .value{ color:#b45309; }
+        .scenario-overview-card.is-warning:focus-visible{ outline:2px solid var(--editor-primary); outline-offset:2px; }
+
+        /* Step-group heading count pill. */
+        .step-group-count{
+            display:inline-flex; align-items:center; gap:6px; margin-left:12px; vertical-align:3px;
+            padding:2px 10px; border-radius:999px;
+            border:1px solid var(--editor-light-border); background:var(--editor-soft-bg);
+            font-size:11.5px; font-weight:700; letter-spacing:0; text-transform:none;
+            color:var(--editor-text-muted);
+        }
+
+        /* Count on the sticky "Add a new step" button. */
+        .add-step-count{
+            display:inline-flex; align-items:center; justify-content:center;
+            min-width:26px; padding:1px 8px; border-radius:999px;
+            background:color-mix(in srgb, currentColor 20%, transparent);
+            font-size:12px; font-weight:800; line-height:1.5;
+        }
+
+        /* Warning line inside the shared delete-group dialog. */
+        .sc-delete-group-warning{
+            margin-top:10px; padding:9px 11px; border-radius:10px;
+            border:1px solid rgba(245,158,11,.42); background:rgba(245,158,11,.12);
+            color:var(--editor-text); font-size:12.5px; line-height:1.45;
+        }
+        .sc-delete-group-warning[hidden]{ display:none; }
+
+        /* Overview cards: a tinted icon chip turns the four plain stats into
+           a scannable strip; the context card's chip follows its warning. */
+        .scenario-overview-card{
+            display:flex; align-items:center; gap:10px;
+        }
+        .scenario-overview-icon{
+            flex:0 0 auto; width:36px; height:36px; border-radius:10px;
+            display:inline-flex; align-items:center; justify-content:center;
+            font-size:15px;
+            color:var(--editor-primary);
+            background:color-mix(in srgb, var(--editor-primary) 13%, transparent);
+            border:1px solid color-mix(in srgb, var(--editor-primary) 26%, transparent);
+        }
+        .scenario-overview-text{ min-width:0; display:flex; flex-direction:column; }
+        .scenario-overview-card.is-warning .scenario-overview-icon{
+            color:#fbbf24;
+            background:color-mix(in srgb, #f59e0b 16%, transparent);
+            border-color:color-mix(in srgb, #f59e0b 40%, transparent);
+        }
+        html[data-editor-theme="light"] .scenario-overview-card.is-warning .scenario-overview-icon{
+            color:#b45309;
+        }
+
+        /* Step-group headings stick under the top chrome while their steps
+           scroll by, so a long event stays named instead of title-less. */
+        .step-group-heading{
+            position:sticky;
+            top:calc(var(--scenario-top-h, 126px) + 8px);
+            z-index:30;
+            background:color-mix(in srgb, var(--editor-surface) 94%, transparent);
+            backdrop-filter:blur(6px);
+            border-radius:10px;
+        }
+
+        /* Navigator: the step currently in view stays marked (scrollspy). */
+        .nav-group-wrapper li.is-nav-active > a{
+            background:color-mix(in srgb, var(--editor-primary) 16%, transparent);
+            box-shadow:inset 2px 0 0 var(--editor-primary);
+            border-radius:6px;
+        }
+
+        /* Navigator bulk row: collapse/expand every step at once. */
+        .navigator-bulk-row{ display:flex; gap:6px; }
+        .navigator-bulk-btn{
+            flex:1 1 0; min-width:0;
+            display:inline-flex; align-items:center; justify-content:center; gap:6px;
+            padding:5px 8px; border-radius:8px;
+            border:1px solid var(--editor-light-border); background:var(--editor-soft-bg);
+            color:var(--editor-text-muted); font-size:12px; font-weight:650;
+            cursor:pointer; white-space:nowrap;
+            transition:color .14s ease, border-color .14s ease, background-color .14s ease;
+        }
+        .navigator-bulk-btn:hover{
+            color:var(--editor-text);
+            border-color:color-mix(in srgb, var(--editor-primary) 55%, var(--editor-light-border));
+            background:color-mix(in srgb, var(--editor-primary) 12%, var(--editor-soft-bg));
+        }
+        .navigator-bulk-btn:focus-visible{ outline:2px solid var(--editor-primary); outline-offset:1px; }
+        #navigator.is-collapsed .navigator-bulk-row{ display:none; }
 
         /* AND / OR separators between component rows */
         .comp-separator{
@@ -742,10 +988,10 @@
         <div id="sc-trigger-body"></div>
     </details>
     <section class="scenario-overview" aria-label="Scenario summary">
-        <article class="scenario-overview-card"><div class="label">Steps</div><div class="value" id="scenario-stat-steps">0</div></article>
-        <article class="scenario-overview-card"><div class="label">Components</div><div class="value" id="scenario-stat-components">0</div></article>
-        <article class="scenario-overview-card"><div class="label">Groups</div><div class="value" id="scenario-stat-groups">0</div></article>
-        <article class="scenario-overview-card is-wide"><div class="label">Current context</div><div class="value text-base" id="scenario-stat-context">—</div></article>
+        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-list-ol"></i></span><span class="scenario-overview-text"><span class="label">Steps</span><span class="value" id="scenario-stat-steps">0</span></span></article>
+        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-puzzle-piece"></i></span><span class="scenario-overview-text"><span class="label">Components</span><span class="value" id="scenario-stat-components">0</span></span></article>
+        <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span><span class="scenario-overview-text"><span class="label">Groups</span><span class="value" id="scenario-stat-groups">0</span></span></article>
+        <article class="scenario-overview-card is-wide" data-overview-context tabindex="0" role="button" title="Show the first broken link"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-crosshairs"></i></span><span class="scenario-overview-text"><span class="label">Current context</span><span class="value text-base" id="scenario-stat-context">—</span></span></article>
     </section>
 </div>
 
@@ -766,6 +1012,10 @@
                     <i class="fa-solid fa-magnifying-glass"></i>
                     <input id="navigator-search" type="search" class="w-full editor-input form-input text-sm" placeholder="Filter steps and groups…" autocomplete="off" />
                 </div>
+                <div class="navigator-bulk-row">
+                    <button type="button" id="collapse-all-steps-btn" class="navigator-bulk-btn" title="Collapse all steps"><i class="fa-solid fa-chevrons-down-up" aria-hidden="true"></i><span>Collapse all</span></button>
+                    <button type="button" id="expand-all-steps-btn" class="navigator-bulk-btn" title="Expand all steps"><i class="fa-solid fa-chevrons-up-down" aria-hidden="true"></i><span>Expand all</span></button>
+                </div>
             </div>
             <div id="navigator-tree-root" class="p-2"></div>
         </aside>
@@ -773,7 +1023,7 @@
         <main id="editor-wrapper" class="flex-grow p-4 md:p-8 relative editor-panel">
             <div id="editor-container" class="space-y-8"></div>
              <button id="add-step-button" class="editor-btn editor-btn-primary w-full max-w-3xl mx-auto mt-8">
-                <i class="fa-solid fa-plus"></i> Add a new step
+                <i class="fa-solid fa-plus"></i> Add a new step <span class="add-step-count" data-add-step-count>0</span>
             </button>
 
             <!-- Blueprint (Unreal-style) graph canvas (shown only in graph mode) -->
@@ -787,15 +1037,15 @@
                     <button class="bp-tool-btn" id="bp-add-comment" title="Add a comment"><i class="fa-solid fa-note-sticky"></i></button>
                     <div class="bp-sep"></div>
                     <button class="bp-tool-btn" id="bp-zoom-out" title="Zoom out"><i class="fa-solid fa-minus"></i></button>
-                    <div class="bp-zoom-label" id="bp-zoom-label">100%</div>
+                    <div class="bp-zoom-label" id="bp-zoom-label" title="Reset zoom to 100%">100%</div>
                     <button class="bp-tool-btn" id="bp-zoom-in" title="Zoom in"><i class="fa-solid fa-plus"></i></button>
                     <div class="bp-sep"></div>
-                    <button class="bp-tool-btn" id="bp-fit" title="Fit to screen (F)"><i class="fa-solid fa-expand"></i></button>
+                    <button class="bp-tool-btn" id="bp-fit" title="Fit graph to screen (F)"><i class="fa-solid fa-arrows-to-dot"></i></button>
                     <button class="bp-tool-btn" id="bp-relayout" title="Auto layout"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
                     <div class="bp-sep"></div>
                     <div class="bp-sep"></div>
                     <button class="bp-tool-btn" id="bp-minimap-toggle" title="Minimap"><i class="fa-solid fa-map"></i></button>
-                    <button class="bp-tool-btn" id="bp-fullscreen" title="Full screen"><i class="fa-solid fa-expand"></i></button>
+                    <button class="bp-tool-btn" id="bp-fullscreen" title="Full screen" aria-pressed="false"><i class="fa-solid fa-expand"></i></button>
                 </div>
                 <canvas id="bp-minimap" width="220" height="150" title="Minimap (click/drag to navigate)"></canvas>
                 <div id="bp-world">
@@ -912,6 +1162,7 @@
                     <i class="fa-solid fa-chevron-down toggle-icon transition-transform cursor-pointer" title="Collapse/expand"></i>
                     <span class="editor-muted-text">Step ID:</span>
                     <span class="step-id-display font-mono text-sm font-medium px-2 py-1 rounded-md" title="Click to rename"></span>
+                    <span class="step-collapsed-preview"></span>
                 </div>
                 <div class="step-logic-badge ml-auto mr-2" data-logic="all_of" title="Component completion logic"></div>
                 <div class="step-delay-display hidden text-xs font-medium editor-soft editor-text px-2 py-1 rounded-md mr-4 items-center gap-1.5"></div>
@@ -1106,6 +1357,8 @@
                 this.isTicking = false; // For scroll throttling
                 this.stepIndex = new Map();
                 this.componentStepIndex = new Map();
+                this.linkIndex = null; // single-pass link index, rebuilt with the other indexes
+                this._linkFieldCache = new Map(); // schema link fields per component type
                 this.apiBase = ""; // auto-detected base path to api.php
                 this.currentFilename = '';
                 this.embed = {
@@ -1277,9 +1530,26 @@
                     const icon = this.bpFullscreenBtn.querySelector('i');
                     if (icon) icon.className = on ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
                     this.bpFullscreenBtn.title = on ? 'Exit full screen' : 'Full screen';
+                    this.bpFullscreenBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
                 }
                 // recompute sticky offsets + redraw after layout change
                 requestAnimationFrame(() => { this.blueprint?.applyTransform?.(); this.blueprint?.drawWires?.(); });
+            }
+
+            // Leaving graph mode for ANY reason must drop the graph-only
+            // fullscreen class: its CSS hides the header (with the List/Graph
+            // tabs), so a leaked class strands the user in the step list with
+            // no clickable way back into the graph ("collapsed the graph,
+            // came back to steps, and can no longer enter graph mode").
+            clearGraphFullscreen() {
+                if (!document.body.classList.contains('bp-fullscreen')) return;
+                document.body.classList.remove('bp-fullscreen');
+                if (this.bpFullscreenBtn) {
+                    const icon = this.bpFullscreenBtn.querySelector('i');
+                    if (icon) icon.className = 'fa-solid fa-expand';
+                    this.bpFullscreenBtn.title = 'Full screen';
+                    this.bpFullscreenBtn.setAttribute('aria-pressed', 'false');
+                }
             }
 
             //==================================================
@@ -1551,6 +1821,8 @@
             // Every link that crosses an event boundary (ignored by the editor,
             // still present in the data — the user can remove it from the graph).
             getCrossEventLinks() {
+                const index = this.buildLinkIndex();
+                if (index) return index.crossEvent;
                 const broken = [];
                 (this.scenarioData?.steps || []).forEach((step) => {
                     const fromKey = this.getStepEventKey(step.id);
@@ -1965,7 +2237,11 @@
                     const input = field(key);
                     if (input) input.setAttribute('list', list.id);
                 }
-                const t = text => EditorCore.I18n?.t?.(text) || text;
+                const t = (text, vars) => {
+                    const translated = EditorCore.I18n?.t?.(text, vars);
+                    if (translated) return translated;
+                    return String(text).replace(/\{(\d+)\}/g, (whole, index) => (vars?.[Number(index)] ?? whole));
+                };
                 const preview = panel.querySelector('output');
                 const sample = panel.querySelector('[data-sample]');
                 const right = panel.querySelector('[data-right]');
@@ -1989,8 +2265,39 @@
                             const missing = select.name === 'fail_step_id';
                             const end = select.querySelector('option[value="::end"]');
                             if (end) end.textContent = t('End scenario');
-                            select.options[0].textContent = t(missing && !once && (timed || !timeout) ? 'Keep waiting' : 'Continue chain');
+                            const defaultLabel = t(missing && !once && (timed || !timeout) ? 'Keep waiting' : 'Continue chain');
+                            select.options[0].textContent = defaultLabel;
                             select.title = select.selectedOptions[0]?.textContent || '';
+                            // Spell out what the empty choice means on this card
+                            // and make the reset button say where it leads back to.
+                            const row = select.closest('.sc-modal-nav-row');
+                            const cardHint = row?.querySelector('[data-nav-default-hint]');
+                            if (cardHint) cardHint.textContent = t('Empty: {0}', [defaultLabel]);
+                            const reset = row?.querySelector('[data-nav-reset]');
+                            if (reset) {
+                                const resetTitle = t('Reset to {0}', [defaultLabel]);
+                                reset.title = resetTitle;
+                                reset.setAttribute('aria-label', resetTitle);
+                            }
+                        }
+                    }
+                    // Keep every transition row in sync: reset button visibility
+                    // and the red invalid-link state follow the live select value
+                    // (options carry data-link-state from populateStepDropdown).
+                    for (const select of form.querySelectorAll('.sc-modal-nav-row select')) {
+                        const row = select.closest('.sc-modal-nav-row');
+                        if (!row) continue;
+                        const reset = row.querySelector('[data-nav-reset]');
+                        if (reset) reset.hidden = !select.value;
+                        const linkState = select.selectedOptions?.[0]?.dataset?.linkState || '';
+                        row.classList.toggle('is-invalid-link', !!linkState);
+                        row.classList.toggle('is-missing-link', linkState === 'missing');
+                        const warning = row.querySelector('[data-nav-warning]');
+                        if (warning) {
+                            warning.hidden = !linkState;
+                            if (linkState) warning.textContent = '⚠ ' + t(linkState === 'missing'
+                                ? 'Step no longer exists. Reset it to the default transition.'
+                                : 'Step is in another event. Reset it to the default transition.');
                         }
                     }
                     const key = field('route_variable')?.value;
@@ -2317,6 +2624,16 @@
                         this.showToast('Steps and links passed validation.');
                     }
                 });
+                // The overview context card is the persistent problem indicator:
+                // clicking (or Enter/Space on it) flashes the first dead link.
+                const overviewCard = document.querySelector('[data-overview-context]');
+                overviewCard?.addEventListener('click', () => this.focusFirstProblemLink());
+                overviewCard?.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        this.focusFirstProblemLink();
+                    }
+                });
                 this.saveButton.addEventListener('click', () => {
                     if (this.embed.enabled) this.applyEmbeddedScenario();
                     else this.saveScenario();
@@ -2380,6 +2697,8 @@
                 // list lives in the graph toolbar.
                 this.bpControls.backList?.addEventListener('click', () => this.switchViewMode('list'));
                 this.navigatorToggle?.addEventListener('click', () => this.toggleNavigator());
+                document.getElementById('collapse-all-steps-btn')?.addEventListener('click', () => this.setAllStepsCollapsed(true));
+                document.getElementById('expand-all-steps-btn')?.addEventListener('click', () => this.setAllStepsCollapsed(false));
                 this.moreBtn?.addEventListener('click', () => this.toggleHeaderExtras());
 
                 // Blueprint toolbar
@@ -2389,6 +2708,7 @@
                 this.bpControls.selectMode?.addEventListener('click', () => this.blueprint?.toggleSelectMode());
                 this.bpControls.zoomIn?.addEventListener('click', () => this.blueprint?.zoomIn());
                 this.bpControls.zoomOut?.addEventListener('click', () => this.blueprint?.zoomOut());
+                document.getElementById('bp-zoom-label')?.addEventListener('click', () => this.blueprint?.resetZoom());
                 this.bpControls.fit?.addEventListener('click', () => this.blueprint?.fitToView());
                 this.bpControls.relayout?.addEventListener('click', () => this.blueprint?.autoLayoutAll());
                 this.bpControls.minimap?.addEventListener('click', () => this.blueprint?.toggleMinimap());
@@ -2430,8 +2750,11 @@
                         else if (e.target.closest('.toggle-icon')) {
                             const isCollapsed = stepCard.querySelector('.step-body').classList.toggle('hidden');
                             e.target.closest('.toggle-icon').classList.toggle('rotate-[-90deg]', isCollapsed);
+                            stepCard.classList.toggle('is-collapsed', isCollapsed);
                             if (isCollapsed) {
                                 this.uiState.collapsedSteps.add(stepId);
+                                const step = this.findStep(stepId);
+                                if (step) this.updateStepCollapsedPreview(stepCard, step);
                             } else {
                                 this.uiState.collapsedSteps.delete(stepId);
                             }
@@ -2515,7 +2838,33 @@
                 }
             }
 
+            // A full rebuild momentarily collapses the page height, so the
+            // browser clamps scrollTop and the view jumps (worst right after
+            // saving a component edit halfway down a long scenario). Capture
+            // the page + navigator scrolls up front and put them back
+            // synchronously — callers that scroll to a new card right after
+            // renderAll (add / duplicate step) still win over the restore.
+            captureScrollState() {
+                return {
+                    y: window.scrollY || 0,
+                    nav: this.navigatorTree?.scrollTop || 0,
+                    navAside: this.navigatorElement?.scrollTop || 0
+                };
+            }
+
+            restoreScrollState(state) {
+                if (!state) return;
+                if (Math.abs((window.scrollY || 0) - state.y) > 1) window.scrollTo(0, state.y);
+                if (this.navigatorTree && Math.abs(this.navigatorTree.scrollTop - state.nav) > 1) {
+                    this.navigatorTree.scrollTop = state.nav;
+                }
+                if (this.navigatorElement && Math.abs(this.navigatorElement.scrollTop - state.navAside) > 1) {
+                    this.navigatorElement.scrollTop = state.navAside;
+                }
+            }
+
             renderAll() {
+                const scrollState = this.captureScrollState();
                 this.rebuildDataIndexes();
                 const { groups, ungroupedSteps } = this.getCurrentViewState();
                 this.editorContainer.innerHTML = '';
@@ -2525,7 +2874,9 @@
 
                 if (this.scenarioData.steps.length === 0) {
                     this.renderEmptyState();
-                    this.renderNavigator();
+                    this.renderNavigator({ groups, ungroupedSteps });
+                    this.restoreScrollState(scrollState);
+                    this.observeStepsForNavigator();
                     this.refreshBlueprint();
                     return;
                 }
@@ -2546,7 +2897,8 @@
                         const eventChip = eventStyle.isEvent
                             ? `<span class="step-group-event-chip" title="${EditorCore.utils.escapeHtml(`${eventStyle.label} (${group.event_key})`)}"><i class="${eventStyle.icon}"></i>${EditorCore.utils.escapeHtml(eventStyle.label)}</span>`
                             : '';
-                        titleEl.innerHTML = `${eventChip}${EditorCore.utils.escapeHtml(group.name)}`;
+                        const countChip = `<span class="step-group-count" title="${EditorCore.utils.escapeHtml(this.translateText('{0} step(s) in this group', [group.steps.length]))}"><i class="fa-solid fa-layer-group" aria-hidden="true"></i>${group.steps.length}</span>`;
+                        titleEl.innerHTML = `${eventChip}${EditorCore.utils.escapeHtml(group.name)}${countChip}`;
                         groupWrapper.appendChild(titleEl);
                         groupWrapper.dataset.eventKey = eventStyle.key;
                         if (eventStyle.isEvent) {
@@ -2602,8 +2954,10 @@
                     this.editorContainer.appendChild(ungroupedContainer);
                 }
                 
-                this.renderNavigator();
+                this.renderNavigator({ groups, ungroupedSteps });
                 this.initAllSortables();
+                this.restoreScrollState(scrollState);
+                this.observeStepsForNavigator();
                 requestAnimationFrame(() => this.drawConnections());
                 this.validateAllStepIds();
                 this.refreshBlueprint();
@@ -2621,7 +2975,13 @@
 
             refreshBlueprint() {
                 if (this.viewMode === 'graph') {
-                    this.ensureBlueprint()?.render();
+                    const bp = this.ensureBlueprint();
+                    if (!bp) return;
+                    // show() is idempotent and also re-asserts the bp-mode
+                    // body class, so a stale viewMode/UI desync can never
+                    // leave the Graph tab "active" over a dead canvas.
+                    if (bp.active) bp.render();
+                    else bp.show();
                 }
             }
 
@@ -2654,7 +3014,12 @@
                     const bp = this.ensureBlueprint();
                     bp?.show();
                 } else {
+                    // Defence in depth: never let graph-only body classes
+                    // (fullscreen) leak into the list view, where the header
+                    // carrying the Graph tab is hidden by that very class.
+                    this.clearGraphFullscreen();
                     this.blueprint?.hide();
+                    this.observeStepsForNavigator();
                     requestAnimationFrame(() => this.drawConnections());
                 }
             }
@@ -2823,10 +3188,70 @@
                 this.stats.steps && (this.stats.steps.textContent = String(stepsCount));
                 this.stats.components && (this.stats.components.textContent = String(componentsCount));
                 this.stats.groups && (this.stats.groups.textContent = String(groupsCount));
+                const addStepCount = this.addStepButton?.querySelector?.('[data-add-step-count]');
+                if (addStepCount) addStepCount.textContent = String(stepsCount);
                 if (this.stats.context) {
                     const eventGroupsCount = (groups || []).filter(group => this.isKnownScenarioEvent(group.event_key)).length;
                     this.stats.context.textContent = `${modeLabel} · event groups: ${eventGroupsCount} · in groups: ${groupedStepsCount}`;
+                    // Dead links (missing target or another event) are counted
+                    // once each and surfaced on the context card itself: it
+                    // turns amber and click-to-focuses the first offender.
+                    const linkIndex = this.getLinkIndex();
+                    const knownIds = linkIndex ? linkIndex.knownIds
+                        : new Set(this.scenarioData.steps.map((step) => step?.id).filter(Boolean));
+                    const problems = linkIndex
+                        ? linkIndex.dangling.length +
+                          linkIndex.crossEvent.filter((link) => knownIds.has(link.targetId)).length
+                        : this.findDanglingLinks().length +
+                          this.getCrossEventLinks().filter((link) => knownIds.has(link.targetId)).length;
+                    if (problems) {
+                        // Prefix, not suffix: on phones the context value is a
+                        // single ellipsized line and a trailing warning would
+                        // be the first thing clipped away.
+                        this.stats.context.textContent =
+                            `⚠ ${this.translateText('{0} broken link(s)', [problems])} · ${this.stats.context.textContent}`;
+                    }
+                    const card = this.stats.context.closest?.('.scenario-overview-card');
+                    card?.classList.toggle('is-warning', problems > 0);
+                    const contextIcon = card?.querySelector?.('.scenario-overview-icon i');
+                    if (contextIcon) {
+                        contextIcon.className = problems > 0
+                            ? 'fa-solid fa-triangle-exclamation'
+                            : 'fa-solid fa-crosshairs';
+                    }
+                    if (card) {
+                        card.title = problems
+                            ? this.translateText('Broken links are ignored by the server. Click to highlight the first one.')
+                            : '';
+                    }
                 }
+            }
+
+            // Jump to (and flash) the first dead link — missing target first,
+            // then a cross-event one. Used by the overview warning card.
+            focusFirstProblemLink() {
+                const index = this.buildLinkIndex();
+                const knownIds = index ? index.knownIds
+                    : new Set((this.scenarioData?.steps || []).map((step) => step?.id).filter(Boolean));
+                const link = (index ? index.dangling[0] : this.findDanglingLinks()[0]) ||
+                    (index ? index.crossEvent : this.getCrossEventLinks())
+                        .find((candidate) => knownIds.has(candidate.targetId));
+                if (!link) {
+                    this.showToast(this.translateText('No broken links.'));
+                    return false;
+                }
+                if (this.viewMode === 'graph') {
+                    this.blueprint?.focusStep?.(link.stepId);
+                    return true;
+                }
+                const doc = this.editorContainer?.ownerDocument ||
+                    (typeof document !== 'undefined' ? document : null);
+                const target = (link.componentId && doc?.getElementById(`component-item-${link.componentId}`)) ||
+                    doc?.getElementById(`step-card-${link.stepId}`);
+                target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+                target?.classList.add('ring-2', 'ring-red-500');
+                setTimeout(() => target?.classList.remove('ring-2', 'ring-red-500'), 1800);
+                return true;
             }
 
             // Single source of truth for completion-logic presentation.
@@ -2895,6 +3320,36 @@
                 this.renderAll(); // refresh order chips / AND-OR separators / badge
             }
 
+            // One-line summary shown in the header while the step is collapsed:
+            // the player message, component names and outgoing link targets.
+            updateStepCollapsedPreview(stepCard, step) {
+                const preview = stepCard?.querySelector?.('.step-collapsed-preview');
+                if (!preview || !step) return;
+                const parts = [];
+                const msg = String(step.msg_info || '').trim();
+                if (msg) parts.push(`“${msg.length > 42 ? `${msg.slice(0, 42)}…` : msg}”`);
+                const comps = (Array.isArray(step.components) ? step.components : []).filter(Boolean);
+                if (comps.length) {
+                    const names = [...new Set(comps
+                        .map((c) => this.allComponentTypes?.[c.type]?.name || c.type)
+                        .filter(Boolean))];
+                    const shown = names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2}` : '');
+                    parts.push(this.translateText('{0} component(s): {1}', [comps.length, shown]));
+                }
+                const targets = [];
+                comps.forEach((comp) => this.getComponentSchemaLinks(comp).forEach((link) => {
+                    if (!targets.includes(link.targetId)) targets.push(link.targetId);
+                }));
+                if (targets.length) {
+                    const shown = targets.slice(0, 3)
+                        .map((target) => target === '::end' ? this.translateText('End scenario') : target)
+                        .join(', ') + (targets.length > 3 ? ` +${targets.length - 3}` : '');
+                    parts.push(`→ ${shown}`);
+                }
+                preview.textContent = parts.join(' · ') || this.translateText('Empty step');
+                preview.title = preview.textContent;
+            }
+
             createStepElement(step) {
                 const stepCard = this.templates.step.content.cloneNode(true).firstElementChild;
                 stepCard.id = `step-card-${step.id}`;
@@ -2905,6 +3360,25 @@
                 this.updateStepDelayDisplay(stepCard, step.delay);
                 stepCard.querySelector('.msg-info-input').value = step.msg_info || '';
                 this.applyStepLogicVisuals(stepCard, step);
+
+                // Inbound-link badge: other steps point here, so deleting this
+                // step will reset those links to the default transition. The
+                // count is visible before the delete button is even pressed.
+                const inboundLinks = this.getInboundLinks(step.id);
+                if (inboundLinks.length) {
+                    const badge = document.createElement('span');
+                    badge.className = 'step-links-badge';
+                    badge.innerHTML = `<i class="fa-solid fa-link" aria-hidden="true"></i> ${inboundLinks.length}`;
+                    badge.title = this.translateText(
+                        'Linked from {0} place(s). Deleting this step resets those links to the default transition.',
+                        [inboundLinks.length]);
+                    stepCard.querySelector('.step-header .controls-container')?.before(badge);
+                    const deleteBtn = stepCard.querySelector('.delete-btn');
+                    if (deleteBtn) {
+                        deleteBtn.title = this.translateText(
+                            'Delete the step ({0} link(s) will be reset)', [inboundLinks.length]);
+                    }
+                }
 
                 const logic = this.getCompletionLogic(step);
                 const meta = this.completionLogicMeta(logic);
@@ -2924,9 +3398,11 @@
                     componentsContainer.appendChild(this.createComponentElement(comp, step, index));
                 });
                 
+                this.updateStepCollapsedPreview(stepCard, step);
                 if (this.uiState.collapsedSteps.has(step.id)) {
                     stepCard.querySelector('.step-body').classList.add('hidden');
                     stepCard.querySelector('.toggle-icon').classList.add('rotate-[-90deg]');
+                    stepCard.classList.add('is-collapsed');
                 }
 
                 return stepCard;
@@ -2971,6 +3447,31 @@
                 const colorClass = { info: 'border-l-blue-500', interactive: 'border-l-orange-500', combat: 'border-l-red-500', camera: 'border-l-teal-500' }[info.class] || 'editor-hairline-l';
                 item.classList.add('border-l-4', colorClass);
 
+                // Dead links are flagged in the list exactly like in the graph:
+                // a missing target (red) or a target in another event (amber),
+                // named in a pill next to the component name.
+                const linkIndex = this.getLinkIndex();
+                const allStepIds = linkIndex ? linkIndex.knownIds
+                    : new Set((this.scenarioData?.steps || []).map((s) => s?.id).filter(Boolean));
+                const compLinks = this.getComponentSchemaLinks(component);
+                const brokenLink = compLinks.find((l) => l.targetId !== '::end' && !allStepIds.has(l.targetId));
+                const crossLink = !brokenLink && compLinks.find((l) => (linkIndex
+                    ? l.crossEvent
+                    : l.targetId !== '::end' && this.getStepEventKey(l.targetId) !== this.getStepEventKey(step.id)));
+                if (brokenLink || crossLink) {
+                    const link = brokenLink || crossLink;
+                    item.classList.add(brokenLink ? 'is-broken-link' : 'is-cross-event');
+                    const tag = document.createElement('span');
+                    tag.className = `comp-link-tag${brokenLink ? '' : ' is-cross-event'}`;
+                    tag.textContent = brokenLink
+                        ? this.translateText('⚠ missing link → {0}', [link.targetId])
+                        : this.translateText('⚠ other event → {0}', [link.targetId]);
+                    tag.title = brokenLink
+                        ? this.translateText('This link points to a step that no longer exists.')
+                        : this.translateText('This link points to a step of another event and is ignored.');
+                    item.querySelector('.component-type')?.appendChild(tag);
+                }
+
                 if (this.getCompletionLogic(step) === 'sequential' && (step.components || []).filter(Boolean).length > 1) {
                     const orderSpan = document.createElement('span');
                     orderSpan.className = 'comp-order-chip mr-1';
@@ -2983,8 +3484,67 @@
                 return item;
             }
 
-            renderNavigator() {
-                const { groups, ungroupedSteps } = this.getCurrentViewState();
+            // Collapse/expand every step card at once: a long scenario is
+            // scanned far faster folded (headers carry the one-line preview).
+            setAllStepsCollapsed(collapsed) {
+                const steps = this.scenarioData?.steps || [];
+                if (!steps.length) return;
+                steps.forEach((step) => {
+                    if (collapsed) this.uiState.collapsedSteps.add(step.id);
+                    else this.uiState.collapsedSteps.delete(step.id);
+                });
+                this.renderAll();
+            }
+
+            // Scrollspy: keep the navigator row of the step currently in view
+            // marked, so the tree and the list always agree on "where am I".
+            setActiveNavStep(stepId) {
+                this._activeNavStepId = stepId || null;
+                const tree = this.navigatorTree;
+                if (!tree) return;
+                tree.querySelectorAll('li.is-nav-active').forEach((li) => li.classList.remove('is-nav-active'));
+                if (!stepId) return;
+                const safeId = String(stepId).replace(/["\\]/g, '\\$&');
+                const li = tree.querySelector(`li[data-step-id="${safeId}"]`);
+                if (!li) return;
+                li.classList.add('is-nav-active');
+                this.scrollNavLiIntoView(li);
+            }
+
+            // Nudge the (possibly nested) navigator scroller just enough to
+            // show the active row — the page itself is never scrolled.
+            scrollNavLiIntoView(li) {
+                let scroller = li.parentElement;
+                while (scroller && scroller !== document.body) {
+                    if (scroller.scrollHeight > scroller.clientHeight + 4) break;
+                    scroller = scroller.parentElement;
+                }
+                if (!scroller || scroller === document.body) return;
+                const cRect = scroller.getBoundingClientRect();
+                const liRect = li.getBoundingClientRect();
+                if (liRect.top < cRect.top || liRect.bottom > cRect.bottom) {
+                    scroller.scrollTop += liRect.top - cRect.top - cRect.height / 2 + liRect.height / 2;
+                }
+            }
+
+            observeStepsForNavigator() {
+                this._stepObserver?.disconnect?.();
+                this._stepObserver = null;
+                if (this.viewMode === 'graph' || typeof IntersectionObserver !== 'function') return;
+                this._stepObserver = new IntersectionObserver((entries) => {
+                    entries.forEach((entry) => {
+                        if (entry.isIntersecting) this.setActiveNavStep(entry.target.dataset.stepId);
+                    });
+                }, { rootMargin: '-35% 0px -55% 0px', threshold: 0 });
+                this.editorContainer?.querySelectorAll('.step-card[data-step-id]').forEach((card) => {
+                    this._stepObserver.observe(card);
+                });
+            }
+
+            // `viewState` may be passed by renderAll, which already computed it
+            // for the step list — recomputing it here was a wasted pass.
+            renderNavigator(viewState) {
+                const { groups, ungroupedSteps } = viewState || this.getCurrentViewState();
                 const container = document.createDocumentFragment();
                 const stepMap = new Map(this.scenarioData.steps.map(s => [s.id, s]));
                 const allStepIds = new Set(this.scenarioData.steps.map(s => s.id));
@@ -3022,6 +3582,8 @@
 
                 this.addNavigatorEventListeners();
                 this.applyNavigatorFilter();
+                // Re-mark the step in view on the freshly built tree.
+                if (this._activeNavStepId) this.setActiveNavStep(this._activeNavStepId);
             }
 
             applyNavigatorFilter() {
@@ -3151,14 +3713,31 @@
                 const stepLi = document.createElement('li');
                 stepLi.dataset.stepId = step.id;
 
-                const nextStepInfo = ''; // Removed from navigator view
-                const componentCount = step.components?.length || 0;
-                const componentInfo = `<span class="text-xs font-normal editor-muted-text">(${componentCount} comp.)</span>`;
+                const componentCount = (step.components || []).filter(Boolean).length;
+                const componentInfo = componentCount
+                    ? `<span class="text-xs font-normal editor-muted-text">(${componentCount} comp.)</span>`
+                    : `<span class="nav-step-empty">${this.escapeHtml(this.translateText('Empty'))}</span>`;
+                // A warning on the step row itself (not only on the component
+                // sub-row) so dead links are visible while scanning the tree.
+                const knownIds = allStepIds instanceof Set ? allStepIds : new Set(allStepIds || []);
+                const linkIndex = this.getLinkIndex();
+                let brokenCount = linkIndex ? (linkIndex.problemsByStep.get(step.id) || 0) : 0;
+                if (!linkIndex) {
+                    (step.components || []).filter(Boolean).forEach((comp) => {
+                        this.getComponentLinks(comp).forEach((link) => {
+                            if (link.targetId !== '::end' &&
+                                (!knownIds.has(link.targetId) ||
+                                 this.getStepEventKey(link.targetId) !== this.getStepEventKey(step.id))) brokenCount++;
+                        });
+                    });
+                }
+                const brokenBadge = brokenCount
+                    ? `<span class="nav-step-broken" title="${this.escapeHtml(this.translateText('Broken link(s) in this step'))}">⚠ ${brokenCount}</span>`
+                    : '';
                 const safeStepId = this.escapeHtml(step.id || '');
-                
+
                 stepLi.innerHTML = `<a href="#step-card-${safeStepId}" data-step-href-id="${safeStepId}" data-nav-id="${safeStepId}" class="flex items-center p-1.5 rounded-md border-b border-transparent editor-hover"><i class="fa-solid fa-grip-vertical nav-handle editor-muted-text editor-hover-text mr-2 cursor-grab"></i><div class="flex-grow flex justify-between items-center font-semibold editor-text text-sm">
-                                            <span class="flex items-center gap-2">${step.id ? safeStepId : '<i>No ID</i>'} ${componentInfo}</span>
-                                            ${nextStepInfo}
+                                            <span class="flex items-center gap-2">${step.id ? safeStepId : '<i>No ID</i>'} ${componentInfo}${brokenBadge}</span>
                                         </div>
                                     </a>`;
                 
@@ -3288,19 +3867,38 @@
                 this._connLane = 0;
                 this._connGutter = Math.max(8, listRect.left - 14);
 
-                const fragment = document.createDocumentFragment();
-                this.scenarioData.steps.forEach(step => {
-                    const fromEvent = this.getStepEventKey(step.id);
-                    (step.components || []).forEach(comp => {
-                        if (!comp) return;
-                        // Steps of different events live in separate scenarios on the
-                        // server: an arrow between them would describe a transition
-                        // that can never happen, so it is not drawn at all.
-                        this.getComponentLinks(comp)
-                            .filter((link) => this.getStepEventKey(link.targetId) === fromEvent)
-                            .forEach((link) => this.drawSingleConnection(comp.component_id, link.targetId, fragment));
+                // Navigator anchors by component id, built once per redraw —
+                // the legacy path ran a querySelector per drawn arrow.
+                this._navAnchorById = null;
+                if (this.arrowMode === 'navigator' && this.navigatorTree) {
+                    this._navAnchorById = new Map();
+                    this.navigatorTree.querySelectorAll('a[data-nav-id]').forEach((anchor) => {
+                        this._navAnchorById.set(anchor.dataset.navId, anchor);
                     });
-                });
+                }
+
+                const fragment = document.createDocumentFragment();
+                const index = this.getLinkIndex();
+                if (index) {
+                    // Steps of different events live in separate scenarios on the
+                    // server: an arrow between them would describe a transition
+                    // that can never happen, so it is not drawn at all.
+                    this.scenarioData.steps.forEach(step => {
+                        (index.outgoing.get(step.id) || [])
+                            .filter((link) => link.schema && !link.crossEvent)
+                            .forEach((link) => this.drawSingleConnection(link.componentId, link.targetId, fragment));
+                    });
+                } else {
+                    this.scenarioData.steps.forEach(step => {
+                        const fromEvent = this.getStepEventKey(step.id);
+                        (step.components || []).forEach(comp => {
+                            if (!comp) return;
+                            this.getComponentLinks(comp)
+                                .filter((link) => this.getStepEventKey(link.targetId) === fromEvent)
+                                .forEach((link) => this.drawSingleConnection(comp.component_id, link.targetId, fragment));
+                        });
+                    });
+                }
 
                 this.connectionsContainer.appendChild(fragment);
             }
@@ -3346,7 +3944,8 @@
 
                 let fromElement = null;
                 if (this.arrowMode === 'navigator') {
-                    const navItem = document.querySelector(`[data-nav-id="${EditorCore.utils.cssEscape(String(sourceElementId))}"]`);
+                    const navItem = this._navAnchorById?.get(String(sourceElementId))
+                        || document.querySelector(`[data-nav-id="${EditorCore.utils.cssEscape(String(sourceElementId))}"]`);
                     // A collapsed navigator (phones start collapsed) has no box to
                     // start from, so the link falls back to the card row below.
                     if (navItem && navItem.getBoundingClientRect().width > 2) fromElement = navItem;
@@ -3355,7 +3954,10 @@
                     const sourceStepId = this.componentStepIndex.get(sourceElementId) || this.findComponentStepId(sourceElementId) || sourceElementId;
                     const sourceStepCard = document.getElementById(`step-card-${sourceStepId}`);
                     if (sourceStepCard) {
-                        const isSourceCollapsed = sourceStepCard.querySelector('.step-body')?.classList.contains('hidden');
+                        // The collapsed set is authoritative; the DOM check is
+                        // only a fallback for harnesses without uiState.
+                        const isSourceCollapsed = this.uiState?.collapsedSteps?.has(sourceStepId)
+                            ?? sourceStepCard.querySelector('.step-body')?.classList.contains('hidden');
                         fromElement = document.getElementById(`component-item-${sourceElementId}`);
                         if (!fromElement || isSourceCollapsed) {
                             fromElement = sourceStepCard;
@@ -3431,6 +4033,7 @@
             }
 
             async handleDelete(stepId, componentId) {
+                let resetLinks = [];
                 if (componentId) {
                     const step = this.findStep(stepId);
                     if (!step || !Array.isArray(step.components)) return;
@@ -3441,12 +4044,30 @@
                     if (!await EditorCore.Page.confirm(`Delete the component “${label}”?`)) return;
                     step.components = step.components.filter(c => c && c.component_id !== componentId);
                 } else {
-                    if (!await EditorCore.Page.confirm(`Are you sure you want to delete the step "${stepId}"?`)) return;
+                    // Warn before deleting: links from surviving steps would
+                    // otherwise dangle ("step missing") and block saving. They
+                    // are reset to the default transition automatically below.
+                    const inbound = this.findLinksToStepIds(stepId, { excludeStepIds: new Set([stepId]) });
+                    let message = this.translateText('Are you sure you want to delete the step "{0}"?', [stepId]);
+                    if (inbound.length) {
+                        const sourceIds = [...new Set(inbound.map((link) => link.stepId))];
+                        const shown = sourceIds.slice(0, 3).join(', ');
+                        const more = sourceIds.length > 3 ? ` +${sourceIds.length - 3}` : '';
+                        message += '\n' + this.translateText(
+                            '{0} link(s) from step(s) {1}{2} will be reset to the default transition (Continue chain / Keep waiting).',
+                            [inbound.length, shown, more]);
+                    }
+                    if (!await EditorCore.Page.confirm(message, { danger: true, confirmText: 'Delete', title: 'Delete step' })) return;
                     this.scenarioData.steps = this.scenarioData.steps.filter(s => s.id !== stepId);
                     this.removeStepFromViewState(stepId);
+                    resetLinks = this.resetLinksToStepIds(stepId);
                 }
                 this.renderAll();
                 this.dirty.markDirty();
+                if (resetLinks.length) {
+                    this.showToast(this.translateText(
+                        'Step deleted. {0} link(s) reset to the default transition.', [resetLinks.length]), 'warning');
+                }
             }
 
             handleDuplicate(stepId, componentId) {
@@ -3549,6 +4170,23 @@
                 else delete body.dataset.mapWorldId;
                 const scrollTop = body.scrollTop;
                 body.innerHTML = this.buildModalForm(data, step);
+                // One-click reset of a transition back to its initial (empty)
+                // value — the same state deleting the target step produces.
+                body.querySelectorAll('[data-nav-reset]').forEach((button) => {
+                    button.addEventListener('click', () => {
+                        const row = button.closest('.sc-modal-nav-row');
+                        const select = row?.querySelector('select');
+                        if (!select) return;
+                        select.value = '';
+                        button.hidden = true;
+                        row.classList.remove('is-invalid-link', 'is-missing-link');
+                        const warning = row.querySelector('[data-nav-warning]');
+                        if (warning) warning.hidden = true;
+                        select.dispatchEvent(new Event('input', { bubbles: true }));
+                        select.dispatchEvent(new Event('change', { bubbles: true }));
+                        select.focus();
+                    });
+                });
                 this.bindVariablePanel(body, step);
                 this.fillDatalist(body, 'sc-mob-tags', this.scenarioMobTags(this.getStepEventKey(step?.id)));
                 const markerPreview = body.querySelector('[data-marker-progress]');
@@ -3791,15 +4429,34 @@
                 // runs every event as a separate scenario). The dropdown therefore
                 // lists that event's steps, labelled with the event name.
                 const eventScope = step ? this.getStepEventKey(step.id) : null;
-                const pushNavRow = (name, label, value, excludeStepId) => {
+                const allStepIds = new Set((this.scenarioData?.steps || []).map((s) => s?.id).filter(Boolean));
+                const pushNavRow = (name, label, value, excludeStepId, { hint = false } = {}) => {
                     const stepSelect = document.createElement('select');
                     stepSelect.name = name;
                     stepSelect.className = renderOptions.classes.input;
                     this.populateStepDropdown(stepSelect, value, excludeStepId, eventScope);
+                    // A stored target that is gone (or in another event) gets a
+                    // red row, an explanation and a one-click reset instead of
+                    // a cryptic "⚠ missing" entry in the dropdown.
+                    const target = String(value || '').trim();
+                    const linkState = !target || target === '::end' ? ''
+                        : !allStepIds.has(target) ? 'missing'
+                        : (eventScope !== null && this.getStepEventKey(target) !== eventScope ? 'foreign' : '');
+                    const warningText = linkState === 'missing'
+                        ? this.translateText('Step no longer exists. Reset it to the default transition.')
+                        : linkState === 'foreign'
+                            ? this.translateText('Step is in another event. Reset it to the default transition.')
+                            : '';
+                    const rowClass = `sc-modal-nav-row${linkState ? ' is-invalid-link' : ''}${linkState === 'missing' ? ' is-missing-link' : ''}`;
                     navRows.push(
-                        `<div class="sc-modal-nav-row" data-field-path="${this.escapeHtml(name)}">` +
+                        `<div class="${rowClass}" data-field-path="${this.escapeHtml(name)}">` +
                         `<label class="sc-modal-nav-label" for="sc-nav-${this.escapeHtml(name)}">${this.escapeHtml(EditorCore.I18n?.t?.(label) || label)}:</label>` +
+                        `<div class="sc-nav-control">` +
                         `${stepSelect.outerHTML.replace('<select ', `<select id="sc-nav-${this.escapeHtml(name)}" `)}` +
+                        `<button type="button" class="sc-nav-reset" data-nav-reset="${this.escapeHtml(name)}" title="${this.escapeHtml(this.translateText('Reset to the default transition'))}" aria-label="${this.escapeHtml(this.translateText('Reset to the default transition'))}" ${target ? '' : 'hidden'}><i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>${this.escapeHtml(EditorCore.I18n?.t?.('Reset') || 'Reset')}</span></button>` +
+                        `</div>` +
+                        (hint ? `<small class="sc-nav-hint" data-nav-default-hint>${this.escapeHtml(this.translateText('Empty = the default transition'))}</small>` : '') +
+                        `<small class="sc-nav-warning" data-nav-warning ${linkState ? '' : 'hidden'}>${warningText ? '⚠ ' + this.escapeHtml(warningText) : ''}</small>` +
                         `</div>`
                     );
                 };
@@ -3816,11 +4473,11 @@
                 const branchStart = navRows.length;
                 componentLinkFields.forEach((field, index) => {
                     const label = componentSchema.outcomes?.[index] || this.formatLinkFieldLabel(field);
-                    pushNavRow(field, label, data[field]);
+                    pushNavRow(field, label, data[field], null, { hint: !!componentSchema.outcomes });
                 });
                 const outcomes = componentSchema.outcomes
                     ? `<section class="sc-outcomes" data-outcomes="${componentSchema.timedObjective ? 'timed' : 'condition'}">
-                        <strong>${this.escapeHtml(componentSchema.name)}</strong>
+                        <strong class="sc-outcomes-title"><i class="fa-solid fa-code-branch" aria-hidden="true"></i>${this.escapeHtml(EditorCore.I18n?.t?.('Outcomes') || 'Outcomes')}</strong>
                         <div class="sc-paths">${navRows.splice(branchStart).join('')}</div>
                         <p aria-live="polite"></p></section>` : '';
 
@@ -4038,6 +4695,7 @@
                     };
                 }
 
+                let danglingLinks = [];
                 if (!payload || !Array.isArray(payload.steps)) {
                     this.showToast("Error: the scenario file format is invalid.", "error");
                     this.scenarioData = { steps: [], editor_data: { groups: [] } };
@@ -4068,6 +4726,11 @@
                             if (!c.component_id) c.component_id = this.generateUUID();
                         });
                     });
+                    // A file saved by an older editor (or written by hand) may
+                    // still link to steps that were deleted back then. Reset
+                    // those links to the default transition right away instead
+                    // of leaving "step missing" selects that block saving.
+                    danglingLinks = this.pruneDanglingLinks();
 
                     // Load the graph layout. Preferred source is the separate
                     // top-level `blueprint` block; fall back to a legacy
@@ -4086,6 +4749,13 @@
                 this.uiState.collapsedSteps.clear(); // Clear old state on new scenario load
                 this.renderAll();
                 this.dirty.setClean();
+
+                if (danglingLinks.length) {
+                    this.showToast(this.translateText(
+                        'Reset {0} broken link(s) to steps that no longer exist. The default transition is used; save the scenario to keep this fix.',
+                        [danglingLinks.length]), 'warning');
+                    this.dirty.markDirty();
+                }
 
                 // A converted file differs from the one on disk, so it has to be saved again.
                 if (this.convertedComponentCount > 0) {
@@ -4565,14 +5235,23 @@
                     const previous = this.getRunTriggers(scope);
                     this.setRunTriggers(scope, [...(append && Array.isArray(previous) ? previous : []), ...triggers]);
                 }
+
+                // Imported links may target steps that are not part of the
+                // import (replace mode) — reset those to the default
+                // transition instead of importing a broken chain.
+                const resetLinks = this.pruneDanglingLinks();
+
                 this.uiState.collapsedSteps.clear();
                 this.renderAll();
                 this.dirty.markDirty();
                 this.closeJsonImport();
                 const outsideMode = this.countComponentsOutsideMode();
-                this.showToast(outsideMode
-                    ? `Steps imported: ${importedSteps.length}. ${outsideMode} component(s) are unavailable in this scenario type; replace or remove them before saving.`
-                    : `Steps imported: ${importedSteps.length}.`, outsideMode ? 'warning' : 'success');
+                const resetNote = resetLinks.length
+                    ? ' ' + this.translateText('{0} link(s) to missing steps were reset to the default transition.', [resetLinks.length])
+                    : '';
+                this.showToast(`Steps imported: ${importedSteps.length}.${resetNote}` + (outsideMode
+                    ? ` ${outsideMode} component(s) are unavailable in this scenario type; replace or remove them before saving.`
+                    : ''), (outsideMode || resetLinks.length) ? 'warning' : 'success');
             }
 
             showToast(message, type = 'success') {
@@ -4593,6 +5272,45 @@
                         }
                     });
                 });
+
+                // One pass over every link: render consumers (badges, flags,
+                // navigator counts, arrows) read from this instead of each
+                // re-scanning the whole document per step.
+                this.linkIndex = this.buildLinkIndex(this.scenarioData.steps);
+            }
+            // Fresh single-pass link index over the given steps (or the whole
+            // scenario). Returns null when the ScenarioLinks module is absent
+            // (legacy harness), letting callers fall back to direct scans.
+            scenarioLinksModule() {
+                return typeof EditorCore !== 'undefined' ? (EditorCore.ScenarioLinks || null) : null;
+            }
+            buildLinkIndex(steps) {
+                const links = this.scenarioLinksModule();
+                if (!links) return null;
+                return links.buildIndex(steps || this.scenarioData?.steps || [], {
+                    fieldsOf: (component) => this.getStepLinkFields(component),
+                    schemaFieldsOf: (component) => this.getComponentLinkFields(component),
+                    eventKeyOf: (stepId) => this.getStepEventKey(stepId)
+                });
+            }
+            // The index built by the last rebuildDataIndexes(); builds a fresh
+            // one when none exists yet (direct createStepElement calls in tests).
+            getLinkIndex() {
+                return this.linkIndex || this.buildLinkIndex();
+            }
+            // Inbound links to a step from OTHER steps (self-links excluded):
+            // what the header badge and the delete dialog count.
+            getInboundLinks(stepId) {
+                const index = this.getLinkIndex();
+                if (!index) return this.findLinksToStepIds(stepId, { excludeStepIds: new Set([stepId]) });
+                return (index.inbound.get(stepId) || []).filter((link) => link.stepId !== stepId);
+            }
+            // Schema-declared links of one component (the display semantics
+            // getComponentLinks always had), served from the index when built.
+            getComponentSchemaLinks(component) {
+                const index = this.linkIndex;
+                if (index) return index.linksOfComponent(component).filter((link) => link.schema);
+                return this.getComponentLinks(component);
             }
             findStep(stepId) { return this.stepIndex.get(stepId) || null; }
             findComponent(stepId, componentId) { return this.findStep(stepId)?.components.find(c => c.component_id === componentId); }
@@ -4604,12 +5322,23 @@
                     return ['next_step_id'];
                 }
 
+                // The field list depends only on the schema and on whether the
+                // routing trio applies, so cache it per type+shape: this runs
+                // once per component per scan. The schema identity check makes
+                // a registry/mode swap recompute instead of serving stale data.
+                // Callers must not mutate the returned array.
                 const schema = this.componentTypes[component.type] || this.allComponentTypes[component.type] || {};
+                const route = !!(component.route_variable || component.less_step_id || component.equal_step_id || component.greater_step_id);
+                const cache = this._linkFieldCache || (this._linkFieldCache = new Map());
+                const key = `${component.type || ''}|${route ? 1 : 0}`;
+                const cached = cache.get(key);
+                if (cached && cached.schema === schema) return cached.fields;
+
                 const schemaLinks = Array.isArray(schema.linkTargets) ? schema.linkTargets.filter(Boolean) : [];
                 const fallbackLinks = ['next_step_id'];
-                if (component.route_variable || component.less_step_id || component.equal_step_id || component.greater_step_id)
-                    fallbackLinks.push('less_step_id', 'equal_step_id', 'greater_step_id');
+                if (route) fallbackLinks.push('less_step_id', 'equal_step_id', 'greater_step_id');
                 const knownFields = [...new Set([...schemaLinks, ...fallbackLinks])];
+                cache.set(key, { schema, fields: knownFields });
                 return knownFields;
             }
             getComponentLinks(component, fields = this.getComponentLinkFields(component)) {
@@ -4620,6 +5349,89 @@
                         targetId: String(component?.[field] || '').trim()
                     }))
                     .filter((link) => !!link.targetId);
+            }
+            // Placeholder-aware translation for messages built in code (the
+            // confirm dialog and toasts only translate whole ready strings).
+            translateText(text, vars) {
+                const t = typeof EditorCore !== 'undefined' ? EditorCore.I18n?.t : null;
+                if (typeof t === 'function') return t(text, vars);
+                return String(text).replace(/\{(\d+)\}/g, (whole, index) => (vars?.[Number(index)] ?? whole));
+            }
+            // Every field that can hold a step reference on a component: the
+            // schema links plus any other *_step_id a stored/legacy component
+            // may carry, so a reset never leaves a stray reference behind.
+            getStepLinkFields(component) {
+                const known = this.getComponentLinkFields(component);
+                const extra = component && typeof component === 'object'
+                    ? Object.keys(component).filter((key) => /_step_id$/.test(key))
+                    : [];
+                return [...new Set([...known, ...extra])];
+            }
+            // All links pointing at the given step(s). `excludeStepIds` skips
+            // the steps being deleted themselves: their own links disappear
+            // with them and must not be reported as resets.
+            findLinksToStepIds(stepIds, { excludeStepIds = new Set() } = {}) {
+                // Fresh index: callers run between mutations (delete dialogs,
+                // resets), so a cached index could be stale by one deletion.
+                const index = this.buildLinkIndex();
+                if (index) return this.scenarioLinksModule().linksTo(index, stepIds, { excludeStepIds });
+                const wanted = stepIds instanceof Set ? stepIds : new Set([].concat(stepIds || []));
+                const links = [];
+                (this.scenarioData?.steps || []).forEach((step) => {
+                    if (!step || excludeStepIds.has(step.id)) return;
+                    (step.components || []).filter(Boolean).forEach((component) => {
+                        this.getStepLinkFields(component).forEach((field) => {
+                            const targetId = String(component[field] || '').trim();
+                            if (wanted.has(targetId)) {
+                                links.push({
+                                    stepId: step.id, componentId: component.component_id || '',
+                                    componentType: component.type || '', field, targetId, component
+                                });
+                            }
+                        });
+                    });
+                });
+                return links;
+            }
+            // Reset every link to the given step(s) to its initial value: the
+            // field is removed, so the server applies the default transition
+            // (Continue chain / Keep waiting) exactly as for an empty select.
+            resetLinksToStepIds(stepIds, options) {
+                const links = this.findLinksToStepIds(stepIds, options);
+                const reset = this.scenarioLinksModule()?.resetLinks;
+                if (reset) return reset(links);
+                links.forEach((link) => { delete link.component[link.field]; });
+                return links;
+            }
+            findDanglingLinks() {
+                const index = this.buildLinkIndex();
+                if (index) return index.dangling;
+                const ids = new Set((this.scenarioData?.steps || []).map((step) => step?.id).filter(Boolean));
+                const links = [];
+                (this.scenarioData?.steps || []).forEach((step) => {
+                    if (!step) return;
+                    (step.components || []).filter(Boolean).forEach((component) => {
+                        this.getStepLinkFields(component).forEach((field) => {
+                            const targetId = String(component[field] || '').trim();
+                            if (targetId && targetId !== '::end' && !ids.has(targetId)) {
+                                links.push({
+                                    stepId: step.id, componentId: component.component_id || '',
+                                    componentType: component.type || '', field, targetId, component
+                                });
+                            }
+                        });
+                    });
+                });
+                return links;
+            }
+            // Self-heal a document whose links point at steps that are gone
+            // (saved by an older editor, hand-written or AI-written): reset
+            // them to the default transition instead of stranding the author
+            // with a "step missing" select and an unsavable scenario.
+            pruneDanglingLinks() {
+                const links = this.findDanglingLinks();
+                links.forEach((link) => { delete link.component[link.field]; });
+                return links;
             }
             formatLinkFieldLabel(field) {
                 const map = {
@@ -4670,7 +5482,8 @@
                 select.innerHTML = `<option value="">-- Not selected --</option><option value="::end" ${selectedValue === '::end' ? 'selected' : ''}>Stop scenario (::end)</option>` + options
                     .map((s) => {
                         const foreign = eventKey !== null && this.getStepEventKey(s.id) !== eventKey;
-                        return `<option value="${EditorCore.utils.escapeHtml(s.id)}" ${s.id === selectedValue ? 'selected' : ''}>${EditorCore.utils.escapeHtml(optionLabel(s.id))}${s.missing ? ' ⚠ missing' : foreign ? ' ⚠ other event' : ''}</option>`;
+                        const linkState = s.missing ? 'missing' : foreign ? 'foreign' : '';
+                        return `<option value="${EditorCore.utils.escapeHtml(s.id)}" ${linkState ? `data-link-state="${linkState}"` : ''} ${s.id === selectedValue ? 'selected' : ''}>${EditorCore.utils.escapeHtml(optionLabel(s.id))}${s.missing ? ' ⚠ missing' : foreign ? ' ⚠ other event' : ''}</option>`;
                     })
                     .join('');
             }
@@ -4887,6 +5700,24 @@
             
             openDeleteGroupModal(groupId) {
                 this.deleteGroupModal.contextGroupId = groupId;
+                // Explain, before the choice, that deleting the steps resets
+                // inbound links from the steps that stay behind.
+                const warning = this.deleteGroupModal.backdrop?.querySelector?.('[data-delete-group-warning]');
+                if (warning) {
+                    const groups = this.scenarioData?.editor_data?.groups || [];
+                    const group = groups.find(g => g.id === groupId);
+                    const existingIds = new Set((this.scenarioData?.steps || []).map((step) => step?.id).filter(Boolean));
+                    const stepsToDelete = new Set((group?.steps || []).filter((id) => existingIds.has(id)));
+                    const inbound = stepsToDelete.size
+                        ? this.findLinksToStepIds(stepsToDelete, { excludeStepIds: stepsToDelete })
+                        : [];
+                    warning.textContent = inbound.length
+                        ? this.translateText(
+                            'Deleting the steps will also reset {0} link(s) from other steps to the default transition (Continue chain / Keep waiting).',
+                            [inbound.length])
+                        : '';
+                    warning.hidden = !inbound.length;
+                }
                 this.deleteGroupModal.backdrop.classList.remove('hidden');
             }
 
@@ -4902,13 +5733,23 @@
                 const groups = this.scenarioData.editor_data.groups;
                 const groupIndex = groups.findIndex(g => g.id === groupId);
                 if (groupIndex > -1) {
+                    let resetLinks = [];
                     if (deleteSteps) {
                         const stepsToDelete = new Set(groups[groupIndex].steps);
                         this.scenarioData.steps = this.scenarioData.steps.filter(s => !stepsToDelete.has(s.id));
+                        groups.splice(groupIndex, 1);
+                        // Links from surviving steps to the deleted ones fall
+                        // back to the default transition instead of dangling.
+                        resetLinks = this.resetLinksToStepIds(stepsToDelete);
+                    } else {
+                        groups.splice(groupIndex, 1);
                     }
-                    groups.splice(groupIndex, 1);
                     this.renderAll();
                     this.dirty.markDirty();
+                    if (resetLinks.length) {
+                        this.showToast(this.translateText(
+                            'Group and steps deleted. {0} link(s) reset to the default transition.', [resetLinks.length]), 'warning');
+                    }
                 }
                 this.closeDeleteGroupModal();
             }

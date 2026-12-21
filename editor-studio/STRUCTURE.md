@@ -52,6 +52,10 @@ independent pages.
   explanation. The palette of events (color + icon) is `editor-core/scenario-events.js`, the
   legend of events and the focus on an event are in `editor-core/blueprint-view.js`, the
   showcase of the graph without a database is `tools/scenario-graph-preview.html`.
+  All step→step link analysis (inbound/outgoing/dangling/cross-event) is one pure
+  single-pass index in `editor-core/scenario-links.js` (`EditorCore.ScenarioLinks`),
+  rebuilt with the editor indexes on every render, so cards, navigator, overview
+  and arrows read it instead of re-scanning the document per step.
 - **settings.html** — the settings tab (connection to the DB + viewing the sources of lists +
   configuring the synchronization).
 - **database.html** — the DB management tab (connection, dumps, restore).

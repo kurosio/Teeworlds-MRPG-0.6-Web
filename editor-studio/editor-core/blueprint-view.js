@@ -261,8 +261,21 @@
     }
 
     // ---- show / hide ------------------------------------------
+    // Fullscreen is a property of the graph session, never of the document:
+    // leaving the graph (to the step list, by any path) must always drop it,
+    // otherwise its CSS keeps hiding the header with the List/Graph tabs and
+    // the user is stranded in the list with no way back into the graph.
+    clearFullscreen() {
+      document.body.classList.remove('bp-fullscreen');
+      const btn = this.canvas?.querySelector?.('#bp-fullscreen');
+      const icon = btn?.querySelector?.('i');
+      if (icon) icon.className = 'fa-solid fa-expand';
+      if (btn) { btn.title = 'Full screen'; btn.setAttribute('aria-pressed', 'false'); }
+    }
+
     show() {
       this.active = true;
+      this.clearFullscreen();
       document.body.classList.add('bp-mode');
       const restored = this.loadView();
       this.render();
@@ -278,6 +291,7 @@
       this.cancelConnect();
       this.clearSelection();
       this.closeCreateMenu();
+      this.clearFullscreen();
       document.body.classList.remove('bp-mode');
     }
 
@@ -304,6 +318,9 @@
       const steps = this.editor.scenarioData.steps || [];
 
       this.snapshotViewState();
+      // Edges depend on the data and on flatOrder (just refreshed): recompute
+      // lazily once, then reuse for incomingSteps/drawWires of this render.
+      this.invalidateEdgeCache();
 
       // reset layers (keep the wire svg element)
       Array.from(this.world.querySelectorAll('.bp-node, .bp-group, .bp-comment')).forEach(n => n.remove());
@@ -1163,9 +1180,18 @@
       return step.completion_logic === 'any_of' ? exits.length > 0 && exits.every(Boolean) : exits.some(Boolean);
     }
 
+    // Edge topology is recomputed on every render, but drawWires also runs on
+    // each connect-drag mousemove — caching per data version keeps those
+    // redraws O(wires) instead of O(steps x components) per frame.
+    invalidateEdgeCache() {
+      this._edgesCache = null;
+      this._implicitEdgesCache = null;
+    }
+
     // `crossEvent` edges exist in the data but are never drawn: the two steps
     // belong to different scenario blocks, which the server runs separately.
     getEdges() {
+      if (this._edgesCache) return this._edgesCache;
       const edges = [];
       (this.editor.scenarioData.steps || []).forEach(step => {
         const fromKey = this.eventKeyOfStep(step.id);
@@ -1186,10 +1212,12 @@
           });
         });
       });
+      this._edgesCache = edges;
       return edges;
     }
 
     getImplicitEdges() {
+      if (this._implicitEdgesCache) return this._implicitEdgesCache;
       const order = this.flatOrder || [];
       const edges = [];
       // The server walks each event's exported order, even when another wire also targets the next step.
@@ -1202,6 +1230,7 @@
         const step = this.editor.findStep?.(from);
         if (step && !this.stepHasExplicitOut(step)) edges.push({from, to, eventKey});
       }
+      this._implicitEdgesCache = edges;
       return edges;
     }
 
@@ -1209,18 +1238,23 @@
     computeDepths(steps) {
       const depth = new Map();
       // Cross-event links are dead data — they must not stretch the layout.
+      // Incoming adjacency once: the depth walk then costs O(steps + edges)
+      // instead of scanning every edge for every node.
       const incoming = new Map();
-      for (const { from, to, crossEvent } of this.getEdges()) {
-        if (crossEvent || from === to) continue;
-        if (!incoming.has(to)) incoming.set(to, []);
-        incoming.get(to).push(from);
-      }
+      this.getEdges().forEach(({ from, to, crossEvent }) => {
+        if (crossEvent || from === to) return;
+        const list = incoming.get(to);
+        if (list) list.push(from);
+        else incoming.set(to, [from]);
+      });
       const calc = (id, guard) => {
         if (depth.has(id)) return depth.get(id);
         if (guard.has(id)) return 0;
         guard.add(id);
         let d = 0;
-        for (const from of incoming.get(id) || []) d = Math.max(d, calc(from, guard) + 1);
+        (incoming.get(id) || []).forEach((from) => {
+          d = Math.max(d, calc(from, guard) + 1);
+        });
         guard.delete(id);
         depth.set(id, d);
         return d;
@@ -1683,6 +1717,7 @@
       const comp = this.editor.findComponent?.(stepId, componentId);
       if (!comp) { this.render(); return false; }
       comp[field] = targetId;
+      this.invalidateEdgeCache();
       this.editor.dirty.markDirty?.();
       this.editor.renderAll();   // keeps list + graph in sync
       this.flashNode(targetId);
@@ -1718,6 +1753,7 @@
       if (!comp) return;
       if (!comp[field]) return;
       delete comp[field];
+      this.invalidateEdgeCache();
       this.editor.dirty.markDirty?.();
       this.editor.renderAll();
     }
