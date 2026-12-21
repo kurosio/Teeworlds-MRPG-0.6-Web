@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="editor-core/blueprint-view.css">
     <script src="editor-core/scenario-links.js"></script>
     <script src="editor-core/scenario-events.js"></script>
+    <script src="editor-core/scenario-expr.js"></script>
     <script src="editor-core/blueprint-view.js"></script>
     
     <style>
@@ -862,12 +863,60 @@
             border-radius: 14px; box-shadow: var(--editor-dropdown-shadow, 0 24px 60px rgba(0,0,0,.46));
             padding: 14px; display: none;
         }
-        #step-quick-popover.is-open{ display:block; }
+        #step-quick-popover.is-open{ display:block; max-height:calc(100dvh - 16px); overflow:auto; }
         #step-quick-popover h4{ font-size:13px; font-weight:700; color:var(--editor-text); margin-bottom:10px; display:flex; align-items:center; gap:8px; }
         #step-quick-popover label{ display:block; font-size:11px; font-weight:600; color:var(--editor-text-muted); margin:8px 0 3px; }
         #step-quick-popover .qp-row{ display:flex; gap:8px; }
         #step-quick-popover .qp-row > div{ flex:1 1 0; min-width:0; }
         #step-quick-popover .qp-logic{ margin-top:10px; }
+        .sc-advanced { grid-column: 1 / -1; border-top: 1px solid var(--editor-line); padding-top: .75rem; }
+        .sc-advanced > summary, #sc-trigger-panel > summary { cursor: pointer; font-weight: 650; }
+        .sc-advanced > .sc-modal-fields { margin-top: .75rem; }
+        .sc-expression input, #qp-timeout { font-family: ui-monospace, monospace; }
+        [data-expression-error], [data-trigger-error] { margin: .25rem 0 0; color: var(--editor-danger, #ef6a72); font-size: .8rem; }
+        [data-expression-error]:empty, [data-trigger-error]:empty { display: none; }
+        input[aria-invalid="true"], select[aria-invalid="true"] { outline: 2px solid var(--editor-danger, #ef6a72); }
+        #sc-trigger-panel { margin: .5rem 1rem; }
+        #sc-trigger-panel > summary { width: fit-content; color: var(--editor-text); }
+        #sc-trigger-panel [data-trigger-count]:not([hidden]) { display:inline-block; min-width:1.35rem; padding:0 .25rem; border-radius:1rem; text-align:center; font-variant-numeric:tabular-nums; background:var(--editor-soft-bg, rgba(136,113,218,.2)); }
+        #sc-trigger-body .sc-trigger-scope { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-bottom:.65rem; }
+        #sc-trigger-body .sc-trigger-scope select { width:auto; max-width:100%; }
+        #sc-trigger-body :is(input, select):focus-visible, #sc-trigger-panel summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+        #sc-trigger-panel[open] > summary { margin-bottom: .65rem; }
+        #sc-trigger-body { max-height: min(52vh, 32rem); overflow: auto; padding: .5rem; border-inline-start: 3px solid #8b70e0; }
+        #sc-trigger-body .editor-list-item--compact { border-inline-start: 3px solid #8b70e0; }
+        #sc-trigger-body .editor-list-advanced { margin-top:.65rem; padding-top:.5rem; border-top:1px solid var(--editor-line); }
+        #sc-trigger-body .editor-list-advanced summary { cursor:pointer; font-size:.85rem; width:fit-content; }
+        #sc-trigger-body .editor-list-advanced summary span { color:var(--editor-text-muted); margin-inline-start:.3rem; }
+        #sc-trigger-body .editor-list-advanced[open] > .editor-item-fields { margin-top:.45rem; }
+        @media (max-width: 640px) {
+            #sc-trigger-body { max-height:38dvh; }
+            #sc-trigger-body .editor-item-cell { min-width:0; flex-basis:100%; }
+            #sc-trigger-body .editor-item-cell:has([name$=".do.operation"], [name$=".do.value"]) {
+                flex-basis:calc(50% - .5rem);
+            }
+        }
+        @media (min-width: 480px) and (max-width: 640px) {
+            #sc-trigger-body .editor-item-cell:has([name$=".event"], [name$="._action"]) {
+                flex-basis:calc(50% - .5rem);
+            }
+        }
+        .sc-category[data-category="logic"], .component-item[data-category="logic"] { --category-color: #9c87f5; }
+        .sc-category[data-category="mobs"], .component-item[data-category="mobs"] { --category-color: #e48a5f; }
+        .sc-category[data-category="variables"], .component-item[data-category="variables"] { --category-color: #41bda6; }
+        .sc-category[data-category="messages"] { --category-color: #6ea7ef; }
+        .sc-category[data-category="player"] { --category-color: #d3a54c; }
+        .sc-category[data-category="scenario"] { --category-color: #65b780; }
+        .sc-category[data-category="settings"] { --category-color: #9b9fb0; }
+        .sc-category > summary { border-inline-start: 3px solid var(--category-color, var(--editor-line)); }
+        .component-item[data-category] { border-inline-start-color: var(--category-color, var(--editor-line)); }
+        .qp-timer { margin: .65rem 0; padding-inline-start: .65rem; border-inline-start: 3px solid #d3a54c; }
+        @media (hover: hover) {
+            .step-header > .controls-container, .component-item > .controls-container { opacity: 0; pointer-events: none; }
+            .step-header:is(:hover, :focus-within) > .controls-container,
+            .step-card.is-selected .step-header > .controls-container,
+            .component-item:is(:hover, :focus-within, .is-selected) > .controls-container { opacity: 1; pointer-events: auto; }
+        }
     </style>
 </head>
 <body class="editor-theme font-sans editor-text editor-page editor-page--app" data-editor="scenario" data-own-save-shortcut="1">
@@ -934,6 +983,10 @@
         </div>
     </header>
 
+    <details id="sc-trigger-panel" class="editor-text">
+        <summary><i class="fa-solid fa-bolt" aria-hidden="true"></i> Triggers <span data-trigger-count hidden></span></summary>
+        <div id="sc-trigger-body"></div>
+    </details>
     <section class="scenario-overview" aria-label="Scenario summary">
         <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-list-ol"></i></span><span class="scenario-overview-text"><span class="label">Steps</span><span class="value" id="scenario-stat-steps">0</span></span></article>
         <article class="scenario-overview-card"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-puzzle-piece"></i></span><span class="scenario-overview-text"><span class="label">Components</span><span class="value" id="scenario-stat-components">0</span></span></article>
@@ -990,8 +1043,6 @@
                     <button class="bp-tool-btn" id="bp-fit" title="Fit graph to screen (F)"><i class="fa-solid fa-arrows-to-dot"></i></button>
                     <button class="bp-tool-btn" id="bp-relayout" title="Auto layout"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
                     <div class="bp-sep"></div>
-                    <button class="bp-tool-btn" id="bp-undo" title="Undo (Ctrl+Z)"><i class="fa-solid fa-rotate-left"></i></button>
-                    <button class="bp-tool-btn" id="bp-redo" title="Redo (Ctrl+U)"><i class="fa-solid fa-rotate-right"></i></button>
                     <div class="bp-sep"></div>
                     <button class="bp-tool-btn" id="bp-minimap-toggle" title="Minimap"><i class="fa-solid fa-map"></i></button>
                     <button class="bp-tool-btn" id="bp-fullscreen" title="Full screen" aria-pressed="false"><i class="fa-solid fa-expand"></i></button>
@@ -1009,6 +1060,7 @@
                     <span><i style="background: var(--bp-wire-false)"></i> FALSE</span>
                     <span><i style="background: var(--bp-wire-data)"></i> Other</span>
                     <span><i class="is-dash"></i> Sequential</span>
+                    <span><i style="background:var(--editor-warning, #e1a64d)"></i> Step timeout</span>
                 </div>
             </div>
         </main>
@@ -1029,6 +1081,19 @@
             <div>
                 <label>Delay (ticks)</label>
                 <input type="number" id="qp-delay" step="1" max="2147483647" class="form-input w-full text-sm" placeholder="0">
+            </div>
+        </div>
+        <div class="qp-row qp-timer">
+            <div>
+                <label for="qp-timeout">Timeout (seconds or expression)</label>
+                <input type="text" id="qp-timeout" data-scenario-expr="true" data-expr-optional="true"
+                    aria-describedby="qp-timeout-error" class="form-input w-full text-sm" placeholder="0">
+                <p id="qp-timeout-error" data-expression-error aria-live="polite"></p>
+            </div>
+            <div>
+                <label for="qp-timeout-target">Step on timeout</label>
+                <select id="qp-timeout-target" aria-describedby="qp-timeout-target-error" class="form-input w-full text-sm"></select>
+                <p id="qp-timeout-target-error" data-trigger-error aria-live="polite"></p>
             </div>
         </div>
         <label>Message to the player</label>
@@ -1089,7 +1154,7 @@
     <!-- TEMPLATES -->
     <template id="step-card-template">
         <div class="step-card editor-card rounded-lg border editor-hairline shadow-md transition-all duration-200 relative z-10">
-            <div class="step-header flex justify-between items-center border-b editor-hairline p-4">
+            <div class="step-header flex justify-between items-center border-b editor-hairline p-4" tabindex="0" aria-keyshortcuts="Enter">
                 <div class="title text-lg font-bold editor-text flex items-center gap-3 flex-grow">
                     <span class="drag-zone handle flex items-center gap-3 cursor-grab px-1 py-1" title="Drag to move the step">
                         <i class="fa-solid fa-grip-vertical editor-muted-text"></i>
@@ -1235,8 +1300,6 @@
                     zoomOut: document.getElementById('bp-zoom-out'),
                     fit: document.getElementById('bp-fit'),
                     relayout: document.getElementById('bp-relayout'),
-                    undo: document.getElementById('bp-undo'),
-                    redo: document.getElementById('bp-redo'),
                     minimap: document.getElementById('bp-minimap-toggle'),
                     backList: document.getElementById('bp-back-list')
                 };
@@ -1254,6 +1317,8 @@
                     element: document.getElementById('step-quick-popover'),
                     id: document.getElementById('qp-id'),
                     delay: document.getElementById('qp-delay'),
+                    timeout: document.getElementById('qp-timeout'),
+                    timeoutTarget: document.getElementById('qp-timeout-target'),
                     msg: document.getElementById('qp-msg'),
                     logic: document.getElementById('qp-logic'),
                     stepId: null
@@ -1389,8 +1454,6 @@
                 const canRedo = h.index < h.stack.length - 1;
                 if (this.undoButton) this.undoButton.disabled = !canUndo;
                 if (this.redoButton) this.redoButton.disabled = !canRedo;
-                if (this.bpControls?.undo) this.bpControls.undo.disabled = !canUndo;
-                if (this.bpControls?.redo) this.bpControls.redo.disabled = !canRedo;
             }
 
             //==================================================
@@ -1426,6 +1489,9 @@
                 }
 
                 // Ctrl/Cmd combos
+                const insideDraft = this.isTypingTarget(e.target) &&
+                    (this.isModalOpen() || e.target.closest?.('#sc-trigger-body, #step-quick-popover'));
+                if (insideDraft && (key === 'z' || key === 'y')) return;
                 if (key === 'z') {
                     // Only multi-line text areas keep their native undo; for single
                     // inputs and the canvas we run the scenario-level history so
@@ -1492,18 +1558,6 @@
             setupQuickPopover() {
                 const qp = this.quickPopover;
                 if (!qp?.element) return;
-                const commit = () => {
-                    const step = this.findStep(qp.stepId);
-                    if (!step) return;
-                    // msg_info
-                    const msg = qp.msg.value;
-                    if (msg) step.msg_info = msg; else delete step.msg_info;
-                    // delay
-                    const delay = Number(qp.delay.value) || 0;
-                    if (delay > 0) step.delay = delay; else delete step.delay;
-                    this.dirty.markDirty();
-                    this.renderAll();
-                };
                 qp.msg.addEventListener('input', () => {
                     const step = this.findStep(qp.stepId); if (!step) return;
                     if (qp.msg.value) step.msg_info = qp.msg.value; else delete step.msg_info;
@@ -1514,6 +1568,28 @@
                     const d = Number(qp.delay.value) || 0;
                     if (d > 0) step.delay = d; else delete step.delay;
                     this.dirty.markDirty();
+                });
+                qp.timeout?.addEventListener('input', () => {
+                    const step = this.findStep(qp.stepId);
+                    if (!step) return;
+                    const field = EditorCore.FieldRenderer;
+                    const value = field.getInputValue(qp.timeout);
+                    if (value === '') delete step.timeout; else step.timeout = value;
+                    field.updateExpressionError(qp.timeout);
+                    this.dirty.markDirty();
+                });
+                qp.timeout?.addEventListener('change', () => {
+                    if (this.viewMode === 'graph') this.refreshBlueprint();
+                });
+                qp.timeoutTarget?.addEventListener('change', () => {
+                    const step = this.findStep(qp.stepId);
+                    if (!step) return;
+                    qp.timeoutTarget.removeAttribute('aria-invalid');
+                    qp.timeoutTarget.nextElementSibling.textContent = '';
+                    if (qp.timeoutTarget.value) step.timeout_step_id = qp.timeoutTarget.value;
+                    else delete step.timeout_step_id;
+                    this.dirty.markDirty();
+                    if (this.viewMode === 'graph') this.refreshBlueprint();
                 });
                 qp.id.addEventListener('change', () => {
                     const step = this.findStep(qp.stepId); if (!step) return;
@@ -1557,6 +1633,13 @@
                 qp.stepId = stepId;
                 qp.id.value = step.id;
                 qp.delay.value = step.delay || '';
+                if (qp.timeout && qp.timeoutTarget) {
+                    qp.timeout.value = step.timeout ?? '';
+                    this.populateStepDropdown(qp.timeoutTarget, step.timeout_step_id, null, this.getStepEventKey(step.id));
+                    qp.timeoutTarget.removeAttribute('aria-invalid');
+                    qp.timeoutTarget.nextElementSibling.textContent = '';
+                    EditorCore.FieldRenderer.updateExpressionError(qp.timeout);
+                }
                 qp.msg.value = step.msg_info || '';
                 this.syncQuickPopoverLogic();
 
@@ -1573,7 +1656,7 @@
                 }
                 qp.element.style.left = `${Math.max(margin, left)}px`;
                 qp.element.style.top = `${Math.max(margin, top)}px`;
-                setTimeout(() => qp.id.focus(), 0);
+                qp.id.focus({ preventScroll: true });
             }
             closeStepQuickPopover() {
                 this.quickPopover?.element?.classList.remove('is-open');
@@ -1803,7 +1886,7 @@
             }
 
             variableError(c) {
-                if (c.timeout !== undefined && (!Number.isInteger(c.timeout) || c.timeout < 0 || c.timeout > 999999))
+                if (c.timeout !== undefined && typeof c.timeout !== 'string' && (!Number.isInteger(c.timeout) || c.timeout < 0 || c.timeout > 2147483647))
                     return 'Enter a timeout in whole seconds from 0 to 999999.';
                 if (this.allComponentTypes[c.type]?.timedObjective && c.fail_step_id && !c.timeout)
                     return 'Set a positive timeout to use the timeout path.';
@@ -1825,11 +1908,296 @@
                     if (c[key] !== undefined && c[key] !== '' && (typeof c[key] !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,47}$/.test(c[key])))
                         return 'Use up to 48 letters (A–Z, a–z), digits or underscores. Start with a letter or underscore.';
                 }
-                for (const key of c.type === 'set_variable' ? ['value','route_value'] : ['route_value']) {
+                for (const key of c.type === 'set_variable' && typeof c.value !== 'string' ? ['value','route_value'] : ['route_value']) {
                     if (c[key] !== undefined && (!Number.isInteger(c[key]) || c[key] < -2147483648 || c[key] > 2147483647))
                         return 'Enter an integer from −2147483648 to 2147483647.';
                 }
                 return '';
+            }
+
+            scenarioMobTags(scope) {
+                return this.collectMobTagsByRun(scope).get(scope) || new Set();
+            }
+
+            collectMobTagsByRun(scope) {
+                const runs = new Map();
+                for (const step of this.scenarioData.steps) {
+                    const key = this.getStepEventKey(step.id);
+                    if (scope !== undefined && key !== scope) continue;
+                    for (const component of step.components || []) {
+                        if (!['defeat_mobs', 'spawn_mobs'].includes(component?.type) || !component.tag) continue;
+                        if (!runs.has(key)) runs.set(key, new Set());
+                        runs.get(key).add(component.tag);
+                    }
+                }
+                return runs;
+            }
+
+            getRunTriggers(scope) {
+                return scope ? this.scenarioData.eventTriggers?.[scope] : this.scenarioData.triggers;
+            }
+
+            setRunTriggers(scope, triggers) {
+                if (scope) {
+                    const blocks = this.scenarioData.eventTriggers ??= {};
+                    if (triggers.length) blocks[scope] = triggers; else delete blocks[scope];
+                } else if (triggers.length) this.scenarioData.triggers = triggers;
+                else delete this.scenarioData.triggers;
+            }
+
+            fillDatalist(root, id, values) {
+                const list = root.querySelector(`#${id}`);
+                if (list) list.replaceChildren(...[...values].sort().map(value => new Option(value, value)));
+            }
+
+            triggerFieldError(scope, ids) {
+                const triggers = this.getRunTriggers(scope);
+                if (triggers === undefined) return null;
+                if (!Array.isArray(triggers)) return ['triggers', this.translateText('Triggers must be a list.')];
+                const schema = EditorCore.schemas;
+                const expressionError = EditorCore.FieldRenderer?.expressionError;
+                for (const [index, trigger] of triggers.entries()) {
+                    const at = (field, message) => [`triggers.${index}.${field}`, this.translateText(message)];
+                    if (!schema.triggerEvents.includes(trigger?.event)) return at('event', 'Choose a game event.');
+                    for (const key of ['item_id', 'bot_id']) {
+                        const id = trigger.filter?.[key];
+                        if (id !== undefined && (!Number.isInteger(id) || id < 1 || id > 2147483647))
+                            return at(`filter.${key}`, 'Enter a positive whole ID.');
+                    }
+                    if (trigger.filter?.item_id !== undefined && trigger.event !== 'PlayerGotItem')
+                        return at('event', 'Only PlayerGotItem can filter by item ID.');
+                    const when = expressionError?.(trigger.when, { textOnly: true, eventExpr: true });
+                    if (when) return at('when', when);
+                    if (trigger.goto !== undefined) {
+                        if (trigger.do !== undefined || !ids.has(trigger.goto) || this.getStepEventKey(trigger.goto) !== scope)
+                            return at('goto', 'Choose an existing trigger target in this run.');
+                    } else {
+                        if (typeof trigger.do?.variable !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,47}$/.test(trigger.do.variable))
+                            return at('do.variable', 'Enter a variable name starting with a Latin letter or underscore.');
+                        if (trigger.do.operation !== undefined && !schema.triggerOperations.includes(trigger.do.operation))
+                            return at('do.operation', 'Choose a variable operation.');
+                        const value = expressionError?.(trigger.do.value, { eventExpr: true });
+                        if (value) return at('do.value', value);
+                    }
+                }
+                return null;
+            }
+
+            renderTriggers() {
+                const body = this.triggerPanel?.querySelector('#sc-trigger-body');
+                if (!body) return;
+                const scopes = ['', ...new Set([
+                    ...Object.keys(this.scenarioData.eventTriggers || {}),
+                    ...this.scenarioData.steps.map(step => this.getStepEventKey(step.id)).filter(Boolean)
+                ])];
+                const scope = scopes.includes(this.triggerScope) ? this.triggerScope : '';
+                this.triggerScope = scope;
+                const escape = value => this.escapeHtml(value);
+                const triggers = this.getRunTriggers(scope);
+                const draft = (Array.isArray(triggers) ? triggers : []).map(trigger => ({
+                    ...trigger, _action: trigger?.goto !== undefined ? 'goto' : 'do'
+                }));
+                const steps = this.scenarioData.steps.filter(step => this.getStepEventKey(step.id) === scope);
+                const options = [{ value: '', label: escape(this.translateText('Choose a step')) }, ...steps.map(step => ({ value: step.id, label: escape(step.id) }))];
+                for (const trigger of draft) {
+                    if (trigger.goto && !options.some(option => option.value === trigger.goto))
+                        options.push({ value: trigger.goto, label: escape(this.translateText('{0} ⚠ missing').replace('{0}', () => trigger.goto)) });
+                }
+                const types = EditorCore.schemas.triggerField(options);
+                const scopeSelect = scopes.length > 1 ? `<label class="sc-trigger-scope">Scenario block
+                    <select class="form-input" data-trigger-scope>${scopes.map(key =>
+                        `<option value="${escape(key)}" ${key === scope ? 'selected' : ''}>${escape(key ? this.getEventStyle(key).label : 'Main scenario')}</option>`
+                    ).join('')}</select></label>` : '';
+                const html = EditorCore.FieldRenderer.renderField({
+                    path: 'triggers', field: types, data: { triggers: draft }, options: EditorCore.defaults.getFieldRenderOptions()
+                });
+                const scroll = body.scrollTop;
+                const expanded = body.dataset.scope === scope
+                    ? [...body.querySelectorAll('.editor-list-advanced[open]')].map(section => section.closest('[data-list-item]').dataset.listItem)
+                    : [];
+                body.dataset.scope = scope;
+                body.innerHTML = `${scopeSelect}${html}<datalist id="sc-trigger-tags"></datalist>
+                    <datalist id="sc-trigger-vars"></datalist><p data-trigger-error role="alert"></p>`;
+                body.querySelectorAll('[data-list-item]').forEach(row => {
+                    if (expanded.includes(row.dataset.listItem)) row.querySelector('.editor-list-advanced')?.setAttribute('open', '');
+                });
+                body.scrollTop = scroll;
+                this.fillDatalist(body, 'sc-trigger-tags', this.scenarioMobTags(scope));
+                this.fillDatalist(body, 'sc-trigger-vars', new Set([
+                    ...draft.map(trigger => trigger.do?.variable),
+                    ...steps.flatMap(step => (step.components || []).map(c => c.variable))
+                ].filter(Boolean)));
+            }
+
+            setupTriggers() {
+                const panel = document.getElementById('sc-trigger-panel');
+                if (!panel) return;
+                this.triggerPanel = panel;
+                this.updateTriggerCount();
+                panel.addEventListener('toggle', () => { if (panel.open && panel.isConnected) this.renderTriggers(); });
+                const body = panel.querySelector('#sc-trigger-body');
+                const field = EditorCore.FieldRenderer;
+                const drafts = new WeakMap();
+                const currentRows = () => {
+                    const rows = this.getRunTriggers(this.triggerScope);
+                    return Array.isArray(rows) ? rows : [];
+                };
+                const inputAt = name => [...body.querySelectorAll('[name]')].find(input => input.name === name);
+                const update = input => {
+                    const match = input.name?.match(/^triggers\.(\d+)\.(.+)$/);
+                    if (!match) return false;
+                    const trigger = currentRows()[Number(match[1])];
+                    if (!trigger || typeof trigger !== 'object') return false;
+                    const [, , path] = match;
+                    const value = field.getInputValue(input);
+                    if (path === '_action' || path === 'event') {
+                        let draft = drafts.get(trigger);
+                        if (!draft) {
+                            draft = {};
+                            drafts.set(trigger, draft);
+                        }
+                        if (path === '_action' && value === 'goto' && trigger.goto === undefined) {
+                            draft.do = trigger.do;
+                            trigger.goto = draft.goto ?? '';
+                            delete trigger.do;
+                        } else if (path === '_action' && value === 'do' && trigger.goto !== undefined) {
+                            draft.goto = trigger.goto;
+                            trigger.do = draft.do ?? { variable: '', operation: 'set', value: 0 };
+                            delete trigger.goto;
+                        } else if (path === 'event' && trigger.event !== value) {
+                            if (value !== 'PlayerGotItem' && trigger.filter?.item_id !== undefined) {
+                                draft.item = trigger.filter.item_id;
+                                delete trigger.filter.item_id;
+                            } else if (value === 'PlayerGotItem' && draft.item !== undefined) {
+                                (trigger.filter ??= {}).item_id = draft.item;
+                            }
+                            trigger.event = value;
+                        } else return false;
+                    } else {
+                        const optional = path === 'when' || path === 'once' || path.startsWith('filter.');
+                        const next = optional && (value === '' || value === false || value === 0) ? undefined : value;
+                        if (Object.is(field.getValueAtPath(trigger, path), next)) return false;
+                        if (next === undefined) {
+                            if (path.startsWith('filter.')) delete trigger.filter?.[path.slice(7)];
+                            else delete trigger[path];
+                        } else field.setValueAtPath(trigger, path, next);
+                    }
+                    if (trigger.filter && !Object.keys(trigger.filter).length) delete trigger.filter;
+                    if (input.dataset.scenarioExpr) field.updateExpressionError(input);
+                    else input.removeAttribute('aria-invalid');
+                    if (path.startsWith('filter.')) {
+                        const summary = input.closest('.editor-list-advanced')?.querySelector('summary');
+                        if (summary) {
+                            const count = Object.values(trigger.filter || {}).filter(Boolean).length;
+                            let badge = summary.querySelector('span');
+                            if (count && !badge) {
+                                badge = document.createElement('span');
+                                summary.append(badge);
+                            }
+                            if (badge) {
+                                badge.textContent = count || '';
+                                badge.setAttribute('aria-label', EditorCore.I18n?.t?.('Active filters') || 'Active filters');
+                            }
+                        }
+                    }
+                    body.querySelector('[data-trigger-error]').textContent = '';
+                    this.dirty.markDirty();
+                    return true;
+                };
+                body.addEventListener('input', ({ target }) => {
+                    if (target.tagName !== 'SELECT') update(target);
+                });
+                body.addEventListener('change', ({ target }) => {
+                    if (target.matches('[data-trigger-scope]')) {
+                        this.triggerScope = target.value;
+                        this.renderTriggers();
+                        body.querySelector('[data-trigger-scope]')?.focus({ preventScroll: true });
+                    } else if (update(target) && /\.(?:event|_action)$/.test(target.name)) {
+                        this.renderTriggers();
+                        inputAt(target.name)?.focus({ preventScroll: true });
+                    }
+                });
+                body.addEventListener('click', event => {
+                    const button = event.target.closest('[data-list-action][data-list-path="triggers"]');
+                    if (!button) return;
+                    const rows = currentRows().slice();
+                    const add = button.dataset.listAction === 'add';
+                    const index = add ? rows.length : Number(button.dataset.listIndex);
+                    if (add) rows.push({ event: 'CharacterDeath', do: { variable: '', operation: 'add', value: 1 } });
+                    else rows.splice(index, 1);
+                    this.setRunTriggers(this.triggerScope, rows);
+                    this.updateTriggerCount();
+                    this.dirty.markDirty();
+                    this.renderTriggers();
+                    const next = inputAt(`triggers.${Math.min(index, rows.length - 1)}.event`);
+                    (next || body.querySelector('[data-list-action="add"]'))?.focus();
+                });
+            }
+
+            updateTriggerCount() {
+                const count = this.triggerPanel?.querySelector('[data-trigger-count]');
+                if (!count) return;
+                const rows = [this.scenarioData.triggers, ...Object.values(this.scenarioData.eventTriggers || {})];
+                const total = rows.reduce((sum, row) => sum + (Array.isArray(row) ? row.length : 0), 0);
+                count.hidden = !total;
+                count.textContent = total || '';
+            }
+
+            componentFieldError(component, step, tagsByRun) {
+                const fields = this.allComponentTypes[component.type]?.fields || {};
+                const expressionError = EditorCore.FieldRenderer?.expressionError;
+                if (expressionError) {
+                    for (const [key, field] of Object.entries(fields)) {
+                        if (field.expr) {
+                            const error = expressionError(component[key], { ...field, textOnly: field.expr === 'text' });
+                            if (error || (component.type === 'check' && key === 'expr' && component.expr === undefined))
+                                return [key, error || this.translateText('Enter a condition expression.')];
+                        }
+                        if (field.itemFields && Array.isArray(component[key])) {
+                            for (const [index, item] of component[key].entries()) {
+                                for (const [name, subfield] of Object.entries(field.itemFields)) {
+                                    if (!subfield.expr) continue;
+                                    const error = expressionError(item?.[name], subfield);
+                                    if (error) return [`${key}.${index}.${name}`, error];
+                                }
+                            }
+                        }
+                    }
+                }
+                if (['spawn_mobs', 'mob_condition', 'mob_control'].includes(component.type) && !component.tag?.trim?.())
+                    return ['tag', this.translateText('Enter a mob tag.')];
+                if (['mob_condition', 'mob_control'].includes(component.type)) {
+                    const scope = this.getStepEventKey(step.id);
+                    const tags = tagsByRun ? tagsByRun.get(scope) : this.scenarioMobTags(scope);
+                    if (!tags?.has(component.tag))
+                        return ['tag', this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => component.tag)];
+                }
+                if (component.type === 'mob_condition') {
+                    const hp = component.hp_below_percent;
+                    if (component.all_dead === true ? hp !== undefined : !Number.isInteger(hp) || hp < 0 || hp > 100)
+                        return ['hp_below_percent', this.translateText('Choose one condition and enter a whole health percentage from 0 to 100.')];
+                }
+                return null;
+            }
+
+            showComponentFieldError(issue) {
+                const [path, message] = issue;
+                const target = Array.from(this.modal.formContainer.querySelectorAll('[name]')).find(input => input.name === path);
+                if (target) {
+                    const field = target.closest('[data-field-path]');
+                    field?.closest('details')?.setAttribute('open', '');
+                    target.setAttribute('aria-invalid', 'true');
+                    let error = field?.querySelector('[data-expression-error], [data-trigger-error]');
+                    if (!error && field) {
+                        error = document.createElement('p');
+                        error.dataset.triggerError = '';
+                        error.setAttribute('role', 'alert');
+                        field.append(error);
+                    }
+                    if (error) error.textContent = message;
+                    target.focus();
+                }
+                this.showToast(message, 'error');
             }
 
             bindVariablePanel(body, step) {
@@ -1844,6 +2212,9 @@
                     for (const c of item.components || []) {
                         if (['set_variable','random_variable'].includes(c.type) && c.variable) names.add(c.variable);
                     }
+                }
+                for (const trigger of this.getRunTriggers(scope) || []) {
+                    if (trigger?.do?.variable) names.add(trigger.do.variable);
                 }
                 const list = panel.querySelector('datalist');
                 const tokens = form.querySelector('[data-variable-tokens]');
@@ -1877,8 +2248,9 @@
                 const outcomes = form.querySelector('[data-outcomes]');
                 const refresh = () => {
                     if (outcomes) {
-                        const timeout = Number(field('timeout')?.value || 0);
-                        const once = !!field('check_once')?.checked;
+                        const timeoutValue = field('timeout')?.value?.trim() || '';
+                        const timeout = /^-?\d+$/.test(timeoutValue) ? Number(timeoutValue) > 0 : !!timeoutValue;
+                        const once = (field('expr') && !timeout) || !!field('check_once')?.checked;
                         const timed = outcomes.dataset.outcomes === 'timed';
                         const failure = field('fail_step_id')?.value;
                         const hint = outcomes.querySelector('p');
@@ -1953,6 +2325,7 @@
                 const steps = this.scenarioData.steps;
                 const ids = new Set(steps.map(step => step.id));
                 this._stepEventKeyCache = null;
+                const tagsByRun = this.collectMobTagsByRun();
                 const validTicks = (value, min) => value === undefined ||
                     (Number.isInteger(value) && value >= min && value <= 2147483647);
                 for (const step of steps) {
@@ -1964,6 +2337,24 @@
                             ?.scrollIntoView({block: 'center'});
                         return false;
                     };
+                    const timerError = EditorCore.FieldRenderer?.expressionError(step.timeout);
+                    const badTarget = step.timeout_step_id !== undefined &&
+                        (typeof step.timeout_step_id !== 'string' || (step.timeout_step_id && step.timeout_step_id !== '::end' &&
+                        (!ids.has(step.timeout_step_id) || !this.stepsShareEvent(step.id, step.timeout_step_id))));
+                    if (timerError || badTarget) {
+                        fail(timerError ? this.translateText('Timeout: {0}', [timerError]) : this.translateText('Choose an existing timeout step in the same run.'));
+                        const anchor = this.viewMode === 'graph' ? this.blueprint?.nodeEls?.get(step.id)
+                            : this.editorContainer?.ownerDocument?.getElementById(`step-card-${step.id}`);
+                        if (anchor?.getBoundingClientRect && this.quickPopover)
+                            this.openStepQuickPopover(step.id, anchor.getBoundingClientRect());
+                        const target = this.quickPopover?.[timerError ? 'timeout' : 'timeoutTarget'];
+                        if (target) {
+                            target.setAttribute('aria-invalid', 'true');
+                            target.nextElementSibling.textContent = timerError || this.translateText('Choose a step in the same run.');
+                            target.focus();
+                        }
+                        return false;
+                    }
                     if (!validTicks(step.delay, -2147483648)) return fail('Enter a delay in whole ticks.');
                     if (step.msg_info !== undefined && typeof step.msg_info !== 'string') return fail('The message must be text.');
                     if (step.completion_logic !== undefined && typeof step.completion_logic !== 'string') return fail('Choose a completion rule.');
@@ -1972,6 +2363,15 @@
                     for (const [index, component] of (step.components || []).entries()) {
                         const name = `№${index + 1} (${component?.type})`;
                         if (!this.componentAllowedInMode(component?.type)) return fail(`${name} is unavailable. Replace it or change the scenario type.`);
+                        const issue = this.componentFieldError(component, step, tagsByRun);
+                        if (issue) {
+                            fail(`${name} · ${issue[0]} · ${issue[1]}`);
+                            if (this.modal && component.component_id) {
+                                this.openEditModal(step.id, component.component_id);
+                                this.showComponentFieldError(issue);
+                            }
+                            return false;
+                        }
                         const problem = this.variableError(component);
                         if (problem) return fail(`${name}. ${EditorCore.I18n?.t?.(problem) || problem}`);
                         if (!validTicks(component.execution_time, 0)) return fail(`${name}. Minimum time must be a whole number of ticks from 0 to 2147483647.`);
@@ -1983,6 +2383,25 @@
                             if (!this.stepsShareEvent(step.id, target)) return fail(`${name}. Choose a step in the same event instead of “${target}”.`);
                         }
                     }
+                }
+                for (const scope of ['', ...Object.keys(this.scenarioData.eventTriggers || {})]) {
+                    const issue = this.triggerFieldError(scope, ids);
+                    if (!issue) continue;
+                    const panel = this.triggerPanel;
+                    if (panel) {
+                        panel.open = true;
+                        this.triggerScope = scope;
+                        this.renderTriggers();
+                        const input = [...panel.querySelectorAll('[name]')].find(field => field.name === issue[0]);
+                        if (input) {
+                            input.closest('.editor-list-advanced')?.setAttribute('open', '');
+                            input.setAttribute('aria-invalid', 'true');
+                            input.focus();
+                        }
+                        panel.querySelector('[data-trigger-error]').textContent = issue[1];
+                    }
+                    this.showToast(issue[1], 'error');
+                    return false;
                 }
                 return true;
             }
@@ -2292,8 +2711,6 @@
                 document.getElementById('bp-zoom-label')?.addEventListener('click', () => this.blueprint?.resetZoom());
                 this.bpControls.fit?.addEventListener('click', () => this.blueprint?.fitToView());
                 this.bpControls.relayout?.addEventListener('click', () => this.blueprint?.autoLayoutAll());
-                this.bpControls.undo?.addEventListener('click', () => this.undo());
-                this.bpControls.redo?.addEventListener('click', () => this.redo());
                 this.bpControls.minimap?.addEventListener('click', () => this.blueprint?.toggleMinimap());
                 this.bpFullscreenBtn?.addEventListener('click', () => this.toggleGraphFullscreen());
 
@@ -2306,6 +2723,7 @@
 
                 // Quick-settings popover wiring
                 this.setupQuickPopover();
+                this.setupTriggers();
 
                 const handleEditorEvent = (e) => {
                     const stepCard = e.target.closest('.step-card');
@@ -2343,6 +2761,11 @@
                             this.drawConnections();
                         }
                     } else if (e.type === 'keydown') {
+                        if (e.key === 'Enter' && e.target.matches('.step-header')) {
+                            e.preventDefault();
+                            this.openStepQuickPopover(stepId, e.target.getBoundingClientRect());
+                            return;
+                        }
                         const seg = e.target.closest('.logic-seg');
                         if (seg && (e.key === 'Enter' || e.key === ' ')) {
                             e.preventDefault();
@@ -2446,6 +2869,8 @@
                 const { groups, ungroupedSteps } = this.getCurrentViewState();
                 this.editorContainer.innerHTML = '';
                 this.renderScenarioOverview(groups, ungroupedSteps);
+                this.updateTriggerCount();
+                if (this.triggerPanel?.open) this.renderTriggers();
 
                 if (this.scenarioData.steps.length === 0) {
                     this.renderEmptyState();
@@ -3014,6 +3439,7 @@
                 item.dataset.componentId = component.component_id;
                 
                 const info = this.allComponentTypes[component.type] || { class: 'info', name: component.type, icon: 'fa-solid fa-question-circle' };
+                item.dataset.category = info.category || '';
                 item.querySelector('.component-icon').className = `component-icon ${info.icon}`;
                 item.querySelector('.component-type').textContent = info.name;
                 item.querySelector('.component-summary').innerHTML = this.getComponentSummary(component);
@@ -3054,13 +3480,6 @@
                     item.querySelector('.component-info').prepend(orderSpan);
                 }
 
-                if (this.allComponentTypes[component.type]?.fields?.execution_time) {
-                    const delayWrapper = document.createElement('div');
-                    delayWrapper.className = 'mt-2 flex items-center gap-2';
-                    delayWrapper.innerHTML = `<label class="text-xs font-medium editor-muted-text">Minimum completion time (ticks):</label>
-                                            <input type="number" min="0" step="1" max="2147483647" class="component-delay-input editor-input form-input w-24 text-sm" value="${this.escapeHtml(component.execution_time || 0)}">`;
-                    item.querySelector('.component-text-wrapper').appendChild(delayWrapper);
-                }
 
                 return item;
             }
@@ -3676,6 +4095,7 @@
                         const stepIndex = this.scenarioData.steps.findIndex(s => s.id === stepId);
                         const newStep = EditorCore.utils.cloneData(step);
                         newStep.id = this.generateUniqueId(step.id);
+                        if (newStep.timeout_step_id === step.id) newStep.timeout_step_id = newStep.id;
                         (newStep.components || []).forEach(c => {
                             c.component_id = this.generateUUID();
                             this.getComponentLinkFields(c).forEach(field => {
@@ -3702,7 +4122,13 @@
                 }
 
                 stepToUpdate.id = newId;
+                for (const scope of ['', ...Object.keys(this.scenarioData.eventTriggers || {})]) {
+                    for (const trigger of this.getRunTriggers(scope) || []) {
+                        if (trigger?.goto === oldId) trigger.goto = newId;
+                    }
+                }
                 this.scenarioData.steps.forEach(s => {
+                    if (s.timeout_step_id === oldId) s.timeout_step_id = newId;
                     (s.components || []).forEach(c => {
                         this.getComponentLinkFields(c).forEach((field) => {
                             if (c[field] === oldId) c[field] = newId;
@@ -3718,7 +4144,10 @@
                 const component = this.findComponent(stepId, componentId);
                 if (!component) return;
                 const step = this.findStep(stepId);
-                this.modal.context = { stepId, componentId, data: EditorCore.utils.cloneData(component) };
+                const data = EditorCore.utils.cloneData(component);
+                if (data.type === 'mob_condition')
+                    data._condition = data.hp_below_percent === undefined ? 'all_dead' : 'hp_below_percent';
+                this.modal.context = { stepId, componentId, data };
                 const componentInfo = this.allComponentTypes[component.type] || { name: component.type };
                 this.modal.title.textContent = `Editing: ${componentInfo.name}`;
                 const modalIcon = this.modal.backdrop?.querySelector('#modal-icon');
@@ -3759,6 +4188,7 @@
                     });
                 });
                 this.bindVariablePanel(body, step);
+                this.fillDatalist(body, 'sc-mob-tags', this.scenarioMobTags(this.getStepEventKey(step?.id)));
                 const markerPreview = body.querySelector('[data-marker-progress]');
                 if (markerPreview) {
                     const updatePreview = () => {
@@ -3783,7 +4213,7 @@
                 const signal = this.modal.dynamicRefreshAbort.signal;
                 
                 // Список полей, изменение которых должно приводить к полной перерисовке формы (для работы showWhen)
-                const triggerFieldNames = new Set(['condition_type', 'quest_state', 'condition', 'action', 'mode']);
+                const triggerFieldNames = new Set(['condition_type', 'quest_state', 'condition', 'action', 'mode', '_condition', 'despawn']);
                 
                 const refresh = (event) => {
                     if (!this.modal.context) return;
@@ -3795,11 +4225,16 @@
                     const currentData = this.collectModalFormData();
                     this.modal.context.data = currentData;
                     this.renderModalForm(currentData, step);
+                    const input = [...this.modal.formContainer.querySelectorAll('[name]')].find(input => input.name === target.name);
+                    input?.focus({ preventScroll: true });
                 };
 
                 // Use delegated listeners on the stable modal container. The form body is rebuilt
                 // after every condition change, so direct listeners on the old <select> become stale.
-                this.modal.formContainer.addEventListener('input', refresh, { signal });
+                this.modal.formContainer.addEventListener('input', event => {
+                    if (event.target.dataset.scenarioExpr)
+                        EditorCore.FieldRenderer.updateExpressionError(event.target);
+                }, { signal });
                 this.modal.formContainer.addEventListener('change', refresh, { signal });
             }
 
@@ -3820,13 +4255,30 @@
                     return;
                 }
                 const editedData = this.collectModalFormData();
+                if (editedData.type === 'mob_condition') {
+                    if (editedData._condition === 'all_dead') {
+                        editedData.all_dead = true;
+                        delete editedData.hp_below_percent;
+                    } else delete editedData.all_dead;
+                    delete editedData._condition;
+                }
+                if (editedData.type === 'mob_control') {
+                    if (editedData.despawn || editedData.invulnerable === '') delete editedData.invulnerable;
+                    else if (typeof editedData.invulnerable === 'string') editedData.invulnerable = editedData.invulnerable === 'true';
+                    if (editedData.despawn) delete editedData.behavior;
+                }
+                const issue = this.componentFieldError(editedData, { id: this.modal.context.stepId });
+                if (issue) {
+                    this.showComponentFieldError(issue);
+                    return;
+                }
                 const problem = this.variableError(editedData);
                 if (problem) {
                     this.modal.formContainer.querySelector('[data-variable-panel]')?.setAttribute('open', '');
                     this.showToast(problem, 'error');
                     return;
                 }
-                if (editedData.type === 'defeat_mobs') {
+                if (['defeat_mobs', 'spawn_mobs'].includes(editedData.type)) {
                     if (Array.isArray(editedData.mobs)) {
                         editedData.mobs = editedData.mobs.map((mob) => {
                             const normalized = { ...mob };
@@ -3841,7 +4293,24 @@
                 }
 
                 const originalComponent = this.findComponent(this.modal.context.stepId, this.modal.context.componentId);
+                if (!originalComponent) {
+                    this.closeModal();
+                    return;
+                }
                 Object.assign(originalComponent, editedData);
+                if (originalComponent.type === 'mob_condition') {
+                    delete originalComponent._condition;
+                    delete originalComponent[editedData.all_dead ? 'hp_below_percent' : 'all_dead'];
+                }
+                if (originalComponent.type === 'mob_control') {
+                    if (editedData.invulnerable === undefined) delete originalComponent.invulnerable;
+                    if (editedData.behavior === undefined) delete originalComponent.behavior;
+                }
+                if (['spawn_mobs', 'defeat_mobs'].includes(originalComponent.type)) {
+                    if (!originalComponent.tag) delete originalComponent.tag;
+                    if ((!originalComponent.keep || originalComponent.keep === 'step') &&
+                        !this.modal.context.data.keep) delete originalComponent.keep;
+                }
                 if (originalComponent.type === 'defeat_mobs') {
                     if (originalComponent.mode !== 'survival') delete originalComponent.duration;
                     if (originalComponent.mode !== 'wave') delete originalComponent.kill_target;
@@ -3953,14 +4422,6 @@
                 const renderOptions = window.EditorCore.defaults.getFieldRenderOptions();
                 renderOptions.listAddLabel = 'Add an item';
 
-                // Поля — ячейки .sc-modal-field с шириной по типу поля.
-                const fields = [];
-                const pushField = (html, size = 'mid') => {
-                    if (!html) return;
-                    const mod = size === 'mid' ? '' : ` sc-modal-field--${size}`;
-                    fields.push(`<div class="sc-modal-field${mod}">${html}</div>`);
-                };
-
                 // Переходы к шагам — всегда одна строка на поле: подпись слева,
                 // список шагов справа. Сверху формы, до остальных настроек.
                 const navRows = [];
@@ -4020,21 +4481,19 @@
                         <div class="sc-paths">${navRows.splice(branchStart).join('')}</div>
                         <p aria-live="polite"></p></section>` : '';
 
-                Object.entries(filteredFields).forEach(([path, field]) => {
-                    const group = this.scenarioModes[this.currentMode]?.form === 'group';
-                    if (!group && (path === 'entire_group' || path === 'item_scope')) return;
-                    // Keep the stored JSON boolean while presenting the two choices explicitly.
-                    const displayField = path === 'entire_group' ? {
+                const group = this.scenarioModes[this.currentMode]?.form === 'group';
+                const visibleFields = Object.fromEntries(Object.entries(filteredFields).filter(([path]) =>
+                    group || !['entire_group', 'item_scope'].includes(path)));
+                if (visibleFields.entire_group) {
+                    const field = visibleFields.entire_group;
+                    visibleFields.entire_group = {
                         ...field, type: 'text', label: 'Participants', ui: { ...field.ui, type: 'select', valueType: 'boolean',
                             options: [{ value: false, label: 'Any' }, { value: true, label: 'All participants' }] }
-                    } : field;
-                    const html = window.EditorCore.FieldRenderer.renderField({
-                        path,
-                        field: displayField,
-                        data,
-                        options: renderOptions
-                    });
-                    pushField(html, this.modalFieldSize(field));
+                    };
+                }
+                const fields = window.EditorCore.FieldRenderer.renderFields({
+                    fields: visibleFields, data, options: renderOptions,
+                    wrapField: (html, field) => `<div class="sc-modal-field sc-modal-field--${this.modalFieldSize(field)}">${html}</div>`
                 });
 
                 const variablePanel = () => {
@@ -4074,7 +4533,7 @@
                     : data.type === 'set_variable' ? '<p class="editor-muted-text">Runs once per visit. Enter a number or choose another variable. To build a loop, set the branches below.</p>' : '';
                 const navHtml = navRows.length ? `<div class="sc-modal-nav">${navRows.join('')}</div>` : '';
                 const markerPreview = data.type === 'shootmarkers' ? '<p data-marker-progress aria-live="polite"></p>' : '';
-                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}<div class="sc-modal-fields">${fields.join('')}</div>${panel}</form>`;
+                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist>${panel}</form>`;
             }
 
             async loadScenarioList() {
@@ -4111,6 +4570,10 @@
                 const blocks = [raw, ...Object.keys(this.scenarioEvents || {}).map(key => raw?.[key])];
                 for (const block of blocks) {
                     if (!Array.isArray(block?.steps)) continue;
+                    if (block.triggers !== undefined && (!Array.isArray(block.triggers) ||
+                        block.triggers.some(trigger => !trigger || typeof trigger !== 'object' || Array.isArray(trigger)))) {
+                        throw new Error('Invalid scenario: triggers must be an array of objects.');
+                    }
                     for (const step of block.steps) {
                         if (!step || typeof step !== 'object' || Array.isArray(step) ||
                             (step.components !== undefined && (!Array.isArray(step.components) ||
@@ -4131,6 +4594,7 @@
                 let payload = raw;
                 const eventStepIdMaps = new Map();
                 const baseIdMap = new Map();
+                const eventTriggers = {};
 
                 if (eventEntries.length > 0) {
                     const basePayload = (isObjectPayload && Array.isArray(raw.steps))
@@ -4189,19 +4653,13 @@
                             eventSteps.push(mergedSteps[mergedSteps.length - 1]);
                         });
 
-                        eventSteps.forEach((step) => {
-                            if (!step || !Array.isArray(step.components)) {
-                                return;
-                            }
-                            step.components.forEach((component) => {
-                                this.getComponentLinkFields(component).forEach((field) => {
-                                    const target = component?.[field];
-                                    if (target && idMap.has(target)) {
-                                        component[field] = idMap.get(target);
-                                    }
-                                });
+                        if (Array.isArray(safeEventPayload.triggers)) {
+                            eventTriggers[eventKey] = safeEventPayload.triggers.map(trigger => {
+                                if (trigger?.goto === undefined) return trigger;
+                                return { ...trigger, goto: idMap.get(trigger.goto) || trigger.goto };
                             });
-                        });
+                        }
+                        eventSteps.forEach(step => this.remapStepLinks(step, idMap));
 
                         const eventIds = new Set(eventSteps.map(step => step.id));
                         const sourceGroups = Array.isArray(safeEventPayload.editor_data?.groups) ? safeEventPayload.editor_data.groups : [];
@@ -4229,6 +4687,7 @@
                     payload = {
                         scenario_mode: basePayload.scenario_mode || eventEntries[0]?.[1]?.scenario_mode || null,
                         steps: mergedSteps,
+                        triggers: basePayload.triggers,
                         editor_data: {
                             ...(basePayload.editor_data || {}),
                             groups: mergedGroups
@@ -4243,6 +4702,8 @@
                 } else {
                     this.scenarioData = {
                         steps: payload.steps,
+                        ...(payload.triggers === undefined ? {} : { triggers: payload.triggers }),
+                        ...(Object.keys(eventTriggers).length ? { eventTriggers } : {}),
                         editor_data: {
                             ...(payload.editor_data || {}),
                             groups: (Array.isArray(payload.editor_data?.groups) ? payload.editor_data.groups : [])
@@ -4277,6 +4738,7 @@
                     // the steps/components structure.
                     this.applyBlueprintBlock(raw, payload, eventStepIdMaps, baseIdMap);
                 }
+                this.triggerScope = '';
                 this.applyMode(this.detectModeFromScenarioData(payload));
 
                 const outsideMode = this.countComponentsOutsideMode();
@@ -4321,7 +4783,7 @@
                                 }
                             });
                             // Dynamic-condition branching: keep JSON minimal.
-                            if (!c.timeout || Number(c.timeout) <= 0) {
+                            if (c.timeout === undefined || (typeof c.timeout === 'number' && c.timeout <= 0)) {
                                 delete c.timeout;
                                 // Keep fail_step_id even without a timeout: it may be used after editing the mode.
                             }
@@ -4398,12 +4860,15 @@
                     };
                 };
 
-                const eventKeysFromGroups = Array.from(new Set(groups
-                    .map((group) => group.event_key)
-                    .filter((eventKey) => this.isKnownScenarioEvent(eventKey))));
+                const eventKeysFromGroups = [...new Set([
+                    ...groups.map(group => group.event_key),
+                    ...Object.keys(this.scenarioData.eventTriggers || {})
+                ].filter(eventKey => this.isKnownScenarioEvent(eventKey)))];
 
                 const baseGroups = groups.filter((group) => !this.isKnownScenarioEvent(group.event_key));
                 const basePayload = collectPayloadForGroups(baseGroups, true);
+                if (this.scenarioData.triggers !== undefined)
+                    basePayload.triggers = EditorCore.utils.cloneData(this.scenarioData.triggers);
 
                 const blueprintBlock = this.buildBlueprintBlock();
 
@@ -4416,6 +4881,8 @@
                 eventKeysFromGroups.forEach((eventKey) => {
                     const eventGroups = groups.filter((group) => group.event_key === eventKey);
                     content[eventKey] = collectPayloadForGroups(eventGroups, false);
+                    const triggers = this.getRunTriggers(eventKey);
+                    if (triggers !== undefined) content[eventKey].triggers = EditorCore.utils.cloneData(triggers);
                 });
 
                 if (blueprintBlock) content.blueprint = blueprintBlock;
@@ -4627,47 +5094,24 @@
                 this.jsonImportModal.backdrop?.classList.add('hidden');
             }
 
-            normalizeImportedPayload(rawData) {
-                if (Array.isArray(rawData)) {
-                    return { steps: rawData, scenarioMode: null, editorData: null, eventKey: null };
-                }
+            normalizeImportedPayload(raw) {
+                if (Array.isArray(raw)) return [{ scope: '', steps: raw }];
+                if (!raw || typeof raw !== 'object') return [];
+                return [
+                    ...(Array.isArray(raw.steps) ? [{ ...raw, scope: '' }] : []),
+                    ...Object.keys(this.scenarioEvents || {})
+                        .filter(scope => this.isKnownScenarioEvent(scope) && Array.isArray(raw[scope]?.steps))
+                        .map(scope => ({ ...raw[scope], scope }))
+                ];
+            }
 
-                if (rawData && Array.isArray(rawData.steps)) {
-                    return {
-                        steps: rawData.steps,
-                        scenarioMode: rawData.scenario_mode || null,
-                        editorData: rawData.editor_data || null,
-                        eventKey: null
-                    };
-                }
-
-                if (rawData && typeof rawData === 'object') {
-                    const eventKeys = Object.keys(this.scenarioEvents)
-                        .filter((key) => key !== 'general' && Array.isArray(rawData?.[key]?.steps));
-
-                    if (eventKeys.length > 1) {
-                        return {
-                            steps: [],
-                            scenarioMode: null,
-                            editorData: null,
-                            eventKey: null,
-                            multiEventData: Object.fromEntries(eventKeys.map((key) => [key, rawData[key]]))
-                        };
-                    }
-
-                    const eventKey = eventKeys[0];
-                    if (eventKey) {
-                        const eventPayload = rawData[eventKey] || {};
-                        return {
-                            steps: eventPayload.steps,
-                            scenarioMode: eventPayload.scenario_mode || null,
-                            editorData: eventPayload.editor_data || null,
-                            eventKey
-                        };
+            remapStepLinks(step, ids) {
+                if (ids.has(step.timeout_step_id)) step.timeout_step_id = ids.get(step.timeout_step_id);
+                for (const component of step.components || []) {
+                    for (const field of this.getComponentLinkFields(component)) {
+                        if (ids.has(component[field])) component[field] = ids.get(component[field]);
                     }
                 }
-
-                return null;
             }
 
             applyJsonImport() {
@@ -4685,108 +5129,111 @@
                     return;
                 }
 
-                const importedPayload = this.normalizeImportedPayload(parsed);
-                const importedSteps = importedPayload?.steps;
-                if (!Array.isArray(importedSteps)) {
-                    this.showToast('No steps found. An array of steps or an object with a steps field is expected.', 'error');
-                    return;
-                }
-
-                if (importedSteps.some(step => !step || typeof step !== 'object' || Array.isArray(step) ||
-                    (step.components !== undefined && !Array.isArray(step.components)))) {
-                    this.showToast('Import cancelled: each step must be an object with a component array.', 'error');
-                    return;
-                }
-                const safeImportedSteps = importedSteps.map(step => EditorCore.utils.cloneData(step));
-
-                if (safeImportedSteps.length === 0) {
+                const blocks = this.normalizeImportedPayload(parsed);
+                if (!blocks.some(block => block.steps.length)) {
                     this.showToast('Import cancelled: the step list is empty.', 'warning');
                     return;
                 }
-
-                const mode = this.jsonImportModal.mode?.value || 'replace';
-                const baseSteps = mode === 'append' ? this.scenarioData.steps : [];
-                const existingIds = new Set(baseSteps.map(step => step.id));
-                const makeUniqueId = (baseId) => {
-                    const normalizedBase = String(baseId || '').replace(/[^a-zA-Z0-9_]/g, '') || 'step';
-                    let candidate = normalizedBase;
-                    let counter = 1;
-                    while (existingIds.has(candidate)) {
-                        candidate = `${normalizedBase}_${counter++}`;
+                for (const block of blocks) {
+                    const ids = new Set();
+                    for (const step of block.steps) {
+                        if (!step || typeof step !== 'object' || Array.isArray(step) ||
+                            (step.components !== undefined && (!Array.isArray(step.components) ||
+                            step.components.some(c => !c || typeof c !== 'object' || Array.isArray(c))))) {
+                            this.showToast('Import cancelled: each step must be an object with a component array.', 'error');
+                            return;
+                        }
+                        const id = typeof step.id === 'string' ? step.id.trim() : '';
+                        if (id && ids.has(id)) {
+                            this.showToast(`Import cancelled: duplicate step ID "${id}".`, 'error');
+                            return;
+                        }
+                        if (id) ids.add(id);
                     }
-                    return candidate;
-                };
-
-                const importedIdMap = new Map();
-                const importedIds = new Set();
-                for (const step of safeImportedSteps) {
-                    const id = typeof step.id === 'string' ? step.id.trim() : '';
-                    if (id && importedIds.has(id)) {
-                        this.showToast(`Import cancelled: duplicate step ID "${id}".`, 'error');
-                        return;
-                    }
-                    if (id) importedIds.add(id);
-                    if (Array.isArray(step.components) && step.components.some(c => !c || typeof c !== 'object' || Array.isArray(c))) {
-                        this.showToast('Import cancelled: each component must be an object.', 'error');
+                    if (block.triggers !== undefined && (!Array.isArray(block.triggers) ||
+                        block.triggers.some(trigger => !trigger || typeof trigger !== 'object' || Array.isArray(trigger)))) {
+                        this.showToast('Import cancelled: triggers must be an array of objects.', 'error');
                         return;
                     }
                 }
-                safeImportedSteps.forEach((step, index) => {
-                    const preferredId = typeof step.id === 'string' ? step.id.trim() : '';
-                    step.id = makeUniqueId(preferredId || `imported_step_${index + 1}`);
-                    if (preferredId) importedIdMap.set(preferredId, step.id);
-                    existingIds.add(step.id);
 
-                    if (!Array.isArray(step.components)) {
-                        step.components = [];
+                const append = this.jsonImportModal.mode?.value === 'append';
+                const baseSteps = append ? this.scenarioData.steps : [];
+                const baseEditor = append ? this.scenarioData.editor_data : blocks.find(block => !block.scope)?.editor_data;
+                const groups = append ? [...(baseEditor?.groups || [])] : [];
+                const groupIds = new Set(groups.map(group => group.id));
+                const usedIds = new Set(baseSteps.map(step => step.id));
+                const importedSteps = [];
+                const importedTriggers = new Map();
+                const eventIdMaps = new Map();
+                for (const block of blocks) {
+                    const ids = new Map();
+                    eventIdMaps.set(block.scope, ids);
+                    const steps = EditorCore.utils.cloneData(block.steps);
+                    for (const step of steps) {
+                        const original = typeof step.id === 'string' ? step.id.trim() : '';
+                        const base = original.replace(/[^a-zA-Z0-9_]/g, '') || 'step';
+                        let id = base;
+                        for (let suffix = 1; usedIds.has(id); ++suffix) id = `${base}_${suffix}`;
+                        usedIds.add(id);
+                        if (original) ids.set(original, id);
+                        step.id = id;
+                        step.components ??= [];
+                        for (const component of step.components) {
+                            this.applyComponentDefaults(component);
+                            component.component_id = this.generateUUID();
+                        }
                     }
+                    steps.forEach(step => this.remapStepLinks(step, ids));
+                    importedSteps.push(...steps);
 
-                    step.components = step.components.filter(component => component && typeof component === 'object');
-                    step.components.forEach(component => {
-                        this.applyComponentDefaults(component);
-                        // Component IDs are editor-only and must never collide with the open document.
-                        component.component_id = this.generateUUID();
-                    });
-                });
-
-                safeImportedSteps.forEach(step => (step.components || []).forEach(component => {
-                    this.getComponentLinkFields(component).forEach(field => {
-                        if (importedIdMap.has(component[field])) component[field] = importedIdMap.get(component[field]);
-                    });
-                }));
-
-                this.scenarioData.steps = [...baseSteps, ...safeImportedSteps];
-                this.scenarioData.editor_data = this.scenarioData.editor_data || { groups: [] };
-                this.scenarioData.editor_data.groups = mode === 'append'
-                    ? (Array.isArray(this.scenarioData.editor_data.groups) ? this.scenarioData.editor_data.groups : [])
-                    : [];
-                this.scenarioData.editor_data.ungrouped_steps = this.scenarioData.steps.map(step => step.id);
-
-                const importedScenarioMode = importedPayload?.scenarioMode;
-                if (mode === 'replace') {
-                    const detectedMode = this.detectModeFromScenarioData({
-                        steps: safeImportedSteps,
-                        scenario_mode: importedScenarioMode
-                    });
-                    this.applyMode(this.embed?.enabled ? (this.embed.mode || this.currentMode) : (importedScenarioMode || detectedMode), { markDirty: false });
-                    if (importedPayload?.editorData && typeof importedPayload.editorData === 'object') {
-                        const groups = Array.isArray(importedPayload.editorData.groups) ? importedPayload.editorData.groups : [];
-                        this.scenarioData.editor_data = {
-                            ...importedPayload.editorData,
-                            groups: groups.map((group) => {
-                                const normalizedGroup = this.normalizeGroup(group);
-                                if (!normalizedGroup) {
-                                    return null;
-                                }
-                                normalizedGroup.steps = normalizedGroup.steps.map(id => importedIdMap.get(id) || id);
-                                if (this.isKnownScenarioEvent(importedPayload?.eventKey)) {
-                                    normalizedGroup.event_key = importedPayload.eventKey;
-                                }
-                                return normalizedGroup;
-                            }).filter(Boolean),
-                            ungrouped_steps: this.scenarioData.steps.map(step => step.id)
-                        };
+                    if (block.triggers !== undefined) {
+                        const triggers = EditorCore.utils.cloneData(block.triggers);
+                        for (const trigger of triggers) {
+                            if (ids.has(trigger.goto)) trigger.goto = ids.get(trigger.goto);
+                        }
+                        importedTriggers.set(block.scope, triggers);
                     }
+                    const grouped = new Set();
+                    const addGroup = input => {
+                        const group = this.normalizeGroup(input);
+                        if (!group || !group.steps.length) return;
+                        while (groupIds.has(group.id)) group.id = `group_${this.generateUUID()}`;
+                        groupIds.add(group.id);
+                        if (block.scope) group.event_key = block.scope;
+                        else delete group.event_key;
+                        group.steps.forEach(id => grouped.add(id));
+                        groups.push(group);
+                    };
+                    if (Array.isArray(block.editor_data?.groups)) {
+                        for (const group of block.editor_data.groups) {
+                            if (!group || !Array.isArray(group.steps)) continue;
+                            addGroup({ ...group, steps: group.steps.map(id => ids.get(id)).filter(Boolean) });
+                        }
+                    }
+                    if (block.scope) {
+                        addGroup({ name: this.scenarioEvents[block.scope], steps: steps.map(step => step.id).filter(id => !grouped.has(id)) });
+                    }
+                }
+
+                this.scenarioData.steps = [...baseSteps, ...importedSteps];
+                this.scenarioData.editor_data = {
+                    ...baseEditor, groups, ungrouped_steps: this.scenarioData.steps.map(step => step.id)
+                };
+                if (!append) {
+                    delete this.scenarioData.triggers;
+                    delete this.scenarioData.eventTriggers;
+                    this.triggerScope = '';
+                    const mode = this.detectModeFromScenarioData({
+                        steps: importedSteps,
+                        scenario_mode: parsed.scenario_mode || blocks.find(block => block.scenario_mode)?.scenario_mode
+                    });
+                    this.applyMode(mode);
+                    this.applyBlueprintBlock(parsed, parsed, eventIdMaps, eventIdMaps.get(''));
+                }
+                for (const [scope, triggers] of importedTriggers) {
+                    const previous = this.getRunTriggers(scope);
+                    this.setRunTriggers(scope, [...(append && Array.isArray(previous) ? previous : []), ...triggers]);
                 }
 
                 // Imported links may target steps that are not part of the
@@ -4802,7 +5249,7 @@
                 const resetNote = resetLinks.length
                     ? ' ' + this.translateText('{0} link(s) to missing steps were reset to the default transition.', [resetLinks.length])
                     : '';
-                this.showToast(`Steps imported: ${safeImportedSteps.length}.${resetNote}` + (outsideMode
+                this.showToast(`Steps imported: ${importedSteps.length}.${resetNote}` + (outsideMode
                     ? ` ${outsideMode} component(s) are unavailable in this scenario type; replace or remove them before saving.`
                     : ''), (outsideMode || resetLinks.length) ? 'warning' : 'success');
             }
@@ -5078,6 +5525,7 @@
                 }
 
                 const schema = this.componentTypes[component.type] || this.allComponentTypes[component.type];
+                if (['check', 'spawn_mobs', 'mob_condition', 'mob_control'].includes(component.type)) return component;
                 if (schema?.fields) {
                     // Form defaults for newly created components are deliberately convenient.
                     // Loaded blueprints must instead retain the server meaning of omitted fields.
@@ -5108,6 +5556,7 @@
             createComponentDefaults(type) {
                 const schema = this.componentTypes[type] || this.allComponentTypes[type];
                 const defaults = schema?.fields ? EditorCore.schemas.buildDefaults(schema.fields) : {};
+                if (type === 'mob_condition') defaults.all_dead = true;
                 // a preset always carries the values that keep its old meaning
                 return { type, ...defaults, ...(schema?.preset?.forced || {}) };
             }
@@ -5119,9 +5568,9 @@
                 const E = (v) => this.escapeHtml(v);
                 const parts = [];
                 if (data?.pass_step_id) parts.push(`✓→ <b>${E(data.pass_step_id)}</b>`);
-                const to = Number(data?.timeout) || 0;
+                const to = data?.timeout || 0;
                 if (!to && data?.fail_step_id) parts.push(`✗→ <b>${E(data.fail_step_id)}</b>`);
-                if (to > 0) {
+                if (typeof to === 'string' || to > 0) {
                     parts.push(`⏱ <b>${E(to)}s</b>${data.fail_step_id ? ` ✗→ <b>${E(data.fail_step_id)}</b>` : ''}`);
                 }
                 return parts.length ? ` · ${parts.join(', ')}` : '';
@@ -5163,6 +5612,10 @@
                         }
                         case 'pick_item_task': return T('Pick up item: <b>{0}</b> x <b>{1}</b>', [E(data.item?.id || '?'), E(data.item?.value || 0)]);
                         case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
+                        case 'check': return `<code>${E(data.expr)}</code>${this.formatBranchSuffix(data)}`;
+                        case 'spawn_mobs': return `<b>${E(data.tag)}</b> · ${data.mobs?.length || 0} mob templates · ${E(data.keep || 'step')}`;
+                        case 'mob_condition': return `<b>${E(data.tag)}</b> · ${data.all_dead ? T('All defeated') : T('HP &lt; {0}%', [E(data.hp_below_percent)])}${this.formatBranchSuffix(data)}`;
+                        case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
                         case 'defeat_mobs': return T('Mode: <b>{0}</b>, {1} group(s)', [E(data.mode || 'annihilation'), E(data.mobs?.length || 0)]);
                         case 'wait': return T('Wait: <b>{0}</b> sec.', [E(data.duration)]);
                         case 'follow_camera': return T('To the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.smooth ? T('smoothly') : T('instantly')]);
@@ -5335,6 +5788,7 @@
 
                 newGroup.steps.forEach(newStepId => {
                     const newStep = this.scenarioData.steps.find(step => step.id === newStepId);
+                    if (idMap.has(newStep.timeout_step_id)) newStep.timeout_step_id = idMap.get(newStep.timeout_step_id);
                     (newStep.components || []).forEach(c => {
                         this.getComponentLinkFields(c).forEach((field) => {
                             if (c[field] && idMap.has(c[field])) {
@@ -5648,24 +6102,15 @@
                     const translate = text => EditorCore.I18n?.t?.(text) || text;
                     return `${type} ${info.name} ${info.desc || ''} ${translate(info.name)} ${translate(info.desc || '')}`.toLowerCase().includes(q);
                 });
-                const categories = [
-                    ['Variables', ['set_variable', 'random_variable', 'branch_variable']],
-                    ['Logic & conditions', ['branch_random', 'dynamic_condition', 'condition_movement', 'defeat_mobs', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers']],
-                    ['Messages & presentation', ['message', 'wait', 'follow_camera', 'emote']],
-                    ['Player & quests', ['teleport', 'moving_disable', 'quest_action', 'restore_resources']],
-                    ['Scenario actions', ['activate_point', 'door_control', 'scenario_complete']],
-                    ['Scenario settings', ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']]
-                ];
-                const assigned = new Set(categories.flatMap(([, types]) => types));
-                categories.push(['Other', entries.map(([type]) => type).filter(type => !assigned.has(type))]);
+                const categories = Object.entries(EditorCore.schemas.componentCategories);
                 const escape = EditorCore.utils.escapeHtml;
-                const items = categories.map(([label, types]) => {
-                    const group = entries.filter(([type]) => types.includes(type));
+                const items = categories.map(([key, label]) => {
+                    const group = entries.filter(([, info]) => info.category === key);
                     if (!group.length) return '';
                     const rows = group.map(([type, info]) =>
                         `<div class="context-menu-item flex items-center gap-3 p-2 rounded-md editor-hover cursor-pointer" data-type="${escape(type)}"><i class="${escape(info.icon)} w-5 text-center editor-text"></i><div class="min-w-0"><div class="font-semibold editor-text">${escape(info.name)}</div><div class="text-xs editor-muted-text whitespace-normal">${escape(info.desc || '')}</div></div></div>`
                     ).join('');
-                    return `<details ${q ? 'open' : ''}><summary class="p-2 cursor-pointer font-semibold editor-text">${escape(label)} (${group.length})</summary>${rows}</details>`;
+                    return `<details class="sc-category" data-category="${escape(key)}" ${q ? 'open' : ''}><summary class="p-2 cursor-pointer font-semibold editor-text">${escape(EditorCore.I18n?.t?.(label) || label)}</summary>${rows}</details>`;
                 }).join('') || `<div class="px-2 py-4 text-sm editor-muted-text text-center">Nothing found</div>`;
                 menu.innerHTML =
                     `<div class="acm-head sticky top-0 z-10 pb-2">

@@ -55,6 +55,9 @@
     if (input.type === 'checkbox') {
       return input.checked;
     }
+    if (input.dataset?.scenarioExpr) {
+      return input.dataset.scenarioExpr === 'text' ? input.value.trim() : expressionValue(input.value);
+    }
     if (input.type === 'number') {
       return input.value === '' ? 0 : parseFloat(input.value);
     }
@@ -68,11 +71,39 @@
     return input.value;
   };
 
+  const expressionValue = raw => {
+    const text = String(raw).trim();
+    if (/^-?\d+$/.test(text)) {
+      const value = Number(text);
+      if (value >= -2147483648 && value <= 2147483647) return value;
+    }
+    return text;
+  };
+
+  const expressionError = (value, { allowEmpty = false, eventExpr = false, textOnly = false } = {}) => {
+    if (value === undefined || (allowEmpty && value === '')) return '';
+    if (!textOnly && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647) return '';
+    if (typeof value !== 'string' || !value.trim()) return t('Enter an expression.');
+    const parsed = window.EditorCore.ScenarioExpr?.parse(value, { allowEventValue: eventExpr });
+    if (!parsed || parsed.ok) return '';
+    return window.EditorCore.I18n?.t?.('{0} at {1}', [parsed.errorKey, parsed.pos]) || parsed.error;
+  };
+
+  const updateExpressionError = input => {
+    const error = expressionError(getInputValue(input), {
+      allowEmpty: input.dataset.exprOptional === 'true',
+      eventExpr: input.dataset.eventExpr === 'true',
+      textOnly: input.dataset.scenarioExpr === 'text'
+    });
+    input.setAttribute('aria-invalid', String(!!error));
+    const message = input.parentElement.querySelector('[data-expression-error]');
+    if (message) message.textContent = error;
+    return error;
+  };
+
   const escapeAttr = (...args) => window.EditorCore.utils.escapeAttr(...args);
   const escapeHtml = (...args) => window.EditorCore.utils.escapeHtml(...args);
-  const t = (text, vars) => (window.EditorCore?.Page?.t
-    ? window.EditorCore.Page.t(text, vars)
-    : String(text ?? ''));
+  const t = (text, vars) => (window.EditorCore?.Page?.t || window.EditorCore?.I18n?.t)?.(text, vars) ?? String(text ?? '');
 
   const normalizeCssSize = (v) => {
     if (v == null) return '';
@@ -724,7 +755,7 @@
 
       const renderCell = (subField, subPath) => {
         const inner = renderField({ path: subPath, field: subField, data, options, isNested: true });
-        if (!isFlowLayout) return inner;
+        if (!inner || !isFlowLayout) return inner;
         return `<div class="editor-item-cell is-${cellSize(subField)}">${inner}</div>`;
       };
 
@@ -736,9 +767,21 @@
               </button>`;
 
         if (isRowLayout || isCompactLayout) {
-          const cells = Object.entries(itemFields)
+          const groupLabel = isCompactLayout && ui.advancedLabel;
+          const entries = Object.entries(itemFields);
+          const cells = entries
+            .filter(([, subField]) => !groupLabel || subField.group !== 'advanced')
             .map(([key, subField]) => renderCell(subField, `${itemPath}.${key}`))
             .join('');
+          const advanced = groupLabel ? entries
+            .filter(([, subField]) => subField.group === 'advanced')
+            .map(([key, subField]) => renderCell(subField, `${itemPath}.${key}`))
+            .join('') : '';
+          const active = ui.advancedCount?.(item) || 0;
+          const details = advanced ? `<details class="editor-list-advanced">
+            <summary>${escapeHtml(t(groupLabel))}${active ? ` <span aria-label="${escapeAttr(t('Active filters'))}">${active}</span>` : ''}</summary>
+            <div class="editor-item-fields">${advanced}</div>
+          </details>` : '';
           const head = `<span class="editor-list-item-idx">#${index + 1}</span>`;
           return isRowLayout
             ? `
@@ -749,7 +792,7 @@
             : `
           <div class="${listItemClass} editor-list-item--compact" data-list-item="${escapeAttr(itemPath)}">
             <div class="editor-list-item-bar">${head}${removeBtn}</div>
-            <div class="editor-item-fields">${cells}</div>
+            <div class="editor-item-fields">${cells}</div>${details}
           </div>`;
         }
 
@@ -860,6 +903,17 @@
       return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}${renderScenarioField()}${footerHtml}</div>`;
     }
 
+    if (field.expr) {
+      const current = value ?? field.default ?? '';
+      const error = expressionError(current, { ...field, textOnly: field.expr === 'text' });
+      const id = 'sc-expr-error-' + path.replaceAll('.', '-');
+      const attrs = `data-scenario-expr="${field.expr}" data-expr-optional="${!!field.allowEmpty}" data-event-expr="${!!field.eventExpr}" aria-label="${escapeAttr(label)}" aria-describedby="${escapeAttr(id)}" aria-invalid="${!!error}" spellcheck="false"`;
+      return `<div class="${fieldWrapperClass} sc-expression" data-field-path="${escapeAttr(path)}">${labelHtml}${renderInput('text', current, attrs)}<p data-expression-error id="${escapeAttr(id)}" aria-live="polite">${escapeHtml(error)}</p>${footerHtml}</div>`;
+    }
+    if (ui.datalist) {
+      return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}${renderInput('text', value ?? field.default ?? '', `list="${escapeAttr(ui.datalist)}"`)}${footerHtml}</div>`;
+    }
+
     if (field.type === 'number') {
       return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}${renderInput('number', value ?? 0)}${footerHtml}</div>`;
     }
@@ -877,21 +931,32 @@
     return `<div class="editor-form-section-divider"><span class="editor-form-section-heading">${icon}<span>${escapeHtml(title)}</span></span>${sub}</div>`;
   };
 
-  const renderFields = ({ fields, data, options, sort = false }) => {
+  const renderFields = ({ fields, data, options, sort = false, wrapField = html => html }) => {
     const entries = Object.entries(fields || {});
     if (sort) entries.sort(([a], [b]) => a.localeCompare(b));
     let pendingSection = null;
     const out = [];
+    const advanced = [];
+    let advancedOpen = false;
     for (const [key, field] of entries) {
       const section = field?.ui?.section ?? field?.section ?? null;
       if (section) pendingSection = section;
       const html = renderField({ path: key, field, data, options });
       if (!html) continue;
+      if (field.group === 'advanced') {
+        advanced.push(wrapField(html, field));
+        const value = getValueAtPath(data, key);
+        advancedOpen ||= value !== undefined && value !== field.default;
+        continue;
+      }
       if (pendingSection) {
         out.push(renderSectionDivider(pendingSection));
         pendingSection = null;
       }
-      out.push(html);
+      out.push(wrapField(html, field));
+    }
+    if (advanced.length) {
+      out.push(`<details class="sc-advanced editor-field--span-all" ${advancedOpen ? 'open' : ''}><summary>${escapeHtml(t('Advanced'))}</summary><div class="sc-modal-fields">${advanced.join('')}</div></details>`);
     }
     return out.join('');
   };
@@ -902,6 +967,9 @@
     getValueAtPath,
     setValueAtPath,
     getInputValue,
+    expressionValue,
+    expressionError,
+    updateExpressionError,
     renderField,
     renderFields
   };

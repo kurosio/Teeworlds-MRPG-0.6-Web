@@ -39,7 +39,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       icon: 'fa-solid fa-clock',
       desc: 'Wait the specified number of seconds before completing.',
       fields: {
-        duration: createField('number', 'Duration (seconds)', 0, { ui: { min: 0, max: 9999 } })
+        duration: createField('number', 'Duration (seconds)', 0, { expr: true, ui: { min: 0, max: 9999 } })
       }
     },
     random_variable: {
@@ -60,7 +60,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           {value:'set', label:'= Assign'}, {value:'add', label:'+ Add'}, {value:'sub', label:'− Subtract'},
           {value:'min', label:'min · Upper limit'}, {value:'max', label:'max · Lower limit'}
         ]}}),
-        value: createField('number', 'Number', 0, {ui:{min:-2147483648, max:2147483647, step:1}}),
+        value: createField('number', 'Number or expression', 0, {expr: true, ui:{min:-2147483648, max:2147483647, step:1}}),
         source_variable: createField('text', 'Use variable instead of number', '')
       }
     },
@@ -232,9 +232,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         mode: createField('text', 'Mode', 'annihilation', {
           ui: { type: 'select', options: ['annihilation', 'wave', 'survival'] }
         }),
-        radius: createField('number', 'Radius', 800, { ui: { min: 0, max: 99999 }, help: 'Spawn area radius around the position' }),
-        activeradius: createField('number', 'Active radius (0 — default)', 0, { ui: { min: 0, max: 999999 }, help: 'Field of view radius in which mobs become active' }),
-        wanderradius: createField('number', 'Wander radius (0 — off)', 0, { ui: { min: 0, max: 999999 }, help: 'Max distance from the spawn point; mobs are teleported back when crossed' }),
+        radius: createField('number', 'Radius', 800, { group: 'advanced', ui: { min: 0, max: 99999 }, help: 'Spawn area radius around the position' }),
+        activeradius: createField('number', 'Active radius (0 — default)', 0, { group: 'advanced', ui: { min: 0, max: 999999 }, help: 'Field of view radius in which mobs become active' }),
+        wanderradius: createField('number', 'Wander radius (0 — off)', 0, { group: 'advanced', ui: { min: 0, max: 999999 }, help: 'Max distance from the spawn point; mobs are teleported back when crossed' }),
         // Радиусы сцены рисуются массивом: зона спавна мобов и радиус их
         // активности, у каждой окружности свой цвет и подпись.
         position: createField('vec2', 'Position', { x: 0, y: 0 }, {
@@ -260,9 +260,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           ui: { layout: 'compact', addLabel: 'Add a mob' },
           itemFields: {
             bot_id: createDbSelect('Mob', 0, 'mob', { ui: { placeholder: '— select a mob —' } }),
-            level: createField('number', 'Level', 1, { ui: { min: 1, max: 999 } }),
-            power: createField('number', 'Power', 1, { ui: { min: 1, max: 99999 } }),
-            count: createField('number', 'Quantity', 5, { ui: { min: 1, max: 999 } }),
+            level: createField('number', 'Level', 1, { expr: true, ui: { min: 1, max: 999 } }),
+            power: createField('number', 'Power', 1, { expr: true, ui: { min: 1, max: 99999 } }),
+            count: createField('number', 'Quantity', 5, { expr: true, ui: { min: 1, max: 999 } }),
             boss: createField('boolean', 'Boss', false),
             Behavior: {
               label: 'Behavior',
@@ -476,6 +476,127 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     { forced: { successful: true } }
   );
 
+  const tagField = (required = false) => createField('text', 'Mob tag', '', {
+    optional: !required, validate: required ? { required: true } : null,
+    ui: { datalist: 'sc-mob-tags', placeholder: 'boss' }
+  });
+  const keepField = createField('text', 'Keep mobs until', 'step', {
+    optional: true, ui: { type: 'select', options: [
+      { value: 'step', label: 'End of step' },
+      { value: 'scenario', label: 'End of scenario' }
+    ] }
+  });
+  const spawnFields = componentSchemas.defeat_mobs.fields;
+  spawnFields.tag = tagField();
+  spawnFields.keep = keepField;
+  const spawnMobsList = {
+    ...spawnFields.mobs,
+    default: [{ bot_id: 0, count: 1 }],
+    itemDefault: { bot_id: 0, count: 1 },
+    itemFields: { ...spawnFields.mobs.itemFields,
+      count: { ...spawnFields.mobs.itemFields.count, default: 1 }
+    }
+  };
+
+  componentSchemas.check = {
+    name: 'Check expression', icon: 'fa-solid fa-code-branch', class: 'condition',
+    desc: 'Choose an outcome from an expression. A positive timeout waits for the condition.',
+    category: 'logic',
+    fields: {
+      expr: createField('text', 'Condition expression', 'players >= 1', {
+        expr: 'text', ui: { spanAll: true, placeholder: '${deaths} >= 3 && players >= 2' }
+      })
+    }
+  };
+  componentSchemas.spawn_mobs = {
+    name: 'Spawn mobs', icon: 'fa-solid fa-spaghetti-monster-flying', class: 'danger',
+    desc: 'Create a tagged group and continue to the next component.',
+    category: 'mobs',
+    fields: { tag: tagField(true), keep: keepField, position: spawnFields.position, mobs: spawnMobsList,
+      radius: spawnFields.radius, activeradius: spawnFields.activeradius, wanderradius: spawnFields.wanderradius }
+  };
+  componentSchemas.mob_condition = {
+    name: 'Mob condition', icon: 'fa-solid fa-heart-pulse', class: 'condition',
+    desc: 'Wait for low health or the defeat of a tagged group.',
+    category: 'mobs',
+    fields: {
+      tag: tagField(true),
+      _condition: createField('text', 'Condition', 'all_dead', { optional: true, ui: { type: 'select', options: [
+        { value: 'all_dead', label: 'All tagged mobs are defeated' },
+        { value: 'hp_below_percent', label: 'One mob falls below a health threshold' }
+      ] } }),
+      hp_below_percent: createField('number', 'Health below (%)', 50, {
+        optional: true, ui: { min: 0, max: 100, step: 1, showWhen: { path: '_condition', equals: 'hp_below_percent' } }
+      }),
+      all_dead: { default: true, optional: true, showWhen: false }
+    }
+  };
+  componentSchemas.mob_control = {
+    name: 'Control mobs', icon: 'fa-solid fa-shield-halved', class: 'danger',
+    desc: 'Change behaviours or the shield of living tagged mobs, or remove the group.',
+    category: 'mobs',
+    fields: {
+      tag: tagField(true),
+      despawn: createField('boolean', 'Remove tagged mobs', false, { optional: true }),
+      invulnerable: createField('text', 'Invulnerability', '', { optional: true, ui: {
+        type: 'select', showWhen: data => !data.despawn, options: [
+          { value: '', label: 'Leave as is' }, { value: 'true', label: 'Enable shield' }, { value: 'false', label: 'Remove shield' }
+        ]
+      } }),
+      behavior: { ...spawnFields.mobs.itemFields.Behavior, optional: true, ui: {
+        ...spawnFields.mobs.itemFields.Behavior.ui, showWhen: data => !data.despawn
+      } }
+    }
+  };
+
+  const componentCategories = {
+    variables: 'Variables', logic: 'Logic & conditions', mobs: 'Mobs',
+    messages: 'Messages & presentation', player: 'Player & quests',
+    scenario: 'Scenario actions', settings: 'Scenario settings'
+  };
+  for (const [category, types] of Object.entries({
+    variables: ['set_variable', 'random_variable', 'branch_variable'],
+    logic: ['branch_random', 'dynamic_condition', 'condition_movement', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers'],
+    mobs: ['defeat_mobs'], messages: ['message', 'wait', 'follow_camera', 'emote'],
+    player: ['teleport', 'moving_disable', 'quest_action', 'restore_resources'],
+    scenario: ['activate_point', 'door_control', 'scenario_complete'],
+    settings: ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']
+  })) {
+    for (const type of types) componentSchemas[type].category = category;
+  }
+
+  const triggerEvents = ['CharacterDeath', 'CharacterDamage', 'PlayerGotItem', 'BossSpawn', 'BossDeath'];
+  const triggerOperations = ['set', 'add', 'sub', 'min', 'max'];
+  const triggerField = stepOptions => {
+    const row = (data, { path }) => data.triggers?.[Number(path.split('.')[1])];
+    const isAction = action => (data, ctx) => row(data, ctx)?._action === action;
+    return createField('list', 'Triggers', [], {
+      ui: {
+        layout: 'compact', hideLabel: true, addLabel: 'Add trigger', advancedLabel: 'Filters',
+        advancedCount: item => Object.values(item?.filter || {}).filter(Boolean).length
+      },
+      itemDefault: { event: 'CharacterDeath', _action: 'do', do: { variable: '', operation: 'add', value: 1 } },
+      itemFields: {
+        event: createField('text', 'Game event', 'CharacterDeath', { ui: { type: 'select', options: triggerEvents } }),
+        _action: createField('text', 'Action', 'do', { ui: { type: 'select', options: [
+          { value: 'do', label: 'Update a variable' }, { value: 'goto', label: 'Go to a step' }
+        ] } }),
+        goto: createField('text', 'Target step', '', { ui: { type: 'select', showWhen: isAction('goto'), options: stepOptions } }),
+        'do.variable': createField('text', 'Variable', '', { ui: { datalist: 'sc-trigger-vars', showWhen: isAction('do') } }),
+        'do.operation': createField('text', 'Operation', 'set', { ui: { type: 'select', showWhen: isAction('do'), options: triggerOperations } }),
+        'do.value': createField('number', 'Number or expression', 0, { expr: true, eventExpr: true, ui: { showWhen: isAction('do'), placeholder: 'event_value' } }),
+        when: createField('text', 'Only when', '', {
+          expr: 'text', allowEmpty: true, eventExpr: true, ui: { placeholder: '${deaths} >= 3' }
+        }),
+        once: createField('boolean', 'Once per run', false),
+        'filter.participant': createField('boolean', 'Participants only', false, { group: 'advanced' }),
+        'filter.item_id': createField('number', 'Item ID', 0, { group: 'advanced', ui: { min: 0, step: 1, showWhen: (data, ctx) => row(data, ctx)?.event === 'PlayerGotItem' } }),
+        'filter.bot_id': createField('number', 'Bot template ID', 0, { group: 'advanced', ui: { min: 0, step: 1 } }),
+        'filter.tag': { ...tagField(), group: 'advanced', ui: { datalist: 'sc-trigger-tags', placeholder: 'Any tag' } }
+      }
+    });
+  };
+
   for (const [type, labels] of Object.entries({
     item_condition: ['Has enough', 'Not enough'],
     condition_movement: ['Inside area', 'Outside area'],
@@ -485,6 +606,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     pick_item_task: ['Collected', 'Time ran out'],
     shootmarkers: ['Targets destroyed', 'Time ran out'],
     defeat_mobs: ['Objective met', 'Time ran out'],
+    check: ['Condition met', 'False or time ran out'],
+    mob_condition: ['Condition met', 'Time ran out'],
     branch_random: ['True', 'False']
   })) {
     const schema = componentSchemas[type];
@@ -493,6 +616,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'].includes(type);
     schema.linkTargets = ['pass_step_id','fail_step_id'];
     schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, {ui:{min:0,max:999999,step:1}});
+    schema.fields.timeout.expr = true;
     schema.fields.pass_step_id ??= createField('text', labels[0], '');
     schema.fields.fail_step_id ??= createField('text', labels[1], '');
   }
@@ -505,6 +629,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         ...schema.fields
       };
     }
+    schema.fields.execution_time.group = 'advanced';
+    if (schema.fields.check_once) schema.fields.check_once.group = 'advanced';
   });
 
   // -------------------------------------------------------
@@ -657,6 +783,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   const applyDefaults = (target, fields = {}) => {
     Object.entries(fields).forEach(([key, field]) => {
       if (target[key] === undefined) {
+        if (field.optional) return;
         target[key] = cloneValue(field.default);
       } else if (field.type === 'vec2' && typeof target[key] === 'object' && target[key] !== null) {
         target[key].x = target[key].x ?? field.default?.x ?? 0;
@@ -676,6 +803,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   window.EditorCore.registry = { register, get, list };
   window.EditorCore.schemas = {
     componentSchemas,
+    componentCategories,
+    triggerEvents,
+    triggerOperations,
+    triggerField,
     scenarioModeSchemas,
     componentAvailability,
     componentAliases,

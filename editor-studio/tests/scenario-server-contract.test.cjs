@@ -45,9 +45,21 @@ test('scenario catalogue matches the game server checkout', { skip: !server && '
   const actions = fs.readFileSync(path.join(dir, 'actions.h'), 'utf8');
   const conditions = fs.readFileSync(path.join(dir, 'conditions.h'), 'utf8');
   assert.match(actions, /j\.value\("action", "reset"\)/);
-  assert.match(conditions, /j\.value\("duration", 0\)/);
+  assert.match(conditions, /ParseNumberField\(j, "duration", 0\)/);
   assert.match(conditions, /j\.value\("value", j\.value\("required", 1\)\)/);
   assert.match(conditions, /j\.value\("quest_state", j\.value\("condition", "accepted"\)\)/);
+});
+
+test('dynamic components and expression fields are present on both sides', () => {
+  for (const type of ['check', 'spawn_mobs', 'mob_condition', 'mob_control']) {
+    assert.ok(componentSchemas[type], type);
+  }
+  for (const type of ['defeat_mobs', 'spawn_mobs']) {
+    for (const key of ['count', 'power', 'level'])
+      assert.equal(componentSchemas[type].fields.mobs.itemFields[key].expr, true);
+  }
+  for (const [type, key] of [['wait', 'duration'], ['set_variable', 'value'], ['check', 'timeout']])
+    assert.equal(componentSchemas[type].fields[key].expr, true);
 });
 
 test('capture point alias and availability match the checked-out server', { skip: !server && 'Set MRPG_SERVER_ROOT to a server checkout' }, () => {

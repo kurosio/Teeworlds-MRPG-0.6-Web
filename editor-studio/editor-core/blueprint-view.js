@@ -41,6 +41,7 @@
     out_of_range_step_id: 'var(--bp-wire-false)',
     pass_step_id: 'var(--bp-wire-true)',
     fail_step_id: 'var(--bp-wire-false)',
+    timeout_step_id: 'var(--editor-warning, #e1a64d)',
     _data: 'var(--bp-wire-data)'
   };
 
@@ -894,6 +895,33 @@
       const body = document.createElement('div');
       body.className = 'bp-node-body';
 
+      if ((step.timeout !== undefined && step.timeout !== 0) || step.timeout_step_id) {
+        const row = document.createElement('div');
+        row.className = 'bp-step-timer';
+        const target = step.timeout_step_id;
+        const invalid = target && target !== '::end' &&
+          (!allIds.has(target) || this.eventKeyOfStep(target) !== this.eventKeyOfStep(step.id));
+        const label = window.EditorCore.I18n?.t?.('Step timeout') || 'Step timeout';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.bpAction = 'settings';
+        button.innerHTML = '<i class="fa-solid fa-stopwatch" aria-hidden="true"></i> <span></span>';
+        const duration = typeof step.timeout === 'number' ? `${step.timeout} s` : step.timeout;
+        const text = `${label}${duration ? ` · ${duration}` : ''}${target ? ` → ${target}` : ''}`;
+        button.querySelector('span').textContent = text;
+        button.title = text;
+        if (invalid) button.dataset.invalid = 'true';
+        row.appendChild(button);
+        if (target && target !== '::end') {
+          const pin = document.createElement('span');
+          pin.className = 'bp-pin bp-pin-out';
+          pin.style.setProperty('--bp-pin-color', WIRE_COLORS.timeout_step_id);
+          row.appendChild(pin);
+          this.pinOut.set(`${step.id}::timeout_step_id`, { pin, row });
+        }
+        body.appendChild(row);
+      }
+
       if (components.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'bp-empty-comp';
@@ -1145,6 +1173,7 @@
         if (c.route_variable && ['less_step_id', 'equal_step_id', 'greater_step_id'].every(f => fields.has(f))) return true;
         if (c.type === 'branch_random') return fields.has('true_step_id') && fields.has('false_step_id');
         if (!fields.has('pass_step_id')) return false;
+        if (c.type === 'check') return fields.has('fail_step_id');
         const info = this.editor.componentTypes[c.type] || this.editor.allComponentTypes[c.type];
         return fields.has('fail_step_id') || info?.timedObjective || (!c.check_once && !c.timeout);
       });
@@ -1166,6 +1195,13 @@
       const edges = [];
       (this.editor.scenarioData.steps || []).forEach(step => {
         const fromKey = this.eventKeyOfStep(step.id);
+        const timeoutTarget = step.timeout_step_id;
+        if (step.timeout && timeoutTarget && timeoutTarget !== '::end') {
+          edges.push({
+            from: step.id, to: timeoutTarget, field: 'timeout_step_id',
+            crossEvent: this.eventKeyOfStep(timeoutTarget) !== fromKey
+          });
+        }
         (step.components || []).filter(Boolean).forEach(comp => {
           (this.editor.getComponentLinks(comp) || []).forEach(link => {
             if (link.targetId === '::end') return;
@@ -1397,13 +1433,13 @@
       this.getEdges().forEach(({ from, to, comp, field, crossEvent }) => {
         if (crossEvent) return;
         if (!allIds.has(to)) return;
-        const a = readPinOut(from, comp.component_id, field);
+        const a = readPinOut(from, comp?.component_id ?? '', field);
         const b = readInPin(to);
         if (!a || !b) return;
         explicitSpecs.push({
           from,
           to,
-          compId: comp.component_id,
+          compId: comp?.component_id,
           field,
           color: WIRE_COLORS[field] || WIRE_COLORS._data,
           d: this.bezier(a, b),
@@ -1434,9 +1470,11 @@
         path.style.stroke = spec.color;
         path.style.color = spec.color;
 
-        this._wireMeta.set(hit, { path, from: spec.from, to: spec.to, compId: spec.compId, field: spec.field });
         frag.appendChild(path);
-        frag.appendChild(hit);
+        if (spec.compId) {
+          this._wireMeta.set(hit, { path, from: spec.from, to: spec.to, compId: spec.compId, field: spec.field });
+          frag.appendChild(hit);
+        } else path.classList.add('bp-wire-timeout');
       }
 
       if (typeof this.wires.replaceChildren === 'function') {

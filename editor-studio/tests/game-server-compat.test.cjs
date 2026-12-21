@@ -78,7 +78,7 @@ mainRepoTest('editor can represent every registered server scenario component', 
     .flatMap(file => [...fs.readFileSync(path.join(repo, dir, file), 'utf8')
       .matchAll(/static constexpr std::string_view Name = "([^"]+)";/g)].map(m => m[1]));
 
-  assert.equal(names.length, 26, 'the server registers 26 components');
+  assert.equal(new Set(names).size, names.length, 'server component names must be unique');
   assert.deepEqual(sorted(Object.keys(componentSchemas)), sorted(names),
     'componentSchemas must be exactly the components the server registers');
 

@@ -58,5 +58,5 @@ test('scenario modal outer cells give position cards the full row', () => {
   assert.equal(sizing.modalFieldSize({ type: 'vec2', ui: { spanAll: false } }), 'mid');
   assert.equal(sizing.modalFieldSize({ type: 'number' }), 'narrow');
   assert.equal(sizing.modalFieldSize({ type: 'number', ui: { spanAll: true } }), 'wide');
-  assert.match(source, /pushField\(html, this\.modalFieldSize\(field\)\)/);
+  assert.match(source, /wrapField: \(html, field\).*this\.modalFieldSize\(field\)/);
 });

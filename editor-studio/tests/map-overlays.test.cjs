@@ -74,6 +74,7 @@ test('scenario mob positions enable mob highlightTiles and bind the radius field
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/registry.js'), 'utf8'), context);
   const schemas = context.window.EditorCore.schemas.componentSchemas;
   const ui = schemas.defeat_mobs.fields.position.ui;
+  assert.deepEqual(schemas.spawn_mobs.fields.position.ui, ui);
   assert.deepEqual(Array.from(ui.highlightTiles), [209]);
   // Радиусы объявлены массивом: радиус спавна зоны и радиус активности мобов.
   assert.deepEqual(Array.from(ui.radii, (entry) => entry.path), ['radius', 'activeradius']);
@@ -85,7 +86,7 @@ test('scenario mob positions enable mob highlightTiles and bind the radius field
   assert.equal(ui.safeTiles, false);
   for (const [name, schema] of Object.entries(schemas)) {
     for (const field of Object.values(schema.fields || {})) {
-      if (field.type === 'vec2' && name !== 'defeat_mobs') assert.deepEqual(Array.from(field.ui.highlightTiles), []);
+      if (field.type === 'vec2' && !['defeat_mobs', 'spawn_mobs'].includes(name)) assert.deepEqual(Array.from(field.ui.highlightTiles), []);
     }
   }
 });
