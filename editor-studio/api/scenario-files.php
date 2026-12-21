@@ -598,6 +598,137 @@ function scenario_normalize_content(mixed $rawContent): array
  * @param array<string, true>  $deletedMap "resource:id" => true
  * @return array{errors:array<int, array<string, mixed>>, warnings:array<int, array<string, mixed>>, summary:array<string, mixed>, references:array<int, array<string, mixed>>}
  */
+/**
+ * Синтаксическая проверка выражения сценария — зеркало editor-core/scenario-expr.js
+ * и серверного ScenarioExpr (имена, функции, операторы, ${переменные}).
+ * Возвращает null для корректного выражения или текст ошибки с позицией.
+ * Значение не вычисляется: значения имён известны только игровому серверу.
+ */
+function scenario_expression_error(mixed $text, bool $allowEventValue = false): ?string
+{
+    if (!is_string($text) || trim($text) === '') {
+        return 'Пустое выражение';
+    }
+    if (strlen($text) > 4096) {
+        return 'Выражение слишком длинное';
+    }
+    $names = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
+    if ($allowEventValue) {
+        $names[] = 'event_value';
+    }
+    $operators = [
+        ['||', 1], ['&&', 2], ['==', 3], ['!=', 3], ['<=', 4], ['>=', 4], ['<', 4], ['>', 4],
+        ['+', 5], ['-', 5], ['*', 6], ['/', 6], ['%', 6],
+    ];
+    $len = strlen($text);
+    $pos = 0;
+    $fail = static function (string $message, int $at): never {
+        throw new UnexpectedValueException("{$message} (позиция {$at})");
+    };
+    $skip = static function () use ($text, $len, &$pos): void {
+        while ($pos < $len && strpbrk($text[$pos], " \t\r\n\f\v") !== false) {
+            $pos++;
+        }
+    };
+    $consume = static function (string $token) use ($text, &$pos, $skip): bool {
+        $skip();
+        if (substr_compare($text, $token, $pos, strlen($token)) !== 0) {
+            return false;
+        }
+        $pos += strlen($token);
+        return true;
+    };
+    $match = static function (string $pattern) use ($text, &$pos): ?string {
+        if (preg_match($pattern, $text, $m, 0, $pos) !== 1) {
+            return null;
+        }
+        $pos += strlen($m[0]);
+        return $m[0];
+    };
+    $expression = null;
+    $primary = static function (int $depth) use (&$expression, $consume, $match, $fail, $text, &$pos, $names): void {
+        if ($consume('-') || $consume('!')) {
+            $expression(7, $depth + 1);
+            return;
+        }
+        if ($consume('(')) {
+            $expression(1, $depth + 1);
+            if (!$consume(')')) {
+                $fail("Ожидается ')'", $pos);
+            }
+            return;
+        }
+        if ($consume('${')) {
+            if ($match('/\G[a-zA-Z0-9_.]+/') === null || ($text[$pos] ?? '') !== '}') {
+                $fail('Неверная переменная', $pos);
+            }
+            $pos++;
+            return;
+        }
+        if ($match('/\G[0-9]+/') !== null) {
+            return;
+        }
+        $start = $pos;
+        $name = $match('/\G[a-zA-Z_][a-zA-Z0-9_]*/');
+        if ($name === null) {
+            $fail('Ожидается значение', $pos);
+        }
+        if (!$consume('(')) {
+            if (!in_array($name, $names, true)) {
+                $fail('Неизвестное имя', $start);
+            }
+            return;
+        }
+        if (!in_array($name, ['min', 'max', 'clamp', 'rand'], true)) {
+            $fail('Неизвестная функция', $start);
+        }
+        $args = 0;
+        if (!$consume(')')) {
+            do {
+                $expression(1, $depth + 1);
+                $args++;
+            } while ($consume(','));
+            if (!$consume(')')) {
+                $fail("Ожидается ')'", $pos);
+            }
+        }
+        if ($args < 2 || ($name === 'clamp' && $args !== 3) || ($name === 'rand' && $args !== 2)) {
+            $fail('Неверное число аргументов', $start);
+        }
+    };
+    $expression = static function (int $minimum, int $depth) use (&$expression, $primary, $skip, $fail, $text, &$pos, $operators): void {
+        if ($depth > 128) {
+            $fail('Слишком глубокая вложенность', $pos);
+        }
+        $primary($depth);
+        for (;;) {
+            $skip();
+            $found = null;
+            foreach ($operators as $operator) {
+                if (substr_compare($text, $operator[0], $pos, strlen($operator[0])) === 0) {
+                    $found = $operator;
+                    break;
+                }
+            }
+            if ($found === null || $found[1] < $minimum) {
+                return;
+            }
+            $pos += strlen($found[0]);
+            $expression($found[1] + 1, $depth + 1);
+        }
+    };
+    try {
+        $expression(1, 0);
+        $skip();
+        if ($pos !== $len) {
+            $fail('Лишний текст', $pos);
+        }
+    } catch (UnexpectedValueException $error) {
+        return $error->getMessage();
+    }
+    return null;
+}
+
 function scenario_validate_content(
     mixed $rawContent,
     ?mysqli $db = null,
@@ -643,9 +774,16 @@ function scenario_validate_content(
         $stepIds = [];
         $linkChecks = [];
 
-        $isExpression = static fn(mixed $value): bool => is_string($value) && trim($value) !== '' && strlen($value) <= 4096;
-        $isNumber = static fn(mixed $value): bool => (is_int($value) && $value >= -2147483648 && $value <= 2147483647)
-            || $isExpression($value);
+        // Строки разбираются тем же синтаксисом, что и в редакторе и на игровом сервере.
+        $isExpression = static fn(mixed $value, bool $event = false): bool =>
+            is_string($value) && scenario_expression_error($value, $event) === null;
+        $isNumber = static fn(mixed $value, bool $event = false): bool =>
+            (is_int($value) && $value >= -2147483648 && $value <= 2147483647) || $isExpression($value, $event);
+        // Тот же предел, что и EditorCore.schemas.limits.timeoutSeconds.
+        $maxTimeout = 999999;
+        $isTimeout = static fn(mixed $value): bool =>
+            (is_int($value) && $value >= 0 && $value <= $maxTimeout) || $isExpression($value);
+        $variablePattern = '/^[A-Za-z_][A-Za-z0-9_]{0,47}$/';
 
         foreach ($steps as $idx => $step) {
             $stepPath = "{$scopePrefix}[{$idx}]";
@@ -683,8 +821,8 @@ function scenario_validate_content(
                         'message' => "Поле {$field} должно быть строкой."];
                 }
             }
-            if (array_key_exists('timeout', $step) && !$isNumber($step['timeout'])) {
-                $errors[] = ['code'=>'invalid_number', 'field'=>"{$stepPath}.timeout", 'message'=>'Укажите секунды или выражение.'];
+            if (array_key_exists('timeout', $step) && !$isTimeout($step['timeout'])) {
+                $errors[] = ['code'=>'invalid_number', 'field'=>"{$stepPath}.timeout", 'message'=>"Укажите секунды от 0 до {$maxTimeout} или выражение."];
             }
             if (array_key_exists('timeout_step_id', $step)) {
                 if (!is_string($step['timeout_step_id'])) {
@@ -764,8 +902,8 @@ function scenario_validate_content(
                         if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && (!$isNumber($comp['timeout'] ?? 0) || (is_int($comp['timeout'] ?? 0) && ($comp['timeout'] ?? 0) <= 0))) {
                             $errors[] = ['code'=>'missing_timeout', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите время для перехода по тайм-ауту.'];
                         }
-                        if (array_key_exists('timeout', $comp) && (!$isNumber($comp['timeout']) || (is_int($comp['timeout']) && $comp['timeout'] < 0))) {
-                            $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите целое число секунд или выражение.'];
+                        if (array_key_exists('timeout', $comp) && !$isTimeout($comp['timeout'])) {
+                            $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.timeout", 'message'=>"Укажите целое число секунд от 0 до {$maxTimeout} или выражение."];
                         }
                         if ($cType === 'random_variable' && ($comp['minimum'] ?? 0) > ($comp['maximum'] ?? 0)) {
                             $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.maximum", 'message'=>'Максимум меньше минимума.'];
@@ -855,7 +993,7 @@ function scenario_validate_content(
                         $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.event", 'message'=>'Укажите поддерживаемое событие.'];
                         continue;
                     }
-                    if (array_key_exists('when', $trigger) && !$isExpression($trigger['when'])) {
+                    if (array_key_exists('when', $trigger) && !$isExpression($trigger['when'], true)) {
                         $errors[] = ['code'=>'invalid_expression', 'field'=>"{$path}.when", 'message'=>'Укажите выражение условия.'];
                     }
                     $hasGoto = array_key_exists('goto', $trigger);
@@ -865,8 +1003,19 @@ function scenario_validate_content(
                         if (!is_string($trigger['goto']) || !isset($stepIds[$trigger['goto']])) {
                             $errors[] = ['code'=>'broken_step_link', 'field'=>"{$path}.goto", 'message'=>'Укажите существующий шаг этого блока.'];
                         }
-                    } elseif (!is_array($trigger['do']) || !$isNumber($trigger['do']['value'] ?? 0)) {
-                        $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.do.value", 'message'=>'Укажите целое число или выражение.'];
+                    } elseif (!is_array($trigger['do'])) {
+                        $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.do", 'message'=>'Укажите действие с переменной.'];
+                    } else {
+                        if (!is_string($trigger['do']['variable'] ?? null) || preg_match($variablePattern, $trigger['do']['variable']) !== 1) {
+                            $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.do.variable", 'message'=>'Укажите имя переменной: латиница, цифры и _, до 48 символов.'];
+                        }
+                        if (array_key_exists('operation', $trigger['do'])
+                            && !in_array($trigger['do']['operation'], ['set', 'add', 'sub', 'min', 'max'], true)) {
+                            $errors[] = ['code'=>'invalid_enum_value', 'field'=>"{$path}.do.operation", 'message'=>'Неизвестная операция.'];
+                        }
+                        if (!$isNumber($trigger['do']['value'] ?? 0, true)) {
+                            $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.do.value", 'message'=>'Укажите целое число или выражение.'];
+                        }
                     }
                 }
             }

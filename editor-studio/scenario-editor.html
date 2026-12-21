@@ -883,8 +883,8 @@
         #sc-trigger-body .sc-trigger-scope select { width:auto; max-width:100%; }
         #sc-trigger-body :is(input, select):focus-visible, #sc-trigger-panel summary:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
         #sc-trigger-panel[open] > summary { margin-bottom: .65rem; }
-        #sc-trigger-body { max-height: min(52vh, 32rem); overflow: auto; padding: .5rem; border-inline-start: 3px solid #8b70e0; }
-        #sc-trigger-body .editor-list-item--compact { border-inline-start: 3px solid #8b70e0; }
+        #sc-trigger-body { max-height: min(52vh, 32rem); overflow: auto; padding: .5rem; border-inline-start: 3px solid var(--sc-trigger-color); }
+        #sc-trigger-body .editor-list-item--compact { border-inline-start: 3px solid var(--sc-trigger-color); }
         #sc-trigger-body .editor-list-advanced { margin-top:.65rem; padding-top:.5rem; border-top:1px solid var(--editor-line); }
         #sc-trigger-body .editor-list-advanced summary { cursor:pointer; font-size:.85rem; width:fit-content; }
         #sc-trigger-body .editor-list-advanced summary span { color:var(--editor-text-muted); margin-inline-start:.3rem; }
@@ -901,21 +901,48 @@
                 flex-basis:calc(50% - .5rem);
             }
         }
-        .sc-category[data-category="logic"], .component-item[data-category="logic"] { --category-color: #9c87f5; }
-        .sc-category[data-category="mobs"], .component-item[data-category="mobs"] { --category-color: #e48a5f; }
-        .sc-category[data-category="variables"], .component-item[data-category="variables"] { --category-color: #41bda6; }
-        .sc-category[data-category="messages"] { --category-color: #6ea7ef; }
-        .sc-category[data-category="player"] { --category-color: #d3a54c; }
-        .sc-category[data-category="scenario"] { --category-color: #65b780; }
-        .sc-category[data-category="settings"] { --category-color: #9b9fb0; }
+        /* One palette for component categories, the trigger panel and timers:
+           the add menu, the list rows and the quick popover share it, and the
+           light theme swaps in darker shades so the edges keep their contrast. */
+        :root {
+            --sc-cat-logic: #9c87f5; --sc-cat-mobs: #e48a5f; --sc-cat-variables: #41bda6;
+            --sc-cat-messages: #6ea7ef; --sc-cat-player: #d3a54c; --sc-cat-scenario: #65b780;
+            --sc-cat-settings: #9b9fb0;
+            --sc-trigger-color: #8b70e0;
+            --sc-timer-color: var(--editor-warning, #e1a64d);
+        }
+        html[data-editor-theme="light"] {
+            --sc-cat-logic: #6d55d6; --sc-cat-mobs: #c25e2e; --sc-cat-variables: #168a76;
+            --sc-cat-messages: #2f6fc2; --sc-cat-player: #a87412; --sc-cat-scenario: #2f8a4c;
+            --sc-cat-settings: #6b7083;
+            --sc-trigger-color: #6d55d6;
+            --sc-timer-color: #b7791f;
+        }
+        :is(.sc-category, .component-item)[data-category="logic"] { --category-color: var(--sc-cat-logic); }
+        :is(.sc-category, .component-item)[data-category="mobs"] { --category-color: var(--sc-cat-mobs); }
+        :is(.sc-category, .component-item)[data-category="variables"] { --category-color: var(--sc-cat-variables); }
+        :is(.sc-category, .component-item)[data-category="messages"] { --category-color: var(--sc-cat-messages); }
+        :is(.sc-category, .component-item)[data-category="player"] { --category-color: var(--sc-cat-player); }
+        :is(.sc-category, .component-item)[data-category="scenario"] { --category-color: var(--sc-cat-scenario); }
+        :is(.sc-category, .component-item)[data-category="settings"] { --category-color: var(--sc-cat-settings); }
         .sc-category > summary { border-inline-start: 3px solid var(--category-color, var(--editor-line)); }
-        .component-item[data-category] { border-inline-start-color: var(--category-color, var(--editor-line)); }
-        .qp-timer { margin: .65rem 0; padding-inline-start: .65rem; border-inline-start: 3px solid #d3a54c; }
+        .sc-category .context-menu-item > i { color: var(--category-color, currentColor); }
+        .component-item[data-category]:not([data-category=""]) {
+            border-inline-start-width: 3px;
+            border-inline-start-color: var(--category-color, var(--editor-line));
+        }
+        .component-item[data-category]:not([data-category=""]) .component-icon { color: var(--category-color); }
+        .qp-timer { margin: .65rem 0; padding-inline-start: .65rem; border-inline-start: 3px solid var(--sc-timer-color); }
+        /* Row controls stay faintly visible so they can be discovered, and
+           light up on hover, keyboard focus or selection. */
         @media (hover: hover) {
-            .step-header > .controls-container, .component-item > .controls-container { opacity: 0; pointer-events: none; }
+            .step-header > .controls-container, .component-item > .controls-container { opacity: .35; transition: opacity .12s ease; }
             .step-header:is(:hover, :focus-within) > .controls-container,
             .step-card.is-selected .step-header > .controls-container,
-            .component-item:is(:hover, :focus-within, .is-selected) > .controls-container { opacity: 1; pointer-events: auto; }
+            .component-item:is(:hover, :focus-within, .is-selected) > .controls-container { opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .step-header > .controls-container, .component-item > .controls-container { transition: none; }
         }
     </style>
 </head>
@@ -1042,7 +1069,6 @@
                     <div class="bp-sep"></div>
                     <button class="bp-tool-btn" id="bp-fit" title="Fit graph to screen (F)"><i class="fa-solid fa-arrows-to-dot"></i></button>
                     <button class="bp-tool-btn" id="bp-relayout" title="Auto layout"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
-                    <div class="bp-sep"></div>
                     <div class="bp-sep"></div>
                     <button class="bp-tool-btn" id="bp-minimap-toggle" title="Minimap"><i class="fa-solid fa-map"></i></button>
                     <button class="bp-tool-btn" id="bp-fullscreen" title="Full screen" aria-pressed="false"><i class="fa-solid fa-expand"></i></button>
@@ -1886,7 +1912,7 @@
             }
 
             variableError(c) {
-                if (c.timeout !== undefined && typeof c.timeout !== 'string' && (!Number.isInteger(c.timeout) || c.timeout < 0 || c.timeout > 2147483647))
+                if (c.timeout !== undefined && typeof c.timeout !== 'string' && (!Number.isInteger(c.timeout) || c.timeout < 0 || c.timeout > (EditorCore.schemas.limits?.timeoutSeconds ?? 999999)))
                     return 'Enter a timeout in whole seconds from 0 to 999999.';
                 if (this.allComponentTypes[c.type]?.timedObjective && c.fail_step_id && !c.timeout)
                     return 'Set a positive timeout to use the timeout path.';
@@ -2062,7 +2088,7 @@
                             delete trigger.do;
                         } else if (path === '_action' && value === 'do' && trigger.goto !== undefined) {
                             draft.goto = trigger.goto;
-                            trigger.do = draft.do ?? { variable: '', operation: 'set', value: 0 };
+                            trigger.do = draft.do ?? EditorCore.utils.cloneData(EditorCore.schemas.triggerDefault.do);
                             delete trigger.goto;
                         } else if (path === 'event' && trigger.event !== value) {
                             if (value !== 'PlayerGotItem' && trigger.filter?.item_id !== undefined) {
@@ -2123,7 +2149,7 @@
                     const rows = currentRows().slice();
                     const add = button.dataset.listAction === 'add';
                     const index = add ? rows.length : Number(button.dataset.listIndex);
-                    if (add) rows.push({ event: 'CharacterDeath', do: { variable: '', operation: 'add', value: 1 } });
+                    if (add) rows.push(EditorCore.utils.cloneData(EditorCore.schemas.triggerDefault));
                     else rows.splice(index, 1);
                     this.setRunTriggers(this.triggerScope, rows);
                     this.updateTriggerCount();
@@ -2337,7 +2363,10 @@
                             ?.scrollIntoView({block: 'center'});
                         return false;
                     };
-                    const timerError = EditorCore.FieldRenderer?.expressionError(step.timeout);
+                    const timeoutLimit = EditorCore.schemas.limits?.timeoutSeconds ?? 999999;
+                    const timerError = EditorCore.FieldRenderer?.expressionError(step.timeout) ||
+                        (Number.isInteger(step.timeout) && (step.timeout < 0 || step.timeout > timeoutLimit)
+                            ? this.translateText('Enter a timeout in whole seconds from 0 to 999999.') : '');
                     const badTarget = step.timeout_step_id !== undefined &&
                         (typeof step.timeout_step_id !== 'string' || (step.timeout_step_id && step.timeout_step_id !== '::end' &&
                         (!ids.has(step.timeout_step_id) || !this.stepsShareEvent(step.id, step.timeout_step_id))));
@@ -2789,11 +2818,6 @@
                         else if (e.target.matches('.step-delay-input')) {
                             step.delay = Number(e.target.value) || 0;
                             this.updateStepDelayDisplay(stepCard, step.delay);
-                        } else if (e.target.matches('.component-delay-input')) {
-                            const component = this.findComponent(stepId, componentId);
-                            if (component) {
-                                component.execution_time = Number(e.target.value) || 0;
-                            }
                         }
                     } else if (e.type === 'change') {
                         const step = this.findStep(stepId);
@@ -5613,7 +5637,7 @@
                         case 'pick_item_task': return T('Pick up item: <b>{0}</b> x <b>{1}</b>', [E(data.item?.id || '?'), E(data.item?.value || 0)]);
                         case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
                         case 'check': return `<code>${E(data.expr)}</code>${this.formatBranchSuffix(data)}`;
-                        case 'spawn_mobs': return `<b>${E(data.tag)}</b> · ${data.mobs?.length || 0} mob templates · ${E(data.keep || 'step')}`;
+                        case 'spawn_mobs': return `<b>${E(data.tag)}</b> · ${T('Mob templates: {0}', [data.mobs?.length || 0])} · ${data.keep === 'scenario' ? T('Kept until the end of the scenario') : T('Kept until the end of the step')}`;
                         case 'mob_condition': return `<b>${E(data.tag)}</b> · ${data.all_dead ? T('All defeated') : T('HP &lt; {0}%', [E(data.hp_below_percent)])}${this.formatBranchSuffix(data)}`;
                         case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
                         case 'defeat_mobs': return T('Mode: <b>{0}</b>, {1} group(s)', [E(data.mode || 'annihilation'), E(data.mobs?.length || 0)]);

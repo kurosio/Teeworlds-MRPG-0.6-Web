@@ -1147,6 +1147,12 @@ html[data-editor-theme="light"] .bp-create-menu button:hover i {
   border: 1px solid rgba(255, 255, 255, .1);
 }
 .bp-event-legend.is-empty { display: none; }
+/* On wide screens the toolbar owns the top-left corner: keep the chips in a
+   row right under it instead of covering its first buttons. (Phones move the
+   toolbar to the bottom, see the max-width: 767px block below.) */
+@media (min-width: 768px) {
+  .bp-event-legend { top: 66px; left: 14px; }
+}
 .bp-event-chip {
   display: inline-flex;
   align-items: center;
@@ -1280,6 +1286,16 @@ html[data-editor-theme="light"] .bp-group.is-event .bp-group-event { color: colo
   font-size: .75rem;
   text-align: start;
 }
+.bp-step-timer button {
+  padding: .15rem .3rem;
+  border-radius: 6px;
+  transition: background .12s ease;
+}
+.bp-step-timer button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.bp-step-timer button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .bp-step-timer button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bp-step-timer button[data-invalid] { color: var(--bp-wire-false); }
+.bp-step-timer[data-inactive] { color: var(--bp-text-muted, #9aa8bc); }
+.bp-step-timer[data-inactive] button span { text-decoration: line-through dotted; text-decoration-thickness: 1px; }
 .bp-wire-timeout { stroke-dasharray: 6 3; }
+html[data-editor-theme="light"] .bp-step-timer:not([data-inactive]) { color: #b7791f; }

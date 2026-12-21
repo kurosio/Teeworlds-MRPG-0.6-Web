@@ -824,3 +824,49 @@ test('expression errors and scenario validation display in Russian', () => {
     assert.equal(fields.expressionError('bogus'), 'Unknown name at 0');
   });
 });
+
+test('timeouts share one limit across the registry, the component check and the step check', () => {
+  const limit = schemas.limits.timeoutSeconds;
+  assert.equal(limit, 999999);
+  for (const [type, schema] of Object.entries(schemas.componentSchemas)) {
+    if (schema.fields?.timeout) assert.equal(schema.fields.timeout.ui.max, limit, type);
+  }
+  const e = editor();
+  assert.equal(e.variableError({ type: 'defeat_mobs', timeout: limit }), '');
+  assert.match(e.variableError({ type: 'defeat_mobs', timeout: limit + 1 }), /999999/);
+  assert.equal(e.variableError({ type: 'defeat_mobs', timeout: '30 + players' }), '');
+  e.scenarioData.steps = [{ id: 'a', timeout: -1, components: [] }];
+  assert.equal(e.validateComponentsForSave(), false);
+  e.scenarioData.steps = [{ id: 'a', timeout: limit + 1, components: [] }];
+  assert.equal(e.validateComponentsForSave(), false);
+  e.scenarioData.steps = [{ id: 'a', timeout: 30, components: [] }];
+  assert.equal(e.validateComponentsForSave(), true);
+});
+
+test('new triggers and goto→do switches use one default action', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(schemas.triggerDefault)),
+    { event: 'CharacterDeath', do: { variable: '', operation: 'add', value: 1 } });
+  const field = schemas.triggerField([]);
+  assert.equal(field.itemDefault.do.operation, schemas.triggerDefault.do.operation);
+  assert.equal(field.itemDefault.do.value, schemas.triggerDefault.do.value);
+  // the stored operation may be omitted: the field default must stay the server default
+  assert.equal(field.itemFields['do.operation'].default, 'set');
+  assert.equal(source.includes("operation: 'set', value: 0"), false);
+});
+
+test('scenario editor markup keeps the visual polish invariants', () => {
+  assert.equal(/<div class="bp-sep"><\/div>\s*<div class="bp-sep"><\/div>/.test(html), false, 'no doubled toolbar separator');
+  assert.equal(html.includes('component-delay-input'), false, 'no handler for the removed per-card input');
+  const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+  for (const category of Object.keys(schemas.componentCategories)) {
+    assert.ok(style.includes(`:is(.sc-category, .component-item)[data-category="${category}"]`), category);
+    assert.ok(style.includes(`--sc-cat-${category}:`), category);
+  }
+  const outsideVars = style.replace(/(?::root|html\[data-editor-theme="light"\])\s*\{[^}]*\}/g, '');
+  assert.equal(/#8b70e0|#d3a54c/i.test(outsideVars), false, 'trigger and timer colours come from variables');
+  withComponentForm(({ e }) => {
+    const summary = e.getComponentSummary({ type: 'spawn_mobs', tag: 'boss', mobs: [{}, {}], keep: 'scenario' });
+    assert.match(summary, /Mob templates: 2/);
+    assert.match(summary, /end of the scenario/);
+  });
+});

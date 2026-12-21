@@ -19,6 +19,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     ...rest
   });
 
+  // Upper bound of every timeout in seconds; the save API checks the same value.
+  const MAX_TIMEOUT_SECONDS = 999999;
+  const timeoutUi = extra => ({ min: 0, max: MAX_TIMEOUT_SECONDS, step: 1, ...extra });
+
   const componentSchemas = {
     message: {
       name: 'Message',
@@ -375,7 +379,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         }),
         invert: createField('boolean', 'Invert the result', false),
         check_once: createField('boolean', 'Decide immediately', false, { ui: { help: 'Check once even without a failure link. Empty paths use the normal transition.' } }),
-        timeout: createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: { min: 0, max: 999999, help: 'Ignored when Decide immediately is enabled.' } }),
+        timeout: createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi({ help: 'Ignored when Decide immediately is enabled.' }) }),
         pass_step_id: createField('text', 'Step on success', ''),
         fail_step_id: createField('text', 'Step on failure or timeout', ''),
         show_progress: createField('boolean', 'Show a reminder to players', true)
@@ -390,7 +394,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       fields: {
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
         entire_group: createField('boolean', 'Whole group', false),
-        timeout: createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: { min: 0, max: 999999 } }),
+        timeout: createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi() }),
         pass_step_id: createField('text', 'Step on success', ''),
         fail_step_id: createField('text', 'Step on failure or timeout', '')
       },
@@ -567,6 +571,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
 
   const triggerEvents = ['CharacterDeath', 'CharacterDamage', 'PlayerGotItem', 'BossSpawn', 'BossDeath'];
   const triggerOperations = ['set', 'add', 'sub', 'min', 'max'];
+  // A new trigger counts events (`add 1`); switching a goto trigger back to
+  // "Update a variable" restores the same action.
+  const triggerDefault = { event: 'CharacterDeath', do: { variable: '', operation: 'add', value: 1 } };
   const triggerField = stepOptions => {
     const row = (data, { path }) => data.triggers?.[Number(path.split('.')[1])];
     const isAction = action => (data, ctx) => row(data, ctx)?._action === action;
@@ -575,7 +582,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         layout: 'compact', hideLabel: true, addLabel: 'Add trigger', advancedLabel: 'Filters',
         advancedCount: item => Object.values(item?.filter || {}).filter(Boolean).length
       },
-      itemDefault: { event: 'CharacterDeath', _action: 'do', do: { variable: '', operation: 'add', value: 1 } },
+      itemDefault: { ...triggerDefault, _action: 'do', do: { ...triggerDefault.do } },
       itemFields: {
         event: createField('text', 'Game event', 'CharacterDeath', { ui: { type: 'select', options: triggerEvents } }),
         _action: createField('text', 'Action', 'do', { ui: { type: 'select', options: [
@@ -615,7 +622,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     if (type === 'branch_random') continue;
     schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'].includes(type);
     schema.linkTargets = ['pass_step_id','fail_step_id'];
-    schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, {ui:{min:0,max:999999,step:1}});
+    schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi() });
     schema.fields.timeout.expr = true;
     schema.fields.pass_step_id ??= createField('text', labels[0], '');
     schema.fields.fail_step_id ??= createField('text', labels[1], '');
@@ -806,7 +813,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     componentCategories,
     triggerEvents,
     triggerOperations,
+    triggerDefault,
     triggerField,
+    limits: { timeoutSeconds: MAX_TIMEOUT_SECONDS },
     scenarioModeSchemas,
     componentAvailability,
     componentAliases,

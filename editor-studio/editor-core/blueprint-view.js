@@ -906,13 +906,19 @@
         button.type = 'button';
         button.dataset.bpAction = 'settings';
         button.innerHTML = '<i class="fa-solid fa-stopwatch" aria-hidden="true"></i> <span></span>';
-        const duration = typeof step.timeout === 'number' ? `${step.timeout} s` : step.timeout;
-        const text = `${label}${duration ? ` · ${duration}` : ''}${target ? ` → ${target}` : ''}`;
+        // A target without a running timer is kept in the data but never
+        // fires on the server: show it muted and without an output pin, so
+        // the row never offers a wire that getEdges() would not draw.
+        const armed = !!step.timeout;
+        const duration = !armed ? '' : typeof step.timeout === 'number' ? `${step.timeout} s` : step.timeout;
+        const off = window.EditorCore.I18n?.t?.('timer off') || 'timer off';
+        const text = `${label}${duration ? ` · ${duration}` : armed ? '' : ` · ${off}`}${target ? ` → ${target}` : ''}`;
         button.querySelector('span').textContent = text;
         button.title = text;
         if (invalid) button.dataset.invalid = 'true';
+        if (!armed) row.dataset.inactive = 'true';
         row.appendChild(button);
-        if (target && target !== '::end') {
+        if (armed && target && target !== '::end') {
           const pin = document.createElement('span');
           pin.className = 'bp-pin bp-pin-out';
           pin.style.setProperty('--bp-pin-color', WIRE_COLORS.timeout_step_id);

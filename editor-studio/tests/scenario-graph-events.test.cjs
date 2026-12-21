@@ -321,3 +321,22 @@ test('step timeout has its own wire without suppressing the ordinary route', { s
     assert.ok(window.document.querySelector('.bp-step-timer [data-invalid]'));
   } finally { window.close(); }
 });
+
+test('a timeout target without a running timer is shown muted and offers no pin', { skip: SKIP }, () => {
+  const { window, view, editor } = renderGraph();
+  try {
+    const step = editor.findStep('step_a');
+    Object.assign(step, { timeout: 0, timeout_step_id: 'step_c' });
+    view.render();
+    const row = window.document.querySelector('.bp-step-timer');
+    assert.equal(row.dataset.inactive, 'true');
+    assert.match(row.textContent, /timer off.*step_c/);
+    assert.equal(row.querySelector('.bp-pin'), null);
+    assert.equal(window.document.querySelectorAll('.bp-wire-timeout').length, 0);
+    step.timeout = 5;
+    view.render();
+    const armed = window.document.querySelector('.bp-step-timer');
+    assert.equal(armed.dataset.inactive, undefined);
+    assert.ok(armed.querySelector('.bp-pin'));
+  } finally { window.close(); }
+});
