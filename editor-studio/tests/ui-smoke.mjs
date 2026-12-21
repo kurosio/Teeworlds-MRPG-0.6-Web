@@ -92,7 +92,14 @@ try {
       });
       check(loggedIn, 'admin login via api/auth.php');
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('#scenario-select option[value="zz-ui-smoke.json"]', { timeout: 30000 });
+      // An <option> inside a closed <select> is never 'visible' to Playwright
+      // (it keeps resolving as 'hidden'), so poll the DOM directly instead;
+      // selectOption below picks it without any visibility requirement.
+      await page.waitForFunction(
+        (val) => Array.from(document.querySelectorAll('#scenario-select option')).some((o) => o.value === val),
+        'zz-ui-smoke.json',
+        { timeout: 30000 }
+      );
       await page.selectOption('#scenario-select', 'zz-ui-smoke.json');
       await page.waitForSelector('.step-card[data-step-id="welcome_start"]', { timeout: 30000 });
       const cards = await page.locator('.step-card[data-step-id]').count();
