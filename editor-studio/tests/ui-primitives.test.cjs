@@ -144,3 +144,27 @@ test('mountTabs keeps the legacy wrapper API used by existing editors', (t) => {
   assert.equal(tabs.setActive('drop'), true);
   assert.equal(tabs.getActive(), 'drop');
 });
+
+
+test('openDateTimeModal reuses the shared modal lifecycle on repeated opens', (t) => {
+  const { dom, document, UI } = createUI();
+  t.after(() => dom.window.close());
+
+  const applied = [];
+  UI.openDateTimeModal({ title: 'Choose time', valueSec: 0, onApply: value => applied.push(value) });
+  const modal = document.getElementById('editor-datetime-modal');
+  const input = document.getElementById('editor-datetime-modal-input');
+  assert.equal(modal.classList.contains('hidden'), false);
+  assert.equal(document.activeElement, input);
+
+  document.getElementById('editor-datetime-modal-cancel').click();
+  assert.equal(modal.classList.contains('hidden'), true);
+
+  UI.openDateTimeModal({ title: 'Choose again', valueSec: 0, onApply: value => applied.push(value) });
+  assert.equal(document.activeElement, input);
+  input.value = '2026-01-02T03:04';
+  document.getElementById('editor-datetime-modal-apply').click();
+  assert.equal(modal.classList.contains('hidden'), true);
+  assert.equal(applied.length, 1);
+  assert.ok(applied[0] > 0);
+});
