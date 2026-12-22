@@ -1970,6 +1970,18 @@ function ai_resolve_symbolic_refs(array $rawOps): array
         if (isset($proseKeys[$leafKey])) {
             return $val;
         }
+        // JSON, хранимый строкой (ScenarioData, Scenario, TasksData, Data): значение целиком "$alias"
+        // становится числом без кавычек, как в JSON-массиве выше. Иначе ID остаётся строкой и после
+        // применения ("bot_id": "1120") сервер отбрасывает моба / триггер.
+        $head = ltrim($val);
+        if ($head !== '' && ($head[0] === '{' || $head[0] === '[')) {
+            $json = preg_replace_callback('/(?<=[:\[,])(\s*)"\$([A-Za-z_][A-Za-z0-9_-]{0,47})"(?=\s*[,\]}])/',
+                static fn(array $m): string => isset($refMap[$m[2]]) ? $m[1] . $refMap[$m[2]] : $m[0], $val);
+            if (is_string($json) && $json !== $val) {
+                json_decode($json);
+                if (json_last_error() === JSON_ERROR_NONE) $val = $json;
+            }
+        }
         return preg_replace_callback('/\$([A-Za-z_][A-Za-z0-9_-]{0,47})/', static function (array $m) use ($refMap, $availableRefs, $fieldPath, $opIdx, $resKey, &$errors, $val): string {
             $alias = $m[1];
             if (isset($refMap[$alias])) {
