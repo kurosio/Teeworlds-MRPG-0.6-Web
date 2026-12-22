@@ -257,6 +257,8 @@
    */
 
 
+  const scenarioOverlayCleanups = new WeakMap();
+
   const mountScenarioFieldOverlay = ({ id = 'scenario-field-overlay', parent = document.body } = {}) => {
     let modal = document.getElementById(id);
     if (modal) return modal;
@@ -269,7 +271,7 @@
               <div class="editor-muted-text text-xs" data-role="subtitle">Changes are applied only after pressing “Apply”</div>
             </div>
             <div class="editor-scenario-overlay-controls">
-              <button type="button" class="editor-icon-btn" title="Close" data-role="close"><i class="fa-solid fa-xmark"></i></button>
+              <button type="button" class="editor-icon-btn" title="Close" data-role="close" data-modal-close><i class="fa-solid fa-xmark"></i></button>
             </div>
           </div>
           <div class="editor-scenario-overlay-body">
@@ -287,21 +289,23 @@
     const frame = modal.querySelector('[data-role="frame"]');
     const titleEl = modal.querySelector('[data-role="title"]');
     const closeBtn = modal.querySelector('[data-role="close"]');
+    const controller = bindModal(modal, {
+      initialFocus: closeBtn,
+      onClose: () => {
+        const cleanup = scenarioOverlayCleanups.get(modal);
+        scenarioOverlayCleanups.delete(modal);
+        cleanup?.();
+      },
+    });
+
+    // Reopening an active editor first releases the previous iframe/message session.
+    if (controller.isOpen()) controller.close();
 
     const requestedMode = String(cfg.mode || 'universal').toLowerCase();
     const initialMode = requestedMode === 'dungeon' || requestedMode === 'world'
       ? requestedMode
       : 'universal';
     if (titleEl) titleEl.textContent = cfg.title || 'Scenario editor';
-
-    const close = () => {
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-      frame.src = 'about:blank';
-      window.removeEventListener('message', onMessage);
-      closeBtn.onclick = null;
-      modal.removeEventListener('click', onBackdropClick);
-    };
 
     const onMessage = (event) => {
       if (event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
@@ -318,27 +322,26 @@
         }, window.location.origin);
       }
       if (data?.type === 'scenario-editor:apply') {
-        if (typeof cfg.onApply === 'function') {
-          cfg.onApply(String(data.scenarioText || ''));
+        try {
+          if (typeof cfg.onApply === 'function') cfg.onApply(String(data.scenarioText || ''));
+        } finally {
+          controller.close();
         }
-        close();
       }
-      if (data?.type === 'scenario-editor:close') {
-        close();
-      }
+      if (data?.type === 'scenario-editor:close') controller.close();
     };
 
+    scenarioOverlayCleanups.set(modal, () => {
+      frame.src = 'about:blank';
+      window.removeEventListener('message', onMessage);
+    });
     window.addEventListener('message', onMessage);
-    closeBtn.onclick = () => close();
-    const onBackdropClick = (e) => { if (e.target === modal) close(); };
-    modal.addEventListener('click', onBackdropClick);
 
     const rawWorldId = Number(cfg.worldId);
     const worldParam = cfg.worldId !== null && cfg.worldId !== undefined && String(cfg.worldId) !== '' &&
       Number.isSafeInteger(rawWorldId) && rawWorldId >= 0 ? `&world=${rawWorldId}` : '';
     frame.src = `scenario-editor.html?embed=1&mode=${encodeURIComponent(initialMode)}${worldParam}`;
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    controller.open();
   };
 
   const toast = (message, type = 'success', opts = {}) => {
