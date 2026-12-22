@@ -167,3 +167,14 @@ test('random bounds and branch chance round-trip as numbers or expressions and v
   assert.equal(e.variableError(roll), '');
   assert.ok(e.variableError({ ...roll, maximum: 0 }));
 });
+
+test('alive count accepts positive signed 32-bit integers and reports its own range', t => {
+  const { e } = editor(t);
+  const check = value => e.componentFieldError({ type:'mob_condition', tag:'boss', count_alive_below:value }, {id:'wait'});
+  for (const n of [1, 2147483647]) assert.equal(check(n), null);
+  for (const n of [0, 1.5, 2147483648]) {
+    const error = check(n);
+    assert.equal(error[0], 'count_alive_below');
+    assert.match(error[1], /2147483647/);
+  }
+});

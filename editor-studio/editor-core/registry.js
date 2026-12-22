@@ -234,7 +234,11 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       desc: 'Spawn mobs and wait for all to be defeated, a kill target, or a survival timer.',
       fields: {
         mode: createField('text', 'Mode', 'annihilation', {
-          ui: { type: 'select', options: ['annihilation', 'wave', 'survival'] }
+          ui: { type: 'select', options: [
+            { value: 'annihilation', label: 'Defeat all mobs' },
+            { value: 'wave', label: 'Reach a kill target' },
+            { value: 'survival', label: 'Survive for a set time' }
+          ] }
         }),
         radius: createField('number', 'Radius', 800, { group: 'advanced', ui: { min: 0, max: 99999 }, help: 'Spawn area radius around the position' }),
         activeradius: createField('number', 'Active radius (0 — default)', 0, { group: 'advanced', ui: { min: 0, max: 999999 }, help: 'Field of view radius in which mobs become active' }),
@@ -252,8 +256,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
             ],
           }
         }),
-        kill_target: createField('number', 'Kill goal', 10, { 
-          ui: { min: 1, max: 9999, showWhen: { path: 'mode', equals: 'wave' } } 
+        kill_target: createField('number', 'Kill goal (0 uses the number spawned)', 10, {
+          ui: { min: 0, max: 9999, showWhen: { path: 'mode', equals: 'wave' } }
         }),
         duration: createField('number', 'Duration (seconds)', 60, {
           ui: { min: 1, max: 99999, showWhen: { path: 'mode', equals: 'survival' } } 
@@ -515,8 +519,6 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     fields: { tag: tagField(true, 'spawn'), keep: keepField, position: spawnFields.position, mobs: spawnMobsList,
       radius: spawnFields.radius, activeradius: spawnFields.activeradius, wanderradius: spawnFields.wanderradius }
   };
-  const mobConditionKeys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'];
-  const activeMobConditions = data => mobConditionKeys.filter(key => (key.startsWith('hp_') || key === 'count_alive_below') ? data[key] !== undefined : data[key] === true);
   componentSchemas.mob_condition = {
     name: 'Mob condition', icon: 'fa-solid fa-heart-pulse', class: 'condition',
     desc: 'Wait for one condition of a tagged group: all defeated, one alive, spawn pending, a health threshold or a mob count.',
@@ -539,7 +541,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         optional: true, ui: { min: 0, max: 100, step: 1, showWhen: { path: '_condition', equals: 'hp_above_percent' } }
       }),
       count_alive_below: createField('number', 'Alive mob count below', 1, {
-        optional: true, ui: { min: 1, step: 1, showWhen: { path: '_condition', equals: 'count_alive_below' } }
+        optional: true, ui: { min: 1, max: 2147483647, step: 1, showWhen: { path: '_condition', equals: 'count_alive_below' } }
       }),
       all_dead: { default: true, optional: true, showWhen: false },
       any_alive: { default: true, optional: true, showWhen: false },
@@ -590,6 +592,12 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       default_step_id: createField('text', 'Step when no rank matches', '', { optional: true })
     }
   };
+  const mobFields = componentSchemas.mob_condition.fields;
+  const mobConditionKeys = mobFields._condition.ui.options.map(option => option.value).filter(Boolean);
+  const mobThreshold = key => mobFields[key]?.type === 'number' ? mobFields[key].ui : null;
+  const activeMobConditions = data => mobConditionKeys.filter(key =>
+    mobThreshold(key) ? data[key] !== undefined : data[key] === true);
+
   componentSchemas.mob_control = {
     name: 'Control mobs', icon: 'fa-solid fa-shield-halved', class: 'danger',
     desc: 'Change behaviours or the shield of living tagged mobs, or remove the group.',
@@ -1184,6 +1192,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   window.EditorCore.schemas = {
     componentSchemas,
     mobConditionKeys,
+    mobThreshold,
     activeMobConditions,
     componentCategories,
     triggerEvents,

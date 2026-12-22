@@ -2942,8 +2942,11 @@
                 if (component.type === 'mob_condition') {
                     const keys = EditorCore.schemas.activeMobConditions(component);
                     const key = keys[0];
-                    if (keys.length !== 1 || (key.startsWith('hp_') && (!Number.isInteger(component[key]) || component[key] < 0 || component[key] > 100)) || (key === 'count_alive_below' && (!Number.isInteger(component[key]) || component[key] < 1)))
-                        return [key || '_condition', this.translateText('Choose one condition and enter a whole health percentage from 0 to 100.')];
+                    if (keys.length !== 1) return ['_condition', this.translateText('Choose exactly one mob condition.')];
+                    const range = EditorCore.schemas.mobThreshold(key);
+                    if (range && (!Number.isInteger(component[key]) || component[key] < range.min || component[key] > range.max))
+                        return [key, this.translateText('Enter a whole number from {0} to {1}.')
+                            .replace('{0}', range.min).replace('{1}', range.max)];
                 }
                 return null;
             }
@@ -5288,8 +5291,10 @@
                         if (data[key] === undefined && field.optional && typeof field.default === 'boolean') data[key] = field.default;
                     }
                 }
-                if (data.type === 'mob_condition')
-                    data._condition = EditorCore.schemas.activeMobConditions(data).length === 1 ? EditorCore.schemas.activeMobConditions(data)[0] : '';
+                if (data.type === 'mob_condition') {
+                    const active = EditorCore.schemas.activeMobConditions(data);
+                    data._condition = active.length === 1 ? active[0] : '';
+                }
                 this.modal.context = { stepId, componentId, data, draft, hadKeep: component.keep !== undefined };
                 const componentInfo = this.allComponentTypes[component.type] || { name: component.type };
                 this.modal.title.textContent = draft ? this.translateText(componentInfo.name) : `Editing: ${componentInfo.name}`;
@@ -5526,8 +5531,8 @@
                     const selected = editedData._condition;
                     for (const key of EditorCore.schemas.mobConditionKeys) {
                         if (key !== selected) delete editedData[key];
+                        else if (!EditorCore.schemas.mobThreshold(key)) editedData[key] = true;
                     }
-                    if (EditorCore.schemas.mobConditionKeys.includes(selected) && !selected.startsWith('hp_') && selected !== 'count_alive_below') editedData[selected] = true;
                     delete editedData._condition;
                 }
                 if (editedData.type === 'mob_control') {
@@ -5593,8 +5598,10 @@
                         !this.modal.context.hadKeep) delete originalComponent.keep;
                 }
                 if (originalComponent.type === 'defeat_mobs') {
-                    if (originalComponent.mode !== 'survival') delete originalComponent.duration;
-                    if (originalComponent.mode !== 'wave') delete originalComponent.kill_target;
+                    for (const [key, field] of Object.entries(EditorCore.schemas.componentSchemas.defeat_mobs.fields)) {
+                        const rule = field.ui?.showWhen;
+                        if (rule?.path === 'mode' && rule.equals !== originalComponent.mode) delete originalComponent[key];
+                    }
                 }
                 for (const key of ['execution_time_variable','route_variable','route_source','source_variable','less_step_id','equal_step_id','greater_step_id']) {
                     if (originalComponent[key] === '') delete originalComponent[key];
@@ -7167,9 +7174,23 @@
                         case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
                         case 'check': return `${this.formulaHtml(data.expr)}${this.formatBranchSuffix(data)}`;
                         case 'spawn_mobs': return `<b>${E(data.tag)}</b> · ${T('Mob templates: {0}', [data.mobs?.length || 0])} · ${data.keep === 'scenario' ? T('Kept until the end of the scenario') : T('Kept until the end of the step')}`;
-                        case 'mob_condition': return `<b>${E(data.tag)}</b> · ${(() => { const key = EditorCore.schemas.activeMobConditions(data)[0]; const option = EditorCore.schemas.componentSchemas.mob_condition.fields._condition.ui.options.find(item => item.value === key); return `${T(option?.label || 'Condition')}${key?.startsWith('hp_') ? ` · ${E(data[key])}%` : ''}`; })()}${this.formatBranchSuffix(data)}`;
+                        case 'mob_condition': {
+                            const key = EditorCore.schemas.activeMobConditions(data)[0];
+                            const options = EditorCore.schemas.componentSchemas.mob_condition.fields._condition.ui.options;
+                            const label = T(options.find(item => item.value === key)?.label || 'Condition');
+                            const detail = key === 'count_alive_below' ? T('Fewer than {0} mobs alive', [E(data[key])])
+                                : key?.startsWith('hp_') ? `${label} · ${E(data[key])}%` : label;
+                            return `<b>${E(data.tag)}</b> · ${detail}${this.formatBranchSuffix(data)}`;
+                        }
                         case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
-                        case 'defeat_mobs': return T('Mode: <b>{0}</b>, {1} group(s)', [E(data.mode || 'annihilation'), E(data.mobs?.length || 0)]);
+                        case 'defeat_mobs': {
+                            const mode = data.mode || 'annihilation';
+                            const options = EditorCore.schemas.componentSchemas.defeat_mobs.fields.mode.ui.options;
+                            const goal = mode === 'wave' ? (data.kill_target > 0 ? T('Kills required: {0}', [E(data.kill_target)]) : T('One kill per spawned mob'))
+                                : mode === 'survival' ? T('Survive for {0} seconds', [E(data.duration ?? 0)])
+                                : T(options.find(item => item.value === mode)?.label || 'Defeat all mobs');
+                            return `${actorTag}${goal} · ${T('Mob templates: {0}', [data.mobs?.length || 0])}`;
+                        }
                         case 'wait': return T('Wait: <b>{0}</b> sec.', [this.formulaHtml(data.duration)]);
                         case 'follow_camera': return T('To the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.smooth ? T('smoothly') : T('instantly')]);
                         case 'condition_movement': return T('Reach the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.entire_group ? T('the whole group') : T('one player')]) + this.formatBranchSuffix(data);

@@ -1143,35 +1143,27 @@ function scenario_validate_content(
                             }
                         }
                         if ($cType === 'mob_condition') {
-                            // The same rule as the engine: exactly one condition of the group.
-                            $mobConditionKeys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'];
-                            $mobConditionGiven = array_filter($mobConditionKeys, static function (string $key) use ($comp) {
-                                if (in_array($key, ['hp_below_percent', 'hp_above_percent', 'count_alive_below'], true)) {
-                                    return array_key_exists($key, $comp);
+                            $active = 0;
+                            foreach (['all_dead', 'any_alive', 'not_spawned'] as $key) {
+                                if (!array_key_exists($key, $comp)) continue;
+                                if (!is_bool($comp[$key])) {
+                                    $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$key}", 'message'=>'Укажите логическое значение.'];
                                 }
-                                return !empty($comp[$key]);
-                            });
-                            if (count($mobConditionGiven) !== 1) {
+                                $active += (int)!empty($comp[$key]);
+                            }
+                            $ranges = ['hp_below_percent'=>[0, 100], 'hp_above_percent'=>[0, 100], 'count_alive_below'=>[1, 2147483647]];
+                            foreach ($ranges as $key => [$min, $max]) {
+                                if (!array_key_exists($key, $comp)) continue;
+                                ++$active;
+                                $value = $comp[$key];
+                                if (!is_int($value) || $value < $min || $value > $max) {
+                                    $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.{$key}",
+                                        'message'=>"Укажите целое число от {$min} до {$max}."];
+                                }
+                            }
+                            if ($active !== 1) {
                                 $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.condition",
-                                    'message'=>'Выберите ровно одно условие: all_dead, any_alive, not_spawned, hp_below_percent, hp_above_percent или count_alive_below.'];
-                            }
-                            foreach (['all_dead', 'any_alive', 'not_spawned'] as $flagKey) {
-                                if (array_key_exists($flagKey, $comp) && !is_bool($comp[$flagKey])) {
-                                    $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$flagKey}", 'message'=>'Укажите логическое значение.'];
-                                }
-                            }
-                            foreach (['hp_below_percent', 'hp_above_percent'] as $hpKey) {
-                                if (!array_key_exists($hpKey, $comp)) {
-                                    continue;
-                                }
-                                if (!is_int($comp[$hpKey]) || $comp[$hpKey] < 0 || $comp[$hpKey] > 100) {
-                                    $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.{$hpKey}", 'message'=>'Укажите целое число от 0 до 100.'];
-                                }
-                            }
-                            if (array_key_exists('count_alive_below', $comp) &&
-                                (!is_int($comp['count_alive_below']) || $comp['count_alive_below'] < 1)) {
-                                $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.count_alive_below",
-                                    'message'=>'Укажите целое число не меньше 1.'];
+                                    'message'=>'Выберите ровно одно условие для мобов.'];
                             }
                         }
                         if ($cType === 'choice') {
