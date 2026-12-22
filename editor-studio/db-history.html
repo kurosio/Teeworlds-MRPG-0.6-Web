@@ -208,7 +208,7 @@
           <div id="entry-modal-title" class="font-semibold text-lg">Change details</div>
           <div id="entry-modal-sub" class="text-sm hx-muted mt-1"></div>
         </div>
-        <button id="entry-modal-close" type="button" class="editor-btn editor-btn-secondary editor-btn--sm" aria-label="Close">
+        <button id="entry-modal-close" data-modal-close type="button" class="editor-btn editor-btn-secondary editor-btn--sm" aria-label="Close">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
@@ -238,7 +238,7 @@
           <i class="fa-solid fa-arrow-up-right-from-square"></i>
           <span>Open in editor</span>
         </button>
-        <button id="entry-cancel" type="button" class="editor-btn editor-btn-secondary">
+        <button id="entry-cancel" data-modal-close type="button" class="editor-btn editor-btn-secondary">
           <span>Close</span>
         </button>
         <button id="entry-undo" type="button" class="editor-btn editor-btn-primary" disabled>
@@ -275,6 +275,16 @@
       entry: null,
       busy: false,
     };
+    const entryModalUI = EditorCore.UI.bindModal($('entry-modal'), {
+      hiddenClass: 'hx-hidden',
+      visibleClass: '',
+      initialFocus: '#entry-modal-close',
+      onClose: () => {
+        S.entry = null;
+        $('entry-status').innerHTML = '';
+        $('entry-undo').disabled = true;
+      },
+    });
 
     // ── Список ──────────────────────────────────────────────────────────
 
@@ -390,12 +400,7 @@
       button.innerHTML = '<i class="fa-solid fa-rotate-left"></i><span>' + esc('Undo this change') + '</span>';
     };
 
-    const closeModal = () => {
-      S.entry = null;
-      $('entry-modal').classList.add('hx-hidden');
-      $('entry-status').innerHTML = '';
-      $('entry-undo').disabled = true;
-    };
+    const closeModal = () => entryModalUI.close();
 
     const renderDiff = (entry) => {
       const rows = H.diffRows(entry);
@@ -443,7 +448,7 @@
     const openEntry = async (id) => {
       const numericId = Number(id);
       if (!numericId) return;
-      $('entry-modal').classList.remove('hx-hidden');
+      entryModalUI.open();
       $('entry-modal-busy').classList.remove('hx-hidden');
       $('entry-modal-content').classList.add('hx-hidden');
       resetUndoButton();
@@ -586,12 +591,6 @@
 
       $('entry-modal-close').addEventListener('click', closeModal);
       $('entry-cancel').addEventListener('click', closeModal);
-      $('entry-modal').addEventListener('mousedown', (event) => {
-        if (event.target === $('entry-modal')) closeModal();
-      });
-      document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && !$('entry-modal').classList.contains('hx-hidden')) closeModal();
-      });
       $('entry-undo').addEventListener('click', () => {
         const button = $('entry-undo');
         const force = button.dataset.force === '1';
