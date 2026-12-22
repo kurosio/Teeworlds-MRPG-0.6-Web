@@ -258,7 +258,7 @@ function ai_scenario_guide_triggers(): array
 function ai_scenario_guide_actors(): array
 {
     return [
-        'mob_tags' => 'spawn_mobs/defeat_mobs "tag" names a mob group; mob_condition, mob_control, @tag, hp(@tag) and trigger filter.tag read it. A tag must be spawned in the same run before it is read. keep=step removes the group at step end, keep=scenario keeps it (needs a tag).',
+        'mob_tags' => 'spawn_mobs/defeat_mobs "tag" names a mob group; mob_condition, mob_control, mob_attack, @tag, hp(@tag) and trigger filter.tag read it. A tag must be spawned in the same run before it is read. keep=step removes the group at step end, keep=scenario keeps it (needs a tag).',
         'respawn' => 'Untagged defeat_mobs mobs respawn (count = alive at once), so wave kill_target may exceed count. Tagged mobs do not respawn.',
         'actors' => 'actor_create places a DB bot (bot_id) visible only to participants; it cannot be hurt, hooked or pushed. Actor tags are a separate namespace: @tag never counts actors.',
         'roles' => 'behavior idle | patrol (points, wait, loop) | follow (target group|player|actor + target_tag, distance, catch_up); fight:true attacks scenario mobs (fight_tag, radius, power) and returns to the role.',
@@ -294,6 +294,7 @@ function ai_scenario_guide_components(): array
         'choice' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Ask the participants to pick one of 2–4 options in chat: store the picked option\'s value into a variable and jump to its step.', 'fields' => ['options', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['fail_step_id', 'next_step_id'], 'tips' => 'options: [{label, variable, value, step_id}]; the participant types the label or the option number. Optional option.when is an expression evaluated once per visit. Keep one unconditional option. Numbers stay fixed.'],
         'rank_ending' => ['category' => 'logic', 'kind' => 'action', 'does' => 'Sample the score variable once and jump to the ending step of the highest rank its value meets.', 'fields' => ['score_variable', 'ranks', 'result_variable', 'default_step_id'], 'outputs' => ['next_step_id'], 'tips' => 'ranks: [{min_score, step_id, label}]; the rank index (0-based) goes into result_variable. Make the score final before the step starts (sequential or a dedicated step).'],
         'mob_control' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Shield on/off (invulnerable "true"/"false"), add behaviours, or despawn a tagged group.', 'fields' => ['tag', 'despawn', 'invulnerable', 'behavior'], 'outputs' => ['next_step_id']],
+        'mob_attack' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'A tagged group warns a danger area (prepare seconds), then strikes it: damage only the participants inside. Shape: circle, rectangle, line or cone. Supports single, repeated (strikes/interval), sequential and simultaneous strikes in several areas.', 'fields' => ['tag', 'shape', 'anchor', 'position', 'count', 'offset', 'radius', 'width', 'height', 'length', 'angle', 'spread', 'prepare', 'damage', 'effect', 'strikes', 'interval', 'simultaneous', 'freeze', 'invulnerable'], 'outputs' => ['next_step_id'], 'tips' => 'anchor: mob (one area per living mob), player (each participant), position (a fixed point), random (count points within radius). simultaneous: on — all areas at once, off — areas one per interval. strikes 0 — repeat until the component stops. freeze pins the mobs (movement, gravity, damage) during the warning; invulnerable toggles their shield. Both restore on end.'],
         // actors
         'actor_create' => ['category' => 'actors', 'kind' => 'action', 'does' => 'Place a scripted DB bot visible to participants with a role.', 'fields' => ['tag', 'bot_id', 'position', 'behavior', 'fight', 'target', 'target_tag', 'distance', 'catch_up', 'points', 'loop', 'run', 'fight_tag', 'radius', 'power', 'dialog', 'follow_camera', 'camera_smooth'], 'outputs' => ['next_step_id']],
         'actor_action' => ['category' => 'actors', 'kind' => 'action', 'does' => 'Walk, appear, look, say/talk, emote, dialog window, hammer dialog or change role.', 'fields' => ['tag', 'action', 'behavior', 'target', 'position', 'target_tag', 'distance', 'wait', 'timeout', 'on_move_timeout', 'text', 'lines', 'interval', 'emote_type', 'emoticon_type', 'duration', 'run', 'power', 'dialog', 'follow_camera', 'camera_smooth'], 'outputs' => ['next_step_id'], 'tips' => 'move_to/talk/dialog hold the step until done; wait:false walks in the background (wait_move later).'],
@@ -464,8 +465,6 @@ function ai_scenario_guide_example_topics(): array
         'example_14_item_aether_events.json' => ['level' => 'medium', 'topic' => 'Item: separate runs on got/use/equip/unequip/lost; random effect on use, vision with freeze and camera, riddle by chat code.'],
         'example_15_village_night_watch.json' => ['level' => 'medium', 'topic' => 'Peaceful mobs (neutral, ambient_chat, wander), guard patrol, three pickups in one step, lantern markers, difficulty from a variable, sleepy mobs, door.'],
         'example_16_choice_rank.json' => ['level' => 'easy', 'topic' => 'Chat choice sets a score, ranked endings select the outcome, and a timeout handles no choice.'],
-        'example_17_mob_attack_basics.json' => ['level' => 'medium', 'topic' => 'Mob attacks: circle, cone, rectangle and line shapes; mob or point anchors; multiple random areas and warning time.'],
-        'example_18_mob_attack_boss_combo.json' => ['level' => 'hard', 'topic' => 'Boss attack patterns: freeze during warning, simultaneous and sequential areas, repeating strikes and continuous attacks.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];
@@ -649,7 +648,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
     $instantTypes = array_flip([
         'set_variable', 'random_variable', 'branch_variable', 'branch_random', 'check', 'message', 'emote',
         'group_set_flags', 'group_set_lives', 'group_set_spawn', 'restore_resources', 'door_control',
-        'quest_action', 'mob_control', 'spawn_mobs', 'character_restrictions', 'teleport', 'actor_create', 'actor_remove',
+        'quest_action', 'mob_control', 'mob_attack', 'spawn_mobs', 'character_restrictions', 'teleport', 'actor_create', 'actor_remove',
     ]);
     // actor_action finishes at once unless it walks (and waits), talks or waits for readers
     $instantActorActions = ['teleport', 'look_at', 'say', 'emote', 'emoticon', 'hammer_dialog', 'behavior'];
@@ -775,7 +774,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                 if (in_array($type, ['spawn_mobs', 'defeat_mobs'], true) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
                     $spawned[$c['tag']] = true;
                 }
-                if ((in_array($type, ['mob_condition', 'mob_control'], true) || ($type === 'world_objective' && ($c['mode'] ?? '') !== 'escort')) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
+                if ((in_array($type, ['mob_condition', 'mob_control', 'mob_attack'], true) || ($type === 'world_objective' && ($c['mode'] ?? '') !== 'escort')) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
                     $tagReads[$c['tag']] ??= "{$cPath}.tag";
                 }
                 $action = $type === 'actor_action' ? ($c['action'] ?? 'move_to') : null;
