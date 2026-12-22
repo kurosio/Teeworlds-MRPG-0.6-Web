@@ -385,7 +385,7 @@
       </div>
       <div id="sync-modal-status" class="mt-3 text-sm"></div>
       <div class="flex justify-end gap-2 mt-6">
-        <button id="sync-modal-cancel" class="editor-btn editor-btn-secondary">Cancel</button>
+        <button id="sync-modal-cancel" data-modal-close class="editor-btn editor-btn-secondary">Cancel</button>
         <button id="sync-modal-save" class="editor-btn editor-btn-primary">
           <i class="fa-solid fa-floppy-disk"></i>
           <span>Save and test</span>
@@ -1243,7 +1243,6 @@
     const closeSyncProfileModal = () => syncProfileModal.close();
 
     $('btn-sync-add')?.addEventListener('click', () => openSyncProfileModal());
-    $('sync-modal-cancel')?.addEventListener('click', closeSyncProfileModal);
 
     $('sync-modal-save')?.addEventListener('click', async () => {
       const name = $('sync-f-name').value.trim();
