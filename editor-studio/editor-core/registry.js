@@ -522,6 +522,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     fields: { tag: tagField(true, 'spawn'), keep: keepField, position: spawnFields.position, mobs: spawnMobsList,
       radius: spawnFields.radius, activeradius: spawnFields.activeradius, wanderradius: spawnFields.wanderradius }
   };
+  const mobConditionKeys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'];
+  const activeMobConditions = data => mobConditionKeys.filter(key => (key.startsWith('hp_') || key === 'count_alive_below') ? data[key] !== undefined : data[key] === true);
   componentSchemas.mob_condition = {
     name: 'Mob condition', icon: 'fa-solid fa-heart-pulse', class: 'condition',
     desc: 'Wait for one condition of a tagged group: all defeated, one alive, spawn pending, a health threshold or a mob count.',
@@ -529,6 +531,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     fields: {
       tag: tagField(true),
       _condition: createField('text', 'Condition', 'all_dead', { optional: true, ui: { type: 'select', options: [
+        { value: '', label: 'Condition' },
         { value: 'all_dead', label: 'All tagged mobs are defeated' },
         { value: 'any_alive', label: 'At least one tagged mob is alive' },
         { value: 'not_spawned', label: 'The group has not spawned yet' },
@@ -1188,6 +1191,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   window.EditorCore.registry = { register, get, list };
   window.EditorCore.schemas = {
     componentSchemas,
+    mobConditionKeys,
+    activeMobConditions,
     componentCategories,
     triggerEvents,
     triggerEventIdFields,

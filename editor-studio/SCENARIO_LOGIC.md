@@ -83,6 +83,8 @@ not necessarily end its step: the step completion logic, other components and st
 | `actor_remove` | Removes the actor of a tag without a death, kill message or respawn. |
 | `activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
 
+For `mob_condition`, health thresholds use the lowest integer health percentage among living tagged mobs. Before a group spawns its health is 100; after all mobs die it is 0, unless a spawn is pending. The upper threshold also requires that the group has spawned.
+
 ## Doors
 
 `universal_door_control` (and its `dungeon_door_control` preset) builds the door from the map, not
