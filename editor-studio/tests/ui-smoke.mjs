@@ -269,7 +269,11 @@ try {
       check(await tags.locator('option[value="actor"]').count() === 0, 'cancelling creation leaves no actor component');
       await directory.locator('[data-actors-create]').click();
       await form.locator('[data-field-path="bot_id"] .editor-dbcombo-input').fill('Guide fixture');
-      await form.locator('.editor-dbcombo-option').filter({ hasText: 'Guide fixture' }).click();
+      // DBCombo portals its dropdown to document.body to avoid clipping inside modal forms.
+      const botOption = actorPage.locator('.editor-dbcombo-dropdown-portal .editor-dbcombo-option')
+        .filter({ hasText: 'Guide fixture' });
+      await botOption.waitFor({ state: 'visible' });
+      await botOption.click();
       await modal.locator('#modal-save').click();
       await modal.waitFor({ state: 'hidden' });
       await open.click();

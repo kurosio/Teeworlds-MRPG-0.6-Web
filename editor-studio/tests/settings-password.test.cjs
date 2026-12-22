@@ -100,6 +100,19 @@ function harness({ stored = null, activeId = null, password = 'secret' } = {}) {
         remove(key) { localStorage.removeItem(key); return true; },
       },
     },
+    UI: {
+      mountModal: ({ id }) => byId(id),
+      bindModal: () => ({
+        open() {},
+        close() {},
+        isOpen: () => false,
+      }),
+      mountTabs: () => ({
+        getActive: () => 'quests',
+        setActive() {},
+        destroy() {},
+      }),
+    },
     utils: { setStatus() {} },
     theme: { get: () => 'dark', set() {} },
   };

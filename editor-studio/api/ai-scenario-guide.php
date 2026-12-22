@@ -465,6 +465,8 @@ function ai_scenario_guide_example_topics(): array
         'example_14_item_aether_events.json' => ['level' => 'medium', 'topic' => 'Item: separate runs on got/use/equip/unequip/lost; random effect on use, vision with freeze and camera, riddle by chat code.'],
         'example_15_village_night_watch.json' => ['level' => 'medium', 'topic' => 'Peaceful mobs (neutral, ambient_chat, wander), guard patrol, three pickups in one step, lantern markers, difficulty from a variable, sleepy mobs, door.'],
         'example_16_choice_rank.json' => ['level' => 'easy', 'topic' => 'Chat choice sets a score, ranked endings select the outcome, and a timeout handles no choice.'],
+        'example_17_mob_attack_basics.json' => ['level' => 'medium', 'topic' => 'Mob attacks: circle, cone, rectangle and line shapes; mob or point anchors; multiple random areas and warning time.'],
+        'example_18_mob_attack_boss_combo.json' => ['level' => 'hard', 'topic' => 'Boss attack patterns: freeze during warning, simultaneous and sequential areas, repeating strikes and continuous attacks.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];

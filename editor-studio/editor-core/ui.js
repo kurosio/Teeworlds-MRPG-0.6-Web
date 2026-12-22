@@ -25,6 +25,153 @@
     return modal;
   };
 
+  // One lifecycle for every non-native modal in Editor Studio. The content remains
+  // owned by its page; visibility, Escape/backdrop handling and focus are shared here.
+  const activeModals = [];
+  const modalControllers = new WeakMap();
+  const MODAL_FOCUSABLE = [
+    'a[href]', 'area[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])', 'textarea:not([disabled])', 'iframe', '[tabindex]:not([tabindex="-1"])',
+    '[contenteditable="true"]'
+  ].join(',');
+
+  const bindModal = (element, cfg = {}) => {
+    if (!element?.addEventListener) return null;
+    const existing = modalControllers.get(element);
+    if (existing) return existing;
+
+    const hiddenClass = cfg.hiddenClass === undefined ? 'hidden' : cfg.hiddenClass;
+    const visibleClass = cfg.visibleClass === undefined ? 'flex' : cfg.visibleClass;
+    const closeSelector = cfg.closeSelector === false ? '' : (cfg.closeSelector || '[data-modal-close]');
+    const closeOnBackdrop = cfg.closeOnBackdrop !== false;
+    const closeOnEscape = cfg.closeOnEscape !== false;
+    const trapFocus = cfg.trapFocus !== false;
+    let opened = false;
+    let destroyed = false;
+    let returnFocus = null;
+
+    const isTop = () => activeModals[activeModals.length - 1] === controller;
+    const focusable = () => Array.from(element.querySelectorAll(MODAL_FOCUSABLE)).filter(node =>
+      !node.hidden && !node.disabled && node.getAttribute('aria-disabled') !== 'true' &&
+      !node.closest('[hidden], [aria-hidden="true"]')
+    );
+
+    const focusInitial = () => {
+      const configured = typeof cfg.initialFocus === 'function'
+        ? cfg.initialFocus(element)
+        : typeof cfg.initialFocus === 'string'
+          ? element.querySelector(cfg.initialFocus)
+          : cfg.initialFocus;
+      const target = configured?.focus ? configured : focusable()[0] || element;
+      if (target === element && !element.hasAttribute('tabindex')) element.setAttribute('tabindex', '-1');
+      target.focus?.({ preventScroll: true });
+    };
+
+    const onKeydown = event => {
+      if (!opened || !isTop()) return;
+      if (event.key === 'Escape' && closeOnEscape) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        return;
+      }
+      if (event.key !== 'Tab' || !trapFocus) return;
+
+      const items = focusable();
+      if (!items.length) {
+        event.preventDefault();
+        if (!element.hasAttribute('tabindex')) element.setAttribute('tabindex', '-1');
+        element.focus?.({ preventScroll: true });
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !element.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !element.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const onBackdropClick = event => {
+      if (closeOnBackdrop && event.target === element) close();
+    };
+
+    const onCloseControl = event => {
+      if (!closeSelector) return;
+      const button = event.target?.closest?.(closeSelector);
+      if (!button || !element.contains(button)) return;
+      event.preventDefault();
+      close();
+    };
+
+    const open = (trigger) => {
+      if (destroyed) return false;
+      if (!opened) {
+        returnFocus = trigger?.focus ? trigger : document.activeElement;
+        opened = true;
+        const existing = activeModals.indexOf(controller);
+        if (existing >= 0) activeModals.splice(existing, 1);
+        activeModals.push(controller);
+        if (hiddenClass) element.classList.remove(hiddenClass);
+        if (visibleClass) element.classList.add(visibleClass);
+        element.setAttribute('aria-hidden', 'false');
+        document.addEventListener('keydown', onKeydown, true);
+        cfg.onOpen?.(element);
+      } else {
+        const existing = activeModals.indexOf(controller);
+        if (existing >= 0) {
+          activeModals.splice(existing, 1);
+          activeModals.push(controller);
+        }
+      }
+      focusInitial();
+      return true;
+    };
+
+    const close = ({ restoreFocus = cfg.restoreFocus !== false, force = false } = {}) => {
+      if (!opened || destroyed) return false;
+      if (!force && typeof cfg.canClose === 'function' && cfg.canClose(element) === false) return false;
+      opened = false;
+      const index = activeModals.indexOf(controller);
+      if (index >= 0) activeModals.splice(index, 1);
+      if (hiddenClass) element.classList.add(hiddenClass);
+      if (visibleClass) element.classList.remove(visibleClass);
+      element.setAttribute('aria-hidden', 'true');
+      document.removeEventListener('keydown', onKeydown, true);
+      const target = returnFocus;
+      returnFocus = null;
+      if (restoreFocus && target?.isConnected && !element.contains(target)) target.focus?.({ preventScroll: true });
+      cfg.onClose?.(element);
+      return true;
+    };
+
+    const controller = {
+      element,
+      open,
+      close,
+      isOpen: () => opened,
+      destroy: () => {
+        if (destroyed) return;
+        close({ restoreFocus: false, force: true });
+        destroyed = true;
+        element.removeEventListener('click', onBackdropClick);
+        element.removeEventListener('click', onCloseControl);
+        modalControllers.delete(element);
+      }
+    };
+
+    if (!element.hasAttribute('role')) element.setAttribute('role', 'dialog');
+    if (!element.hasAttribute('aria-modal')) element.setAttribute('aria-modal', 'true');
+    if (!element.hasAttribute('aria-hidden')) element.setAttribute('aria-hidden', hiddenClass && element.classList.contains(hiddenClass) ? 'true' : 'false');
+    element.addEventListener('click', onBackdropClick);
+    element.addEventListener('click', onCloseControl);
+    modalControllers.set(element, controller);
+    return controller;
+  };
+
   const mountListContainer = ({ id, parent, className = '', emptyMessage }) => {
     let container = document.getElementById(id);
     if (!container) {
@@ -110,6 +257,8 @@
    */
 
 
+  const scenarioOverlayCleanups = new WeakMap();
+
   const mountScenarioFieldOverlay = ({ id = 'scenario-field-overlay', parent = document.body } = {}) => {
     let modal = document.getElementById(id);
     if (modal) return modal;
@@ -122,7 +271,7 @@
               <div class="editor-muted-text text-xs" data-role="subtitle">Changes are applied only after pressing “Apply”</div>
             </div>
             <div class="editor-scenario-overlay-controls">
-              <button type="button" class="editor-icon-btn" title="Close" data-role="close"><i class="fa-solid fa-xmark"></i></button>
+              <button type="button" class="editor-icon-btn" title="Close" data-role="close" data-modal-close><i class="fa-solid fa-xmark"></i></button>
             </div>
           </div>
           <div class="editor-scenario-overlay-body">
@@ -140,21 +289,23 @@
     const frame = modal.querySelector('[data-role="frame"]');
     const titleEl = modal.querySelector('[data-role="title"]');
     const closeBtn = modal.querySelector('[data-role="close"]');
+    const controller = bindModal(modal, {
+      initialFocus: closeBtn,
+      onClose: () => {
+        const cleanup = scenarioOverlayCleanups.get(modal);
+        scenarioOverlayCleanups.delete(modal);
+        cleanup?.();
+      },
+    });
+
+    // Reopening an active editor first releases the previous iframe/message session.
+    if (controller.isOpen()) controller.close();
 
     const requestedMode = String(cfg.mode || 'universal').toLowerCase();
     const initialMode = requestedMode === 'dungeon' || requestedMode === 'world'
       ? requestedMode
       : 'universal';
     if (titleEl) titleEl.textContent = cfg.title || 'Scenario editor';
-
-    const close = () => {
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-      frame.src = 'about:blank';
-      window.removeEventListener('message', onMessage);
-      closeBtn.onclick = null;
-      modal.removeEventListener('click', onBackdropClick);
-    };
 
     const onMessage = (event) => {
       if (event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
@@ -171,27 +322,26 @@
         }, window.location.origin);
       }
       if (data?.type === 'scenario-editor:apply') {
-        if (typeof cfg.onApply === 'function') {
-          cfg.onApply(String(data.scenarioText || ''));
+        try {
+          if (typeof cfg.onApply === 'function') cfg.onApply(String(data.scenarioText || ''));
+        } finally {
+          controller.close();
         }
-        close();
       }
-      if (data?.type === 'scenario-editor:close') {
-        close();
-      }
+      if (data?.type === 'scenario-editor:close') controller.close();
     };
 
+    scenarioOverlayCleanups.set(modal, () => {
+      frame.src = 'about:blank';
+      window.removeEventListener('message', onMessage);
+    });
     window.addEventListener('message', onMessage);
-    closeBtn.onclick = () => close();
-    const onBackdropClick = (e) => { if (e.target === modal) close(); };
-    modal.addEventListener('click', onBackdropClick);
 
     const rawWorldId = Number(cfg.worldId);
     const worldParam = cfg.worldId !== null && cfg.worldId !== undefined && String(cfg.worldId) !== '' &&
       Number.isSafeInteger(rawWorldId) && rawWorldId >= 0 ? `&world=${rawWorldId}` : '';
     frame.src = `scenario-editor.html?embed=1&mode=${encodeURIComponent(initialMode)}${worldParam}`;
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    controller.open();
   };
 
   const toast = (message, type = 'success', opts = {}) => {
@@ -228,33 +378,129 @@
    * @param {HTMLElement} root
    * @param {{tabs:Array<{id:string,title:string,icon?:string}>, active?:string, onChange?:(id:string)=>void}} cfg
    */
-  const mountTabs = (root, cfg) => {
+  const mountTabs = (root, cfg = {}) => {
     if (!root) return null;
-    const tabs = Array.isArray(cfg?.tabs) ? cfg.tabs : [];
-    const state = { active: cfg?.active || (tabs[0]?.id || '') };
+    const tabs = Array.isArray(cfg.tabs) ? cfg.tabs : [];
+    if (!tabs.length) {
+      root.replaceChildren();
+      return { getActive: () => '', setActive: () => false, destroy: () => root.replaceChildren() };
+    }
 
-    const render = () => {
-      root.innerHTML = '';
-      const wrap = document.createElement('div');
-      wrap.className = 'flex flex-wrap gap-2';
-      for (const t of tabs) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `editor-btn editor-btn-secondary ${t.id === state.active ? 'active' : ''}`;
-        btn.dataset.tabId = t.id;
-        btn.innerHTML = `${t.icon ? `<i class="fa-solid ${t.icon}"></i>` : ''}<span>${t.title}</span>`;
-        btn.addEventListener('click', () => {
-          state.active = t.id;
-          render();
-          if (typeof cfg?.onChange === 'function') cfg.onChange(t.id);
-        });
-        wrap.appendChild(btn);
+    const validIds = new Set(tabs.map(tab => String(tab?.id ?? '')).filter(Boolean));
+    const state = { active: validIds.has(String(cfg.active ?? '')) ? String(cfg.active) : String(tabs[0].id) };
+    const useRoot = cfg.useRoot === true;
+    const wrap = useRoot ? root : document.createElement('div');
+    const buttonClass = cfg.buttonClass || 'editor-btn editor-btn-secondary';
+    const activeClass = cfg.activeClassName === undefined ? 'active' : String(cfg.activeClassName || '');
+    const tabRole = cfg.buttonRole === false ? '' : (cfg.buttonRole || 'tab');
+    const role = cfg.role === false ? '' : (cfg.role || 'tablist');
+    const keyboard = cfg.keyboard !== false;
+    const buttons = new Map();
+
+    const update = () => {
+      for (const [id, button] of buttons) {
+        const active = id === state.active;
+        button.classList.toggle(activeClass, !!active && !!activeClass);
+        if (tabRole) {
+          button.setAttribute('aria-selected', active ? 'true' : 'false');
+          button.tabIndex = active ? 0 : -1;
+        }
       }
-      root.appendChild(wrap);
     };
 
-    render();
-    return { getActive: () => state.active, setActive: (id) => { state.active = id; render(); } };
+    const setActive = (id, notify = false, focus = false) => {
+      const next = String(id ?? '');
+      if (!validIds.has(next)) return false;
+      const changed = next !== state.active;
+      state.active = next;
+      update();
+      if (focus) buttons.get(next)?.focus();
+      if (notify && changed && typeof cfg.onChange === 'function') cfg.onChange(next);
+      return changed;
+    };
+
+    if (useRoot) {
+      root.replaceChildren();
+      if (cfg.containerClass) root.classList.add(...String(cfg.containerClass).trim().split(/\s+/).filter(Boolean));
+    } else {
+      root.replaceChildren();
+      wrap.className = cfg.containerClass || 'flex flex-wrap gap-2';
+      root.appendChild(wrap);
+    }
+    if (role) wrap.setAttribute('role', role);
+    if (cfg.ariaLabel) wrap.setAttribute('aria-label', String(cfg.ariaLabel));
+
+    for (const tab of tabs) {
+      if (!tab || !validIds.has(String(tab.id))) continue;
+      const id = String(tab.id);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = tab.className || buttonClass;
+      if (tabRole) button.setAttribute('role', tabRole);
+      button.dataset.tabId = id;
+      if (tab.disabled) button.disabled = true;
+      if (tab.title) button.title = String(tab.title);
+
+      if (tab.icon) {
+        const icon = document.createElement('i');
+        icon.className = `fa-solid ${String(tab.icon)}`;
+        icon.setAttribute('aria-hidden', 'true');
+        button.appendChild(icon);
+      }
+      const label = document.createElement('span');
+      label.textContent = String(tab.title ?? id);
+      button.appendChild(label);
+
+      if (tab.badgeId || tab.badge !== undefined && tab.badge !== null) {
+        const badge = document.createElement('span');
+        if (tab.badgeId) badge.id = String(tab.badgeId);
+        badge.className = tab.badgeClassName || cfg.badgeClassName || 'editor-tab-count';
+        badge.textContent = String(tab.badge ?? '');
+        if (tab.badgeLabel) badge.setAttribute('aria-label', String(tab.badgeLabel));
+        if (tab.badgeData && typeof tab.badgeData === 'object') {
+          for (const [key, value] of Object.entries(tab.badgeData)) {
+            if (/^[a-z][a-z0-9-]*$/i.test(key) && value != null) badge.dataset[key] = String(value);
+          }
+        }
+        button.appendChild(badge);
+      }
+
+      if (tab.data && typeof tab.data === 'object') {
+        for (const [key, value] of Object.entries(tab.data)) {
+          if (!/^[a-z][a-z0-9-]*$/i.test(key) || value == null) continue;
+          button.dataset[key] = String(value);
+        }
+      }
+      if (tab.panelId) button.setAttribute('aria-controls', String(tab.panelId));
+      if (tabRole) button.setAttribute('aria-selected', id === state.active ? 'true' : 'false');
+      button.tabIndex = tabRole ? (id === state.active ? 0 : -1) : 0;
+      button.addEventListener('click', () => setActive(id, true));
+      buttons.set(id, button);
+      wrap.appendChild(button);
+    }
+
+    if (keyboard && tabRole) {
+      wrap.addEventListener('keydown', event => {
+        if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+        const enabled = tabs.map(tab => String(tab?.id ?? '')).filter(id =>
+          buttons.has(id) && !buttons.get(id).disabled
+        );
+        if (!enabled.length) return;
+        const current = Math.max(0, enabled.indexOf(state.active));
+        const index = event.key === 'Home' ? 0
+          : event.key === 'End' ? enabled.length - 1
+            : (current + (event.key === 'ArrowRight' ? 1 : -1) + enabled.length) % enabled.length;
+        event.preventDefault();
+        setActive(enabled[index], true, true);
+      });
+    }
+
+    update();
+    return {
+      getActive: () => state.active,
+      setActive: id => setActive(id),
+      destroy: () => root.replaceChildren()
+    };
   };
 
   /**
@@ -276,7 +522,7 @@
               <div class="editor-muted-text text-sm">Stored as Unix time (seconds).</div>
             </div>
             <div class="flex justify-end gap-2 mt-6">
-              <button id="${id}-cancel" class="editor-btn editor-btn-secondary">Cancel</button>
+              <button id="${id}-cancel" type="button" class="editor-btn editor-btn-secondary" data-modal-close>Cancel</button>
               <button id="${id}-apply" class="editor-btn editor-btn-primary">Apply</button>
             </div>
           </div>
@@ -305,31 +551,22 @@
     title.textContent = cfg.title || 'Pick a date';
     input.value = toLocalInput(Number(cfg.valueSec || 0));
 
-    const close = () => {
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-    };
-
-    cancel.onclick = close;
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) close();
-    });
-
+    const controller = bindModal(modal, { initialFocus: input });
     apply.onclick = () => {
       const dt = input.value ? new Date(input.value) : null;
       const sec = dt ? Math.floor(dt.getTime() / 1000) : 0;
       if (typeof cfg.onApply === 'function') cfg.onApply(Number.isFinite(sec) ? sec : 0);
-      close();
+      controller.close();
     };
 
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    controller.open();
   };
 
   window.EditorCore = window.EditorCore || {};
   window.EditorCore.UI = {
     mountToastContainer,
     mountModal,
+    bindModal,
     mountListContainer,
     applyEmptyStateClass,
     mountScenarioEditorUI,

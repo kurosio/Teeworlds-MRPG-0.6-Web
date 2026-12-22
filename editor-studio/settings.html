@@ -89,41 +89,6 @@
       background: color-mix(in srgb, var(--editor-primary) 6%, transparent);
     }
 
-    .modal-bg {
-      position: fixed;
-      inset: 0;
-      background: color-mix(in srgb, #05080f 70%, transparent);
-      backdrop-filter: blur(3px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 9999;
-      padding: 16px;
-    }
-
-    .modal-box {
-      background: var(--editor-elevated-bg);
-      border: 1px solid var(--editor-line-strong);
-      border-radius: var(--editor-radius-lg);
-      padding: 20px;
-      width: min(360px, 100%);
-      box-shadow: var(--editor-shadow-lg);
-    }
-
-    .modal-box h3 {
-      margin: 0 0 12px;
-      font-size: var(--editor-text-lg);
-      font-weight: 650;
-      color: var(--editor-text);
-    }
-
-    .modal-box .btns {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      margin-top: 16px;
-    }
-
     [data-source].active {
       background: color-mix(in srgb, var(--editor-primary) 14%, transparent);
       border-color: color-mix(in srgb, var(--editor-primary) 45%, transparent);
@@ -257,13 +222,7 @@
           <h2 class="text-lg font-semibold">List sources</h2>
           <p class="editor-muted-text text-sm mt-1">Reference lists the editors use for dropdowns. Click to view the contents.</p>
 
-          <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button class="editor-btn editor-btn-secondary active" data-source="quests"><i class="fa-solid fa-scroll"></i><span>Quests</span></button>
-            <button class="editor-btn editor-btn-secondary" data-source="items"><i class="fa-solid fa-box"></i><span>Items</span></button>
-            <button class="editor-btn editor-btn-secondary" data-source="worlds"><i class="fa-solid fa-globe"></i><span>Worlds</span></button>
-            <button class="editor-btn editor-btn-secondary" data-source="skills"><i class="fa-solid fa-wand-magic"></i><span>Skills</span></button>
-            <button class="editor-btn editor-btn-secondary" data-source="bots"><i class="fa-solid fa-robot"></i><span>Bots / Mobs</span></button>
-          </div>
+          <div id="source-tabs" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2" aria-label="List sources"></div>
 
           <div class="mt-4 editor-search">
             <i class="fa-solid fa-magnifying-glass"></i>
@@ -385,7 +344,7 @@
       </div>
       <div id="sync-modal-status" class="mt-3 text-sm"></div>
       <div class="flex justify-end gap-2 mt-6">
-        <button id="sync-modal-cancel" class="editor-btn editor-btn-secondary">Cancel</button>
+        <button id="sync-modal-cancel" data-modal-close class="editor-btn editor-btn-secondary">Cancel</button>
         <button id="sync-modal-save" class="editor-btn editor-btn-primary">
           <i class="fa-solid fa-floppy-disk"></i>
           <span>Save and test</span>
@@ -711,42 +670,47 @@
       toast('Deleted', 'success');
     };
 
+    const renameModalElement = EditorCore.UI.mountModal({
+      id: 'sync-profile-rename-modal',
+      html: `
+        <div id="sync-profile-rename-modal" class="hidden fixed inset-0 z-[720] items-center justify-center editor-modal-backdrop" aria-labelledby="sync-rename-title">
+          <div class="editor-modal-content editor-modal-shell w-full max-w-md p-4">
+            <div class="editor-modal-head">
+              <h3 id="sync-rename-title" class="editor-modal-title"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</h3>
+            </div>
+            <div class="editor-modal-body">
+              <input id="sync-rename-name" type="text" class="w-full editor-input form-input" maxlength="40" />
+            </div>
+            <div class="editor-modal-foot">
+              <button id="sync-rename-cancel" type="button" class="editor-btn editor-btn-secondary" data-modal-close>Cancel</button>
+              <button id="sync-rename-apply" type="button" class="editor-btn editor-btn-primary">Done</button>
+            </div>
+          </div>
+        </div>
+      `
+    });
+    const renameProfileModal = EditorCore.UI.bindModal(renameModalElement, { initialFocus: '#sync-rename-name' });
+
     const renameProfile = id => {
       const p = profiles.find(pp => pp.id === id);
       if (!p) return;
 
-      const bg = document.createElement('div');
-      bg.className = 'modal-bg';
-      bg.innerHTML = `
-        <div class="modal-box">
-          <h3><i class="fa-solid fa-pen" style="color:#6366f1;margin-right:6px"></i>Rename</h3>
-          <input id="m-name" type="text" class="w-full editor-input form-input" maxlength="40" />
-          <div class="btns">
-            <button id="m-no" class="editor-btn editor-btn-secondary"><span>Cancel</span></button>
-            <button id="m-ok" class="editor-btn editor-btn-primary"><span>Done</span></button>
-          </div>
-        </div>`;
-      document.body.appendChild(bg);
-
-      const inp = $('m-name');
+      const inp = $('sync-rename-name');
       inp.value = p.name;
-      inp.focus();
-      inp.select();
 
-      const close = () => bg.remove();
       const apply = () => {
         const v = inp.value.trim();
         if (v && v !== p.name) {
           p.name = v;
           save(); render();
         }
-        close();
+        renameProfileModal.close();
       };
 
-      $('m-no').onclick = close;
-      $('m-ok').onclick = apply;
-      inp.onkeydown = e => { if (e.key === 'Enter') apply(); if (e.key === 'Escape') close(); };
-      bg.onclick = e => { if (e.target === bg) close(); };
+      $('sync-rename-apply').onclick = apply;
+      inp.onkeydown = event => { if (event.key === 'Enter') apply(); };
+      renameProfileModal.open();
+      inp.select();
     };
 
     /* ═══════════════════════════════════════════
@@ -1110,14 +1074,28 @@
       }
     });
 
-    // Source buttons
-    document.querySelectorAll('[data-source]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        activeSource = btn.dataset.source;
-        document.querySelectorAll('[data-source]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+    // Reference-list filters use the same accessible tab primitive as other editors.
+    EditorCore.UI.mountTabs($('source-tabs'), {
+      useRoot: true,
+      containerClass: 'mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2',
+      buttonClass: 'editor-btn editor-btn-secondary',
+      activeClassName: 'active',
+      role: 'group',
+      buttonRole: false,
+      keyboard: false,
+      ariaLabel: 'List sources',
+      active: activeSource,
+      tabs: [
+        { id: 'quests', title: 'Quests', icon: 'fa-scroll', data: { source: 'quests' } },
+        { id: 'items', title: 'Items', icon: 'fa-box', data: { source: 'items' } },
+        { id: 'worlds', title: 'Worlds', icon: 'fa-globe', data: { source: 'worlds' } },
+        { id: 'skills', title: 'Skills', icon: 'fa-wand-magic', data: { source: 'skills' } },
+        { id: 'bots', title: 'Bots / Mobs', icon: 'fa-robot', data: { source: 'bots' } },
+      ],
+      onChange: source => {
+        activeSource = source;
         loadSource(true);
-      });
+      },
     });
 
     // ═══════════════════════════════════════════
@@ -1125,6 +1103,7 @@
     // ═══════════════════════════════════════════
     const syncProfilesEl = $('sync-profiles');
     const syncModal = $('sync-profile-modal');
+    const syncProfileModal = EditorCore.UI.bindModal(syncModal, { initialFocus: '#sync-f-name' });
     const syncModalTitle = $('sync-modal-title');
     const syncModalStatus = $('sync-modal-status');
     let syncEditingId = null;
@@ -1231,19 +1210,12 @@
       $('sync-f-pass').value = '';
       $('sync-f-set-target').checked = !profile;
       setSyncModalStatus('');
-      syncModal.classList.remove('hidden');
-      syncModal.classList.add('flex');
-      $('sync-f-name').focus();
+      syncProfileModal.open();
     };
 
-    const closeSyncProfileModal = () => {
-      syncModal.classList.add('hidden');
-      syncModal.classList.remove('flex');
-    };
+    const closeSyncProfileModal = () => syncProfileModal.close();
 
     $('btn-sync-add')?.addEventListener('click', () => openSyncProfileModal());
-    $('sync-modal-cancel')?.addEventListener('click', closeSyncProfileModal);
-    syncModal?.addEventListener('click', (e) => { if (e.target === syncModal) closeSyncProfileModal(); });
 
     $('sync-modal-save')?.addEventListener('click', async () => {
       const name = $('sync-f-name').value.trim();

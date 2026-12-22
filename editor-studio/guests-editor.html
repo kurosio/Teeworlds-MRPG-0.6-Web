@@ -92,7 +92,7 @@
           <h3 id="guest-modal-title" class="text-xl font-bold flex items-center gap-2"><i class="fa-solid fa-user-plus text-accent"></i>Guest account</h3>
           <p class="text-sm editor-muted-text mt-1">Access is granted only to the selected tabs. Every guest edit is saved locally and lands in “Guest requests”.</p>
         </div>
-        <button type="button" class="editor-icon-btn" data-close-modal title="Close"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="editor-icon-btn" data-modal-close title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
       <div class="editor-two-col">
@@ -161,7 +161,7 @@
       </div>
 
       <div class="flex justify-end gap-2 mt-6">
-        <button type="button" class="editor-btn editor-btn-secondary" data-close-modal>Cancel</button>
+        <button type="button" class="editor-btn editor-btn-secondary" data-modal-close>Cancel</button>
         <button type="button" class="editor-btn editor-btn-primary" id="g-save"><i class="fa-solid fa-floppy-disk"></i><span>Save</span></button>
       </div>
       <div id="g-modal-status" class="text-sm mt-3"></div>
@@ -176,7 +176,7 @@
           <h3 id="token-modal-title" class="text-xl font-bold flex items-center gap-2"><i class="fa-solid fa-key text-accent"></i>New AI Bearer token</h3>
           <p class="text-sm editor-muted-text mt-1">Tokens allow external AI assistants or MCP bridges to act with this guest account's tab permissions and explicit CRUD scopes.</p>
         </div>
-        <button type="button" class="editor-icon-btn" data-close-token-modal title="Close"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="editor-icon-btn" data-modal-close title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
       <label class="block">
@@ -213,18 +213,14 @@
           <button type="button" class="editor-btn editor-btn-secondary" id="t-copy-secret"><i class="fa-solid fa-copy"></i><span>Copy</span></button>
         </div>
         <div class="flex items-center justify-between gap-2 mt-3 flex-wrap">
-          <div class="ai-snippet-tabs" id="t-snippet-tabs">
-            <button type="button" class="ai-snippet-tab is-active" data-snippet="mcp-http">HTTP MCP config</button>
-            <button type="button" class="ai-snippet-tab" data-snippet="mcp-stdio">Stdio MCP config</button>
-            <button type="button" class="ai-snippet-tab" data-snippet="prompt">Chat prompt</button>
-          </div>
+          <div class="ai-snippet-tabs" id="t-snippet-tabs" role="tablist" aria-label="Integration configuration"></div>
           <button type="button" class="editor-btn editor-btn-secondary editor-btn--xs" id="t-copy-snippet"><i class="fa-solid fa-copy"></i><span>Copy config</span></button>
         </div>
         <pre class="ai-snippet-pre" id="t-snippet-val"></pre>
       </div>
 
       <div class="flex justify-end gap-2 mt-6">
-        <button type="button" class="editor-btn editor-btn-secondary" data-close-token-modal>Close</button>
+        <button type="button" class="editor-btn editor-btn-secondary" data-modal-close>Close</button>
         <button type="button" class="editor-btn editor-btn-primary" id="t-create-btn"><i class="fa-solid fa-key"></i><span>Create token</span></button>
       </div>
       <div id="t-modal-status" class="text-sm mt-3"></div>
@@ -240,6 +236,28 @@
     const Page = EditorCore.Page;
     const esc = Page.esc;
     const toast = Page.toast;
+    const guestModal = EditorCore.UI.bindModal($('guest-modal'), { initialFocus: '#g-name' });
+    const tokenModal = EditorCore.UI.bindModal($('token-modal'), {
+      initialFocus: '#t-name',
+      onClose: () => {
+        $('t-secret-val').value = '';
+        $('t-snippet-val').textContent = '';
+      },
+    });
+    const tokenSnippetTabs = EditorCore.UI.mountTabs($('t-snippet-tabs'), {
+      useRoot: true, containerClass: 'ai-snippet-tabs', buttonClass: 'ai-snippet-tab',
+      activeClassName: 'is-active', role: 'tablist', ariaLabel: 'Integration configuration',
+      active: 'mcp-http',
+      tabs: [
+        { id: 'mcp-http', title: 'HTTP MCP config', data: { snippet: 'mcp-http' } },
+        { id: 'mcp-stdio', title: 'Stdio MCP config', data: { snippet: 'mcp-stdio' } },
+        { id: 'prompt', title: 'Chat prompt', data: { snippet: 'prompt' } },
+      ],
+      onChange: id => {
+        state.tokenSnippetTab = id;
+        renderTokenSnippet();
+      },
+    });
 
     const state = { users: [], pages: [], tokens: [], aiScopes: ['read', 'create', 'update', 'delete'], settings: null, byGuest: {}, mode: 'create', editingId: '', tokenGuestId: '', legacyPassword: false, policy: { min: 10, max_bytes: 72 } };
 
@@ -452,15 +470,10 @@
       renderTabOptions(user?.pages || []);
       setStatus('');
       $('g-save').disabled = false;
-      $('guest-modal').classList.remove('hidden');
-      $('guest-modal').classList.add('flex');
-      $('g-name').focus();
+      guestModal.open();
     };
 
-    const closeModal = () => {
-      $('guest-modal').classList.add('hidden');
-      $('guest-modal').classList.remove('flex');
-    };
+    const closeModal = () => guestModal.close();
 
     const save = async () => {
       const name = $('g-name').value.trim();
@@ -682,6 +695,7 @@
       state.tokenGuestId = user.id;
       state.tokenGuestPages = Array.isArray(user.pages) ? user.pages.slice() : [];
       state.tokenSnippetTab = 'mcp-http';
+      tokenSnippetTabs.setActive('mcp-http');
       state.lastTokenScopes = [];
       $('t-name').value = '';
       $('t-expires').value = '';
@@ -712,17 +726,9 @@
           input.closest('.guest-tab-option')?.classList.toggle('is-on', input.checked);
         });
       });
-      $('token-modal').classList.remove('hidden');
-      $('token-modal').classList.add('flex');
-      $('t-name').focus();
+      tokenModal.open();
     };
 
-    const closeTokenModal = () => {
-      $('t-secret-val').value = '';
-      $('t-snippet-val').textContent = '';
-      $('token-modal').classList.add('hidden');
-      $('token-modal').classList.remove('flex');
-    };
 
     const createToken = async () => {
       const name = $('t-name').value.trim();
@@ -784,8 +790,6 @@
     $('btn-refresh').addEventListener('click', load);
     $('btn-create').addEventListener('click', () => openModal(null));
     $('guests-grid').addEventListener('click', onCardClick);
-    document.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
-    document.querySelectorAll('[data-close-token-modal]').forEach(b => b.addEventListener('click', closeTokenModal));
     $('t-create-btn').addEventListener('click', createToken);
     $('t-copy-secret').addEventListener('click', async () => {
       const ok = await EditorCore.Page.copyText($('t-secret-val').value);
@@ -799,22 +803,10 @@
       const btn = e.target.closest('[data-preset]');
       if (btn) applyScopePreset(btn.dataset.preset);
     });
-    $('t-snippet-tabs')?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-snippet]');
-      if (!btn) return;
-      state.tokenSnippetTab = btn.dataset.snippet || 'mcp-http';
-      $('t-snippet-tabs').querySelectorAll('[data-snippet]').forEach((b) => {
-        b.classList.toggle('is-active', b === btn);
-      });
-      renderTokenSnippet();
-    });
     $('g-save').addEventListener('click', save);
     $('g-enabled').addEventListener('change', () => { $('g-enabled-toggle').dataset.checked = $('g-enabled').checked ? '1' : '0'; });
     $('g-tabs-all').addEventListener('click', () => setAllTabs(true));
     $('g-tabs-none').addEventListener('click', () => setAllTabs(false));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeTokenModal(); } });
-    $('guest-modal').addEventListener('mousedown', (e) => { if (e.target === $('guest-modal')) closeModal(); });
-    $('token-modal').addEventListener('mousedown', (e) => { if (e.target === $('token-modal')) closeTokenModal(); });
 
     EditorCore.Guest?.ready?.().then((role) => {
       if (role === 'admin') return load();

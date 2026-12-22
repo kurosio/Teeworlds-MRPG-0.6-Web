@@ -339,8 +339,10 @@ test('статическая согласованность AI ergonomics: OpenA
   }
   assert.ok(aiIndex.includes('tools_count: tools?.tools?.length'), 'Проверка соединения должна подтверждать список инструментов MCP');
   assert.ok(aiIndex.includes('Authenticated manifest check failed.'), 'Проверка соединения должна явно отклонять неуспешную аутентификацию');
+  assert.ok(aiIndex.includes('EditorCore.UI.mountTabs'), 'ai/index.php must use the shared tab renderer');
+  assert.ok(aiIndex.includes('../editor-core/ui.js'), 'ai/index.php loads only the shared UI primitives');
   for (const tab of ['mcp-http', 'mcp-stdio', 'chat-prompt', 'curl']) {
-    assert.ok(aiIndex.includes(`data-tab="${tab}"`), `ai/index.php должен содержать вкладку ${tab}`);
+    assert.ok(aiIndex.includes(`id: '${tab}'`), `ai/index.php must configure the ${tab} tab`);
   }
 
   const guestsHtml = read('guests-editor.html');
@@ -349,8 +351,9 @@ test('статическая согласованность AI ergonomics: OpenA
   }
   assert.ok(guestsHtml.includes('id="t-pages"'), 'guests-editor.html должен поддерживать сужение вкладок токена');
   for (const snippet of ['mcp-http', 'mcp-stdio', 'prompt']) {
-    assert.ok(guestsHtml.includes(`data-snippet="${snippet}"`), `guests-editor.html должен показывать конфиг ${snippet}`);
+    assert.ok(guestsHtml.includes(`id: '${snippet}'`), `guests-editor.html должен подключать вкладку ${snippet} к общему UI-компоненту`);
   }
+  assert.ok(guestsHtml.includes('EditorCore.UI.mountTabs'), 'вкладки конфигурации должны использовать общий tabs renderer');
 });
 
 test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, batch get, $ref, self-healing hints, MCP v2.1 & CR lifecycle', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async () => {
