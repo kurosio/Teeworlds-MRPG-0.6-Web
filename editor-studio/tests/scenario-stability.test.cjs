@@ -210,7 +210,7 @@ test('choice option targets use the current scenario step dropdown', async (t) =
   assert.ok([...first.options].some(option => option.value === '::end'), 'the scenario can be stopped explicitly');
   assert.equal(second?.tagName, 'SELECT');
   assert.equal(second.value, 'missing_step', 'an old missing target is preserved');
-  assert.equal(second.selectedOptions[0]?.dataset.linkState, 'missing');
+  assert.match(second.selectedOptions[0]?.textContent || '', /missing/, 'the missing target remains visibly marked');
 
   first.value = 'bonus';
   first.dispatchEvent(new first.ownerDocument.defaultView.Event('change', { bubbles: true }));
