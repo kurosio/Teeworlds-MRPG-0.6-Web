@@ -2578,8 +2578,10 @@
                     if (!schema.triggerEvents.includes(trigger?.event)) return at('event', 'Choose a game event.');
                     for (const key of [...schema.triggerIdFilterFields, 'bot_id']) {
                         const id = trigger.filter?.[key];
-                        if (id !== undefined && (!Number.isInteger(id) || id < 1 || id > 2147483647))
-                            return at(`filter.${key}`, 'Enter a positive whole ID.');
+                        // match the server contract: item_id/quest_id must be
+                        // positive, bot_id accepts any non-negative integer
+                        if (id !== undefined && (!Number.isInteger(id) || id < (key === 'bot_id' ? 0 : 1) || id > 2147483647))
+                            return at(`filter.${key}`, 'Enter a whole ID.');
                     }
                     for (const key of schema.triggerIdFilterFields) {
                         if (trigger.filter?.[key] !== undefined && schema.triggerEventIdFields[trigger.event] !== key)
@@ -2652,6 +2654,8 @@
                 });
                 body.scrollTop = scroll;
                 this.fillDatalist(body, 'sc-trigger-tags', this.scenarioMobTags(scope));
+                // db_select filters are rendered into this dynamic body: init them like the modal
+                window.EditorCore?.DB?.init?.(body);
             }
 
             setupTriggers() {
@@ -5183,8 +5187,12 @@
                 this.renderAll();
                 this.dirty.markDirty();
                 if (resetLinks.length) {
-                    this.showToast(this.translateText(
-                        'Step deleted. {0} link(s) reset to the default transition.', [resetLinks.length]), 'warning');
+                    const reset = resetLinks.filter(link => !link.kept).length;
+                    const gotos = resetLinks.filter(link => link.kept).length;
+                    const messages = [];
+                    if (reset) messages.push(this.translateText('Step deleted. {0} link(s) reset to the default transition.', [reset]));
+                    if (gotos) messages.push(this.translateText('{0} trigger jump(s) point at deleted steps — repoint them before saving.', [gotos]));
+                    this.showToast(messages.join(' '), 'warning');
                 }
             }
 
@@ -5310,7 +5318,14 @@
                     const fields = this.allComponentTypes[data.type]?.fields || {};
                     EditorCore.schemas.applyDefaults(data, fields);
                     for (const [key, field] of Object.entries(fields)) {
-                        if (data[key] === undefined && field.optional && typeof field.default === 'boolean') data[key] = field.default;
+                        if (data[key] === undefined && field.optional && typeof field.default === 'boolean') {
+                            // a mob_condition carries exactly one condition: the hidden flags stay
+                            // absent while another condition (hp_below/hp_above) is stored
+                            if (data.type !== 'mob_condition' ||
+                                ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent'].every(k => data[k] === undefined)) {
+                                data[key] = field.default;
+                            }
+                        }
                     }
                 }
                 if (data.type === 'mob_condition') {
@@ -5602,6 +5617,7 @@
                 }
                 Object.assign(originalComponent, editedData);
                 if (originalComponent.type === 'mob_condition') {
+                    // the edited component carries exactly one condition: drop the ones it lost
                     delete originalComponent._condition;
                     for (const key of EditorCore.schemas.mobConditionKeys) if (!(key in editedData)) delete originalComponent[key];
                 }
@@ -6133,9 +6149,20 @@
                     this.dirty.markDirty();
                 }
                 if (danglingLinks.length) {
-                    this.showToast(this.translateText(
-                        'Reset {0} broken link(s) to steps that no longer exist. The default transition is used; save the scenario to keep this fix.',
-                        [danglingLinks.length]), 'warning');
+                    const danglingResets = danglingLinks.filter(link => !link.kept).length;
+                    const danglingGotos = danglingLinks.filter(link => link.kept).length;
+                    const messages = [];
+                    if (danglingResets) {
+                        messages.push(this.translateText(
+                            'Reset {0} broken link(s) to steps that no longer exist. The default transition is used; save the scenario to keep this fix.',
+                            [danglingResets]));
+                    }
+                    if (danglingGotos) {
+                        messages.push(this.translateText(
+                            '{0} trigger jump(s) point at steps that no longer exist. Repoint them before saving.',
+                            [danglingGotos]));
+                    }
+                    this.showToast(messages.join(' '), 'warning');
                     this.dirty.markDirty();
                 }
 
@@ -6746,8 +6773,11 @@
                 this.dirty.markDirty();
                 this.closeJsonImport();
                 const outsideMode = this.countComponentsOutsideMode();
-                const resetNote = resetLinks.length
-                    ? ' ' + this.translateText('{0} link(s) to missing steps were reset to the default transition.', [resetLinks.length])
+                const resetResets = resetLinks.filter(link => !link.kept).length;
+                const resetGotos = resetLinks.filter(link => link.kept).length;
+                const resetNote = (resetResets || resetGotos)
+                    ? ' ' + (resetResets ? this.translateText('{0} link(s) to missing steps were reset to the default transition.', [resetResets]) : '') +
+                      (resetGotos ? this.translateText('{0} trigger jump(s) point at missing steps — repoint them before saving.', [resetGotos]) : '')
                     : '';
                 this.showToast(`Steps imported: ${importedSteps.length}.${resetNote}` + (outsideMode
                     ? ` ${outsideMode} component(s) are unavailable in this scenario type; replace or remove them before saving.`
@@ -6938,11 +6968,13 @@
                         }
                     }
                 }
+                // a trigger goto with no remaining target has no valid automatic
+                // fallback (the server needs exactly one of goto/do): leave it
+                // dangling so validation reports a fixable error at save time
                 for (const scope of ['', ...Object.keys(this.scenarioData?.eventTriggers || {})]) {
                     (this.getRunTriggers(scope) || []).forEach((trigger) => {
                         if (trigger && gone.has(trigger.goto)) {
-                            reset.push({ trigger: true, scope, field: 'goto', targetId: trigger.goto });
-                            trigger.goto = '';
+                            reset.push({ trigger: true, scope, field: 'goto', targetId: trigger.goto, kept: true });
                         }
                     });
                 }
@@ -7384,8 +7416,12 @@
                     this.renderAll();
                     this.dirty.markDirty();
                     if (resetLinks.length) {
-                        this.showToast(this.translateText(
-                            'Group and steps deleted. {0} link(s) reset to the default transition.', [resetLinks.length]), 'warning');
+                        const reset = resetLinks.filter(link => !link.kept).length;
+                        const gotos = resetLinks.filter(link => link.kept).length;
+                        const messages = [];
+                        if (reset) messages.push(this.translateText('Group and steps deleted. {0} link(s) reset to the default transition.', [reset]));
+                        if (gotos) messages.push(this.translateText('{0} trigger jump(s) point at deleted steps — repoint them before saving.', [gotos]));
+                        this.showToast(messages.join(' '), 'warning');
                     }
                 }
                 this.closeDeleteGroupModal();

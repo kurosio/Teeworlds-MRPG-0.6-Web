@@ -111,7 +111,10 @@ test('deleting a step resets step timers and trigger jumps that pointed at it', 
   const reset = e.resetLinksToStepIds('b');
   assert.equal(reset.length, 2);
   assert.equal('timeout_step_id' in e.scenarioData.steps[0], false);
-  assert.equal(e.scenarioData.triggers[0].goto, '');
+  // a dangling trigger goto is kept (and reported) instead of being blanked:
+  // the server rejects both an empty and a missing target, so the author must repoint it
+  assert.equal(e.scenarioData.triggers[0].goto, 'b');
+  assert.equal(reset.filter(link => link.kept).length, 1);
 });
 
 test('graph trigger steps: a jump trigger is added without an action', () => {

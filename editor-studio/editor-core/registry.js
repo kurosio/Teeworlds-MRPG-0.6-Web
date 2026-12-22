@@ -991,9 +991,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         }),
         once: createField('boolean', 'Once per run', false),
         'filter.participant': createField('boolean', 'Participants only', false, { group: 'advanced' }),
-        'filter.item_id': createField('number', 'Item ID', 0, { group: 'advanced', ui: { min: 0, step: 1, showWhen: hasIdFilter('item_id') } }),
-        'filter.quest_id': createField('number', 'Quest ID', 0, { group: 'advanced', ui: { min: 0, step: 1, showWhen: hasIdFilter('quest_id') } }),
-        'filter.bot_id': createField('number', 'Bot template ID', 0, { group: 'advanced', ui: { min: 0, step: 1 } }),
+        'filter.item_id': createDbSelect('Item', 0, 'item', { group: 'advanced', ui: { placeholder: '— select an item —', showWhen: hasIdFilter('item_id') } }),
+        'filter.quest_id': createDbSelect('Quest', 0, 'quest', { group: 'advanced', ui: { placeholder: '— select a quest —', showWhen: hasIdFilter('quest_id') } }),
+        'filter.bot_id': createDbSelect('Bot template', 0, 'mob', { group: 'advanced', ui: { placeholder: '— select a bot —' } }),
         'filter.tag': { ...tagField(), group: 'advanced', ui: { datalist: 'sc-trigger-tags', placeholder: 'Any tag', tagRole: 'read' } }
       }
     });
