@@ -163,6 +163,8 @@ window.EditorCoreLocalization.register({
     "Choice": "Выбор",
     "Options": "Варианты",
     "Option 1": "Вариант 1",
+    "Show if (blank for always)": "Показать, если (пусто — всегда)",
+    "Leave at least one option unconditional.": "Оставьте хотя бы один вариант без условия.",
     "Label (typed in chat)": "Название для ввода в чате",
     "Step ID": "ID шага",
     "Every participant has to pick": "Выбор должен сделать каждый участник",

@@ -126,7 +126,7 @@ test('group copies remap links in both directions without changing stop or outsi
 test('copy and import remap call and nested choice and rank targets within their block', () => {
   const e = editor();
   const a = { id:'a', call_step_id:'b', timeout_step_id:'a', components:[
-    { type:'choice', options:[{label:'a', variable:'vote', value:1, step_id:'a', note:'b'}, {label:'b', variable:'vote', value:2, step_id:'b'}, {label:'outside', variable:'vote', value:3, step_id:'outside'}] },
+    { type:'choice', options:[{label:'a', variable:'vote', value:1, step_id:'a', when:'players >= 2', note:'b'}, {label:'b', variable:'vote', value:2, step_id:'b'}, {label:'outside', variable:'vote', value:3, step_id:'outside'}] },
     { type:'rank_ending', score_variable:'score', default_step_id:'b', next_step_id:'outside', ranks:[{min_score:0, step_id:'b', label:'a'}, {min_score:10, step_id:'::end'}] },
     { type:'message', text:'b', metadata:{step_id:'b'} }
   ] };
@@ -157,6 +157,7 @@ test('copy and import remap call and nested choice and rank targets within their
   assert.equal(copyA.components[1].default_step_id, 'b_copy');
   assert.equal(copyA.components[1].next_step_id, 'outside');
   assert.equal(copyA.components[0].options[0].note, 'b');
+  assert.equal(copyA.components[0].options[0].when, 'players >= 2');
   assert.equal(copyA.components[2].metadata.step_id, 'b');
   assert.equal(e.scenarioData.triggers[0].goto, 'a');
   assert.equal(a.call_step_id, 'b');
@@ -174,6 +175,7 @@ test('copy and import remap call and nested choice and rank targets within their
   e.applyJsonImport();
   const [mainA, mainB, eventA, eventB] = e.scenarioData.steps.slice(3);
   assert.equal(mainA.call_step_id, mainB.id);
+  assert.equal(mainA.components[0].options[0].when, 'players >= 2');
   assert.equal(mainA.components[0].options[0].step_id, mainA.id);
   assert.equal(mainA.components[0].options[1].step_id, mainB.id);
   assert.equal(mainA.components[0].options[2].step_id, 'outside');

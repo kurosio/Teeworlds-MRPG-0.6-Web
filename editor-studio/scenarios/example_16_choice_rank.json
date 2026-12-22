@@ -8,7 +8,8 @@
           "type": "choice",
           "options": [
             { "label": "Осторожно", "variable": "score", "value": 1, "step_id": "judge" },
-            { "label": "Помочь", "variable": "score", "value": 5, "step_id": "judge" }
+            { "label": "Помочь", "variable": "score", "value": 5, "step_id": "judge" },
+            { "label": "Помочь вместе", "when": "players >= 2", "variable": "score", "value": 8, "step_id": "judge" }
           ],
           "timeout": 60,
           "fail_step_id": "timeout"

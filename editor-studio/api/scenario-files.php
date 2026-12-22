@@ -1185,12 +1185,19 @@ function scenario_validate_content(
                                 $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.options",
                                     'message'=>'Выберите от 2 до 4 вариантов.'];
                             } else {
+                                $hasUnconditional = false;
                                 foreach ($options as $oIdx => $option) {
                                     $oPath = "{$cPath}.options[{$oIdx}]";
                                     if (!is_array($option)) {
                                         $errors[] = ['code'=>'invalid_field_type', 'field'=>$oPath,
                                             'message'=>'Каждый вариант choice должен быть объектом.'];
                                         continue;
+                                    }
+                                    if (!array_key_exists('when', $option) || $option['when'] === '') {
+                                        $hasUnconditional = true;
+                                    } elseif (!$isExpression($option['when'])) {
+                                        $errors[] = ['code'=>'invalid_expression', 'field'=>"{$oPath}.when",
+                                            'message'=>'Укажите выражение условия или оставьте поле пустым.'];
                                     }
                                     foreach (['label', 'variable'] as $key) {
                                         if (empty($option[$key]) || !is_string($option[$key])) {
@@ -1204,6 +1211,10 @@ function scenario_validate_content(
                                     } else {
                                         $linkChecks[] = ['field'=>"{$oPath}.step_id", 'target'=>$option['step_id']];
                                     }
+                                }
+                                if (!$hasUnconditional) {
+                                    $errors[] = ['code'=>'missing_unconditional_option', 'field'=>"{$cPath}.options",
+                                        'message'=>'Оставьте хотя бы один вариант без условия.'];
                                 }
                             }
                             if (array_key_exists('entire_group', $comp) && !is_bool($comp['entire_group'])) {

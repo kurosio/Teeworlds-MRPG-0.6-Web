@@ -120,3 +120,26 @@ test('all mob conditions validate and conflicting conditions are rejected', (t) 
   }
   assert.ok(e.componentFieldError({ type: 'mob_condition', tag: 'boss', all_dead: true, any_alive: true }, step));
 });
+
+test('choice renders optional conditions and checks expressions, tags and fallback', t => {
+  const { w, e } = editor(t);
+  const field = e.allComponentTypes.choice.fields.options;
+  const data = { type: 'choice', options: [{ when: 'hp(@boss) < 50' }, {}] };
+  const form = w.document.querySelector('main');
+  form.innerHTML = w.EditorCore.FieldRenderer.renderField({ path: 'options', field, data, options: {} });
+  const inputs = form.querySelectorAll('[data-scenario-expr="text"]');
+  assert.equal(inputs.length, 2);
+  assert.equal(inputs[0].value, data.options[0].when);
+  assert.equal(inputs[1].value, '');
+  const issue = () => e.componentFieldError(data, { id: 'wait' });
+  assert.equal(issue(), null);
+  for (const when of ['@ghost > 0', 'players +', 'event_value', 1]) {
+    data.options[0].when = when;
+    assert.equal(issue()?.[0], 'options.0.when', String(when));
+  }
+  data.options[0].when = 'players >= 2';
+  data.options[1].when = 'players == 1';
+  assert.equal(issue()?.[0], 'options');
+  data.options[1].when = '';
+  assert.equal(issue(), null);
+});
