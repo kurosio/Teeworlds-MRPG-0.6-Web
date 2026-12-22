@@ -446,6 +446,17 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(man.json.manifest.resources.scenarios.examples.create);
     assert.equal(man.json.manifest.resources_summary.vouchers, undefined, 'vouchers must stay hidden');
 
+    const narrowBootstrap = await execRoute(php, {
+      urlPath: '/api/ai.php', query: { action: 'bootstrap' },
+      headers: { Authorization: `Bearer ${narrowPagesToken}` },
+    });
+    assert.equal(narrowBootstrap.status, 200, narrowBootstrap.text);
+    assert.ok(narrowBootstrap.json.session.available_resources.includes('items'));
+    assert.ok(!narrowBootstrap.json.session.available_resources.includes('maps'));
+    assert.ok(narrowBootstrap.json.workflows.scenario, 'scenario host capabilities remain available through items');
+    assert.equal(narrowBootstrap.json.workflows.map_placement, undefined, 'map workflow is hidden without map access');
+
+
     // ── SCENARIO 4: MCP HTTP JSON-RPC 2.0 + Real Child Process tools/mcp-stdio.mjs ──
     const mcpGet = await execRoute(php, { urlPath: '/mcp', method: 'GET' });
     assert.equal(mcpGet.status, 200);
