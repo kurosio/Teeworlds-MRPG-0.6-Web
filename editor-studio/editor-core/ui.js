@@ -28,6 +28,7 @@
   // One lifecycle for every non-native modal in Editor Studio. The content remains
   // owned by its page; visibility, Escape/backdrop handling and focus are shared here.
   const activeModals = [];
+  const modalControllers = new WeakMap();
   const MODAL_FOCUSABLE = [
     'a[href]', 'area[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])',
     'select:not([disabled])', 'textarea:not([disabled])', 'iframe', '[tabindex]:not([tabindex="-1"])',
@@ -36,6 +37,8 @@
 
   const bindModal = (element, cfg = {}) => {
     if (!element?.addEventListener) return null;
+    const existing = modalControllers.get(element);
+    if (existing) return existing;
 
     const hiddenClass = cfg.hiddenClass === undefined ? 'hidden' : cfg.hiddenClass;
     const visibleClass = cfg.visibleClass === undefined ? 'flex' : cfg.visibleClass;
@@ -156,6 +159,7 @@
         destroyed = true;
         element.removeEventListener('click', onBackdropClick);
         element.removeEventListener('click', onCloseControl);
+        modalControllers.delete(element);
       }
     };
 
@@ -164,6 +168,7 @@
     if (!element.hasAttribute('aria-hidden')) element.setAttribute('aria-hidden', hiddenClass && element.classList.contains(hiddenClass) ? 'true' : 'false');
     element.addEventListener('click', onBackdropClick);
     element.addEventListener('click', onCloseControl);
+    modalControllers.set(element, controller);
     return controller;
   };
 
@@ -514,7 +519,7 @@
               <div class="editor-muted-text text-sm">Stored as Unix time (seconds).</div>
             </div>
             <div class="flex justify-end gap-2 mt-6">
-              <button id="${id}-cancel" class="editor-btn editor-btn-secondary">Cancel</button>
+              <button id="${id}-cancel" type="button" class="editor-btn editor-btn-secondary" data-modal-close>Cancel</button>
               <button id="${id}-apply" class="editor-btn editor-btn-primary">Apply</button>
             </div>
           </div>
@@ -543,25 +548,15 @@
     title.textContent = cfg.title || 'Pick a date';
     input.value = toLocalInput(Number(cfg.valueSec || 0));
 
-    const close = () => {
-      modal.classList.add('hidden');
-      modal.classList.remove('flex');
-    };
-
-    cancel.onclick = close;
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) close();
-    });
-
+    const controller = bindModal(modal, { initialFocus: input });
     apply.onclick = () => {
       const dt = input.value ? new Date(input.value) : null;
       const sec = dt ? Math.floor(dt.getTime() / 1000) : 0;
       if (typeof cfg.onApply === 'function') cfg.onApply(Number.isFinite(sec) ? sec : 0);
-      close();
+      controller.close();
     };
 
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
+    controller.open();
   };
 
   window.EditorCore = window.EditorCore || {};
