@@ -572,18 +572,34 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     'Oop', 'Exclamation', 'Hearts', 'Drop', 'Dot dot', 'Music', 'Sorry', 'Ghost',
     'Sushi', 'Splattee', 'Deviltee', 'Zomg', 'Zzz', 'Wtf', 'Eyes', 'Question'
   ].map((label, value) => ({ value, label }));
+  // «Who speaks» lists the actors of the run (the form passes them in). The component's own
+  // actor comes first: an empty tag means it, and stays empty until another one is chosen.
+  const escapeOption = text => String(text).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+  const actorSpeakerOptions = (data, { value, renderOptions } = {}) => {
+    const own = String(data?.tag ?? '').trim();
+    const current = String(value ?? '');
+    const tags = [...new Set([own, ...(renderOptions?.actorTags || [])].filter(Boolean))];
+    const options = tags.map(tag => ({ value: tag === own && !current ? '' : tag, label: escapeOption(tag) }));
+    if (!own) options.unshift({ value: '', label: '—' });
+    if (current && !tags.includes(current)) options.push({ value: current, label: `${escapeOption(current)} ⚠` });
+    return options;
+  };
+  const actorSpeakerField = (label, ui = {}) => createField('text', label, '', {
+    optional: true, ui: { type: 'select', cellSize: 'mid', options: actorSpeakerOptions, ...ui }
+  });
+
   // [{ speaker, tag, text }]: one dialogue window, page by page (F4 turns the page in the game)
   const actorDialogField = (label, extra = {}) => createField('list', label, [], {
-    ui: { addLabel: 'Add a line', spanAll: true, ...extra },
+    ui: { addLabel: 'Add a line', spanAll: true, layout: 'row', ...extra },
     itemDefault: { speaker: 'actor', text: '' },
     itemFields: {
       speaker: createField('text', 'Who speaks', 'actor', { ui: { type: 'select', cellSize: 'mid', options: [
         { value: 'actor', label: 'Actor' }, { value: 'player', label: 'Player' }, { value: 'author', label: 'Narrator' }
       ] } }),
-      tag: createField('text', 'Which actor', '', { optional: true, ui: {
-        datalist: 'sc-actor-tags', cellSize: 'mid', placeholder: 'this one',
-        help: 'For an actor line: another actor of the scenario speaks it. Empty — the actor of this component.'
-      } }),
+      // only an actor line names which actor speaks it
+      tag: actorSpeakerField('Which actor', {
+        showWhen: (data, { path }) => (data?.dialog?.[Number(path.split('.')[1])]?.speaker ?? 'actor') === 'actor'
+      }),
       text: createField('text', 'Line', '', { textVars: true, ui: { format: 'textarea', placeholder: 'Hello, <player>! Kills: ${kills}' } })
     }
   });
@@ -626,7 +642,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     } }),
     catch_up: createField('number', 'Catch up beyond', 1200, { ui: {
       min: 0, max: 10000, step: 1, showWhen: onFollow,
-      help: 'A follower left this far behind (the group was teleported, the way is blocked) appears next to its target. 0 — never.'
+      help: 'A follower left this far behind (the group was teleported, the way is blocked) appears next to its target. 0 — never; less than the distance + 200 counts as that.'
     } })
   });
   const actorBehaviorFields = active => ({
@@ -735,16 +751,19 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         textVars: true, ui: { format: 'textarea', placeholder: 'Follow me! ${kills} kills so far.', showWhen: actionIs('say') }
       }),
       lines: createField('list', 'Lines', [], { ui: {
-        addLabel: 'Add a line', spanAll: true, showWhen: actionIs('talk'),
-        help: 'Chat lines one after another. The speaker and the one addressed turn to each other; the camera follows the speaker.'
+        addLabel: 'Add a line', spanAll: true, layout: 'row', showWhen: actionIs('talk'),
+        help: 'Enter goes to the next line, at the end it adds one for the other actor; Alt+↑/↓ moves a line. A pasted script becomes a line per row, «tag: text» names the speaker. In the game the speakers turn to each other; with «Camera follows the actor» the camera follows whoever speaks.'
       }, itemDefault: { tag: '', text: '' }, itemFields: {
-        tag: createField('text', 'Who speaks', '', { optional: true, ui: { datalist: 'sc-actor-tags', cellSize: 'mid', placeholder: 'this actor' } }),
+        tag: actorSpeakerField('Who speaks'),
         text: createField('text', 'Line', '', { textVars: true, ui: { placeholder: 'What happened here?' } }),
         emoticon: createField('number', 'Emoticon', -1, { optional: true, ui: {
           type: 'select', cellSize: 'mid', options: [{ value: -1, label: '—' }, ...ACTOR_EMOTICONS]
         } })
       } }),
-      interval: createField('number', 'Seconds between lines', 3, { ui: { min: 1, max: 60, step: 1, showWhen: actionIs('talk') } }),
+      interval: createField('number', 'Seconds between lines', 3, { ui: {
+        min: 1, max: 60, step: 1, showWhen: actionIs('talk'),
+        help: 'One line per interval; the talk is over one interval after the last line.'
+      } }),
       emote_type: createField('number', 'Eyes', 2, { ui: { type: 'select', showWhen: actionIs('emote'), options: [
         { value: 0, label: 'Normal' }, { value: 1, label: 'Pain' }, { value: 2, label: 'Happy' },
         { value: 3, label: 'Surprise' }, { value: 4, label: 'Angry' }, { value: 5, label: 'Blink' }
@@ -787,11 +806,38 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     if (data.fight === false) delete data.fight;
     if (data.on_move_timeout === 'teleport') delete data.on_move_timeout;
     if (data.camera_smooth === true) delete data.camera_smooth;
+    // blank lines left at the end (Enter opens the next one) are not lines; defaults stay implicit
+    for (const key of ['lines', 'dialog']) {
+      const list = data[key];
+      if (!Array.isArray(list)) continue;
+      const blank = line => !String(line?.text ?? '').trim() && !(line?.emoticon >= 0);
+      while (list.length > 1 && blank(list[list.length - 1])) list.pop();
+      for (const line of list) {
+        if (line?.tag === '') delete line.tag;
+        if (line?.emoticon === -1) delete line.emoticon;
+      }
+    }
     for (const key of ['dialog', 'target_tag', 'fight_tag']) {
       if ((Array.isArray(data[key]) && !data[key].length) || data[key] === '') delete data[key];
     }
     if (data.type === 'actor_create' && (data.behavior ?? 'idle') === 'idle') delete data.behavior;
     return data;
+  };
+  // The server compares tags exactly as written, so «guide » would not find the actor «guide».
+  const trimActorTags = component => {
+    if (!['actor_create', 'actor_action', 'actor_remove'].includes(component?.type)) return false;
+    let changed = false;
+    const trim = (owner, key) => {
+      const value = owner?.[key];
+      if (typeof value !== 'string' || value === value.trim()) return;
+      owner[key] = value.trim();
+      changed = true;
+    };
+    for (const key of ['tag', 'target_tag', 'fight_tag']) trim(component, key);
+    for (const key of ['lines', 'dialog']) {
+      if (Array.isArray(component[key])) component[key].forEach(line => trim(line, 'tag'));
+    }
+    return changed;
   };
 
   const componentCategories = {
@@ -975,6 +1021,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       component.fight = true;
       changed = true;
     }
+    if (trimActorTags(component)) changed = true;
 
     Object.entries(componentSchemas[component.type]?.preset?.forced || {}).forEach(([key, value]) => {
       if (component[key] === undefined) {
@@ -1066,7 +1113,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     triggerField,
     limits: { timeoutSeconds: MAX_TIMEOUT_SECONDS },
     actorVisibleKeys,
+    actorSpeakerOptions,
     pruneActorComponent,
+    trimActorTags,
     scenarioModeSchemas,
     componentAvailability,
     componentAliases,

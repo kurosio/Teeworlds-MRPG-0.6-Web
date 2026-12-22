@@ -64,6 +64,81 @@
     return tag;
   }
 
+  // Conversations. An empty tag in a line means the component's own actor (server rule).
+  const speakerOf = (line, own) => tagOf(line?.tag) || own;
+
+  // Who is most likely on stage at the step: the actors named there and in the steps above it,
+  // the latest first. Removed ones are left out, the rest of the roster follows.
+  function nearby(steps, stepId, roster) {
+    const order = [...roster];
+    const seen = new Set();
+    const near = [];
+    for (let i = steps.findIndex((step) => step.id === stepId); i >= 0; i--) {
+      for (const component of [...(steps[i].components || [])].reverse()) {
+        for (const [owner, field] of references(component)) {
+          const tag = tagOf(owner[field]);
+          if (!tag || seen.has(tag)) continue;
+          seen.add(tag);
+          if (component.type !== types.remove && order.includes(tag)) near.push(tag);
+        }
+      }
+    }
+    return [...near, ...order.filter((tag) => !near.includes(tag))];
+  }
+
+  // A new talk, ready to type into. `near` is the roster from nearby(): without an actor of its
+  // own it takes the two closest ones, and the one created first (`roster`) opens the talk.
+  function seedTalk(component, near, roster = near) {
+    const tags = [...near];
+    const order = [...roster];
+    component.action = 'talk';
+    if (!tagOf(component.tag)) {
+      component.tag = tags.slice(0, 2).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0] || '';
+    }
+    const own = tagOf(component.tag);
+    const other = tags.find((tag) => tag !== own);
+    component.lines = [{ tag: own, text: '' }, ...(other ? [{ tag: other, text: '' }] : [])];
+    return component;
+  }
+
+  // The line after `index`: the one who was talked to answers. In a dialogue window the voice
+  // before the last one comes back; a list with one voice keeps the usual actor line.
+  function nextLine(component, key, index, roster = []) {
+    const lines = component[key] || [];
+    if (key === 'dialog') {
+      const voice = (line) => `${line?.speaker || 'actor'}/${tagOf(line?.tag)}`;
+      const other = lines.slice(0, index).reverse().find((line) => voice(line) !== voice(lines[index]));
+      const speaker = other?.speaker || 'actor';
+      return { speaker, ...(speaker === 'actor' && tagOf(other?.tag) ? { tag: tagOf(other.tag) } : {}), text: '' };
+    }
+    const own = tagOf(component.tag);
+    const last = speakerOf(lines[index], own);
+    const before = lines.slice(0, index).reverse().map((line) => speakerOf(line, own));
+    const reply = [...before, own, ...lines.map((line) => speakerOf(line, own)), ...roster]
+      .find((tag) => tag && tag !== last);
+    return { tag: reply || last, text: '' };
+  }
+
+  // A script pasted into line `index`: a chat line per row. «tag: text» of an actor of the run
+  // names the speaker, the others answer in turns. Blank lines from there on are filled first.
+  // Returns the index of the last pasted line.
+  function pasteLines(component, index, rows, roster = []) {
+    const lines = component.lines;
+    const blank = (line) => Boolean(line) && !String(line.text ?? '').trim();
+    const actorNamed = (name) => roster.find((tag) => tag === name)
+      || roster.find((tag) => tag.toLowerCase() === name.toLowerCase());
+    let at = blank(lines[index]) ? index : index + 1;
+    rows.forEach((row, i) => {
+      const named = /^([A-Za-z0-9_]{1,48})\s*:\s*(\S.*)$/.exec(row);
+      const speaker = named && actorNamed(named[1]);
+      const kept = blank(lines[at]) ? lines[at] : null;
+      const tag = speaker || (i === 0 && kept ? kept.tag : nextLine(component, 'lines', at - 1, roster).tag);
+      lines.splice(at, kept ? 1 : 0, { ...kept, tag, text: speaker ? named[2] : row });
+      at++;
+    });
+    return at - 1;
+  }
+
   function mount(editor, dialog, buttons) {
     const stepSelect = dialog.querySelector('[data-actors-step]');
     const actorSelect = dialog.querySelector('[data-actors-tag]');
@@ -76,6 +151,10 @@
     const t = (text, args) => editor.translateText(text, args);
 
     const steps = () => editor.scenarioData.steps;
+    // Where the author is: the only selected graph node, or the step card in view.
+    const contextStep = () => editor.viewMode !== 'graph' ? editor._activeNavStepId || ''
+      : editor.blueprint?.selected.size === 1 ? [...editor.blueprint.selected][0] : '';
+    let seenContext = '';
     const runSteps = () => {
       const current = stepSelect.value;
       if (!current) return [];
@@ -135,13 +214,18 @@
 
     function open() {
       if (dialog.open) return;
-      const preferredStep = stepSelect.value || editor._activeNavStepId;
+      // Follow the author once they moved on; otherwise keep the step chosen last time.
+      const context = contextStep();
+      const exists = id => steps().some(step => step.id === id);
+      const preferredStep = context !== seenContext && exists(context) ? context
+        : exists(stepSelect.value) ? stepSelect.value : context;
+      seenContext = context;
       stepSelect.replaceChildren(...steps().map(step => {
         const scope = editor.getStepEventKey(step.id);
         const name = scope ? editor.getEventStyle(scope).label : t('Main scenario');
         return option(step.id, `${name} · ${step.id}`);
       }));
-      if (steps().some(step => step.id === preferredStep)) stepSelect.value = preferredStep;
+      if (exists(preferredStep)) stepSelect.value = preferredStep;
       stepSelect.disabled = !stepSelect.value;
       dialog.querySelector('[data-actors-create]').disabled = !stepSelect.value;
       renderActors();
@@ -158,16 +242,19 @@
       resetRename();
       renderUses(collect(runSteps()));
     });
-    function add(type, tag) {
+    function add(type, tag, preset) {
       dialog.close();
-      editor.openActorDraft(stepSelect.value, type, tag);
+      editor.openActorDraft(stepSelect.value, type, tag, preset);
     }
     dialog.querySelector('[data-actors-create]').addEventListener('click', () => {
       const tag = freeTag(collect(runSteps()));
       add(types.create, tag);
     });
     for (const button of controls.querySelectorAll('[data-actors-add]')) {
-      button.addEventListener('click', () => add(types[button.dataset.actorsAdd], actorSelect.value));
+      const kind = button.dataset.actorsAdd;
+      button.addEventListener('click', () => (kind === 'talk'
+        ? add(types.action, actorSelect.value, 'talk')
+        : add(types[kind], actorSelect.value)));
     }
     renameForm.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -190,5 +277,5 @@
   }
 
   window.EditorCore = window.EditorCore || {};
-  window.EditorCore.ScenarioActorsPanel = { collect, rename, freeTag, mount };
+  window.EditorCore.ScenarioActorsPanel = { collect, rename, freeTag, nearby, seedTalk, nextLine, pasteLines, mount };
 })();

@@ -777,7 +777,8 @@ html[data-editor-theme="light"] { --sx-tag: #a21caf; }
 }
 #sc-actors-dialog::backdrop { background: rgb(5 8 15 / .64); }
 #sc-actors-dialog .editor-modal-shell { max-height: calc(100dvh - 24px); }
-.sc-actors-body { display: grid; gap: var(--editor-space-sm); }
+/* rows keep their content height and the body scrolls: a long list of uses must not squash them */
+.sc-actors-body { display: grid; grid-auto-rows: max-content; gap: var(--editor-space-sm); }
 .sc-actors-toolbar, .sc-actors-rename { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .sc-actors-toolbar label, .sc-actors-rename label { flex: 1 1 13rem; min-width: 0; }
 .sc-actors-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -789,3 +790,23 @@ html[data-editor-theme="light"] { --sx-tag: #a21caf; }
 .sc-actors-uses { display: grid; gap: 4px; }
 .sc-actors-uses li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--editor-line); }
 .sc-actors-uses li span { overflow-wrap: anywhere; min-width: 0; }
+
+/* Conversations of actors: one line of a talk per row — who, what, emoticon. The labels
+   stay for screen readers but are shown on the first row only. */
+.sc-modal-form [data-field-path="lines"] .editor-list,
+.sc-modal-form [data-field-path="dialog"] .editor-list { gap: 6px; }
+.sc-modal-form [data-field-path="lines"] .editor-list-item--row,
+.sc-modal-form [data-field-path="dialog"] .editor-list-item--row { padding: 6px 10px; border-left-width: 3px; }
+.sc-modal-form [data-field-path="lines"] .editor-item-cell:nth-child(1) { flex: 0 1 10rem; }
+.sc-modal-form [data-field-path="lines"] .editor-item-cell:nth-child(2) { flex: 1 1 16rem; }
+.sc-modal-form [data-field-path="lines"] .editor-item-cell:nth-child(3) { flex: 0 1 9rem; }
+.sc-modal-form [data-list-item^="lines."]:not(:first-child) .editor-nested-label,
+.sc-modal-form [data-list-item^="dialog."]:not(:first-child) .editor-nested-label {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.sc-modal-form [data-speaker="0"] { border-left-color: #60a5fa; }
+.sc-modal-form [data-speaker="1"] { border-left-color: #f472b6; }
+.sc-modal-form [data-speaker="2"] { border-left-color: #34d399; }
+.sc-modal-form [data-speaker="3"] { border-left-color: #fbbf24; }
+.sc-modal-form [data-speaker="4"] { border-left-color: #a78bfa; }
+.sc-modal-form [data-speaker="5"] { border-left-color: #fb923c; }

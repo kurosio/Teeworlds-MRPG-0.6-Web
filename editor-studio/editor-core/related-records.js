@@ -165,8 +165,12 @@
     input.addEventListener('change', update);
     const row = document.createElement('div');
     row.className = 'related-record-control';
+    // moving a focused field blurs it (the bot search of a new actor): give the focus back
+    const focused = control === document.activeElement || control.contains(document.activeElement)
+      ? document.activeElement : null;
     control.before(row);
     row.append(control, button);
+    focused?.focus({ preventScroll: true });
     update();
   };
 

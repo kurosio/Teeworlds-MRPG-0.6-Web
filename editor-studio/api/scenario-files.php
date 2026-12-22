@@ -750,6 +750,180 @@ function scenario_expression_error(mixed $text, bool $allowEventValue = false): 
     return null;
 }
 
+/**
+ * Зеркало конструкторов actor_create / actor_action / actor_remove игрового сервера
+ * (impl/components/actors.h). Если конструктор бросает исключение, сервер пропускает
+ * компонент целиком, поэтому всё найденное здесь — ошибки. Необязательные ключи сервер
+ * читает через j.value(): значение другого типа (в том числе null) — тоже исключение.
+ * Намеренно чуть строже: true вместо числа и дробный bot_id сервер молча приведёт,
+ * но редактор их не создаёт, и это всегда опечатка.
+ *
+ * @param callable(mixed): bool $isNumber целое int32 или строка-выражение
+ * @return list<array{field:string, code:string, message:string}> поле — относительно компонента
+ */
+function scenario_actor_component_errors(array $comp, callable $isNumber): array
+{
+    $errors = [];
+    $add = static function (string $field, string $code, string $message) use (&$errors): void {
+        $errors[$field] ??= ['field' => $field, 'code' => $code, 'message' => $message];
+    };
+    // json_decode(..., true): объект и список — PHP-массивы, пустые неразличимы
+    $isObject = static fn(mixed $value): bool => is_array($value) && ($value === [] || !array_is_list($value));
+    $isNum = static fn(mixed $value): bool => is_int($value) || is_float($value);
+    $typed = static function (array $data, string $key, string $kind, string $prefix = '') use ($add, $isObject, $isNum, $isNumber): void {
+        if (!array_key_exists($key, $data)) {
+            return;
+        }
+        $value = $data[$key];
+        [$ok, $code, $message] = match ($kind) {
+            'string' => [is_string($value), 'invalid_field_type', 'Ожидается строка.'],
+            'bool' => [is_bool($value), 'invalid_field_type', 'Ожидается true или false.'],
+            'number' => [$isNum($value), 'invalid_field_type', 'Ожидается число.'],
+            'expr' => [$isNumber($value), 'invalid_integer', 'Укажите целое число или выражение.'],
+            'vec2' => [$isObject($value) && $isNum($value['x'] ?? null) && $isNum($value['y'] ?? null),
+                'invalid_field_type', 'Ожидается объект с числами x и y.'],
+        };
+        if (!$ok) {
+            $add($prefix . $key, $code, $message);
+        }
+    };
+    // ParseRef: target, position, target_tag
+    $ref = static function (array $data) use ($add, $typed): void {
+        $typed($data, 'target', 'string');
+        $typed($data, 'position', 'vec2');
+        $typed($data, 'target_tag', 'string');
+        if (($data['target'] ?? null) === 'actor' && ($data['target_tag'] ?? '') === '') {
+            $add('target_tag', 'missing_required_field', 'Для target: actor укажите target_tag.');
+        }
+    };
+    // ParseBehavior: роль есть при ключе behavior или fight: true
+    $behaviour = static function (array $data) use ($add, $typed, $isObject, $ref): void {
+        $mode = array_key_exists('behavior', $data) ? $data['behavior'] : 'idle';
+        if ($mode !== 'fight') {
+            $typed($data, 'fight', 'bool');
+        }
+        if (!array_key_exists('behavior', $data) && ($data['fight'] ?? false) !== true) {
+            return;
+        }
+        if (!in_array($mode, ['idle', 'patrol', 'follow', 'fight'], true)) {
+            $add('behavior', 'invalid_enum_value', 'Роль актёра: idle, patrol или follow.');
+            return;
+        }
+        $typed($data, 'run', 'bool');
+        if ($mode === 'patrol') {
+            $points = $data['points'] ?? null;
+            if (!is_array($points) || $points === [] || !array_is_list($points)) {
+                $add('points', 'missing_required_field', 'Патрулю нужна хотя бы одна точка.');
+            } else {
+                foreach ($points as $i => $point) {
+                    if (!$isObject($point)) {
+                        $add("points[{$i}]", 'invalid_field_type', 'Точка патруля должна быть объектом.');
+                        continue;
+                    }
+                    $typed($point, 'position', 'vec2', "points[{$i}].");
+                    $typed($point, 'wait', 'number', "points[{$i}].");
+                }
+            }
+            $typed($data, 'loop', 'bool');
+        } elseif ($mode === 'follow') {
+            $ref($data);
+            $typed($data, 'distance', 'number');
+            $typed($data, 'catch_up', 'number');
+        }
+        if ($mode === 'fight' || ($data['fight'] ?? false) === true) {
+            $typed($data, 'fight_tag', 'string');
+            $typed($data, 'radius', 'number');
+        }
+    };
+    // lines talk и dialog: возвращает число реплик с текстом (остальные сервер пропускает)
+    $lines = static function (array $list, string $key, array $fields) use ($add, $typed, $isObject): int {
+        $spoken = 0;
+        foreach ($list as $i => $line) {
+            if (!$isObject($line)) {
+                $add("{$key}[{$i}]", 'invalid_field_type', 'Реплика должна быть объектом.');
+                continue;
+            }
+            foreach ($fields as $field => $kind) {
+                $typed($line, $field, $kind, "{$key}[{$i}].");
+            }
+            if ($key === 'dialog' && !in_array($line['speaker'] ?? 'actor', ['actor', 'player', 'author'], true)) {
+                $add("{$key}[{$i}].speaker", 'invalid_enum_value', 'speaker: actor, player или author.');
+            }
+            if (is_string($line['text'] ?? null) && $line['text'] !== '') {
+                $spoken++;
+            }
+        }
+        return $spoken;
+    };
+    $dialog = static function (array $data) use ($add, $lines): int {
+        if (!array_key_exists('dialog', $data)) {
+            return 0;
+        }
+        if (!is_array($data['dialog']) || !array_is_list($data['dialog'])) {
+            $add('dialog', 'invalid_field_type', 'dialog должен быть списком реплик.');
+            return 0;
+        }
+        return $lines($data['dialog'], 'dialog', ['speaker' => 'string', 'tag' => 'string', 'text' => 'string']);
+    };
+
+    $type = $comp['type'] ?? '';
+    if (!is_string($comp['tag'] ?? null) || $comp['tag'] === '') {
+        $add('tag', 'missing_required_field', 'Укажите тег актёра.');
+    }
+    $typed($comp, 'follow_camera', 'bool');
+
+    if ($type === 'actor_create') {
+        $bot = $comp['bot_id'] ?? null;
+        if (!$isNum($bot) || $bot < 1 || floor($bot) != $bot) {
+            $add('bot_id', 'missing_required_field', 'Укажите бота: bot_id > 0.');
+        }
+        $typed($comp, 'position', 'vec2');
+        $dialog($comp);
+        $typed($comp, 'power', 'expr');
+        $behaviour($comp);
+    } elseif ($type === 'actor_action') {
+        $action = array_key_exists('action', $comp) ? $comp['action'] : 'move_to';
+        if (!in_array($action, ['move_to', 'wait_move', 'teleport', 'look_at', 'say', 'talk', 'emote',
+            'emoticon', 'dialog', 'hammer_dialog', 'behavior'], true)) {
+            $add('action', 'invalid_enum_value', 'Неизвестное действие актёра.');
+        }
+        // конструктор читает эти ключи при любом действии
+        $ref($comp);
+        foreach (['distance', 'emote_type', 'duration', 'emoticon_type', 'interval'] as $key) {
+            $typed($comp, $key, 'number');
+        }
+        $typed($comp, 'run', 'bool');
+        $typed($comp, 'wait', 'bool');
+        $typed($comp, 'text', 'string');
+        $typed($comp, 'power', 'expr');
+        $dialogLines = $dialog($comp);
+        $talkLines = is_array($comp['lines'] ?? null) && array_is_list($comp['lines'])
+            ? $lines($comp['lines'], 'lines', ['tag' => 'string', 'text' => 'string', 'emoticon' => 'number'])
+            : 0;
+        if ($action === 'move_to' && array_key_exists('on_move_timeout', $comp) &&
+            !in_array($comp['on_move_timeout'], ['teleport', 'stop'], true)) {
+            $add('on_move_timeout', 'invalid_enum_value', 'Укажите действие при истечении времени движения.');
+        }
+        if ($action === 'say' && ($comp['text'] ?? '') === '') {
+            $add('text', 'missing_required_field', 'Для say нужен text.');
+        }
+        if ($action === 'dialog' && $dialogLines === 0) {
+            $add('dialog', 'missing_required_field', 'Для dialog нужна хотя бы одна реплика с текстом.');
+        }
+        if ($action === 'talk' && $talkLines === 0) {
+            $add('lines', 'missing_required_field', 'Для talk нужна хотя бы одна реплика с текстом.');
+        }
+        if ($action === 'behavior') {
+            if (!array_key_exists('behavior', $comp) && ($comp['fight'] ?? false) !== true) {
+                $add('behavior', 'missing_required_field', 'Для action: behavior укажите behavior или fight.');
+            }
+            $behaviour($comp);
+        }
+    }
+    $typed($comp, 'camera_smooth', 'bool');
+    return array_values($errors);
+}
+
 function scenario_validate_content(
     mixed $rawContent,
     ?mysqli $db = null,
@@ -918,13 +1092,15 @@ function scenario_validate_content(
                             ];
                         }
 
-                        if ($cType === 'actor_action' && ($comp['action'] ?? 'move_to') === 'move_to' &&
-                            array_key_exists('on_move_timeout', $comp) && !in_array($comp['on_move_timeout'], ['teleport', 'stop'], true)) {
-                            $errors[] = ['code'=>'invalid_enum_value', 'field'=>"{$cPath}.on_move_timeout", 'message'=>'Укажите действие при истечении времени движения.'];
-                        }
-                        if (in_array($cType, ['actor_create', 'actor_action', 'actor_remove'], true) &&
-                            array_key_exists('camera_smooth', $comp) && !is_bool($comp['camera_smooth'])) {
-                            $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.camera_smooth", 'message'=>'Укажите логическое значение для плавности камеры.'];
+                        if (in_array($cType, ['actor_create', 'actor_action', 'actor_remove'], true)) {
+                            foreach (scenario_actor_component_errors($comp, $isNumber) as $error) {
+                                $errors[] = ['field' => "{$cPath}.{$error['field']}"] + $error;
+                            }
+                            $tag = $comp['tag'] ?? null;
+                            if (is_string($tag) && $tag !== '' && preg_match('/^[A-Za-z0-9_]{1,48}$/D', $tag) !== 1) {
+                                $warnings[] = ['code' => 'invalid_actor_tag', 'field' => "{$cPath}.tag",
+                                    'message' => 'Редактор принимает тег актёра из 1–48 латинских букв, цифр и _.'];
+                            }
                         }
                         $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
                         $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'], true);

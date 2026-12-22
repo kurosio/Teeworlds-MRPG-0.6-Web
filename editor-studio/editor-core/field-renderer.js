@@ -384,7 +384,7 @@
         const spec = ui.options;
         if (typeof spec === 'function') {
           try {
-            const out = spec(data, { path, field, value, multiple });
+            const out = spec(data, { path, field, value, multiple, renderOptions: options });
             return Array.isArray(out) ? out : [];
           } catch (err) {
             console.warn('field-renderer: options() failed for', path, err);

@@ -363,3 +363,307 @@ test('switching actor actions keeps unsaved lines until the user commits another
   assert.equal(e.collectModalFormData().lines[0].text, 'Ready');
   assert.equal(schemas.pruneActorComponent(moving).lines, undefined);
 });
+
+test('action «behavior» needs a role, as the server does', (t) => {
+  const { e } = editor(t);
+  const issue = c => plain(e.componentFieldError({ type: 'actor_action', tag: 'guide', action: 'behavior', ...c }, { id: 'walk' }));
+  assert.deepEqual(issue({}), ['behavior', 'Set a role: without one the server skips this action.']);
+  assert.equal(issue({ fight: true }), null);
+  assert.equal(issue({ behavior: 'idle' }), null);
+});
+
+test('actor tags are trimmed everywhere the server compares them', (t) => {
+  const { schemas } = editor(t);
+  const talk = { type: 'actor_action', tag: ' guide', action: 'talk', target: 'actor', target_tag: 'ally ',
+    lines: [{ tag: 'elder ', text: 'a ' }] };
+  assert.equal(schemas.normalizeComponent(talk), true);
+  assert.deepEqual(plain(talk), { type: 'actor_action', tag: 'guide', action: 'talk', target: 'actor', target_tag: 'ally',
+    lines: [{ tag: 'elder', text: 'a ' }] });
+  assert.equal(schemas.normalizeComponent(talk), false);
+  const create = { type: 'actor_create', tag: 'guard', bot_id: 1, fight: true, fight_tag: 'wolves ', dialog: [{ tag: ' guard', text: 'x' }] };
+  assert.equal(schemas.normalizeComponent(create), true);
+  assert.deepEqual([create.fight_tag, create.dialog[0].tag], ['wolves', 'guard']);
+});
+
+test('applying a new actor checks it as part of its run, so it may name itself', (t) => {
+  const { w, e } = editor(t);
+  const issues = [];
+  Object.assign(e, { showComponentFieldError: issue => issues.push(plain(issue)), showToast() {}, renderAll() {},
+    closeModal() {}, dirty: { markDirty() {} }, findStep: id => e.scenarioData.steps.find(step => step.id === id) });
+  e.collectModalFormData = () => ({ type: 'actor_create', component_id: 'n', tag: 'herald ', bot_id: 5,
+    dialog: [{ speaker: 'actor', tag: 'herald', text: 'Hear!' }] });
+  const draft = { type: 'actor_create', component_id: 'n' };
+  e.modal = { formContainer: w.document.createElement('div'), context: { stepId: 'walk', componentId: 'n', data: {}, draft } };
+  e.saveModalChanges();
+  assert.deepEqual(issues, []);
+  assert.deepEqual(plain(e.scenarioData.steps[1].components.map(c => [c.tag, c.dialog[0].tag])), [['herald', 'herald']]);
+});
+
+test('tag lists are scanned once per task and are fresh on the next one', async (t) => {
+  const { e } = editor(t);
+  const first = e.collectScenarioTags('actor');
+  assert.equal(e.collectScenarioTags('actor'), first);
+  assert.notEqual(e.collectScenarioTags('mob'), first);
+  e.scenarioData.steps[1].components.push({ type: 'actor_create', tag: 'late', bot_id: 1 });
+  await null;
+  assert.ok(e.collectScenarioTags('actor').has('late'));
+});
+
+test('Ctrl+S in the actors dialog closes it and saves the scenario', (t) => {
+  const { e } = editor(t);
+  const calls = [];
+  e.actorPanel = { open: true, close: () => calls.push('close') };
+  e.embed = { enabled: false };
+  e.saveScenario = () => calls.push('save');
+  const press = key => e.handleGlobalKeydown({ key, ctrlKey: true, preventDefault: () => calls.push('prevent') });
+  press('s');
+  assert.deepEqual(calls, ['prevent', 'close', 'save']);
+  press('z');
+  assert.equal(calls.length, 3);
+});
+
+test('the actors dialog opens where the author is and keeps the choice until they move on', (t) => {
+  const { w, e } = editor(t);
+  w.eval(read('editor-core/scenario-actors-panel.js'));
+  const from = html.indexOf('<dialog id="sc-actors-dialog"');
+  w.document.body.innerHTML = html.slice(from, html.indexOf('</dialog>', from) + 9) + '<button></button>';
+  const dialog = w.document.querySelector('dialog');
+  dialog.showModal = () => { dialog.open = true; };
+  const button = w.document.body.lastElementChild;
+  e.getEventStyle = () => ({ label: 'Event' });
+  w.EditorCore.ScenarioActorsPanel.mount(e, dialog, [button]);
+  const step = dialog.querySelector('[data-actors-step]');
+  const reopen = () => { dialog.open = false; button.click(); return step.value; };
+  e._activeNavStepId = 'walk';
+  assert.equal(reopen(), 'walk');
+  step.value = 'intro';
+  assert.equal(reopen(), 'intro');
+  e._activeNavStepId = 'side';
+  assert.equal(reopen(), 'side');
+  Object.assign(e, { viewMode: 'graph', blueprint: { selected: new Set(['walk']) } });
+  assert.equal(reopen(), 'walk');
+  e.blueprint.selected.clear();
+  assert.equal(reopen(), 'walk');
+});
+
+const validActors = [
+  { type: 'actor_create', tag: 'a', bot_id: 1 },
+  { type: 'actor_create', tag: 'a', bot_id: 1, position: { x: 1, y: 2.5 }, behavior: 'patrol', loop: false,
+    points: [{ position: { x: 0, y: 0 }, wait: 2 }, {}], fight: true, fight_tag: '', radius: 500, power: '5 + players' },
+  { type: 'actor_create', tag: 'a', bot_id: 1, behavior: 'fight', dialog: [{ speaker: 'author', text: 'Hi' }] },
+  { type: 'actor_action', tag: 'a', timeout: '10 + players', on_move_timeout: 'stop', camera_smooth: false },
+  { type: 'actor_action', tag: 'a', action: 'behavior', behavior: 'follow', target: 'group', catch_up: 0 },
+  { type: 'actor_action', tag: 'a', action: 'behavior', fight: true },
+  { type: 'actor_action', tag: 'a', action: 'hammer_dialog', dialog: [] },
+  { type: 'actor_action', tag: 'a', action: 'talk', lines: [{ tag: 'b', text: 'Hi', emoticon: -1 }] },
+  { type: 'actor_remove', tag: 'a' },
+];
+// the server's constructor throws on each, so the component would silently drop out of its step
+const brokenActors = [
+  [{ type: 'actor_create', tag: 'a' }, 'bot_id'],
+  [{ type: 'actor_create', tag: '', bot_id: 1 }, 'tag'],
+  [{ type: 'actor_create', tag: 'a', bot_id: 1, position: { x: 1 } }, 'position'],
+  [{ type: 'actor_create', tag: 'a', bot_id: 1, behavior: 'patrol' }, 'points'],
+  [{ type: 'actor_create', tag: 'a', bot_id: 1, behavior: 'sleep' }, 'behavior'],
+  [{ type: 'actor_create', tag: 'a', bot_id: 1, power: '1 +' }, 'power'],
+  [{ type: 'actor_action', tag: 'a', action: 'fly' }, 'action'],
+  [{ type: 'actor_action', tag: 'a', action: 'say' }, 'text'],
+  [{ type: 'actor_action', tag: 'a', action: 'talk', lines: [{ text: '' }] }, 'lines'],
+  [{ type: 'actor_action', tag: 'a', action: 'dialog', dialog: [{ speaker: 'bard', text: 'x' }] }, 'dialog[0].speaker'],
+  [{ type: 'actor_action', tag: 'a', action: 'behavior' }, 'behavior'],
+  [{ type: 'actor_action', tag: 'a', target: 'actor' }, 'target_tag'],
+  [{ type: 'actor_action', tag: 'a', action: 'emote', duration: '3' }, 'duration'],
+  [{ type: 'actor_remove', tag: 'a', follow_camera: 1 }, 'follow_camera'],
+];
+
+test('the save API rejects exactly what the server would skip', (t) => {
+  const cases = [...validActors, ...brokenActors.map(([component]) => component),
+    { type: 'actor_create', tag: 'старый страж', bot_id: 1 }];
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $out = [];
+    foreach (json_decode(<<<'JSON'
+    ${JSON.stringify(cases)}
+    JSON, true) as $component) {
+      $r = scenario_validate_content(['steps' => [['id' => 's', 'components' => [$component]]]]);
+      $pick = fn($list) => array_values(array_map(fn($x) => str_replace('content.steps[0].components[0].', '', $x['field']),
+        array_filter($list, fn($x) => str_contains($x['field'], '.components[0].'))));
+      $out[] = [$pick($r['errors']), array_column($r['warnings'], 'code')];
+    }
+    echo json_encode($out);
+  `], { cwd: root, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const checked = JSON.parse(result.stdout);
+  validActors.forEach((component, i) => assert.deepEqual(checked[i][0], [], JSON.stringify(component)));
+  brokenActors.forEach(([component, field], i) =>
+    assert.deepEqual(checked[validActors.length + i][0], [field], JSON.stringify(component)));
+  // a tag the game accepts but the editor does not is only a warning
+  assert.deepEqual(checked.at(-1), [[], ['invalid_actor_tag']]);
+});
+
+// Conversations between several actors: speaker lists, the cast of the scene, chat-like typing.
+function cast(t) {
+  const context = editor(t);
+  const { w, e } = context;
+  w.eval(read('editor-core/scenario-actors-panel.js'));
+  e.scenarioData.steps = [
+    { id: 'intro', components: [
+      { type: 'actor_create', tag: 'guide', bot_id: 12 }, { type: 'actor_create', tag: 'elder', bot_id: 4 }
+    ] },
+    { id: 'camp', components: [
+      { type: 'actor_create', tag: 'smith', bot_id: 1 }, { type: 'actor_create', tag: 'herbalist', bot_id: 2 }
+    ] },
+    { id: 'walk', components: [] },
+    { id: 'side', components: [{ type: 'actor_create', tag: 'ghost', bot_id: 3 }] }
+  ];
+  return context;
+}
+
+test('«who speaks» lists the actors of the run; the own actor stays implicit', (t) => {
+  const { w, schemas } = editor(t);
+  const options = (data, value, actorTags) => plain(schemas.actorSpeakerOptions(data, { value, renderOptions: { actorTags } }));
+  assert.deepEqual(options({ tag: 'smith' }, '', ['herbalist', 'smith']),
+    [{ value: '', label: 'smith' }, { value: 'herbalist', label: 'herbalist' }]);
+  // a tag written out stays written; one nobody creates is kept and marked, as text
+  assert.deepEqual(options({ tag: 'smith' }, 'smith', ['smith']), [{ value: 'smith', label: 'smith' }]);
+  assert.deepEqual(options({ tag: 'smith' }, 'a<b', ['smith']).at(-1), { value: 'a<b', label: 'a&#60;b ⚠' });
+  assert.deepEqual(options({ tag: '' }, '', ['smith'])[0], { value: '', label: '—' });
+
+  // the lists of a form get them; a player's line in a dialogue window names no actor
+  const fields = schemas.componentSchemas.actor_action.fields;
+  const out = w.EditorCore.FieldRenderer.renderFields({ fields, options: { actorTags: ['smith', 'herbalist'] },
+    data: { type: 'actor_action', tag: 'smith', action: 'talk', lines: [{ text: 'Hi' }, { tag: 'herbalist', text: 'Yo' }] } });
+  assert.match(out, /<select[^>]*name="lines\.1\.tag"/);
+  assert.match(out, /<option value="herbalist" selected>herbalist<\/option>/);
+  const dialog = w.EditorCore.FieldRenderer.renderFields({ fields, options: { actorTags: ['smith'] },
+    data: { type: 'actor_action', tag: 'smith', action: 'dialog', dialog: [{ speaker: 'actor', text: 'a' }, { speaker: 'player', text: 'b' }] } });
+  assert.match(dialog, /name="dialog\.0\.tag"/);
+  assert.doesNotMatch(dialog, /name="dialog\.1\.tag"/);
+});
+
+test('a new conversation takes the two actors closest to the step, the first created opens', (t) => {
+  const { w, e } = cast(t);
+  const seed = (stepId, tag = '') => {
+    const talk = { type: 'actor_action', ...(tag ? { tag } : {}) };
+    e.seedTalk(talk, stepId);
+    return plain([talk.tag, ...talk.lines.map(line => line.tag)]);
+  };
+  assert.deepEqual(plain(e.actorsNear('walk')), ['herbalist', 'smith', 'elder', 'guide']);
+  assert.deepEqual(seed('walk'), ['smith', 'smith', 'herbalist']);
+  assert.deepEqual(seed('intro'), ['guide', 'guide', 'elder']);
+  // the actor chosen in the «Actors» window speaks first, the closest other one answers
+  assert.deepEqual(seed('walk', 'guide'), ['guide', 'guide', 'herbalist']);
+  // a removed actor has left the scene; other runs have their own actors
+  e.scenarioData.steps[2].components.push({ type: 'actor_remove', tag: 'herbalist' });
+  assert.deepEqual(seed('walk'), ['elder', 'elder', 'smith']);
+  assert.deepEqual(seed('side'), ['ghost', 'ghost']);
+  assert.equal(w.EditorCore.ScenarioActorsPanel.nearby([], 'gone', ['a']).join(), 'a');
+});
+
+test('the next line is the reply of the one talked to', (t) => {
+  const { w } = cast(t);
+  const { nextLine } = w.EditorCore.ScenarioActorsPanel;
+  const talk = { tag: 'smith', lines: [{ text: 'a' }, { tag: 'herbalist', text: 'b' }] };
+  assert.equal(nextLine(talk, 'lines', 1).tag, 'smith');
+  assert.equal(nextLine(talk, 'lines', 0).tag, 'herbalist');
+  // one voice so far: somebody of the run answers
+  assert.equal(nextLine({ tag: 'smith', lines: [{ text: 'a' }] }, 'lines', 0, ['smith', 'guide']).tag, 'guide');
+  const dialog = { dialog: [{ speaker: 'actor', text: 'a' }, { speaker: 'player', text: 'b' }] };
+  assert.deepEqual(plain(nextLine(dialog, 'dialog', 1)), { speaker: 'actor', text: '' });
+  assert.deepEqual(plain(nextLine(dialog, 'dialog', 0)), { speaker: 'actor', text: '' });
+});
+
+test('chat lines are typed like a chat: Enter adds the reply, Alt+↑ moves a line', (t) => {
+  const { w, e, schemas } = cast(t);
+  const fields = schemas.componentSchemas.actor_action.fields;
+  const container = w.document.createElement('div');
+  w.document.body.append(container);
+  e.findStep = id => e.scenarioData.steps.find(step => step.id === id);
+  e.renderModalForm = (data) => {
+    container.innerHTML = `<form>${w.EditorCore.FieldRenderer.renderFields({ fields, data, options: { actorTags: e.actorRoster('walk') } })}</form>`;
+  };
+  const data = { type: 'actor_action', tag: 'smith', action: 'talk', lines: [{ text: '' }] };
+  e.modal = { formContainer: container, context: { stepId: 'walk', data } };
+  e.renderModalForm(data);
+  const field = index => container.querySelector(`[name="lines.${index}.text"]`);
+  const press = (index, key, altKey = false) => e.handleTalkLineKey({ key, altKey, target: field(index), preventDefault() {} });
+  const lines = () => plain(e.collectModalFormData().lines.map(line => `${line.tag || 'own'}:${line.text}`));
+
+  press(0, 'Enter'); // nothing to answer yet
+  assert.deepEqual(lines(), ['own:']);
+  field(0).value = 'Hi';
+  press(0, 'Enter');
+  assert.deepEqual(lines(), ['own:Hi', 'herbalist:']);
+  assert.equal(w.document.activeElement, field(1));
+  field(1).value = 'Yo';
+  press(1, 'Enter');
+  assert.deepEqual(lines(), ['own:Hi', 'herbalist:Yo', 'smith:']);
+  press(0, 'Enter'); // an existing next line only gets the cursor
+  assert.equal(w.document.activeElement, field(1));
+  press(1, 'ArrowUp', true);
+  assert.deepEqual(lines(), ['herbalist:Yo', 'own:Hi', 'smith:']);
+});
+
+test('blank lines left at the end are not saved, nor are default line values', (t) => {
+  const { schemas } = editor(t);
+  const talk = { type: 'actor_action', tag: 'a', action: 'talk', interval: 3, lines: [
+    { tag: '', text: 'x', emoticon: -1 }, { tag: 'b', text: '', emoticon: 2 }, { tag: 'b', text: ' ' }, { tag: '', text: '' }
+  ] };
+  assert.deepEqual(plain(schemas.pruneActorComponent(talk)).lines, [{ text: 'x' }, { tag: 'b', text: '', emoticon: 2 }]);
+  const single = { type: 'actor_action', tag: 'a', action: 'talk', lines: [{ text: '' }] };
+  assert.equal(schemas.pruneActorComponent(single).lines.length, 1);
+});
+
+test('a talk summary names who talks with whom and quotes the first line', (t) => {
+  const { e } = editor(t);
+  e.escapeHtml = value => String(value ?? '');
+  const summary = e.getComponentSummary({ type: 'actor_action', tag: 'smith', action: 'talk', interval: 3,
+    lines: [{ text: 'Steel first' }, { tag: 'herbalist', text: 'Herbs' }] });
+  assert.match(summary, /^<b>smith<\/b> ↔ <b>herbalist<\/b> · Talk: 2 line\(s\), every 3 sec\. · <span class="sc-quote">Steel first<\/span>$/);
+});
+
+test('a copied «Create actor» is one more actor, two tiles to the right', (t) => {
+  const { e } = cast(t);
+  const toasts = [];
+  const step = e.scenarioData.steps[1];
+  step.components[0] = { component_id: 's', type: 'actor_create', tag: 'smith', bot_id: 1, position: { x: 100, y: 40 },
+    dialog: [{ speaker: 'actor', tag: 'smith', text: 'Hm' }] };
+  Object.assign(e, { showToast: message => toasts.push(message), translateText: (text, args) => text.replace('{0}', args?.[0]),
+    findStep: () => step, findComponent: (_, id) => step.components.find(c => c.component_id === id),
+    componentAllowedInMode: () => true, generateUUID: () => 'copy', renderAll() {}, dirty: { markDirty() {} } });
+  e.handleDuplicate('camp', 's');
+  assert.deepEqual(plain(step.components[1]), { component_id: 'copy', type: 'actor_create', tag: 'smith_2', bot_id: 1,
+    position: { x: 164, y: 40 }, dialog: [{ speaker: 'actor', text: 'Hm' }] });
+  assert.equal(step.components[0].tag, 'smith');
+  assert.match(toasts[0], /smith_2/);
+});
+
+test('a pasted script becomes chat lines: «tag: text» names the speaker, the rest take turns', (t) => {
+  const { w, e, schemas } = cast(t);
+  const fields = schemas.componentSchemas.actor_action.fields;
+  const container = w.document.createElement('div');
+  w.document.body.append(container);
+  e.findStep = id => e.scenarioData.steps.find(step => step.id === id);
+  e.renderModalForm = (data) => {
+    container.innerHTML = `<form>${w.EditorCore.FieldRenderer.renderFields({ fields, data, options: { actorTags: e.actorRoster('walk') } })}</form>`;
+  };
+  const data = { type: 'actor_action', tag: 'smith', action: 'talk', lines: [{ tag: 'smith', text: '' }, { tag: 'herbalist', text: '' }] };
+  e.modal = { formContainer: container, context: { stepId: 'walk', data } };
+  e.renderModalForm(data);
+  const paste = (index, script) => {
+    let prevented = false;
+    e.handleTalkPaste({ target: container.querySelector(`[name="lines.${index}.text"]`),
+      clipboardData: { getData: () => script }, preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  const lines = () => plain(e.collectModalFormData().lines.map(line => `${line.tag || 'own'}:${line.text}`));
+
+  assert.equal(paste(0, 'one line only\n'), false); // an ordinary paste
+  assert.equal(paste(0, 'HERBALIST: Herbs.\r\nSteel.\n\nNote: not an actor\nguide: Hush.\n'), true);
+  assert.deepEqual(lines(), ['herbalist:Herbs.', 'smith:Steel.', 'herbalist:Note: not an actor', 'guide:Hush.']);
+  assert.equal(w.document.activeElement.name, 'lines.3.text');
+  // after a line with text the script is inserted, not merged into it
+  paste(1, 'A\nB');
+  assert.deepEqual(lines().slice(1, 4), ['smith:Steel.', 'herbalist:A', 'smith:B']);
+});

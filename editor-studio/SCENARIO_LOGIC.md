@@ -26,6 +26,18 @@ separate from mob tags: `@tag` in formulas reads mob groups only. An action or a
 actor created in the same run. Every actor component has `follow_camera`: participant cameras
 follow the actor while the component runs, and `execution_time` keeps the component (and the
 camera) running for at least that many ticks.
+The game server skips an actor component it cannot read (a step then silently loses it), so the
+save API rejects such settings as errors.
+
+### Writing a conversation in the editor
+
+*Conversation in chat* in the component menu (or *Add conversation* in the *Actors* window, for the
+chosen actor) adds an `actor_action` `talk` between the two actors closest to the step: those named
+in it or in the steps above it, removed ones left out. The speaker lists offer the actors of the
+run. Enter goes to the next line, on the last one it adds the reply of the other actor, Alt+↑/↓
+moves a line; a pasted script becomes a line per row, where `tag: text` names the speaker and the
+rest answer in turns; blank lines at the end are not saved. A copy of *Create actor* is a new actor
+(`name_2`) two tiles to the right.
 
 ## Component catalogue
 
@@ -291,7 +303,7 @@ It explains the hosts (`dungeons.Scenario`, `items.ScenarioData` with `Data.use_
 `quest_bots.ScenarioData`), every component, the patterns, the pitfalls, the example files below
 and the scenarios that already live in the database. `analyze_scenario` adds `design_hints` —
 mistakes the validator lets through (parallel camera shots, a tagged wave that cannot finish, an
-unknown mob tag, a loop without a wait, a world run without completion) — and with
+unknown mob or actor tag, a loop without a wait, a world run without completion) — and with
 `source=dungeons|items|quest_bots` reviews a scenario stored in the database. Source:
 `api/ai-scenario-guide.php`, checked by `tests/ai-scenario-guide.test.cjs`.
 

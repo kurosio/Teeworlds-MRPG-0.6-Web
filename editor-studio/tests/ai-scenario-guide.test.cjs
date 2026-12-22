@@ -113,6 +113,30 @@ test('design hints catch the documented mistakes', t => {
   for (const hint of hints.hints) assert.match(hint.path, /^content/, 'hint paths point into the content');
 });
 
+test('design hints follow actor tags and count instant actor steps', t => {
+  const hints = php(t, `
+    $c = ['steps' => [
+      ['id' => 'a', 'components' => [['type' => 'actor_create', 'tag' => 'guide', 'bot_id' => 1, 'fight' => true, 'fight_tag' => 'wolves',
+        'dialog' => [['tag' => 'guide', 'text' => 'Hi'], ['speaker' => 'player', 'tag' => 'p', 'text' => 'Yo']]]]],
+      ['id' => 'b', 'components' => [
+        ['type' => 'actor_action', 'tag' => 'guid', 'action' => 'say', 'text' => 'x'],
+        ['type' => 'actor_action', 'tag' => 'guide', 'target' => 'actor', 'target_tag' => 'ally'],
+        ['type' => 'actor_action', 'tag' => 'guide', 'action' => 'talk', 'lines' => [['text' => 'own'], ['tag' => 'elder', 'text' => 'z']]]]],
+      ['id' => 'spin', 'components' => [['type' => 'actor_action', 'tag' => 'guide', 'action' => 'emote'],
+        ['type' => 'check', 'expr' => '1', 'pass_step_id' => 'spin', 'fail_step_id' => 'spin']]],
+    ]];
+    echo json_encode(array_map(fn($h) => [$h['code'], $h['path']], ai_scenario_design_hints($c)));
+  `);
+  if (!hints) return;
+  assert.deepEqual(hints.filter(([code]) => code === 'unknown_actor_tag').map(([, path]) => path), [
+    'content.steps[1].components[0].tag',
+    'content.steps[1].components[1].target_tag',
+    'content.steps[1].components[2].lines[1].tag',
+  ]);
+  assert.ok(hints.some(([code, path]) => code === 'unknown_mob_tag' && path === 'content.steps[0].components[0].fight_tag'));
+  assert.ok(hints.some(([code]) => code === 'instant_loop'), JSON.stringify(hints));
+});
+
 test('the curated examples raise no design warnings', t => {
   const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name) || name === 'dynamic_boss.json');
   const result = php(t, `

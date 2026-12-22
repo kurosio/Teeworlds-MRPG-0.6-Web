@@ -1150,6 +1150,7 @@
                 <p class="editor-help-text" data-actors-empty>No actors in this block.</p>
                 <div class="sc-actors-actions" data-actors-controls hidden>
                     <button class="editor-btn editor-btn-secondary" type="button" data-actors-add="action"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add actor action</button>
+                    <button class="editor-btn editor-btn-secondary" type="button" data-actors-add="talk"><i class="fa-solid fa-comments" aria-hidden="true"></i> Add conversation</button>
                     <button class="editor-btn editor-btn-secondary" type="button" data-actors-add="remove">Schedule actor removal</button>
                     <details class="editor-details">
                         <summary>Rename actor</summary>
@@ -1489,6 +1490,7 @@
                 this._rawMarkDirty = this.dirty.markDirty.bind(this.dirty);
                 this.dirty.markDirty = (...args) => {
                     this._variablesCache = null;
+                    this._tagsCache = null;
                     this._rawMarkDirty(...args);
                     this.scheduleHistorySnapshot();
                 };
@@ -1581,9 +1583,18 @@
             // KEYBOARD SHORTCUTS
             //==================================================
             handleGlobalKeydown(e) {
-                if (this.actorPanel?.open) return;
                 const key = (e.key || '').toLowerCase();
                 const ctrl = e.ctrlKey || e.metaKey;
+                if (this.actorPanel?.open) {
+                    // the dialog owns the keyboard; Ctrl+S still saves (not the browser's «Save page»)
+                    if (ctrl && key === 's') {
+                        e.preventDefault();
+                        // closed first: a failed check opens the component card underneath
+                        this.actorPanel.close();
+                        if (!this.embed.enabled) this.saveScenario();
+                    }
+                    return;
+                }
 
                 // Esc closes transient UI (верхнее окно — первым)
                 if (key === 'escape') {
@@ -2461,6 +2472,13 @@
                 const stepId = this.modal?.context?.stepId;
                 const scope = stepId ? this.getStepEventKey(stepId)
                     : this.triggerPanel?.open ? (this.triggerScope || '') : undefined;
+                // every formula and tag field asks while it paints: one scan per task, as for variables
+                if (!this._tagsCache) {
+                    this._tagsCache = new Map();
+                    queueMicrotask(() => { this._tagsCache = null; });
+                }
+                const cacheKey = `${kind} ${scope ?? '*'}`;
+                if (this._tagsCache.has(cacheKey)) return this._tagsCache.get(cacheKey);
                 const creators = kind === 'actor' ? ['actor_create'] : ['defeat_mobs', 'spawn_mobs'];
                 const tags = new Map();
                 for (const [index, step] of (this.scenarioData?.steps || []).entries()) {
@@ -2475,6 +2493,7 @@
                     }
                 }
                 for (const entry of tags.values()) entry.where = entry.where.slice(0, 3).join(', ') + (entry.where.length > 3 ? ' …' : '');
+                this._tagsCache.set(cacheKey, tags);
                 return tags;
             }
 
@@ -2487,12 +2506,18 @@
                 return this.collectTagsByRun(scope, ['actor_create']);
             }
 
-            collectTagsByRun(scope, creators) {
+            // `edited` {stepId, component}: the open card stands in for its stored version (or is new)
+            collectTagsByRun(scope, creators, edited) {
                 const runs = new Map();
                 for (const step of this.scenarioData.steps) {
                     const key = this.getStepEventKey(step.id);
                     if (scope !== undefined && key !== scope) continue;
-                    for (const component of step.components || []) {
+                    let components = step.components || [];
+                    if (edited?.stepId === step.id) {
+                        components = components.filter(c => c.component_id !== edited.component.component_id)
+                            .concat(edited.component);
+                    }
+                    for (const component of components) {
                         if (!creators.includes(component?.type) || !component.tag) continue;
                         if (!runs.has(key)) runs.set(key, new Set());
                         runs.get(key).add(component.tag);
@@ -2809,7 +2834,12 @@
                 }
                 if (action === 'say' && !String(component.text ?? '').trim()) return ['text', T('Enter the text.')];
                 if (action === 'dialog' || action === 'hammer_dialog') return dialogIssue(component.dialog, action === 'dialog');
-                if (action === 'behavior') return behaviorIssue();
+                if (action === 'behavior') {
+                    // neither a role nor «fight»: the server refuses the whole component
+                    if (component.behavior === undefined && component.fight !== true)
+                        return ['behavior', T('Set a role: without one the server skips this action.')];
+                    return behaviorIssue();
+                }
                 if (action === 'talk') {
                     if (!Array.isArray(component.lines) || !component.lines.length) return ['lines', T('Add at least one line.')];
                     for (const [index, line] of component.lines.entries()) {
@@ -3607,6 +3637,7 @@
 
             renderAll() {
                 this._variablesCache = null;
+                this._tagsCache = null;
                 const scrollState = this.captureScrollState();
                 this.rebuildDataIndexes();
                 const { groups, ungroupedSteps } = this.getCurrentViewState();
@@ -5054,6 +5085,21 @@
                 }
             }
 
+            // The same tag would replace the first actor: the copy gets its own, two tiles to the right.
+            makeActorCopy(component, stepId) {
+                const previous = String(component.tag || '').trim();
+                const taken = new Set(this.actorRoster(stepId));
+                const base = (previous || 'actor').replace(/_\d+$/, '').slice(0, 44);
+                let number = 2;
+                while (taken.has(`${base}_${number}`)) number++;
+                component.tag = `${base}_${number}`;
+                // its own lines that named it explicitly stay its own
+                for (const line of Array.isArray(component.dialog) ? component.dialog : [])
+                    if (line?.tag === previous) delete line.tag;
+                if (Number.isFinite(component.position?.x)) component.position = { ...component.position, x: component.position.x + 64 };
+                this.showToast(this.translateText('The copy is a new actor “{0}”, two tiles to the right.', [component.tag]), 'success');
+            }
+
             handleDuplicate(stepId, componentId) {
                 if (componentId) {
                     const step = this.findStep(stepId);
@@ -5067,6 +5113,7 @@
                         const componentIndex = step.components.findIndex(c => c && c.component_id === componentId);
                         const newComponent = EditorCore.utils.cloneData(component);
                         newComponent.component_id = this.generateUUID();
+                        if (newComponent.type === 'actor_create') this.makeActorCopy(newComponent, stepId);
                         step.components.splice(componentIndex < 0 ? step.components.length : componentIndex + 1, 0, newComponent);
                     }
                 } else {
@@ -5133,12 +5180,29 @@
                 this.dirty.markDirty();
             }
 
-            openActorDraft(stepId, type, tag) {
+            openActorDraft(stepId, type, tag, preset) {
                 const step = this.findStep(stepId);
                 if (!step || !this.componentTypes[type]) return;
                 const draft = { ...this.createComponentDefaults(type), component_id: this.generateUUID() };
                 if (tag) draft.tag = tag;
+                if (preset === 'talk') this.seedTalk(draft, stepId);
                 this.openEditModal(stepId, draft.component_id, draft);
+            }
+
+            // Actors of the run, in the order they are created.
+            actorRoster(stepId) {
+                return [...this.scenarioActorTags(this.getStepEventKey(stepId))];
+            }
+
+            // The same actors, the ones on stage at the step first.
+            actorsNear(stepId) {
+                const scope = this.getStepEventKey(stepId);
+                const steps = this.scenarioData.steps.filter(step => this.getStepEventKey(step.id) === scope);
+                return EditorCore.ScenarioActorsPanel.nearby(steps, stepId, this.actorRoster(stepId));
+            }
+
+            seedTalk(component, stepId) {
+                EditorCore.ScenarioActorsPanel.seedTalk(component, this.actorsNear(stepId), this.actorRoster(stepId));
             }
 
             openEditModal(stepId, componentId, draft = null) {
@@ -5170,7 +5234,8 @@
                 this.renderModalForm(this.modal.context.data, step);
                 this.modal.backdrop.classList.remove('hidden');
                 const draftFocus = draft && this.modal.formContainer.querySelector(draft.type === 'actor_create'
-                    ? '[data-field-path="bot_id"] input[type="search"]' : draft.tag && draft.type === 'actor_action' ? 'select[name="action"]' : '[name="tag"]');
+                    ? '[data-field-path="bot_id"] input[type="search"]' : draft.action === 'talk' ? '[name="lines.0.text"]'
+                        : draft.tag && draft.type === 'actor_action' ? 'select[name="action"]' : '[name="tag"]');
                 (draftFocus || this.modal.formContainer.querySelector('input, textarea, select'))?.focus();
             }
 
@@ -5204,6 +5269,7 @@
                 this.bindVariablePanel(body, step);
                 this.fillDatalist(body, 'sc-mob-tags', this.scenarioMobTags(this.getStepEventKey(step?.id)));
                 this.fillDatalist(body, 'sc-actor-tags', this.scenarioActorTags(this.getStepEventKey(step?.id)));
+                this.paintSpeakers(body);
                 const markerPreview = body.querySelector('[data-marker-progress]');
                 if (markerPreview) {
                     const updatePreview = () => {
@@ -5234,15 +5300,23 @@
                     if (!this.modal.context) return;
                     const target = event.target;
                     
+                    const actorForm = String(this.modal.context.data?.type || '').startsWith('actor_');
+                    // speaker lists are updated in place: a full redraw would steal the click that left the tag
+                    if (actorForm && target?.name === 'tag') return this.updateSpeakerOptions(step);
+                    if (actorForm && /^(lines|dialog)\.\d+\.tag$/.test(target?.name || '')) return this.paintSpeakers(this.modal.formContainer);
+
                     // Если поле есть в списке триггеров, перерисовываем всю форму
                     // (у актёров форма зависит ещё от цели и поведения; `behavior` мобов — теги, их не трогаем)
-                    const actorTrigger = String(this.modal.context.data?.type || '').startsWith('actor_') &&
-                        ['target', 'behavior', 'fight', 'follow_camera'].includes(target?.name);
+                    const actorTrigger = actorForm && (['target', 'behavior', 'fight', 'follow_camera'].includes(target?.name) ||
+                        /^dialog\.\d+\.speaker$/.test(target?.name || ''));
                     if (!target?.name || (!triggerFieldNames.has(target.name) && !actorTrigger)) return;
 
                     const currentData = this.collectModalFormData();
                     // fields an actor form reveals now (a talk interval, a follower's distance) start at their defaults
                     if (String(currentData.type || '').startsWith('actor_')) EditorCore.schemas.applyDefaults(currentData, this.allComponentTypes[currentData.type]?.fields || {});
+                    // «Talk in chat» starts with the actor and somebody of the run to answer
+                    if (actorForm && target.name === 'action' && currentData.action === 'talk' && !currentData.lines?.length)
+                        this.seedTalk(currentData, step?.id);
                     this.modal.context.data = currentData;
                     this.renderModalForm(currentData, step);
                     const input = [...this.modal.formContainer.querySelectorAll('[name]')].find(input => input.name === target.name);
@@ -5256,6 +5330,97 @@
                         EditorCore.FieldRenderer.updateExpressionError(event.target);
                 }, { signal });
                 this.modal.formContainer.addEventListener('change', refresh, { signal });
+                this.modal.formContainer.addEventListener('keydown', event => this.handleTalkLineKey(event), { signal });
+                this.modal.formContainer.addEventListener('paste', event => this.handleTalkPaste(event), { signal });
+            }
+
+            // Chat lines are typed like a chat: Enter — the next one, Alt+↑/↓ — move the line.
+            handleTalkLineKey(event) {
+                if (!this.modal.context || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                const match = /^lines\.(\d+)\.text$/.exec(event.target?.name || '');
+                if (!match) return;
+                const index = Number(match[1]);
+                const form = this.modal.formContainer;
+                if (event.key === 'Enter' && !event.altKey) {
+                    event.preventDefault();
+                    const next = form.querySelector(`[name="lines.${index + 1}.text"]`);
+                    if (next) return this.focusLine(index + 1);
+                    if (!event.target.value.trim()) return;
+                    this.changeLines('lines', (lines, data) => {
+                        lines.push(EditorCore.ScenarioActorsPanel.nextLine(data, 'lines', index, this.actorsNear(this.modal.context.stepId)));
+                    });
+                    this.focusLine(index + 1);
+                } else if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+                    event.preventDefault();
+                    const to = index + (event.key === 'ArrowUp' ? -1 : 1);
+                    if (!form.querySelector(`[name="lines.${to}.text"]`)) return;
+                    this.changeLines('lines', lines => { [lines[index], lines[to]] = [lines[to], lines[index]]; });
+                    this.focusLine(to);
+                }
+            }
+
+            // A script of several rows pasted into a line becomes several lines.
+            handleTalkPaste(event) {
+                const match = /^lines\.(\d+)\.text$/.exec(event.target?.name || '');
+                if (!this.modal.context || !match) return;
+                const rows = String(event.clipboardData?.getData('text/plain') || '').split(/\r\n?|\n/)
+                    .map(row => row.trim()).filter(Boolean);
+                if (rows.length < 2) return;
+                event.preventDefault();
+                let last = Number(match[1]);
+                this.changeLines('lines', (lines, data) => {
+                    last = EditorCore.ScenarioActorsPanel.pasteLines(data, last, rows, this.actorsNear(this.modal.context.stepId));
+                });
+                this.focusLine(last);
+            }
+
+            changeLines(listPath, change) {
+                const data = this.collectModalFormData();
+                const lines = data[listPath] || (data[listPath] = []);
+                change(lines, data);
+                this.modal.context.data = data;
+                this.modal.context.touched = true;
+                this.renderModalForm(data, this.findStep(this.modal.context.stepId));
+            }
+
+            focusLine(index, listPath = 'lines') {
+                const focus = () => {
+                    const input = this.modal.formContainer.querySelector(`[name="${listPath}.${index}.text"]`);
+                    if (!input) return;
+                    input.focus();
+                    input.setSelectionRange?.(input.value.length, input.value.length);
+                    input.scrollIntoView?.({ block: 'nearest' });
+                };
+                focus();
+                // the field enhancers run right after a render and may move the input in the DOM
+                (window.requestAnimationFrame || setTimeout)(focus);
+            }
+
+            // A changed actor tag renames «this actor» in the speaker lists of the open form.
+            updateSpeakerOptions(step) {
+                const form = this.modal.formContainer;
+                const own = form.querySelector('[name="tag"]')?.value || '';
+                const renderOptions = { actorTags: this.actorRoster(step?.id) };
+                for (const select of form.querySelectorAll('select[name^="lines."][name$=".tag"], select[name^="dialog."][name$=".tag"]')) {
+                    const value = select.value;
+                    select.innerHTML = EditorCore.schemas.actorSpeakerOptions({ tag: own }, { value, renderOptions })
+                        .map(option => `<option value="${this.escapeHtml(option.value)}">${option.label}</option>`).join('');
+                    select.value = value;
+                }
+                this.paintSpeakers(form);
+            }
+
+            // Every speaker gets a colour of its own, so a conversation reads at a glance.
+            paintSpeakers(root) {
+                const order = new Map();
+                root.querySelectorAll('[data-list-item^="lines."], [data-list-item^="dialog."]').forEach(row => {
+                    const list = row.dataset.listItem.split('.')[0];
+                    const speaker = row.querySelector(`[name="${row.dataset.listItem}.speaker"]`)?.value || 'actor';
+                    const tag = row.querySelector(`[name="${row.dataset.listItem}.tag"]`);
+                    const key = `${list}/${speaker === 'actor' ? tag?.selectedOptions?.[0]?.textContent || '' : speaker}`;
+                    if (!order.has(key)) order.set(key, order.size);
+                    row.dataset.speaker = String(order.get(key) % 6);
+                });
             }
 
             /** Cancel, Esc, ✕ and a click outside: asks before throwing away edits made in the form. */
@@ -5304,8 +5469,11 @@
                 }
                 // only the fields the form shows for this action, target and behaviour reach the blueprint
                 EditorCore.schemas.pruneActorComponent(editedData);
-                if (typeof editedData.tag === 'string' && editedData.type?.startsWith('actor_')) editedData.tag = editedData.tag.trim();
-                const issue = this.componentFieldError(editedData, { id: this.modal.context.stepId });
+                EditorCore.schemas.trimActorTags(editedData);
+                // the run's actors as they will be once applied: a new actor may name itself in its lines
+                const actorTags = this.collectTagsByRun(undefined, ['actor_create'],
+                    { stepId: this.modal.context.stepId, component: editedData });
+                const issue = this.componentFieldError(editedData, { id: this.modal.context.stepId }, undefined, actorTags);
                 if (issue) {
                     this.showComponentFieldError(issue);
                     return;
@@ -5442,7 +5610,9 @@
                         this.showToast('Up to 5 drop slots', 'warning');
                         return;
                     }
-                    listValue.push(defaultItem);
+                    const line = String(currentData.type || '').startsWith('actor_') && ['lines', 'dialog'].includes(listPath);
+                    listValue.push(line && listValue.length ? EditorCore.ScenarioActorsPanel.nextLine(
+                        currentData, listPath, listValue.length - 1, this.actorsNear(step?.id)) : defaultItem);
                 } else if (button.dataset.listAction === 'remove') {
                     const index = parseInt(button.dataset.listIndex);
                     if (!Number.isNaN(index)) listValue.splice(index, 1);
@@ -5450,6 +5620,7 @@
                 window.EditorCore.FieldRenderer.setValueAtPath(currentData, listPath, listValue);
                 this.modal.context.data = currentData;
                 this.renderModalForm(currentData, step);
+                if (button.dataset.listAction === 'add' && String(currentData.type || '').startsWith('actor_')) this.focusLine(listValue.length - 1, listPath);
             }
 
             /* Широкое поле: раскрывается на всю строку формы. */
@@ -5482,6 +5653,7 @@
             buildModalForm(data, step) {
                 const renderOptions = window.EditorCore.defaults.getFieldRenderOptions();
                 renderOptions.listAddLabel = 'Add an item';
+                if (String(data.type || '').startsWith('actor_')) renderOptions.actorTags = this.actorRoster(step?.id);
 
                 // Переходы к шагам — всегда одна строка на поле: подпись слева,
                 // список шагов справа. Сверху формы, до остальных настроек.
@@ -6810,7 +6982,12 @@
                     ? EditorCore.I18n.t(text, vars)
                     : String(text).replace(/\{(\d+)\}/g, (whole, index) => (vars?.[Number(index)] ?? whole)));
                 try {
-                    const actorTag = String(data.tag || '').trim() ? `<b>${E(String(data.tag).trim())}</b> · ` : '';
+                    let actorTag = String(data.tag || '').trim() ? `<b>${E(String(data.tag).trim())}</b> · ` : '';
+                    if (data.type === 'actor_action' && data.action === 'talk') {
+                        const speakers = [...new Set((Array.isArray(data.lines) ? data.lines : [])
+                            .map(line => String(line?.tag || data.tag || '').trim()).filter(Boolean))];
+                        if (speakers.length) actorTag = `${speakers.map(tag => `<b>${E(tag)}</b>`).join(speakers.length === 2 ? ' ↔ ' : ', ')} · `;
+                    }
                     // what an actor does on its own; on actor_create «stand» is the default and says nothing
                     const actorBehavior = (data, always = false) => {
                         const behavior = data.behavior ?? 'idle';
@@ -6889,7 +7066,13 @@
                                 teleport: () => to('Appears at (<b>{0}, {1}</b>)', 'Appears next to <b>{0}</b>', 'Appears next to the nearest player', 'Appears next to the group'),
                                 look_at: () => to('Looks at (<b>{0}, {1}</b>)', 'Looks at <b>{0}</b>', 'Looks at the nearest player', 'Looks at the group'),
                                 say: () => T('Says “{0}”', [E(String(data.text || '').slice(0, 60))]),
-                                talk: () => T('Talk: {0} line(s), every {1} sec.', [data.lines?.length || 0, E(data.interval ?? 3)]),
+                                talk: () => {
+                                    const first = String(data.lines?.[0]?.text || '');
+                                    const short = first.length > 48 ? `${first.slice(0, 48)}…` : first;
+                                    const view = typeof EditorCore !== 'undefined' ? EditorCore.ScenarioExprInput : null;
+                                    return T('Talk: {0} line(s), every {1} sec.', [data.lines?.length || 0, E(data.interval ?? 3)])
+                                        + (short ? ` · <span class="sc-quote">${view ? view.highlightText(short) : E(short)}</span>` : '');
+                                },
                                 emote: () => T('Eyes: <b>{0}</b>, {1} sec.', [E(['normal', 'pain', 'happy', 'surprise', 'angry', 'blink'][data.emote_type] ?? data.emote_type), E(data.duration ?? 2)]),
                                 emoticon: () => T('Emoticon <b>{0}</b>', [E(data.emoticon_type ?? 1)]),
                                 dialog: () => T('Dialogue: {0} line(s)', [data.dialog?.length || 0]),
@@ -7385,7 +7568,11 @@
             _renderAddComponentList(query, restoreFocus = false) {
                 const menu = this.addComponentMenu.element;
                 const q = String(query || '').trim().toLowerCase();
-                const entries = Object.entries(this.componentTypes).filter(([type, info]) => {
+                // a conversation is an actor action preset: listed on its own, it needs no setup
+                const talk = { name: 'Conversation in chat', icon: 'fa-solid fa-comments', category: 'actors',
+                    desc: 'Actors talk in the chat line by line, facing each other (dialogue, talk).' };
+                const entries = Object.entries(this.componentTypes).flatMap(([type, info]) => type === 'actor_action'
+                    ? [[type, talk, 'talk'], [type, info]] : [[type, info]]).filter(([type, info]) => {
                     if (!q) return true;
                     const translate = text => EditorCore.I18n?.t?.(text) || text;
                     return `${type} ${info.name} ${info.desc || ''} ${translate(info.name)} ${translate(info.desc || '')}`.toLowerCase().includes(q);
@@ -7395,8 +7582,8 @@
                 const items = categories.map(([key, label]) => {
                     const group = entries.filter(([, info]) => info.category === key);
                     if (!group.length) return '';
-                    const rows = group.map(([type, info]) =>
-                        `<div class="context-menu-item flex items-center gap-3 p-2 rounded-md editor-hover cursor-pointer" data-type="${escape(type)}"><i class="${escape(info.icon)} w-5 text-center editor-text"></i><div class="min-w-0"><div class="font-semibold editor-text">${escape(info.name)}</div><div class="text-xs editor-muted-text whitespace-normal">${escape(info.desc || '')}</div></div></div>`
+                    const rows = group.map(([type, info, preset]) =>
+                        `<div class="context-menu-item flex items-center gap-3 p-2 rounded-md editor-hover cursor-pointer" data-type="${escape(type)}"${preset ? ` data-preset="${preset}"` : ''}><i class="${escape(info.icon)} w-5 text-center editor-text"></i><div class="min-w-0"><div class="font-semibold editor-text">${escape(info.name)}</div><div class="text-xs editor-muted-text whitespace-normal">${escape(info.desc || '')}</div></div></div>`
                     ).join('');
                     return `<details class="sc-category" data-category="${escape(key)}" ${q ? 'open' : ''}><summary class="p-2 cursor-pointer font-semibold editor-text">${escape(EditorCore.I18n?.t?.(label) || label)}</summary>${rows}</details>`;
                 }).join('') || `<div class="px-2 py-4 text-sm editor-muted-text text-center">Nothing found</div>`;
@@ -7413,12 +7600,12 @@
                     if (e.key === 'Escape') { this.hideAddComponentMenu(); }
                     else if (e.key === 'Enter') {
                         const first = menu.querySelector('details[open] .context-menu-item');
-                        if (first) this._addComponentOfType(first.dataset.type);
+                        if (first) this._addComponentOfType(first.dataset.type, first.dataset.preset);
                     }
                 });
             }
             hideAddComponentMenu() { this.addComponentMenu.element.classList.add('hidden'); }
-            _addComponentOfType(type) {
+            _addComponentOfType(type, preset) {
                 const step = this.findStep(this.addComponentMenu.targetStepId);
                 if (type && step && Object.prototype.hasOwnProperty.call(this.componentTypes, type)) {
                     if (['actor_create', 'actor_action', 'actor_remove'].includes(type)) {
@@ -7428,7 +7615,7 @@
                         const created = [...actors].filter(([, actor]) => actor.created);
                         const tag = type === 'actor_create' ? EditorCore.ScenarioActorsPanel.freeTag(actors)
                             : created.length === 1 ? created[0][0] : '';
-                        this.openActorDraft(step.id, type, tag);
+                        this.openActorDraft(step.id, type, tag, preset);
                         return;
                     }
                     const newComponent = this.createComponentDefaults(type);
@@ -7443,7 +7630,7 @@
             handleAddComponentAction(e) {
                 const item = e.target.closest('.context-menu-item');
                 if (!item) return;
-                this._addComponentOfType(item.dataset.type);
+                this._addComponentOfType(item.dataset.type, item.dataset.preset);
             }
         }
         const ScenarioApp = EditorCore.createEditorApp({

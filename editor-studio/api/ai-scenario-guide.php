@@ -414,6 +414,7 @@ function ai_scenario_guide_pitfalls(): array
         'tagged_wave_kill_target' => ['problem' => 'defeat_mobs wave with a tag: tagged mobs do not respawn, so kill_target above the spawned count never completes.', 'fix' => 'kill_target ≤ total count, or remove the tag (untagged mobs respawn).'],
         'unknown_mob_tag' => ['problem' => '@tag, hp(@tag), mob_condition/mob_control or a trigger filter reads a tag that no spawn in the same run creates.', 'fix' => 'spawn_mobs/defeat_mobs with that tag earlier in the same block.'],
         'actor_tag_in_formula' => ['problem' => '@tag never counts actors.', 'fix' => 'Use mob tags in formulas; track actors with variables.'],
+        'unknown_actor_tag' => ['problem' => 'An actor action, target or speaker names a tag that no actor_create in the same run creates; the action is skipped.', 'fix' => 'actor_create with that tag in the same block (every on_* block is its own run).'],
         'cross_block_link' => ['problem' => 'A link or trigger goto points to a step of another on_* block.', 'fix' => 'Each block is a separate run — duplicate the step or restructure.'],
         'instant_loop' => ['problem' => 'A loop through steps that take no time spins every tick.', 'fix' => 'Put a wait, objective or execution_time into the loop and give it an exit.'],
         'route_after_action' => ['problem' => 'Routing on an ordinary component compares after it ran (set_variable add 1 then compare).', 'fix' => 'Use branch_variable to decide on entry.'],
@@ -632,8 +633,10 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
     $instantTypes = array_flip([
         'set_variable', 'random_variable', 'branch_variable', 'branch_random', 'check', 'message', 'emote',
         'group_set_flags', 'group_set_lives', 'group_set_spawn', 'restore_resources', 'door_control',
-        'quest_action', 'mob_control', 'spawn_mobs', 'moving_disable', 'teleport', 'actor_remove',
+        'quest_action', 'mob_control', 'spawn_mobs', 'moving_disable', 'teleport', 'actor_create', 'actor_remove',
     ]);
+    // actor_action finishes at once unless it walks (and waits), talks or waits for readers
+    $instantActorActions = ['teleport', 'look_at', 'say', 'emote', 'emoticon', 'hammer_dialog', 'behavior'];
     $builtins = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
     $varNamePattern = '/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/';
     $tagPattern = '/@([A-Za-z0-9_]+)/';
@@ -647,6 +650,8 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
         $written = [];
         $read = [];      // var => first path
         $tagReads = [];  // tag => first path
+        $actors = [];    // actor tags created in this run
+        $actorReads = []; // actor tag => first path
         $hasCompletion = false;
         $ids = [];
         foreach ($steps as $i => $step) {
@@ -744,6 +749,40 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                 if (in_array($type, ['mob_condition', 'mob_control'], true) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
                     $tagReads[$c['tag']] ??= "{$cPath}.tag";
                 }
+                $action = $type === 'actor_action' ? ($c['action'] ?? 'move_to') : null;
+                if (in_array($type, ['actor_create', 'actor_action', 'actor_remove'], true)) {
+                    $refs = [];
+                    if ($type !== 'actor_create') {
+                        $refs['tag'] = $c['tag'] ?? null;
+                    } elseif (is_string($c['tag'] ?? null)) {
+                        $actors[$c['tag']] = true;
+                    }
+                    // the role (target of a follower, mobs a fighter attacks) is read by create and "behavior"
+                    $role = $type === 'actor_create' || $action === 'behavior';
+                    if (($c['target'] ?? null) === 'actor' && (in_array($action, ['move_to', 'teleport', 'look_at'], true) ||
+                        ($role && ($c['behavior'] ?? null) === 'follow'))) {
+                        $refs['target_tag'] = $c['target_tag'] ?? null;
+                    }
+                    if ($role && (($c['fight'] ?? false) === true || ($c['behavior'] ?? null) === 'fight') &&
+                        is_string($c['fight_tag'] ?? null) && $c['fight_tag'] !== '') {
+                        $tagReads[$c['fight_tag']] ??= "{$cPath}.fight_tag";
+                    }
+                    $speech = match (true) {
+                        $action === 'talk' => 'lines',
+                        $type === 'actor_create', $action === 'dialog', $action === 'hammer_dialog' => 'dialog',
+                        default => null,
+                    };
+                    foreach ($speech !== null && is_array($c[$speech] ?? null) ? $c[$speech] : [] as $k => $line) {
+                        if (is_array($line) && ($speech === 'lines' || ($line['speaker'] ?? 'actor') === 'actor')) {
+                            $refs["{$speech}[{$k}].tag"] = $line['tag'] ?? null;
+                        }
+                    }
+                    foreach ($refs as $field => $ref) {
+                        if (is_string($ref) && $ref !== '') {
+                            $actorReads[$ref] ??= "{$cPath}.{$field}";
+                        }
+                    }
+                }
                 if (in_array($type, ['scenario_complete', 'dungeon_complete'], true)) {
                     $hasCompletion = true;
                 }
@@ -774,7 +813,9 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                 $et = $c['execution_time'] ?? 0;
                 $timed = (is_int($et) && $et > 0) || is_string($c['execution_time_variable'] ?? null);
                 $waits = ($type === 'check' && ($c['timeout'] ?? 0) !== 0 && ($c['timeout'] ?? 0) !== null && ($c['timeout'] ?? 0) !== '');
-                if (!isset($instantTypes[$type]) || $timed || $waits) {
+                $quickActor = $action !== null && (in_array($action, $instantActorActions, true) ||
+                    ($action === 'move_to' && ($c['wait'] ?? true) === false));
+                if ((!isset($instantTypes[$type]) && !$quickActor) || $timed || $waits) {
                     $instant = false;
                 }
             }
@@ -807,6 +848,11 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
         foreach ($tagReads as $tag => $path) {
             if (!isset($spawned[$tag])) {
                 $push('unknown_mob_tag', 'warning', $path, "Mob tag «{$tag}» is read but no spawn_mobs/defeat_mobs in this run creates it (actor tags do not count).");
+            }
+        }
+        foreach ($actorReads as $tag => $path) {
+            if (!isset($actors[$tag])) {
+                $push('unknown_actor_tag', 'warning', $path, "Actor tag «{$tag}» is used but no actor_create in this run creates it: the server skips the action (a target falls back to its position).");
             }
         }
         foreach ($read as $var => $path) {
