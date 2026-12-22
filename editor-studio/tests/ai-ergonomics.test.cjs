@@ -14,7 +14,7 @@
  *  6. Batch record retrieval (REST ids=... + MCP get_record ids:[...])
  *  7. Symbolic ref / $alias chaining across operations (REST + MCP + error handling)
  *  8. Self-healing validation errors (did_you_mean, allowed, expected_type, hint)
- *  9. MCP v2.1.0 protocol negotiation, tool annotations, resources/templates/list, cookbook & 6 prompts
+ *  9. MCP v2.2.0 protocol negotiation, tool annotations, resources/templates/list, cookbook & 6 prompts
  * 10. End-to-end Change Request lifecycle via AI REST & MCP manage_change_request (with ACL & scope checks)
  * 11. Real child process tools/mcp-stdio.mjs --check (success & failure) + --timeout -32002 handling
  */
