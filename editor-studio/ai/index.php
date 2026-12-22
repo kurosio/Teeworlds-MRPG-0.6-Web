@@ -36,6 +36,7 @@ $doc = [
         'mcp_api' => $baseUrl . '/api/mcp.php',
         'mcp_http' => $baseUrl . '/mcp', // alias, requires rewrite
         'rest_api' => $baseUrl . '/api/ai.php',
+        'bootstrap_api' => $baseUrl . '/api/ai.php?action=bootstrap',
         'auth_status' => $baseUrl . '/api/auth.php?action=status',
         'guest_login' => $baseUrl . '/api/auth.php?action=guest_login',
     ],
@@ -49,7 +50,8 @@ $doc = [
     ],
     'quickstart_steps' => [
         '1. Authenticate with Authorization: Bearer esai_<token> (or guest cookie session).',
-        '2. Fetch capability manifest & cookbook: GET api/ai.php?action=manifest (or MCP get_manifest + resource mrpg://cookbook).',
+        '2. Initialize once per connection/token: GET api/ai.php?action=bootstrap (or MCP bootstrap_editor / resource mrpg://bootstrap). It returns your live permissions, allowed resources and compact task workflows; keep include_schemas=0 for fast startup.',
+        '2b. Load only what the current task needs: get_schema(resource), then read current records/context and relevant cookbook or scenario-guide sections.',
         '3. Orient in 1 call: GET api/ai.php?action=search&q=<term> (MCP search_editor) and GET api/ai.php?action=context&resource=worlds|quests|items|bots_info&id=<id> (MCP get_context).',
         '4. Analyze before authoring: GET api/ai.php?action=analyze&resource=scenarios (corpus overview) and GET api/ai.php?action=similar&resource=<res>&name=<Name> (MCP find_similar) to avoid duplicates.',
         '4b. Before writing a scenario read GET api/ai.php?action=scenario_guide (MCP get_scenario_guide / prompt design_mrpg_scenario): runtime and hosts, logic, components, patterns, pitfalls, example files and annotated DB scenarios; review DB scenarios with action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
@@ -77,15 +79,16 @@ $doc = [
             'stdio_health_check' => 'node tools/mcp-stdio.mjs --url ' . $baseUrl . ' --token <AI_TOKEN> --check',
         ],
         'resources' => [
-            'mrpg://manifest', 'mrpg://cookbook', 'mrpg://scenario-guide', 'mrpg://openapi', 'mrpg://llms.txt',
+            'mrpg://bootstrap', 'mrpg://manifest', 'mrpg://cookbook', 'mrpg://scenario-guide', 'mrpg://openapi', 'mrpg://llms.txt',
             'mrpg://schema/{resource}', 'mrpg://context/{resource}/{id}',
         ],
         'tools' => [
-            'get_manifest', 'get_schema', 'search_editor', 'get_context',
+            'bootstrap_editor', 'get_manifest', 'get_schema', 'search_editor', 'get_context',
             'list_records', 'get_record', 'get_references',
             'analyze_scenario', 'get_scenario_guide', 'analyze_map', 'get_map_screenshot', 'find_similar',
             'validate_operations', 'preview_operations', 'apply_patch', 'propose_changes',
             'manage_change_request', 'copy_record', 'patch_json_record', 'get_history',
+            'placement_check', 'check_points', 'audit_world_positions',
         ],
     ],
 ];
@@ -244,19 +247,22 @@ header('Content-Type: text/html; charset=utf-8');
       }
       if (tab === 'chat-prompt') {
         return `Connect to Teeworlds-MRPG-0.6 Editor Studio at ${BASE_URL}:
-1. Discovery: GET ${BASE_URL}/api/ai.php?action=llms_txt (or ${BASE_URL}/ai/?format=json) and ${BASE_URL}/api/ai.php?action=openapi.
-2. Auth header: Authorization: Bearer ${tok}
-3. Inspect GET api/ai.php?action=manifest and orient quickly with action=search&q=<term> and action=context&resource=worlds|quests|items&id=<id>.
-4. For maps/placement: GET action=analyze&resource=maps&world=<id> and GET action=map_screenshot&world=<id>&target=overview|guild_house:1|house:1.
-5. Check duplicates via action=similar and scenarios via action=analyze&resource=scenarios.
-6. Read batches via action=get&resource=<res>&ids=1,2,3; link new batch rows via "ref":"alias" / "$alias".
-7. Prefer patch_json verified via POST action=apply_patch, then validate -> preview -> propose. Track/reply/withdraw pending requests via action=request / request_reply / request_withdraw.`;
+1. Authenticate with Authorization: Bearer ${tok}; then call MCP bootstrap_editor once for this connection/token (or read mrpg://bootstrap). Keep include_schemas=false for fast startup.
+2. Respect session.scopes and session.available_resources. Never claim access or submission that bootstrap says is unavailable. Direct DB/file writes are not exposed; propose_changes creates an administrator-reviewed Change Request.
+3. For any task, fetch only get_schema(resource) for the target, then search_editor/find_similar and read the target with get_record or get_context. Inspect references/dependencies before changing linked data.
+4. CREATE: build one dependency-aware batch; use ref/$alias for newly created related records; use current enums, required fields and examples. Check duplicates first.
+5. EDIT: preserve unrelated fields; prefer minimal RFC 7396 patch_json. Keep the latest scenario sha256 as baseHash and use expected_before for important DB values. Verify with apply_patch.
+6. BALANCE: gather comparable current records at the same progression/tier/role; inspect crafts, shops, drops, quest rewards and other economy dependencies. Base numeric changes on observed baselines and stated goals; never invent baseline values. Explain evidence and assumptions.
+7. SCENARIOS: read only the required scenario-guide sections, inspect existing scenario/database host, run analyze_scenario, keep every on_* block independent, validate all targets/loops/timeouts and use design_hints.
+8. MAPS/PLACEMENT: inspect get_context + analyze_map + screenshot; use placement_check/check_points before proposing positions. Coordinates are world pixels unless the schema states otherwise.
+9. Finalize only the requested change: validate_operations -> preview_operations; fix all errors and review warnings/dangerous_actions and the exact diff. Call propose_changes only after explicit user intent and only with sufficient scope. Never set confirm_dangerous without reviewing the returned actions.
+10. On baseHash/version/expected_before conflict, re-read and rebuild; never blindly retry. Track admin feedback and revise/withdraw with manage_change_request.`;
       }
       return `# 1. Public discovery
 curl -s "${BASE_URL}/api/ai.php?action=llms_txt"
 
-# 2. Check token & capabilities
-curl -s -H "Authorization: Bearer ${tok}" "${BASE_URL}/api/ai.php?action=manifest&include_schemas=0"
+# 2. Initialize once (compact; no full schema dump)
+curl -s -H "Authorization: Bearer ${tok}" "${BASE_URL}/api/ai.php?action=bootstrap"
 
 # 3. Cross-resource search
 curl -s -H "Authorization: Bearer ${tok}" "${BASE_URL}/api/ai.php?action=search&q=sword"
@@ -363,13 +369,13 @@ curl -s -H "Authorization: Bearer ${tok}" "${BASE_URL}/api/ai.php?action=context
         });
         const tools = await rpc(2, 'tools/list');
         const manifestResult = await rpc(3, 'tools/call', {
-          name: 'get_manifest',
+          name: 'bootstrap_editor',
           arguments: { include_schemas: false },
         });
-        if (manifestResult?.isError || !manifestResult?.structuredContent?.manifest) {
-          throw new Error(manifestResult?.structuredContent?.error || 'Authenticated manifest check failed.');
+        const bootstrap = manifestResult?.structuredContent;
+        if (manifestResult?.isError || !bootstrap?.ready || !bootstrap?.session) {
+          throw new Error(bootstrap?.error || 'Authenticated bootstrap check failed.');
         }
-        const manifest = manifestResult.structuredContent.manifest;
         out.textContent = JSON.stringify({
           ok: true,
           endpoint: '../api/mcp.php',
@@ -377,7 +383,8 @@ curl -s -H "Authorization: Bearer ${tok}" "${BASE_URL}/api/ai.php?action=context
           protocolVersion: init?.protocolVersion || null,
           tools_count: tools?.tools?.length ?? 0,
           authenticated: true,
-          auth: manifest.auth || null,
+          session: bootstrap.session,
+          workflow_profiles: Object.keys(bootstrap.workflows || {}),
         }, null, 2);
       } catch (err) {
         out.textContent = `Connection failed: ${err.message || err}`;
