@@ -1284,7 +1284,8 @@ function scenario_validate_content(
                         if (array_key_exists('timeout', $comp) && !$isTimeout($comp['timeout'])) {
                             $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.timeout", 'message'=>"Укажите целое число секунд от 0 до {$maxTimeout} или выражение."];
                         }
-                        if ($cType === 'random_variable' && ($comp['minimum'] ?? 0) > ($comp['maximum'] ?? 0)) {
+                        if ($cType === 'random_variable' && is_int($comp['minimum'] ?? 0) && is_int($comp['maximum'] ?? 0)
+                            && ($comp['minimum'] ?? 0) > ($comp['maximum'] ?? 0)) {
                             $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.maximum", 'message'=>'Максимум меньше минимума.'];
                         }
                         foreach (['variable', 'source_variable', 'execution_time_variable', 'route_variable', 'route_source'] as $key) {
@@ -1302,18 +1303,13 @@ function scenario_validate_content(
                             !in_array($comp['operation'], ['set', 'add', 'sub', 'min', 'max'], true)) {
                             $errors[] = ['code'=>'invalid_enum_value', 'field'=>"{$cPath}.operation", 'message'=>'Неизвестная операция.'];
                         }
-                        $numbers = match ($cType) {
-                            'set_variable' => ['route_value'],
-                            'random_variable' => ['minimum','maximum','route_value'],
-                            default => ['route_value'],
-                        };
-                        foreach ($numbers as $key) {
-                            if (array_key_exists($key, $comp) && (!is_int($comp[$key]) || $comp[$key] < -2147483648 || $comp[$key] > 2147483647)) {
-                                $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.{$key}", 'message'=>'Нужно целое 32-битное число.'];
-                            }
+                        if (array_key_exists('route_value', $comp) && (!is_int($comp['route_value']) || !$isNumber($comp['route_value']))) {
+                            $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.route_value", 'message'=>'Нужно целое 32-битное число.'];
                         }
                         $expressionFields = match ($cType) {
                             'set_variable' => ['value'],
+                            'random_variable' => ['minimum', 'maximum'],
+                            'branch_random' => ['chance_percent'],
                             'wait' => ['duration'],
                             default => [],
                         };

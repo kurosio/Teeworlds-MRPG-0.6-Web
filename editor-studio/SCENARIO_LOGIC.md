@@ -63,10 +63,10 @@ not necessarily end its step: the step completion logic, other components and st
 | `wait` | Waits `duration` seconds from component start; zero or less finishes on the next active update. |
 | `dynamic_condition` | Checks participant count, alive count, item count or quest state. It can wait, decide once, invert the result, and branch on success or timeout. |
 | `condition_movement` | Waits for any participant within 128 units or, with `entire_group`, all within 256 units. It supports success and timeout branches. |
-| `random_variable` | Roll once per visit in the inclusive integer range minimum…maximum and store it in variable. |
+| `random_variable` | Записывает случайное целое число в `variable`. Обе границы включены. Например, `minimum: 1` и `maximum: "6 * players"`. Формулы вычисляются при каждом входе по одному разу, затем границы упорядочиваются. Для двух чисел укажите меньшую границу первой. |
 | `set_variable` | Update a counter once on entry. Choose set, add, sub, min (upper bound) or max (lower bound). |
 | `branch_variable` | Compare a counter on entry and immediately follow the less, equal or greater output. |
-| `branch_random` | Rolls once using `chance_percent` and selects the true or false step. |
+| `branch_random` | При каждом входе вычисляет `chance_percent`, ограничивает шанс диапазоном 0–100% и один раз выбирает ветку. Например, `"10 + 5 * ${streak}"` повышает шанс с каждой победой в серии. |
 | `use_chat_code` | Waits for an exact chat message from one participant or everyone with `entire_group`. `hidden` hides the objective reminder, not the chat message itself. |
 | `item_condition` | Waits until the participants (one of them, or all of them with `entire_group`) have the required quantity, optionally removing that quantity from each. |
 | `pick_item_task` | Creates personal drops for eligible participants and waits for the pickups (all of them with `entire_group`); unused drops are cleaned up at step end. |

@@ -1749,7 +1749,7 @@ window.EditorCoreLocalization.register({
     "Normal transition": "Обычный переход",
     "End scenario": "Завершить",
     "Roll a number": "Бросить кубик",
-    "Roll an integer once per visit and store it for later branches, timers and messages.": "При каждом входе выбирает случайное целое число и сохраняет его для ветвления, таймеров и сообщений.",
+    "Roll once per visit and store the result. Both bounds accept formulas and are inclusive.": "При каждом входе сохраняет случайное число. Обе границы входят в диапазон и поддерживают формулы.",
     "Minimum (inclusive)": "Минимум включительно",
     "Maximum (inclusive)": "Максимум включительно",
     "Has enough": "Есть",
@@ -3604,7 +3604,7 @@ window.EditorCoreLocalization.register({
     // Scenario component descriptions, synchronized with the game server.
     "Send text to all participants in chat, broadcast, or both.": "Отправляет текст всем участникам в чат, на экран или одновременно в оба места.",
     "Wait the specified number of seconds before completing.": "Ждёт указанное число секунд, прежде чем завершиться.",
-    "Choose the true or false step once using the configured percentage.": "Один раз выбирает ветку успеха или неудачи согласно заданной вероятности.",
+    "Choose a branch once per visit. Enter a percentage or formula. The result is limited to 0–100%.": "При каждом входе выбирает ветку один раз. Введите процент или формулу. Результат ограничен диапазоном 0–100%.",
     "Wait for any participant to write the exact code in chat; optionally show a hint.": "Ждёт, пока любой участник напишет точный код в чат; подсказку можно показать на экране.",
     "Restore the selected health, mana and ammo for participants with a character.": "Восстанавливает выбранные здоровье, ману и боеприпасы участникам с персонажем.",
     "Complete the scenario; play a result sound and grant configured rewards on success.": "Завершает сценарий, воспроизводит звук результата и при успехе выдаёт заданные награды.",

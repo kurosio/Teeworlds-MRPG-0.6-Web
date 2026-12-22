@@ -143,3 +143,27 @@ test('choice renders optional conditions and checks expressions, tags and fallba
   data.options[1].when = '';
   assert.equal(issue(), null);
 });
+
+test('random bounds and branch chance round-trip as numbers or expressions and validate tags', t => {
+  const { w, e } = editor(t);
+  const renderer = w.EditorCore.FieldRenderer;
+  const form = w.document.querySelector('main');
+  const roll = { type: 'random_variable', variable: 'roll', minimum: 1, maximum: 'players * 6' };
+  const branch = { type: 'branch_random', chance_percent: 50 };
+  for (const [data, path] of [[roll, 'minimum'], [roll, 'maximum'], [branch, 'chance_percent']]) {
+    const field = e.allComponentTypes[data.type].fields[path];
+    form.innerHTML = renderer.renderField({ path, field, data, options: {} });
+    const input = form.querySelector('input[data-scenario-expr]');
+    assert.equal(renderer.getInputValue(input), data[path]);
+    for (const value of ['hp(@boss) / 2', 'players +', '@ghost', 'event_value', '25']) {
+      input.value = value;
+      const component = { ...data, [path]: renderer.getInputValue(input) };
+      assert.equal(component[path], value === '25' ? 25 : value);
+      const error = e.componentFieldError(component, { id: 'wait' });
+      if (value === '25' || value.startsWith('hp')) assert.equal(error, null);
+      else assert.equal(error?.[0], path);
+    }
+  }
+  assert.equal(e.variableError(roll), '');
+  assert.ok(e.variableError({ ...roll, maximum: 0 }));
+});
