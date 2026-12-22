@@ -675,7 +675,7 @@
           'mcp_http: ' + base + '/api/mcp.php',
           'authorization: ' + authHeader,
           'scopes: ' + scopesTxt,
-          'workflow: get_manifest -> search_editor -> get_context -> analyze_map/get_map_screenshot -> apply_patch -> validate -> preview -> propose',
+          'workflow: bootstrap_editor -> get_schema(target) -> search_editor/find_similar -> get_record/get_context -> apply_patch -> validate_operations -> preview_operations -> propose_changes',
         ].join('\n');
       }
       $('t-snippet-val').textContent = text;
