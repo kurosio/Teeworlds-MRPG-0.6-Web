@@ -3939,5 +3939,10 @@ window.EditorCoreLocalization.register({
     "Administration views": "Разделы администрирования",
     "Filter requests by status": "Фильтр заявок по статусу",
     "Integration configuration": "Конфигурация интеграции",
+    "Bot template": "Шаблон бота",
+    "Enter a whole ID.": "Введите ID целым числом.",
+    "{0} trigger jump(s) point at deleted steps — repoint them before saving.": "{0} переходов триггеров ссылаются на удалённые шаги — укажите новые перед сохранением.",
+    "{0} trigger jump(s) point at missing steps — repoint them before saving.": "{0} переходов триггеров ссылаются на отсутствующие шаги — укажите новые перед сохранением.",
+    "{0} trigger jump(s) point at steps that no longer exist. Repoint them before saving.": "{0} переходов триггеров ссылаются на больше не существующие шаги. Укажите новые перед сохранением.",
   },
 });
