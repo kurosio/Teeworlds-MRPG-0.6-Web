@@ -116,6 +116,7 @@ header('Content-Type: text/html; charset=utf-8');
   <link rel="stylesheet" href="../editor-core/editor-template.css" />
   <link rel="stylesheet" href="../editor-core/tailwind.css" />
   <script src="../editor-core/tailwind-theme.js"></script>
+  <script src="../editor-core/ui.js"></script>
   <style>
     .ai-wrap { max-width: 1100px; margin: 0 auto; padding: 28px 18px 60px; }
     .ai-hero { border: 1px solid var(--editor-line); background: var(--editor-surface); border-radius: var(--editor-radius-lg); padding: 24px; }
@@ -177,16 +178,11 @@ header('Content-Type: text/html; charset=utf-8');
 
     <section class="ai-card mt-4">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h2 class="font-bold text-base"><i class="fa-solid fa-plug text-accent mr-1.5"></i> Ready-to-Paste Client Configs &amp; Prompts</h2>
+        <h2 class="font-bold text-base" id="snippet-heading"><i class="fa-solid fa-plug text-accent mr-1.5"></i> Ready-to-Paste Client Configs &amp; Prompts</h2>
         <button type="button" class="editor-btn editor-btn-secondary editor-btn--xs" id="copy-active-snippet"><i class="fa-solid fa-copy"></i><span>Copy</span></button>
       </div>
-      <div class="ai-tabs" role="tablist" id="snippet-tabs">
-        <button type="button" class="ai-tab is-active" data-tab="mcp-http" role="tab" aria-selected="true">MCP HTTP (Cursor / Windsurf / VS Code / Claude Code)</button>
-        <button type="button" class="ai-tab" data-tab="mcp-stdio" role="tab" aria-selected="false">MCP Stdio (Claude Desktop / Codex)</button>
-        <button type="button" class="ai-tab" data-tab="chat-prompt" role="tab" aria-selected="false">Chat Prompt (ChatGPT / Claude / Gemini)</button>
-        <button type="button" class="ai-tab" data-tab="curl" role="tab" aria-selected="false">cURL Quickstart</button>
-      </div>
-      <pre class="ai-pre" id="snippet-output"></pre>
+      <div class="ai-tabs" id="snippet-tabs" role="tablist" aria-labelledby="snippet-heading"></div>
+      <pre class="ai-pre" id="snippet-output" role="tabpanel"></pre>
       <div class="text-xs editor-muted-text mt-2">Tip: paste your token below and enable “Insert token into snippets” to generate copy-ready configs in browser memory.</div>
     </section>
 
@@ -283,16 +279,23 @@ curl -s -H "Authorization: Bearer ${tok}" "${BASE_URL}/api/ai.php?action=context
       }
     };
 
-    document.getElementById('snippet-tabs')?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-tab]');
-      if (!btn) return;
-      activeTab = btn.dataset.tab || 'mcp-http';
-      document.querySelectorAll('#snippet-tabs [data-tab]').forEach((b) => {
-        const on = b === btn;
-        b.classList.toggle('is-active', on);
-        b.setAttribute('aria-selected', on ? 'true' : 'false');
-      });
-      renderSnippet();
+    window.EditorCore.UI.mountTabs(document.getElementById('snippet-tabs'), {
+      useRoot: true,
+      containerClass: 'ai-tabs',
+      buttonClass: 'ai-tab',
+      activeClassName: 'is-active',
+      role: 'tablist',
+      active: activeTab,
+      tabs: [
+        { id: 'mcp-http', title: 'MCP HTTP (Cursor / Windsurf / VS Code / Claude Code)', data: { tab: 'mcp-http' }, panelId: 'snippet-output' },
+        { id: 'mcp-stdio', title: 'MCP Stdio (Claude Desktop / Codex)', data: { tab: 'mcp-stdio' }, panelId: 'snippet-output' },
+        { id: 'chat-prompt', title: 'Chat Prompt (ChatGPT / Claude / Gemini)', data: { tab: 'chat-prompt' }, panelId: 'snippet-output' },
+        { id: 'curl', title: 'cURL Quickstart', data: { tab: 'curl' }, panelId: 'snippet-output' },
+      ],
+      onChange: tab => {
+        activeTab = tab;
+        renderSnippet();
+      },
     });
 
     document.getElementById('copy-active-snippet')?.addEventListener('click', async (e) => {
