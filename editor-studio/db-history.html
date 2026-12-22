@@ -589,8 +589,6 @@
         if (document.visibilityState === 'visible') load();
       });
 
-      $('entry-modal-close').addEventListener('click', closeModal);
-      $('entry-cancel').addEventListener('click', closeModal);
       $('entry-undo').addEventListener('click', () => {
         const button = $('entry-undo');
         const force = button.dataset.force === '1';
