@@ -5831,8 +5831,8 @@
                 const visibleFields = Object.fromEntries(Object.entries(filteredFields).filter(([path]) =>
                     group || !['entire_group', 'item_scope'].includes(path)));
 
-                // Choice targets live inside a repeated list, so render them with the same
-                // event-scoped step picker used by the component's top-level transitions.
+                // Keep Choice's nested target as the standard FieldRenderer select.
+                // Its options come from the same existing picker used by pushNavRow.
                 if (data.type === 'choice' && visibleFields.options?.itemFields?.step_id) {
                     const optionsField = visibleFields.options;
                     const stepField = optionsField.itemFields.step_id;
@@ -5845,14 +5845,8 @@
                                 ui: {
                                     ...stepField.ui,
                                     type: 'select',
-                                    options: (_formData, { value } = {}) => {
-                                        const select = document.createElement('select');
-                                        this.populateStepDropdown(select, value, null, eventScope);
-                                        return Array.from(select.options, option => ({
-                                            value: option.value,
-                                            label: this.escapeHtml(option.textContent || '')
-                                        }));
-                                    }
+                                    options: (_formData, { value } = {}) =>
+                                        this.populateStepDropdown(null, value, null, eventScope)
                                 }
                             }
                         }
@@ -7085,6 +7079,23 @@
                     const style = this.getStepEventStyle(stepId);
                     return style.isEvent ? `${stepId} · ${style.label}` : stepId;
                 };
+                const choices = [
+                    { value: '', label: '-- Not selected --' },
+                    { value: '::end', label: 'Stop scenario (::end)' },
+                    ...options.map(s => {
+                        const foreign = eventKey !== null && this.getStepEventKey(s.id) !== eventKey;
+                        const warning = s.missing ? ' ⚠ missing' : foreign ? ' ⚠ other event' : '';
+                        return {
+                            value: s.id,
+                            label: `${EditorCore.utils.escapeHtml(optionLabel(s.id))}${warning}`
+                        };
+                    })
+                ];
+
+                // With no DOM target, return the exact same choices to FieldRenderer's
+                // existing select control instead of creating a second picker.
+                if (!select) return choices;
+
                 select.innerHTML = `<option value="">-- Not selected --</option><option value="::end" ${selectedValue === '::end' ? 'selected' : ''}>Stop scenario (::end)</option>` + options
                     .map((s) => {
                         const foreign = eventKey !== null && this.getStepEventKey(s.id) !== eventKey;
