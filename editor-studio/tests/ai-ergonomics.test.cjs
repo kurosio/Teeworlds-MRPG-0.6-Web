@@ -349,8 +349,9 @@ test('статическая согласованность AI ergonomics: OpenA
   }
   assert.ok(guestsHtml.includes('id="t-pages"'), 'guests-editor.html должен поддерживать сужение вкладок токена');
   for (const snippet of ['mcp-http', 'mcp-stdio', 'prompt']) {
-    assert.ok(guestsHtml.includes(`data-snippet="${snippet}"`), `guests-editor.html должен показывать конфиг ${snippet}`);
+    assert.ok(guestsHtml.includes(`id: '${snippet}'`), `guests-editor.html должен подключать вкладку ${snippet} к общему UI-компоненту`);
   }
+  assert.ok(guestsHtml.includes('EditorCore.UI.mountTabs'), 'вкладки конфигурации должны использовать общий tabs renderer');
 });
 
 test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, batch get, $ref, self-healing hints, MCP v2.1 & CR lifecycle', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async () => {
