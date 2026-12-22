@@ -99,6 +99,49 @@ test('problemsByStep counts schema problems (dangling + cross), not ::end or leg
   assert.equal(idx.problemsByStep.has('d'), false);
 });
 
+test('dangling links in event blocks are not misclassified as cross-event links', () => {
+  const component = comp('nested-dangling', { options: [{ step_id: 'missing_nested' }] });
+  const doc = [
+    { id: 'event_step', components: [
+      comp('schema-dangling', { _schemaFields: ['next_step_id'], next_step_id: 'missing_step' }),
+      component,
+      comp('known-cross', { _schemaFields: ['next_step_id'], next_step_id: 'other_event' })
+    ] },
+    { id: 'other_event', components: [] }
+  ];
+  const index = SL.buildIndex(doc, {
+    ...hooks,
+    eventKeyOf: id => ({ event_step: 'on_end', other_event: 'on_use' })[id] || '',
+    nestedRefsOf: item => item.type === 'message'
+      ? (item.options || []).map((owner, i) => ({ owner, field: 'step_id', path: `options.${i}.step_id` }))
+      : []
+  });
+
+  assert.deepEqual(plain(index.dangling.map(link => [link.componentId, link.targetId])), [
+    ['schema-dangling', 'missing_step'],
+    ['nested-dangling', 'missing_nested']
+  ]);
+  assert.deepEqual(plain(index.crossEvent.map(link => [link.componentId, link.targetId])), [
+    ['known-cross', 'other_event']
+  ]);
+  assert.equal(index.linksOfComponent(doc[0].components[0])[0].crossEvent, false);
+  assert.equal(index.linksOfComponent(component)[0].crossEvent, false);
+  assert.equal(index.linksOfComponent(doc[0].components[2])[0].crossEvent, true);
+  assert.equal(index.problemsByStep.get('event_step'), 3);
+});
+
+test('buildIndex safely skips malformed component containers', () => {
+  const index = SL.buildIndex([
+    { id: 'bad-object', components: { type: 'message', next_step_id: 'ghost' } },
+    { id: 'bad-string', components: 'not-an-array' },
+    { id: 'missing', components: null }
+  ], hooks);
+  assert.equal(index.knownIds.size, 3);
+  assert.equal(index.inbound.size, 0);
+  assert.equal(index.outgoing.size, 0);
+  assert.equal(index.dangling.length, 0);
+});
+
 test('LinksOfComponent is cached per component object', () => {
   const idx = SL.buildIndex(steps, hooks);
   const mine = idx.linksOfComponent(steps[0].components[0]);

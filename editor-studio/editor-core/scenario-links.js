@@ -64,7 +64,7 @@
     list.forEach((step) => {
       if (!step) return;
       const fromKey = eventKeyOf(step.id);
-      (step.components || []).filter(Boolean).forEach((component) => {
+      (Array.isArray(step.components) ? step.components : []).filter(Boolean).forEach((component) => {
         const schemaSet = new Set(schemaFieldsOf(component) || []);
         const links = [];
         (fieldsOf(component) || []).forEach((field) => {
@@ -79,7 +79,7 @@
             targetId,
             component,
             schema: schemaSet.has(field),
-            crossEvent: targetId !== STOP_TARGET && toKey !== fromKey,
+            crossEvent: targetId !== STOP_TARGET && knownIds.has(targetId) && toKey !== fromKey,
             fromKey,
             toKey
           };
@@ -98,7 +98,7 @@
           const toKey = eventKeyOf(targetId);
           const link = { stepId: step.id, componentId: component.component_id || '',
             componentType: component.type || '', component, owner, key: field, field: path,
-            targetId, schema: false, crossEvent: targetId !== STOP_TARGET && toKey !== fromKey, fromKey, toKey };
+            targetId, schema: false, crossEvent: targetId !== STOP_TARGET && knownIds.has(targetId) && toKey !== fromKey, fromKey, toKey };
           links.push(link);
           pushTo(inbound, targetId, link);
           pushTo(outgoing, step.id, link);
