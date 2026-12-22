@@ -97,21 +97,23 @@ async function runHealthCheck() {
       auth: null,
     };
     if (token) {
-      const manRes = await rpcPost({
+      const bootRes = await rpcPost({
         jsonrpc: '2.0',
         id: 3,
         method: 'tools/call',
-        params: { name: 'get_manifest', arguments: { include_schemas: false } },
+        params: { name: 'bootstrap_editor', arguments: { include_schemas: false } },
       });
-      const manJson = await manRes.json().catch(() => null);
-      if (!manRes.ok || manJson?.error || manJson?.result?.isError) {
+      const bootJson = await bootRes.json().catch(() => null);
+      const bootstrap = bootJson?.result?.structuredContent;
+      if (!bootRes.ok || bootJson?.error || bootJson?.result?.isError || !bootstrap?.ready || !bootstrap?.session) {
         summary.ok = false;
-        summary.error = manJson?.error?.message || manJson?.result?.structuredContent?.error || `Auth check failed (HTTP ${manRes.status})`;
+        summary.error = bootJson?.error?.message || bootstrap?.error || `Bootstrap check failed (HTTP ${bootRes.status})`;
         process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
         process.exit(1);
       }
       summary.authenticated = true;
-      summary.auth = manJson?.result?.structuredContent?.manifest?.auth || null;
+      summary.session = bootstrap.session;
+      summary.workflow_profiles = Object.keys(bootstrap.workflows || {});
     }
     process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
     process.exit(0);
