@@ -3945,6 +3945,7 @@ window.EditorCoreLocalization.register({
     "A fixed point": "Фиксированной точке",
     "Random points": "Случайных точках",
     "Mob attack": "Атака мобов",
+    "Tagged mobs warn a danger area, then strike it: damage only the participants inside. Circle, rectangle, line or cone.": "Мобы с указанным тегом предупреждают об опасной области, а затем наносят удар: урон получают только участники внутри неё. Формы атаки: круг, прямоугольник, линия или конус.",
     "Attack radius": "Радиус атаки",
     "Width": "Ширина",
     "Height": "Высота",
