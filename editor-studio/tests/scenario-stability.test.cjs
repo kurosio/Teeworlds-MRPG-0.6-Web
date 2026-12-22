@@ -4,7 +4,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { JSDOM } = require('jsdom');
-const { read } = require('./helpers/scenario-env.cjs');
+const fs = require('node:fs');
+const path = require('node:path');
+const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const { bootEditor } = require('./helpers/page-boot.cjs');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -215,4 +217,83 @@ test('expression fields share one variable scan per render and an edit refreshes
   await sleep(0);
   editor.cachedScenarioVariables();
   assert.equal(scans, 3, 'the next task scans again');
+});
+
+test('mob condition form preserves each condition through editing', async (t) => {
+  const keys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent'];
+  const scenario = clone(BASE);
+  scenario.steps[0].components = [
+    { type: 'spawn_mobs', tag: 'wolves', keep: 'scenario', position: { x: 10, y: 20 }, mobs: [{ bot_id: 5, count: 1 }] },
+    ...keys.map(key => ({ type: 'mob_condition', tag: 'wolves', [key]: key.startsWith('hp_') ? 50 : true, future_field: 'kept' }))
+  ];
+  const { editor } = await page(t, { 'base.json': scenario });
+  for (let i = 0; i < keys.length; i++) {
+    const component = editor.scenarioData.steps[0].components[i + 1];
+    editor.openEditModal('start', component.component_id);
+    assert.equal(editor.modal.formContainer.querySelector('[name="_condition"]').value, keys[i]);
+    editor.saveModalChanges();
+    assert.equal(editor.isModalOpen(), false, keys[i]);
+    assert.equal(component[keys[i]], keys[i].startsWith('hp_') ? 50 : true);
+    assert.equal(component.future_field, 'kept');
+  }
+});
+
+test('all 25 mob condition transitions survive saving and reopening', async (t) => {
+  const keys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent'];
+  const scenario = clone(BASE);
+  scenario.steps[0].components = [
+    { type: 'spawn_mobs', tag: 'wolves', keep: 'scenario', position: { x: 10, y: 20 }, mobs: [{ bot_id: 5, count: 1 }] },
+    ...keys.flatMap(source => keys.map(target => ({
+      type: 'mob_condition', tag: 'wolves', [source]: source.startsWith('hp_') ? 37 : true,
+      pass_step_id: 'end', future_field: `${source}/${target}`
+    })))
+  ];
+  const { editor } = await page(t, { 'base.json': scenario });
+  for (let i = 0; i < 25; i++) {
+    const source = keys[Math.floor(i / 5)];
+    const target = keys[i % 5];
+    const component = editor.scenarioData.steps[0].components[i + 1];
+    const label = `${source} -> ${target}`;
+    editor.openEditModal('start', component.component_id);
+    const form = editor.modal.formContainer;
+    const select = form.querySelector('[name="_condition"]');
+    assert.equal(select.value, source, label);
+    select.value = target;
+    select.dispatchEvent(new select.ownerDocument.defaultView.Event('change', { bubbles: true }));
+    if (target.startsWith('hp_')) {
+      const input = form.querySelector(`[name="${target}"]`);
+      input.value = '63';
+      input.dispatchEvent(new input.ownerDocument.defaultView.Event('input', { bubbles: true }));
+    }
+    editor.saveModalChanges();
+    assert.equal(editor.isModalOpen(), false, label);
+    for (const key of keys) {
+      if (key === target) assert.equal(component[key], key.startsWith('hp_') ? 63 : true, label);
+      else assert.equal(Object.hasOwn(component, key), false, `${label} retains ${key}`);
+    }
+    assert.equal(component.future_field, `${source}/${target}`, label);
+    assert.equal(component.pass_step_id, 'end', label);
+    assert.equal(Object.hasOwn(component, '_condition'), false, label);
+    editor.openEditModal('start', component.component_id);
+    assert.equal(editor.modal.formContainer.querySelector('[name="_condition"]').value, target, label);
+    editor.closeModal();
+  }
+  const saved = clone(editor.buildScenarioContent());
+  for (let i = 0; i < 25; i++) {
+    const target = keys[i % 5];
+    const component = saved.steps[0].components[i + 1];
+    assert.equal(component[target], target.startsWith('hp_') ? 63 : true);
+    assert.equal(component.future_field, `${keys[Math.floor(i / 5)]}/${target}`);
+  }
+  editor.loadScenarioData(saved, 'reloaded.json');
+  for (let i = 0; i < 25; i++) {
+    const component = editor.scenarioData.steps[0].components[i + 1];
+    const target = keys[i % 5];
+    editor.openEditModal('start', component.component_id);
+    assert.equal(editor.modal.formContainer.querySelector('[name="_condition"]').value, target);
+    if (target.startsWith('hp_')) {
+      assert.equal(editor.modal.formContainer.querySelector(`[name="${target}"]`).value, '63');
+    }
+    editor.closeModal();
+  }
 });

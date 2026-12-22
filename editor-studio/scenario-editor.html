@@ -2929,9 +2929,10 @@
                         return ['tag', this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => component.tag)];
                 }
                 if (component.type === 'mob_condition') {
-                    const hp = component.hp_below_percent;
-                    if (component.all_dead === true ? hp !== undefined : !Number.isInteger(hp) || hp < 0 || hp > 100)
-                        return ['hp_below_percent', this.translateText('Choose one condition and enter a whole health percentage from 0 to 100.')];
+                    const keys = EditorCore.schemas.activeMobConditions(component);
+                    const key = keys[0];
+                    if (keys.length !== 1 || (key.startsWith('hp_') && (!Number.isInteger(component[key]) || component[key] < 0 || component[key] > 100)))
+                        return [key || '_condition', this.translateText('Choose one condition and enter a whole health percentage from 0 to 100.')];
                 }
                 return null;
             }
@@ -5132,12 +5133,9 @@
                         const stepIndex = this.scenarioData.steps.findIndex(s => s.id === stepId);
                         const newStep = EditorCore.utils.cloneData(step);
                         newStep.id = this.generateUniqueId(step.id);
-                        if (newStep.timeout_step_id === step.id) newStep.timeout_step_id = newStep.id;
+                        this.remapStepLinks(newStep, new Map([[step.id, newStep.id]]));
                         (newStep.components || []).forEach(c => {
                             c.component_id = this.generateUUID();
-                            this.getComponentLinkFields(c).forEach(field => {
-                                if (c[field] === step.id) c[field] = newStep.id;
-                            });
                         });
                         this.scenarioData.steps.splice(stepIndex + 1, 0, newStep);
                         this.addStepToViewState(newStep.id, stepId);
@@ -5228,7 +5226,7 @@
                     }
                 }
                 if (data.type === 'mob_condition')
-                    data._condition = data.hp_below_percent === undefined ? 'all_dead' : 'hp_below_percent';
+                    data._condition = EditorCore.schemas.activeMobConditions(data).length === 1 ? EditorCore.schemas.activeMobConditions(data)[0] : '';
                 this.modal.context = { stepId, componentId, data, draft, hadKeep: component.keep !== undefined };
                 const componentInfo = this.allComponentTypes[component.type] || { name: component.type };
                 this.modal.title.textContent = draft ? this.translateText(componentInfo.name) : `Editing: ${componentInfo.name}`;
@@ -5462,10 +5460,11 @@
                 }
                 const editedData = this.collectModalFormData();
                 if (editedData.type === 'mob_condition') {
-                    if (editedData._condition === 'all_dead') {
-                        editedData.all_dead = true;
-                        delete editedData.hp_below_percent;
-                    } else delete editedData.all_dead;
+                    const selected = editedData._condition;
+                    for (const key of EditorCore.schemas.mobConditionKeys) {
+                        if (key !== selected) delete editedData[key];
+                    }
+                    if (EditorCore.schemas.mobConditionKeys.includes(selected) && !selected.startsWith('hp_')) editedData[selected] = true;
                     delete editedData._condition;
                 }
                 if (editedData.type === 'mob_control') {
@@ -5514,7 +5513,7 @@
                 Object.assign(originalComponent, editedData);
                 if (originalComponent.type === 'mob_condition') {
                     delete originalComponent._condition;
-                    delete originalComponent[editedData.all_dead ? 'hp_below_percent' : 'all_dead'];
+                    for (const key of EditorCore.schemas.mobConditionKeys) if (!(key in editedData)) delete originalComponent[key];
                 }
                 if (originalComponent.type === 'mob_control') {
                     if (editedData.invulnerable === undefined) delete originalComponent.invulnerable;
@@ -5908,10 +5907,8 @@
                         });
 
                         if (Array.isArray(safeEventPayload.triggers)) {
-                            eventTriggers[eventKey] = safeEventPayload.triggers.map(trigger => {
-                                if (trigger?.goto === undefined) return trigger;
-                                return { ...trigger, goto: idMap.get(trigger.goto) || trigger.goto };
-                            });
+                            eventTriggers[eventKey] = EditorCore.utils.cloneData(safeEventPayload.triggers);
+                            this.remapTriggerLinks(eventTriggers[eventKey], idMap);
                         }
                         eventSteps.forEach(step => this.remapStepLinks(step, idMap));
 
@@ -6482,9 +6479,15 @@
             remapStepLinks(step, ids) {
                 if (ids.has(step.timeout_step_id)) step.timeout_step_id = ids.get(step.timeout_step_id);
                 for (const component of step.components || []) {
-                    for (const field of this.getComponentLinkFields(component)) {
+                    for (const field of this.getStepLinkFields(component)) {
                         if (ids.has(component[field])) component[field] = ids.get(component[field]);
                     }
+                }
+            }
+
+            remapTriggerLinks(triggers, ids) {
+                for (const trigger of triggers) {
+                    if (trigger && ids.has(trigger.goto)) trigger.goto = ids.get(trigger.goto);
                 }
             }
 
@@ -6563,9 +6566,7 @@
 
                     if (block.triggers !== undefined) {
                         const triggers = EditorCore.utils.cloneData(block.triggers);
-                        for (const trigger of triggers) {
-                            if (ids.has(trigger.goto)) trigger.goto = ids.get(trigger.goto);
-                        }
+                        this.remapTriggerLinks(triggers, ids);
                         importedTriggers.set(block.scope, triggers);
                     }
                     const grouped = new Set();
@@ -7045,7 +7046,7 @@
                         case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
                         case 'check': return `${this.formulaHtml(data.expr)}${this.formatBranchSuffix(data)}`;
                         case 'spawn_mobs': return `<b>${E(data.tag)}</b> · ${T('Mob templates: {0}', [data.mobs?.length || 0])} · ${data.keep === 'scenario' ? T('Kept until the end of the scenario') : T('Kept until the end of the step')}`;
-                        case 'mob_condition': return `<b>${E(data.tag)}</b> · ${data.all_dead ? T('All defeated') : T('HP &lt; {0}%', [E(data.hp_below_percent)])}${this.formatBranchSuffix(data)}`;
+                        case 'mob_condition': return `<b>${E(data.tag)}</b> · ${(() => { const key = EditorCore.schemas.activeMobConditions(data)[0]; const option = EditorCore.schemas.componentSchemas.mob_condition.fields._condition.ui.options.find(item => item.value === key); return `${T(option?.label || 'Condition')}${key?.startsWith('hp_') ? ` · ${E(data[key])}%` : ''}`; })()}${this.formatBranchSuffix(data)}`;
                         case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
                         case 'defeat_mobs': return T('Mode: <b>{0}</b>, {1} group(s)', [E(data.mode || 'annihilation'), E(data.mobs?.length || 0)]);
                         case 'wait': return T('Wait: <b>{0}</b> sec.', [this.formulaHtml(data.duration)]);
@@ -7252,14 +7253,7 @@
 
                 newGroup.steps.forEach(newStepId => {
                     const newStep = this.scenarioData.steps.find(step => step.id === newStepId);
-                    if (idMap.has(newStep.timeout_step_id)) newStep.timeout_step_id = idMap.get(newStep.timeout_step_id);
-                    (newStep.components || []).forEach(c => {
-                        this.getComponentLinkFields(c).forEach((field) => {
-                            if (c[field] && idMap.has(c[field])) {
-                                c[field] = idMap.get(c[field]);
-                            }
-                        });
-                    });
+                    this.remapStepLinks(newStep, idMap);
                 });
 
                 groups.splice(sourceGroupIndex + 1, 0, newGroup);

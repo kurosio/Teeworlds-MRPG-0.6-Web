@@ -59,6 +59,70 @@ test('duplicate group finds newly cloned steps and rewrites their links', () => 
   assert.equal(e.changed, true);
 });
 
+test('copies and imports remap internal legacy links while preserving external links and triggers', () => {
+  const e = editor();
+  const a = { id: 'a', timeout_step_id: 'a', components: [{type:'message', component_id:'1', next_step_id:'outside', legacy_step_id:'a', text:'a'}] };
+  const outside = { id:'outside', components:[{type:'message', next_step_id:'a'}] };
+  e.scenarioData.steps = [a, outside];
+  e.scenarioData.triggers = [{event:'BossSpawn', goto:'a'}];
+  e.findStep = id => e.scenarioData.steps.find(step => step.id === id);
+  e.generateUniqueId = id => id + '_copy';
+  e.addStepToViewState = () => {};
+  e.handleDuplicate('a');
+  let copy = e.scenarioData.steps[1];
+  assert.equal(copy.timeout_step_id, 'a_copy');
+  assert.equal(copy.components[0].legacy_step_id, 'a_copy');
+  assert.equal(copy.components[0].next_step_id, 'outside');
+  assert.equal(copy.components[0].text, 'a');
+  assert.equal(outside.components[0].next_step_id, 'a');
+  assert.equal(e.scenarioData.triggers[0].goto, 'a');
+
+  e.scenarioData.steps = [a, outside];
+  e.scenarioData.editor_data.groups = [{id:'g', name:'G', steps:['a']}];
+  e.duplicateGroup('g');
+  copy = e.scenarioData.steps[2];
+  assert.equal(copy.timeout_step_id, 'a_copy');
+  assert.equal(copy.components[0].legacy_step_id, 'a_copy');
+  assert.equal(copy.components[0].next_step_id, 'outside');
+  assert.equal(e.scenarioData.triggers[0].goto, 'a');
+
+  e.scenarioData.steps = [a, outside];
+  e.scenarioData.editor_data.groups = [];
+  e.scenarioEvents = {general:'General'};
+  e.jsonImportModal = {mode:{value:'append'}, input:{value: JSON.stringify({steps:[a], triggers:[{event:'BossDeath', goto:'a'}]})}};
+  e.uiState = {collapsedSteps:new Set()};
+  e.closeJsonImport = () => {};
+  e.applyJsonImport();
+  copy = e.scenarioData.steps[2];
+  assert.equal(copy.id, 'a_1');
+  assert.equal(copy.timeout_step_id, 'a_1');
+  assert.equal(copy.components[0].legacy_step_id, 'a_1');
+  assert.equal(copy.components[0].next_step_id, 'outside');
+  assert.equal(e.scenarioData.triggers[0].goto, 'a');
+  assert.equal(e.scenarioData.triggers[1].goto, 'a_1');
+});
+
+test('group copies remap links in both directions without changing stop or outside targets', () => {
+  const e = editor();
+  const a = { id:'a', timeout_step_id:'b', components:[{type:'message', legacy_step_id:'b', next_step_id:'::end'}] };
+  const b = { id:'b', timeout_step_id:'outside', components:[{type:'message', next_step_id:'a', legacy_step_id:'outside'}] };
+  const outside = { id:'outside', components:[] };
+  e.scenarioData.steps = [a, b, outside];
+  e.scenarioData.editor_data.groups = [{id:'g', name:'G', steps:['a','b']}];
+  e.findStep = id => e.scenarioData.steps.find(step => step.id === id);
+  e.generateUniqueId = id => `${id}_copy`;
+  e.duplicateGroup('g');
+  const [copyA, copyB] = e.scenarioData.steps.slice(3);
+  assert.equal(copyA.timeout_step_id, 'b_copy');
+  assert.equal(copyA.components[0].legacy_step_id, 'b_copy');
+  assert.equal(copyA.components[0].next_step_id, '::end');
+  assert.equal(copyB.timeout_step_id, 'outside');
+  assert.equal(copyB.components[0].next_step_id, 'a_copy');
+  assert.equal(copyB.components[0].legacy_step_id, 'outside');
+  assert.equal(a.timeout_step_id, 'b');
+  assert.equal(b.components[0].next_step_id, 'a');
+});
+
 test('embedded parent mode overrides mode stored in imported data', () => {
   const e = editor();
   e.embed = {enabled:true, mode:'dungeon'};
