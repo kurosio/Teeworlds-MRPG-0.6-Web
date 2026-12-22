@@ -2954,7 +2954,7 @@
                 if (component.type === 'mob_condition') {
                     const keys = EditorCore.schemas.activeMobConditions(component);
                     const key = keys[0];
-                    if (keys.length !== 1 || (key.startsWith('hp_') && (!Number.isInteger(component[key]) || component[key] < 0 || component[key] > 100)))
+                    if (keys.length !== 1 || (key.startsWith('hp_') && (!Number.isInteger(component[key]) || component[key] < 0 || component[key] > 100)) || (key === 'count_alive_below' && (!Number.isInteger(component[key]) || component[key] < 1)))
                         return [key || '_condition', this.translateText('Choose one condition and enter a whole health percentage from 0 to 100.')];
                 }
                 return null;
@@ -5535,7 +5535,7 @@
                     for (const key of EditorCore.schemas.mobConditionKeys) {
                         if (key !== selected) delete editedData[key];
                     }
-                    if (EditorCore.schemas.mobConditionKeys.includes(selected) && !selected.startsWith('hp_')) editedData[selected] = true;
+                    if (EditorCore.schemas.mobConditionKeys.includes(selected) && !selected.startsWith('hp_') && selected !== 'count_alive_below') editedData[selected] = true;
                     delete editedData._condition;
                 }
                 if (editedData.type === 'mob_control') {
