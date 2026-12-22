@@ -568,6 +568,7 @@
   window.EditorCore.UI = {
     mountToastContainer,
     mountModal,
+    bindModal,
     mountListContainer,
     applyEmptyStateClass,
     mountScenarioEditorUI,
