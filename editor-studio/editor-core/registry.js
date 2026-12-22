@@ -643,6 +643,108 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     }
   };
 
+  // Tagged mobs strike a warning area, then damage the participants inside it (server attacks.h).
+  // The shape is a circle, a rotated rectangle, a line or a cone; each living tagged mob casts
+  // at its own position, the participants cast at their own, or the area is fixed on the map.
+  const attackShapeField = createField('text', 'Shape', 'circle', { ui: { type: 'select', options: [
+    { value: 'circle', label: 'Circle' },
+    { value: 'rect', label: 'Rectangle' },
+    { value: 'line', label: 'Straight line' },
+    { value: 'cone', label: 'Cone' }
+  ] } });
+  const attackShapeIs = (...shapes) => ({ path: 'shape', in: shapes });
+  const attackAnchorField = createField('text', 'Centered on', 'mob', { ui: { type: 'select', options: [
+    { value: 'mob', label: 'Each tagged mob' },
+    { value: 'player', label: 'Each participant' },
+    { value: 'position', label: 'A fixed point' },
+    { value: 'random', label: 'Random points' }
+  ] } });
+  const attackAreaPoint = { min: -99999, max: 99999, step: 0.1 };
+  componentSchemas.mob_attack = {
+    name: 'Mob attack', icon: 'fa-solid fa-burst', class: 'danger',
+    desc: 'Tagged mobs warn a danger area, then strike it: damage only the participants inside. Circle, rectangle, line or cone.',
+    category: 'mobs',
+    fields: {
+      tag: tagField(true),
+      shape: attackShapeField,
+      anchor: attackAnchorField,
+      position: createField('vec2', 'Point', { x: 0, y: 0 }, { ui: {
+        ...attackAreaPoint, showWhen: { path: 'anchor', in: ['position', 'random'] },
+        // the danger area is previewed with circles: the radius for a circle or cone, and
+        // the rectangle / line dimensions as scale circles (a zero radius draws nothing)
+        radii: [
+          { path: 'radius', label: 'Attack radius', color: '#ff5d5d', dash: [8, 5] },
+          { path: 'width', label: 'Width', color: '#ffd45d', dash: [4, 4] },
+          { path: 'height', label: 'Height', color: '#6f8cff', dash: [4, 4] },
+          { path: 'length', label: 'Length', color: '#52df9a', dash: [6, 4] }
+        ]
+      } }),
+      count: createField('number', 'Number of areas', 1, { ui: {
+        min: 1, max: 32, step: 1, group: 'advanced', showWhen: { path: 'anchor', equals: 'random' },
+        help: 'How many random strike areas are generated around the point.'
+      } }),
+      offset: createField('vec2', 'Offset', { x: 0, y: 0 }, { ui: {
+        ...attackAreaPoint, showWhen: { path: 'anchor', in: ['mob', 'player', 'random'] },
+        help: 'Shifts every strike center of this attack.'
+      } }),
+      radius: createField('number', 'Radius', 100, { ui: {
+        min: 1, max: 99999, step: 1, group: 'advanced', showWhen: attackShapeIs('circle', 'cone'),
+        help: 'Circle radius; the cone range.'
+      } }),
+      width: createField('number', 'Width', 0, { ui: {
+        min: 0, max: 99999, step: 1, group: 'advanced', showWhen: attackShapeIs('rect', 'line'),
+        help: 'Rectangle width; for a line, its thickness.'
+      } }),
+      height: createField('number', 'Height', 0, { ui: {
+        min: 0, max: 99999, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'rect' }
+      } }),
+      length: createField('number', 'Length', 0, { ui: {
+        min: 0, max: 99999, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'line' }
+      } }),
+      angle: createField('number', 'Angle (degrees)', 0, { ui: {
+        min: -360, max: 360, step: 1, group: 'advanced', showWhen: attackShapeIs('rect', 'line', 'cone'),
+        help: 'Rectangle and line rotation; cone direction. 0 — to the right.'
+      } }),
+      spread: createField('number', 'Cone spread (degrees)', 90, { ui: {
+        min: 1, max: 360, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'cone' }
+      } }),
+      prepare: createField('number', 'Warning time (seconds)', 2, { ui: {
+        min: 0, max: 60, step: 0.1, group: 'advanced',
+        help: 'How long the danger area is shown before the strike. 0 — strike immediately.'
+      } }),
+      damage: createField('number', 'Damage', 10, { expr: true, ui: {
+        min: 0, max: 99999, step: 1, group: 'advanced'
+      } }),
+      effect: createField('text', 'Effect', 'explosion', { ui: { type: 'select', options: [
+        { value: 'explosion', label: 'Explosion' },
+        { value: 'hammer', label: 'Hammer hit' }
+      ] } }),
+      strikes: createField('number', 'Number of strikes', 1, { ui: {
+        min: 0, max: 9999, step: 1, group: 'advanced',
+        help: 'How many times the area is struck. 0 — strike continuously until the component stops.'
+      } }),
+      interval: createField('number', 'Interval between strikes (seconds)', 0, { ui: {
+        min: 0, max: 600, step: 0.1, group: 'advanced',
+        help: 'Seconds between strikes (repeating) and between sequential areas.'
+      } }),
+      simultaneous: createField('boolean', 'Strike all areas at once', true, { ui: {
+        group: 'advanced',
+        help: 'On: every area strikes together. Off: areas strike one after another, each interval apart.'
+      } }),
+      freeze: createField('boolean', 'Freeze the mobs during warning', false, { ui: {
+        group: 'advanced',
+        help: 'Blocks the tagged mobs‘ movement, gravity and incoming damage while the area is warned, including in the air. Restored when the attack ends.'
+      } }),
+      invulnerable: createField('text', 'Mob invulnerability', '', { optional: true, ui: {
+        type: 'select', options: [
+          { value: '', label: 'Leave as is' },
+          { value: 'true', label: 'Enable shield' },
+          { value: 'false', label: 'Remove shield' }
+        ]
+      } })
+    }
+  };
+
   // Actors: scripted database bots that only the participants see (server actors.h).
   // Their tags are a namespace of their own — `@tag` in formulas reads mob groups only.
   const actorTagField = (tagRole = 'read') => createField('text', 'Actor tag', '', {
