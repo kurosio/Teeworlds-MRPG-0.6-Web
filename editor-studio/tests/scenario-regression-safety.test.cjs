@@ -123,6 +123,156 @@ test('group copies remap links in both directions without changing stop or outsi
   assert.equal(b.components[0].next_step_id, 'a');
 });
 
+test('copy and import remap call and nested choice and rank targets within their block', () => {
+  const e = editor();
+  const a = { id:'a', call_step_id:'b', timeout_step_id:'a', components:[
+    { type:'choice', options:[{label:'a', variable:'vote', value:1, step_id:'a', note:'b'}, {label:'b', variable:'vote', value:2, step_id:'b'}, {label:'outside', variable:'vote', value:3, step_id:'outside'}] },
+    { type:'rank_ending', score_variable:'score', default_step_id:'b', next_step_id:'outside', ranks:[{min_score:0, step_id:'b', label:'a'}, {min_score:10, step_id:'::end'}] },
+    { type:'message', text:'b', metadata:{step_id:'b'} }
+  ] };
+  const b = { id:'b', call_step_id:'a', components:[] };
+  const outside = { id:'outside', components:[] };
+  e.scenarioData.steps = [a,b,outside];
+  e.scenarioData.triggers = [{event:'BossSpawn', goto:'a'}];
+  e.findStep = id => e.scenarioData.steps.find(step => step.id === id);
+  e.generateUniqueId = id => id + '_copy';
+  e.addStepToViewState = () => {};
+  e.handleDuplicate('a');
+  const single = e.scenarioData.steps[1];
+  assert.equal(single.call_step_id, 'b');
+  assert.equal(single.components[0].options[0].step_id, 'a_copy');
+  assert.equal(single.components[0].options[1].step_id, 'b');
+
+  e.scenarioData.steps = [a,b,outside];
+  e.scenarioData.editor_data.groups = [{id:'g', name:'G', steps:['a','b']}];
+  e.duplicateGroup('g');
+  const [copyA,copyB] = e.scenarioData.steps.slice(3);
+  assert.equal(copyA.call_step_id, 'b_copy');
+  assert.equal(copyB.call_step_id, 'a_copy');
+  assert.equal(copyA.components[0].options[0].step_id, 'a_copy');
+  assert.equal(copyA.components[0].options[1].step_id, 'b_copy');
+  assert.equal(copyA.components[0].options[2].step_id, 'outside');
+  assert.equal(copyA.components[1].ranks[0].step_id, 'b_copy');
+  assert.equal(copyA.components[1].ranks[1].step_id, '::end');
+  assert.equal(copyA.components[1].default_step_id, 'b_copy');
+  assert.equal(copyA.components[1].next_step_id, 'outside');
+  assert.equal(copyA.components[0].options[0].note, 'b');
+  assert.equal(copyA.components[2].metadata.step_id, 'b');
+  assert.equal(e.scenarioData.triggers[0].goto, 'a');
+  assert.equal(a.call_step_id, 'b');
+  assert.equal(a.components[0].options[0].step_id, 'a');
+
+  e.scenarioData.steps = [a,b,outside];
+  e.scenarioData.editor_data.groups = [];
+  e.scenarioEvents = {general:'General', on_end:'End'};
+  e.jsonImportModal = {mode:{value:'append'}, input:{value: JSON.stringify({
+    steps:[a,b], triggers:[{event:'BossDeath', goto:'b'}],
+    on_end:{steps:[a,b], triggers:[{event:'BossDeath', goto:'a'}]}
+  })}};
+  e.uiState = {collapsedSteps:new Set()};
+  e.closeJsonImport = () => {};
+  e.applyJsonImport();
+  const [mainA, mainB, eventA, eventB] = e.scenarioData.steps.slice(3);
+  assert.equal(mainA.call_step_id, mainB.id);
+  assert.equal(mainA.components[0].options[0].step_id, mainA.id);
+  assert.equal(mainA.components[0].options[1].step_id, mainB.id);
+  assert.equal(mainA.components[0].options[2].step_id, 'outside');
+  assert.equal(mainA.components[1].ranks[0].step_id, mainB.id);
+  assert.equal(mainA.components[1].ranks[1].step_id, '::end');
+  assert.equal(mainA.components[1].default_step_id, mainB.id);
+  assert.equal(mainA.components[1].next_step_id, 'outside');
+  assert.equal(eventA.call_step_id, eventB.id);
+  assert.equal(eventA.components[0].options[0].step_id, eventA.id);
+  assert.equal(eventA.components[1].ranks[0].step_id, eventB.id);
+  assert.equal(e.scenarioData.triggers[0].goto, 'a');
+  assert.equal(e.scenarioData.triggers[1].goto, mainB.id);
+  assert.equal(e.scenarioData.eventTriggers.on_end[0].goto, eventA.id);
+});
+
+test('loading and replace import keep nested links scoped when event step IDs collide', () => {
+  const makeEditor = () => {
+    const e = editor();
+    e.scenarioEvents = {general:'General', on_end:'End'};
+    e.uiState = {collapsedSteps:new Set()};
+    e.dirty.setClean = () => {};
+    e.resetHistory = () => {};
+    return e;
+  };
+  const block = {steps:[
+    {id:'a', call_step_id:'b', components:[
+      {type:'choice', options:[{label:'A', variable:'v', value:1, step_id:'a'}, {label:'B', variable:'v', value:2, step_id:'b'}]},
+      {type:'rank_ending', score_variable:'score', ranks:[{min_score:0, step_id:'b'}, {min_score:10, step_id:'::end'}]}
+    ]},
+    {id:'b', call_step_id:'a', components:[]}
+  ], triggers:[{event:'BossSpawn', goto:'b'}]};
+  const doc = {...JSON.parse(JSON.stringify(block)), on_end:JSON.parse(JSON.stringify(block))};
+  for (const method of ['load', 'replace']) {
+    const e = makeEditor();
+    if (method === 'load') e.loadScenarioData(doc, 'test.json');
+    else {
+      e.jsonImportModal = {mode:{value:'replace'}, input:{value: JSON.stringify(doc)}};
+      e.closeJsonImport = () => {};
+      e.applyJsonImport();
+    }
+    const [mainA,mainB,eventA,eventB] = e.scenarioData.steps;
+    assert.equal(mainA.call_step_id, mainB.id, method);
+    assert.equal(eventA.call_step_id, eventB.id, method);
+    assert.equal(eventB.call_step_id, eventA.id, method);
+    assert.equal(eventA.components[0].options[0].step_id, eventA.id, method);
+    assert.equal(eventA.components[0].options[1].step_id, eventB.id, method);
+    assert.equal(eventA.components[1].ranks[0].step_id, eventB.id, method);
+    assert.equal(eventA.components[1].ranks[1].step_id, '::end', method);
+    const saved = e.buildScenarioContent();
+    assert.equal(saved.on_end.steps[0].call_step_id, eventB.id, method);
+    assert.equal(saved.on_end.steps[0].components[0].options[1].step_id, eventB.id, method);
+    assert.equal(saved.on_end.steps[0].components[1].ranks[0].step_id, eventB.id, method);
+    assert.equal(saved.on_end.triggers[0].goto, eventB.id, method);
+  }
+});
+
+test('renaming and deleting a step update nested and call links without touching text', () => {
+  const e = editor();
+  const a = {id:'a', call_step_id:'b', components:[
+    {type:'choice', options:[{label:'b', step_id:'b'}]},
+    {type:'rank_ending', ranks:[{label:'b', min_score:0, step_id:'b'}]}
+  ]};
+  const b = {id:'b', components:[]};
+  e.scenarioData.steps = [a,b];
+  e.scenarioData.triggers = [{event:'BossSpawn', goto:'b'}];
+  e.updateStepIdInViewState = () => {};
+  e.updateStepId(b, 'renamed');
+  assert.equal(a.call_step_id, 'renamed');
+  assert.equal(a.components[0].options[0].step_id, 'renamed');
+  assert.equal(a.components[1].ranks[0].step_id, 'renamed');
+  assert.equal(a.components[0].options[0].label, 'b');
+  assert.equal(e.scenarioData.triggers[0].goto, 'renamed');
+  e.resetLinksToStepIds(['renamed']);
+  assert.equal(a.call_step_id, undefined);
+  assert.equal(a.components[0].options[0].step_id, '');
+  assert.equal(a.components[1].ranks[0].step_id, '');
+  assert.equal(a.components[1].ranks[0].label, 'b');
+  assert.equal(e.scenarioData.triggers[0].goto, '');
+});
+
+test('indexed delete warnings include nested choices and calls and reset their targets', () => {
+  const moduleSandbox = {window:{}};
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/scenario-links.js'), 'utf8'), moduleSandbox);
+  const e = editor();
+  e.scenarioLinksModule = () => moduleSandbox.window.EditorCore.ScenarioLinks;
+  const option = {label:'route', variable:'v', value:1, step_id:'b'};
+  const a = {id:'a', call_step_id:'b', components:[{type:'choice', options:[option]}]};
+  e.scenarioData.steps = [a, {id:'b', components:[]}];
+  const links = e.findLinksToStepIds('b', {excludeStepIds:new Set(['b'])});
+  assert.equal(links.length, 2);
+  assert.ok(links.some(link => link.field === 'call_step_id'));
+  assert.ok(links.some(link => link.field === 'options.0.step_id'));
+  assert.equal(e.getInboundLinks('b').filter(link => link.field === 'options.0.step_id').length, 1);
+  assert.equal(e.resetLinksToStepIds('b').length, 2);
+  assert.equal(a.call_step_id, undefined);
+  assert.equal(option.step_id, '');
+  assert.equal(option.label, 'route');
+});
+
 test('embedded parent mode overrides mode stored in imported data', () => {
   const e = editor();
   e.embed = {enabled:true, mode:'dungeon'};
@@ -328,6 +478,44 @@ test('preflight locates broken branches and accepts stop and same-event links', 
   assert.equal(e.validateComponentsForSave(), false);
   e.scenarioData.editor_data.groups[0].steps.push('a');
   assert.equal(e.validateComponentsForSave(), true);
+});
+
+test('preflight validates nested targets without rewriting the scenario', () => {
+  const e = editor();
+  const option = {label:'A', variable:'v', value:1, step_id:'b'};
+  const rank = {label:'R', min_score:0, step_id:'::end'};
+  e.scenarioData.steps = [{id:'a', components:[
+    {type:'choice', options:[option]}, {type:'rank_ending', score_variable:'score', ranks:[rank]}
+  ]}, {id:'b', components:[]}];
+  assert.equal(e.validateComponentsForSave(), true);
+  option.step_id = 'missing';
+  assert.equal(e.validateComponentsForSave(), false);
+  assert.equal(option.step_id, 'missing');
+  option.step_id = '';
+  assert.equal(e.validateComponentsForSave(), false);
+  option.step_id = 'b';
+  e.isKnownScenarioEvent = key => key === 'on_end';
+  e.scenarioData.editor_data.groups.push({event_key:'on_end', steps:['b']});
+  assert.equal(e.validateComponentsForSave(), false);
+  assert.equal(option.step_id, 'b');
+});
+
+test('graph link operations read and update only registered nested targets', () => {
+  const e = editor();
+  const component = {type:'choice', options:[{label:'first', step_id:'a'}, {label:'second', step_id:'b'}], metadata:{step_id:'b'}};
+  assert.ok(e.getGraphComponentFields(component).includes('options.0.step_id'));
+  assert.equal(e.getGraphComponentLinks(component).find(link => link.field === 'options.1.step_id').targetId, 'b');
+  assert.equal(e.setGraphComponentLink(component, 'options.1.step_id', 'c'), true);
+  assert.equal(component.options[1].step_id, 'c');
+  assert.equal(e.setGraphComponentLink(component, 'options.0.step_id', ''), true);
+  assert.equal(component.options[0].step_id, '');
+  assert.equal(e.setGraphComponentLink(component, 'metadata.step_id', 'c'), false);
+  assert.equal(component.metadata.step_id, 'b');
+  const ranked = {type:'rank_ending', ranks:[{min_score:0, label:'rank', step_id:'a'}]};
+  assert.ok(e.getGraphComponentFields(ranked).includes('ranks.0.step_id'));
+  assert.equal(e.setGraphComponentLink(ranked, 'ranks.0.step_id', 'b'), true);
+  assert.equal(ranked.ranks[0].step_id, 'b');
+  assert.equal(ranked.ranks[0].label, 'rank');
 });
 
 test('preflight catches stalled empty any_of and invalid timers without rewriting data', () => {

@@ -48,6 +48,7 @@
   const buildIndex = (steps, hooks = {}) => {
     const fieldsOf = typeof hooks.fieldsOf === 'function' ? hooks.fieldsOf : () => ['next_step_id'];
     const schemaFieldsOf = typeof hooks.schemaFieldsOf === 'function' ? hooks.schemaFieldsOf : fieldsOf;
+    const nestedRefsOf = typeof hooks.nestedRefsOf === 'function' ? hooks.nestedRefsOf : () => [];
     const eventKeyOf = typeof hooks.eventKeyOf === 'function' ? hooks.eventKeyOf : () => '';
 
     const list = Array.isArray(steps) ? steps : [];
@@ -91,6 +92,21 @@
             problemsByStep.set(step.id, (problemsByStep.get(step.id) || 0) + 1);
           }
         });
+        (nestedRefsOf(component) || []).forEach(({ owner, field, path }) => {
+          const targetId = String(owner?.[field] || '').trim();
+          if (!targetId) return;
+          const toKey = eventKeyOf(targetId);
+          const link = { stepId: step.id, componentId: component.component_id || '',
+            componentType: component.type || '', component, owner, key: field, field: path,
+            targetId, schema: false, crossEvent: targetId !== STOP_TARGET && toKey !== fromKey, fromKey, toKey };
+          links.push(link);
+          pushTo(inbound, targetId, link);
+          pushTo(outgoing, step.id, link);
+          if (targetId !== STOP_TARGET && knownIds.has(targetId) && link.crossEvent) crossEvent.push(link);
+          if (targetId !== STOP_TARGET && (!knownIds.has(targetId) || link.crossEvent)) {
+            problemsByStep.set(step.id, (problemsByStep.get(step.id) || 0) + 1);
+          }
+        });
         byComponent.set(component, links);
       });
     });
@@ -127,7 +143,11 @@
 
   /** Reset links to the initial value: delete the field (absent = default transition). */
   const resetLinks = (links) => {
-    (links || []).forEach((link) => { delete link.component[link.field]; });
+    (links || []).forEach((link) => {
+      if (link.owner && !link.stepTarget) link.owner[link.key] = '';
+      else if (link.owner) delete link.owner[link.key];
+      else delete link.component[link.field];
+    });
     return links;
   };
 

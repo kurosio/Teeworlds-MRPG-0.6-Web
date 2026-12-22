@@ -3178,6 +3178,13 @@
                             if (!ids.has(target)) return fail(`${name}. Step “${target}” was not found. Fix the ${field} link.`);
                             if (!this.stepsShareEvent(step.id, target)) return fail(`${name}. Choose a step in the same event instead of “${target}”.`);
                         }
+                        for (const ref of this.getNestedStepLinks(component)) {
+                            const target = ref.owner[ref.field];
+                            if (typeof target !== 'string' || !target.trim()) return fail(`${name}. Choose a target step for ${ref.path}.`);
+                            if (target === '::end') continue;
+                            if (!ids.has(target)) return fail(`${name}. Step “${target}” was not found. Fix the ${ref.path} link.`);
+                            if (!this.stepsShareEvent(step.id, target)) return fail(`${name}. Choose a step in the same event instead of “${target}”.`);
+                        }
                     }
                 }
                 for (const scope of ['', ...Object.keys(this.scenarioData.eventTriggers || {})]) {
@@ -5149,6 +5156,8 @@
                         message += '\n' + this.translateText(
                             '{0} link(s) from step(s) {1}{2} will be reset to the default transition (Continue chain / Keep waiting).',
                             [inbound.length, shown, more]);
+                        if (inbound.some(link => link.owner && !link.stepTarget))
+                            message += '\n' + this.translateText('Choice and rank targets must be selected again before saving.');
                     }
                     if (!await EditorCore.Page.confirm(message, { danger: true, confirmText: 'Delete', title: 'Delete step' })) return;
                     this.scenarioData.steps = this.scenarioData.steps.filter(s => s.id !== stepId);
@@ -5238,18 +5247,10 @@
 
                 stepToUpdate.id = newId;
                 for (const scope of ['', ...Object.keys(this.scenarioData.eventTriggers || {})]) {
-                    for (const trigger of this.getRunTriggers(scope) || []) {
-                        if (trigger?.goto === oldId) trigger.goto = newId;
-                    }
+                    this.remapTriggerLinks(this.getRunTriggers(scope) || [], new Map([[oldId, newId]]));
                 }
-                this.scenarioData.steps.forEach(s => {
-                    if (s.timeout_step_id === oldId) s.timeout_step_id = newId;
-                    (s.components || []).forEach(c => {
-                        this.getComponentLinkFields(c).forEach((field) => {
-                            if (c[field] === oldId) c[field] = newId;
-                        });
-                    });
-                });
+                const ids = new Map([[oldId, newId]]);
+                this.scenarioData.steps.forEach(step => this.remapStepLinks(step, ids));
                 this.updateStepIdInViewState(oldId, newId);
                 this.renderAll();
                 this.dirty.markDirty();
@@ -6548,12 +6549,45 @@
             }
 
             remapStepLinks(step, ids) {
-                if (ids.has(step.timeout_step_id)) step.timeout_step_id = ids.get(step.timeout_step_id);
+                const remap = (owner, field) => {
+                    if (owner && owner[field] !== '::end' && ids.has(owner[field])) owner[field] = ids.get(owner[field]);
+                };
+                for (const field of ['timeout_step_id', 'call_step_id']) remap(step, field);
                 for (const component of step.components || []) {
                     for (const field of this.getStepLinkFields(component)) {
-                        if (ids.has(component[field])) component[field] = ids.get(component[field]);
+                        remap(component, field);
                     }
+                    for (const ref of this.getNestedStepLinks(component)) remap(ref.owner, ref.field);
                 }
+            }
+
+            getNestedStepLinks(component) {
+                const listName = component?.type === 'choice' ? 'options'
+                    : component?.type === 'rank_ending' ? 'ranks' : null;
+                const rows = listName && component[listName];
+                if (!Array.isArray(rows)) return [];
+                return rows.flatMap((owner, index) => owner && typeof owner === 'object' && !Array.isArray(owner)
+                    ? [{ owner, field: 'step_id', path: `${listName}.${index}.step_id` }] : []);
+            }
+
+            getGraphComponentFields(component) {
+                return [...this.getComponentLinkFields(component), ...this.getNestedStepLinks(component).map(ref => ref.path)];
+            }
+
+            getGraphComponentLinks(component) {
+                return [...this.getComponentLinks(component), ...this.getNestedStepLinks(component)
+                    .filter(ref => typeof ref.owner[ref.field] === 'string' && ref.owner[ref.field].trim())
+                    .map(ref => ({ field: ref.path, targetId: ref.owner[ref.field].trim() }))];
+            }
+
+            setGraphComponentLink(component, field, target) {
+                const ref = this.getNestedStepLinks(component).find(item => item.path === field);
+                if (ref) ref.owner[ref.field] = target || '';
+                else if (this.getComponentLinkFields(component).includes(field)) {
+                    if (target) component[field] = target;
+                    else delete component[field];
+                } else return false;
+                return true;
             }
 
             remapTriggerLinks(triggers, ids) {
@@ -6748,6 +6782,7 @@
                 return links.buildIndex(steps || this.scenarioData?.steps || [], {
                     fieldsOf: (component) => this.getStepLinkFields(component),
                     schemaFieldsOf: (component) => this.getComponentLinkFields(component),
+                    nestedRefsOf: (component) => this.getNestedStepLinks(component),
                     eventKeyOf: (stepId) => this.getStepEventKey(stepId)
                 });
             }
@@ -6832,13 +6867,14 @@
                 // Fresh index: callers run between mutations (delete dialogs,
                 // resets), so a cached index could be stale by one deletion.
                 const index = this.buildLinkIndex();
-                if (index) return this.scenarioLinksModule().linksTo(index, stepIds, { excludeStepIds });
                 const wanted = stepIds instanceof Set ? stepIds : new Set([].concat(stepIds || []));
-                const links = [];
+                const links = index ? this.scenarioLinksModule().linksTo(index, stepIds, { excludeStepIds }) : [];
                 (this.scenarioData?.steps || []).forEach((step) => {
                     if (!step || excludeStepIds.has(step.id)) return;
+                    if (wanted.has(step.call_step_id)) links.push({ stepId: step.id, field: 'call_step_id',
+                        owner: step, key: 'call_step_id', targetId: step.call_step_id, stepTarget: true });
                     (step.components || []).filter(Boolean).forEach((component) => {
-                        this.getStepLinkFields(component).forEach((field) => {
+                        if (!index) this.getStepLinkFields(component).forEach((field) => {
                             const targetId = String(component[field] || '').trim();
                             if (wanted.has(targetId)) {
                                 links.push({
@@ -6847,6 +6883,11 @@
                                 });
                             }
                         });
+                        if (!index) for (const ref of this.getNestedStepLinks(component)) {
+                            const targetId = String(ref.owner[ref.field] || '').trim();
+                            if (wanted.has(targetId)) links.push({ stepId: step.id, componentId: component.component_id || '',
+                                componentType: component.type || '', component, field: ref.path, owner: ref.owner, key: ref.field, targetId });
+                        }
                     });
                 });
                 return links;
@@ -6857,7 +6898,11 @@
             resetLinksToStepIds(stepIds, options) {
                 const links = this.findLinksToStepIds(stepIds, options);
                 const reset = this.scenarioLinksModule()?.resetLinks;
-                const result = reset ? reset(links) : (links.forEach((link) => { delete link.component[link.field]; }), links);
+                const result = reset ? reset(links) : (links.forEach(link => {
+                    if (link.owner && !link.stepTarget) link.owner[link.key] = '';
+                    else if (link.owner) delete link.owner[link.key];
+                    else delete link.component[link.field];
+                }), links);
                 return [...(Array.isArray(result) ? result : links), ...this.resetStepTargetsTo(stepIds)];
             }
             // Step timers and trigger jumps name steps too: a deleted target
@@ -6866,9 +6911,11 @@
                 const gone = stepIds instanceof Set ? stepIds : new Set([].concat(stepIds));
                 const reset = [];
                 for (const step of this.scenarioData?.steps || []) {
-                    if (step && gone.has(step.timeout_step_id)) {
-                        reset.push({ stepId: step.id, field: 'timeout_step_id', targetId: step.timeout_step_id });
-                        delete step.timeout_step_id;
+                    for (const field of ['timeout_step_id', 'call_step_id']) {
+                        if (step && gone.has(step[field])) {
+                            reset.push({ stepId: step.id, field, targetId: step[field] });
+                            delete step[field];
+                        }
                     }
                 }
                 for (const scope of ['', ...Object.keys(this.scenarioData?.eventTriggers || {})]) {
@@ -7264,6 +7311,8 @@
                             'Deleting the steps will also reset {0} link(s) from other steps to the default transition (Continue chain / Keep waiting).',
                             [inbound.length])
                         : '';
+                    if (inbound.some(link => link.owner && !link.stepTarget))
+                        warning.textContent += ' ' + this.translateText('Choice and rank targets must be selected again before saving.');
                     warning.hidden = !inbound.length;
                 }
                 this.deleteGroupModal.backdrop.classList.remove('hidden');

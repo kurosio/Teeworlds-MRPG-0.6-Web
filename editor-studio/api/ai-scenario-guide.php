@@ -462,6 +462,7 @@ function ai_scenario_guide_example_topics(): array
         'example_13_quest_bot_events.json' => ['level' => 'medium', 'topic' => 'Quest bot: three independent runs (receive, complete, end); search loop with hints, dynamic_condition check_once, quest_action gives quest 6, camera.'],
         'example_14_item_aether_events.json' => ['level' => 'medium', 'topic' => 'Item: separate runs on got/use/equip/unequip/lost; random effect on use, vision with freeze and camera, riddle by chat code.'],
         'example_15_village_night_watch.json' => ['level' => 'medium', 'topic' => 'Peaceful mobs (neutral, ambient_chat, wander), guard patrol, three pickups in one step, lantern markers, difficulty from a variable, sleepy mobs, door.'],
+        'example_16_choice_rank.json' => ['level' => 'easy', 'topic' => 'Chat choice sets a score, ranked endings select the outcome, and a timeout handles no choice.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];

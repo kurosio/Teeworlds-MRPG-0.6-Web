@@ -83,6 +83,28 @@ test('PHP validates the same trigger IDs as the editor', t => {
   assert.deepEqual(errors, [[], [], [], ['invalid_trigger'], ['invalid_trigger'], ['invalid_integer']]);
 });
 
+test('PHP warns about unsorted rank thresholds without rejecting or changing them', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $make = fn($values) => ['steps'=>[['id'=>'a', 'components'=>[[
+      'type'=>'rank_ending', 'score_variable'=>'score',
+      'ranks'=>array_map(fn($v) => ['min_score'=>$v, 'step_id'=>'a'], $values)
+    ]]]]];
+    echo json_encode(array_map(function ($values) use ($make) {
+      $r = scenario_validate_content($make($values));
+      return ['errors'=>array_column($r['errors'], 'code'), 'warnings'=>array_column($r['warnings'], 'code')];
+    }, [[0, 5, 10], [10, 5], [5, 5], [0, 'bad', 1]]));
+  `], {cwd:studio, encoding:'utf8'});
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const cases = JSON.parse(result.stdout);
+  assert.equal(cases[0].warnings.includes('rank_threshold_order'), false);
+  assert.equal(cases[1].errors.length, 0);
+  assert.ok(cases[1].warnings.includes('rank_threshold_order'));
+  assert.equal(cases[2].warnings.includes('rank_threshold_order'), false);
+  assert.ok(cases[3].errors.includes('invalid_field_type'));
+});
+
 test('scenario catalogue matches the game server checkout', { skip: !server && 'Set MRPG_SERVER_ROOT to a server checkout' }, () => {
   const dir = path.join(server, 'src/game/server/core/scenarios/impl/components');
   const names = ['actions.h', 'conditions.h', 'objectives.h', 'actors.h'].flatMap(file =>

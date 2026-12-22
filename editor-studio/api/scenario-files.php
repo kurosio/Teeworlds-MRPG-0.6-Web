@@ -1219,6 +1219,7 @@ function scenario_validate_content(
                                 $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.ranks",
                                     'message'=>'У rank_ending нужен непустой массив ranks.'];
                             } else {
+                                $previousMinScore = null;
                                 foreach ($ranks as $rIdx => $rank) {
                                     $rPath = "{$cPath}.ranks[{$rIdx}]";
                                     if (!is_array($rank)) {
@@ -1229,6 +1230,13 @@ function scenario_validate_content(
                                     if (!is_int($rank['min_score'] ?? null)) {
                                         $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$rPath}.min_score",
                                             'message'=>'min_score должен быть целым числом.'];
+                                        $previousMinScore = null;
+                                    } else {
+                                        if ($previousMinScore !== null && $rank['min_score'] < $previousMinScore) {
+                                            $warnings[] = ['code'=>'rank_threshold_order', 'field'=>"{$rPath}.min_score",
+                                                'message'=>'Сервер выбирает последний подходящий ранг. Расположите пороги по возрастанию, если нужен наивысший достигнутый порог.'];
+                                        }
+                                        $previousMinScore = $rank['min_score'];
                                     }
                                     if (empty($rank['step_id']) || !is_string($rank['step_id'])) {
                                         $errors[] = ['code'=>'missing_required_field', 'field'=>"{$rPath}.step_id",
