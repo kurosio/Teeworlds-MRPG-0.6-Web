@@ -331,6 +331,8 @@ function scenario_known_component_types(): array
         'shootmarkers',
         'scenario_complete',
         'activate_point',
+        'choice',
+        'rank_ending',
         'actor_create',
         'actor_action',
         'actor_remove',
@@ -1048,6 +1050,13 @@ function scenario_validate_content(
                     $linkChecks[] = ['field'=>"{$stepPath}.timeout_step_id", 'target'=>$step['timeout_step_id']];
                 }
             }
+            if (array_key_exists('call_step_id', $step)) {
+                if (!is_string($step['call_step_id'])) {
+                    $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$stepPath}.call_step_id", 'message'=>'ID вызываемого шага должен быть строкой.'];
+                } elseif ($step['call_step_id'] !== '') {
+                    $linkChecks[] = ['field'=>"{$stepPath}.call_step_id", 'target'=>$step['call_step_id']];
+                }
+            }
             if (array_key_exists('delay', $step) && !is_int($step['delay'])) {
                 $errors[] = ['code' => 'invalid_integer', 'field' => "{$stepPath}.delay",
                     'message' => 'Поле delay должно быть целым числом тиков.'];
@@ -1135,16 +1144,16 @@ function scenario_validate_content(
                         }
                         if ($cType === 'mob_condition') {
                             // The same rule as the engine: exactly one condition of the group.
-                            $mobConditionKeys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent'];
+                            $mobConditionKeys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'];
                             $mobConditionGiven = array_filter($mobConditionKeys, static function (string $key) use ($comp) {
-                                if (in_array($key, ['hp_below_percent', 'hp_above_percent'], true)) {
+                                if (in_array($key, ['hp_below_percent', 'hp_above_percent', 'count_alive_below'], true)) {
                                     return array_key_exists($key, $comp);
                                 }
                                 return !empty($comp[$key]);
                             });
                             if (count($mobConditionGiven) !== 1) {
                                 $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.condition",
-                                    'message'=>'Выберите ровно одно условие: all_dead, any_alive, not_spawned, hp_below_percent или hp_above_percent.'];
+                                    'message'=>'Выберите ровно одно условие: all_dead, any_alive, not_spawned, hp_below_percent, hp_above_percent или count_alive_below.'];
                             }
                             foreach (['all_dead', 'any_alive', 'not_spawned'] as $flagKey) {
                                 if (array_key_exists($flagKey, $comp) && !is_bool($comp[$flagKey])) {
@@ -1159,9 +1168,97 @@ function scenario_validate_content(
                                     $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.{$hpKey}", 'message'=>'Укажите целое число от 0 до 100.'];
                                 }
                             }
+                            if (array_key_exists('count_alive_below', $comp) &&
+                                (!is_int($comp['count_alive_below']) || $comp['count_alive_below'] < 1)) {
+                                $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.count_alive_below",
+                                    'message'=>'Укажите целое число не меньше 1.'];
+                            }
+                        }
+                        if ($cType === 'choice') {
+                            // The same rule as the engine: 2–4 options, each with label,
+                            // variable, value and step_id.
+                            $options = $comp['options'] ?? null;
+                            if (!is_array($options) || $options === []) {
+                                $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.options",
+                                    'message'=>'У choice нужен непустой массив options.'];
+                            } elseif (count($options) < 2 || count($options) > 4) {
+                                $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.options",
+                                    'message'=>'Выберите от 2 до 4 вариантов.'];
+                            } else {
+                                foreach ($options as $oIdx => $option) {
+                                    $oPath = "{$cPath}.options[{$oIdx}]";
+                                    if (!is_array($option)) {
+                                        $errors[] = ['code'=>'invalid_field_type', 'field'=>$oPath,
+                                            'message'=>'Каждый вариант choice должен быть объектом.'];
+                                        continue;
+                                    }
+                                    foreach (['label', 'variable'] as $key) {
+                                        if (empty($option[$key]) || !is_string($option[$key])) {
+                                            $errors[] = ['code'=>'missing_required_field', 'field'=>"{$oPath}.{$key}",
+                                                'message'=>"Вариант choice нуждается в {$key}."];
+                                        }
+                                    }
+                                    if (empty($option['step_id']) || !is_string($option['step_id'])) {
+                                        $errors[] = ['code'=>'missing_required_field', 'field'=>"{$oPath}.step_id",
+                                            'message'=>'Вариант choice нуждается в step_id.'];
+                                    } else {
+                                        $linkChecks[] = ['field'=>"{$oPath}.step_id", 'target'=>$option['step_id']];
+                                    }
+                                }
+                            }
+                            if (array_key_exists('entire_group', $comp) && !is_bool($comp['entire_group'])) {
+                                $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.entire_group", 'message'=>'Укажите логическое значение.'];
+                            }
+                            if (array_key_exists('hidden', $comp) && !is_bool($comp['hidden'])) {
+                                $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.hidden", 'message'=>'Укажите логическое значение.'];
+                            }
+                        }
+                        if ($cType === 'rank_ending') {
+                            $ranks = $comp['ranks'] ?? null;
+                            if (!is_array($ranks) || $ranks === []) {
+                                $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.ranks",
+                                    'message'=>'У rank_ending нужен непустой массив ranks.'];
+                            } else {
+                                foreach ($ranks as $rIdx => $rank) {
+                                    $rPath = "{$cPath}.ranks[{$rIdx}]";
+                                    if (!is_array($rank)) {
+                                        $errors[] = ['code'=>'invalid_field_type', 'field'=>$rPath,
+                                            'message'=>'Каждый ранг rank_ending должен быть объектом.'];
+                                        continue;
+                                    }
+                                    if (!is_int($rank['min_score'] ?? null)) {
+                                        $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$rPath}.min_score",
+                                            'message'=>'min_score должен быть целым числом.'];
+                                    }
+                                    if (empty($rank['step_id']) || !is_string($rank['step_id'])) {
+                                        $errors[] = ['code'=>'missing_required_field', 'field'=>"{$rPath}.step_id",
+                                            'message'=>'Ранг rank_ending нуждается в step_id.'];
+                                    } else {
+                                        $linkChecks[] = ['field'=>"{$rPath}.step_id", 'target'=>$rank['step_id']];
+                                    }
+                                }
+                            }
+                            $scoreVariable = $comp['score_variable'] ?? 'score';
+                            if (!is_string($scoreVariable) || !preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,47}$/D', $scoreVariable)) {
+                                $errors[] = ['code'=>'invalid_variable', 'field'=>"{$cPath}.score_variable",
+                                    'message'=>'Имя переменной оценки должно начинаться с буквы или _ и содержать до 48 знаков A–Z, a–z, 0–9, _.'];
+                            }
+                            $resultVariable = $comp['result_variable'] ?? '';
+                            if ($resultVariable !== '' && (!is_string($resultVariable) ||
+                                !preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,47}$/D', $resultVariable))) {
+                                $errors[] = ['code'=>'invalid_variable', 'field'=>"{$cPath}.result_variable",
+                                    'message'=>'Имя переменной результата должно начинаться с буквы или _ и содержать до 48 знаков A–Z, a–z, 0–9, _.'];
+                            }
+                            if (array_key_exists('default_step_id', $comp) && $comp['default_step_id'] !== '') {
+                                if (!is_string($comp['default_step_id'])) {
+                                    $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.default_step_id", 'message'=>'ID шага должен быть строкой.'];
+                                } else {
+                                    $linkChecks[] = ['field'=>"{$cPath}.default_step_id", 'target'=>$comp['default_step_id']];
+                                }
+                            }
                         }
                         $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
-                        $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'], true);
+                        $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs','choice'], true);
                         if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && (!$isNumber($comp['timeout'] ?? 0) || (is_int($comp['timeout'] ?? 0) && ($comp['timeout'] ?? 0) <= 0))) {
                             $errors[] = ['code'=>'missing_timeout', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите время для перехода по тайм-ауту.'];
                         }
