@@ -99,7 +99,7 @@ GET /editor-studio/api/ai.php?action=manifest
 
 After login (with a Bearer token or a guest session) it returns the current state:
 
-- `capabilities` and `discovery_urls`: supported capabilities (`model_agnostic`,
+- `capabilities` and `discovery_urls`: supported capabilities (`model_agnostic`, `session_bootstrap`, `content_authoring_workflows`, `data_driven_balance_workflow`,
   `auto_resource_discovery`, `mcp_jsonrpc_2_0`, `mcp_tool_annotations`, `llms_txt`,
   `global_search`, `entity_context`, `batch_get`, `rich_filter_operators`, `sorting`,
   `symbolic_refs`, `self_healing_validation`, `change_request_lifecycle`, `bearer_tokens`,
