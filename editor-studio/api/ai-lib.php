@@ -320,6 +320,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'mcp_http' => 'api/mcp.php',
             'mcp_direct' => 'mcp',
             'rest_api' => 'api/ai.php',
+            'bootstrap' => 'api/ai.php?action=bootstrap',
         ],
         'capabilities' => [
             'model_agnostic' => true,
