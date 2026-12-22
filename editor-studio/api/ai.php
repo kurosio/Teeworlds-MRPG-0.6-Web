@@ -8,6 +8,7 @@
 //   discovery      — публичный дескриптор обнаружения AI (без секретов, /.well-known/ai-plugin.json)
 //   openapi        — машиночитаемая спецификация OpenAPI 3.1.0 (публично)
 //   llms_txt       — публичный Markdown-гайд /llms.txt для LLM-клиентов
+//   bootstrap      — compact permission-aware authoring-session initialization (read-only)
 //   manifest       — описание возможностей, ограничений, прав и схем AI API
 //   resources      — детальная схема разрешённых ресурсов (&resource=..., &include_examples=1)
 //   search         — сквозной поиск по всем разрешённым ресурсам (&q=..., &resources=...)
