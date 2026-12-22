@@ -258,7 +258,7 @@ test('random formulas use scenario expressions and keep static range validation'
       $roll(5,1), $roll('players +',1), $roll(1,2147483648), $chance('event_value'), $chance(0), $chance(100)];
     echo json_encode(array_map(fn($c) => array_column(scenario_validate_content(
       ['steps'=>[['id'=>'a','components'=>[$c]]]])['errors'], 'code'), $cases));
-  `, { cwd: studio, encoding: 'utf8' });
+  `], { cwd: studio, encoding: 'utf8' });
   if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), [[], [], [], [], ['out_of_range'],

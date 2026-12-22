@@ -1759,6 +1759,7 @@ window.EditorCoreLocalization.register({
     "Condition met": "Выполнено",
     "Not met": "Не выполнено",
     "Code entered": "Код введён",
+    "Each answer leads to its own step. This path is used only on timeout.": "Каждый ответ ведёт к своему шагу. Этот переход срабатывает только по тайм-ауту.",
     "Time ran out": "Время вышло",
     "Captured": "Захвачено",
     "Collected": "Собрано",

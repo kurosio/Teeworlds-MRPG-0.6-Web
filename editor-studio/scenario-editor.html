@@ -2891,25 +2891,24 @@
             }
 
             componentFieldError(component, step, tagsByRun, actorTagsByRun) {
-                const fields = this.allComponentTypes[component.type]?.fields || {};
+                const expressions = [];
+                const collect = (fields, data, prefix = '') => {
+                    for (const [key, field] of Object.entries(fields)) {
+                        const value = data?.[key];
+                        const path = prefix + key;
+                        if (field.expr) expressions.push({ path, field, value });
+                        if (field.itemFields && Array.isArray(value))
+                            value.forEach((item, index) => collect(field.itemFields, item, `${path}.${index}.`));
+                    }
+                };
+                collect(this.allComponentTypes[component.type]?.fields || {}, component);
                 const expressionError = EditorCore.FieldRenderer?.expressionError;
                 if (expressionError) {
-                    for (const [key, field] of Object.entries(fields)) {
-                        const actorSeconds = component.type === 'actor_action' && key === 'timeout' && typeof component.timeout === 'number';
-                        if (field.expr && !actorSeconds) {
-                            const error = expressionError(component[key], { ...field, textOnly: field.expr === 'text' });
-                            if (error || (component.type === 'check' && key === 'expr' && component.expr === undefined))
-                                return [key, error || this.translateText('Enter a condition expression.')];
-                        }
-                        if (field.itemFields && Array.isArray(component[key])) {
-                            for (const [index, item] of component[key].entries()) {
-                                for (const [name, subfield] of Object.entries(field.itemFields)) {
-                                    if (!subfield.expr) continue;
-                                    const error = expressionError(item?.[name], { ...subfield, textOnly: subfield.expr === 'text' });
-                                    if (error) return [`${key}.${index}.${name}`, error];
-                                }
-                            }
-                        }
+                    for (const { path, field, value } of expressions) {
+                        if (component.type === 'actor_action' && path === 'timeout' && typeof value === 'number') continue;
+                        const error = expressionError(value, { ...field, textOnly: field.expr === 'text' });
+                        if (error || (component.type === 'check' && path === 'expr' && value === undefined))
+                            return [path, error || this.translateText('Enter a condition expression.')];
                     }
                 }
                 if (component.type === 'choice' && Array.isArray(component.options) && component.options.length &&
@@ -2923,28 +2922,13 @@
                 // `@tag` / `hp(@tag)` of a group nobody spawns in this run would read 0 / 100 forever
                 const parse = EditorCore.ScenarioExpr?.parse;
                 if (parse) {
-                    const runTags = () => tagsByRun ? (tagsByRun.get(this.getStepEventKey(step.id)) || new Set())
-                        : this.scenarioMobTags(this.getStepEventKey(step.id));
-                    const unknownTag = value => {
-                        if (typeof value !== 'string' || !value.includes('@')) return null;
-                        const found = parse(value)?.tags || [];
-                        const known = runTags();
-                        return found.find(tag => !known.has(tag)) || null;
-                    };
-                    const tagIssue = (path, tag) => [path, this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => tag)];
-                    for (const [key, field] of Object.entries(fields)) {
-                        if (field.expr) {
-                            const tag = unknownTag(component[key]);
-                            if (tag) return tagIssue(key, tag);
-                        }
-                        if (field.itemFields && Array.isArray(component[key])) {
-                            for (const [index, item] of component[key].entries()) {
-                                for (const [name, subfield] of Object.entries(field.itemFields)) {
-                                    const tag = subfield.expr ? unknownTag(item?.[name]) : null;
-                                    if (tag) return tagIssue(`${key}.${index}.${name}`, tag);
-                                }
-                            }
-                        }
+                    let known;
+                    for (const { path, value } of expressions) {
+                        if (typeof value !== 'string' || !value.includes('@')) continue;
+                        known ??= tagsByRun ? (tagsByRun.get(this.getStepEventKey(step.id)) || new Set())
+                            : this.scenarioMobTags(this.getStepEventKey(step.id));
+                        const tag = parse(value)?.tags?.find(name => !known.has(name));
+                        if (tag) return [path, this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => tag)];
                     }
                 }
                 const actorIssue = this.actorFieldError(component, step, actorTagsByRun, tagsByRun);
@@ -3043,7 +3027,10 @@
                         const timed = outcomes.dataset.outcomes === 'timed';
                         const failure = field('fail_step_id')?.value;
                         const hint = outcomes.querySelector('p');
-                        if (timed) hint.textContent = t(failure && !timeout ? 'Set a timeout in seconds for the second output.' :
+                        if (timed && !field('pass_step_id')) hint.textContent = t(failure && !timeout
+                            ? 'Set a positive timeout to use the timeout path.'
+                            : 'Each answer leads to its own step. This path is used only on timeout.');
+                        else if (timed) hint.textContent = t(failure && !timeout ? 'Set a timeout in seconds for the second output.' :
                             'Success takes the first path. The second runs only when time expires.');
                         else if (field('true_step_id')) hint.textContent = t('Roll once. A linked result exits the step immediately. An empty path uses the normal transition.');
                         else hint.textContent = t(once ? 'Check once. An empty path uses the normal transition.' :
@@ -5786,7 +5773,7 @@
                 // Ветки (TRUE/FALSE и подобные) — такие же строки переходов.
                 const branchStart = navRows.length;
                 componentLinkFields.forEach((field, index) => {
-                    const label = componentSchema.outcomes?.[index] || this.formatLinkFieldLabel(field);
+                    const label = componentSchema.outcomes?.[index] || componentFields[field]?.label || this.formatLinkFieldLabel(field);
                     pushNavRow(field, label, data[field], null, { hint: !!componentSchema.outcomes });
                 });
                 const outcomes = componentSchema.outcomes

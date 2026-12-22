@@ -380,11 +380,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         invert: createField('boolean', 'Invert the result', false),
         check_once: createField('boolean', 'Decide immediately', false, { ui: { help: 'Check once even without a failure link. Empty paths use the normal transition.' } }),
         timeout: createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi({ help: 'Ignored when Decide immediately is enabled.' }) }),
-        pass_step_id: createField('text', 'Step on success', ''),
-        fail_step_id: createField('text', 'Step on failure or timeout', ''),
         show_progress: createField('boolean', 'Show a reminder to players', true)
-      },
-      linkTargets: ['pass_step_id', 'fail_step_id']
+      }
     },
     condition_movement: {
       name: 'Condition: Movement',
@@ -394,11 +391,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       fields: {
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
         entire_group: createField('boolean', 'Whole group', false),
-        timeout: createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi() }),
-        pass_step_id: createField('text', 'Step on success', ''),
-        fail_step_id: createField('text', 'Step on failure or timeout', '')
-      },
-      linkTargets: ['pass_step_id', 'fail_step_id']
+      }
     },
     teleport: {
       name: 'Teleport',
@@ -982,27 +975,22 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     defeat_mobs: ['Objective met', 'Time ran out'],
     check: ['Condition met', 'False or time ran out'],
     mob_condition: ['Condition met', 'Time ran out'],
-    choice: ['Option picked', 'Time ran out'],
+    choice: ['Time ran out'],
     branch_random: ['True', 'False']
   })) {
     const schema = componentSchemas[type];
     schema.outcomes = labels;
     if (type === 'branch_random') continue;
     schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs','choice'].includes(type);
-    schema.linkTargets = ['pass_step_id','fail_step_id'];
+    schema.linkTargets = type === 'choice' ? ['fail_step_id'] : ['pass_step_id', 'fail_step_id'];
     schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi() });
     schema.fields.timeout.expr = true;
-    schema.fields.pass_step_id ??= createField('text', labels[0], '');
-    schema.fields.fail_step_id ??= createField('text', labels[1], '');
+    schema.linkTargets.forEach((key, index) => {
+      schema.fields[key] ??= createField('text', labels[index], '');
+    });
   }
 
-  // `choice` branches per option (each option carries its own step_id), so the generic
-  // pass_step_id field does not apply: only the give-up timer links to a step.
-  componentSchemas.choice.fields.pass_step_id && delete componentSchemas.choice.fields.pass_step_id;
-  componentSchemas.choice.linkTargets = ['fail_step_id'];
-  // `rank_ending` samples the score once and jumps to the winning rank's step; no timer.
-  componentSchemas.rank_ending.outcomes = ['Rank matched', 'No rank matched'];
-  componentSchemas.rank_ending.linkTargets = [];
+  componentSchemas.rank_ending.linkTargets = ['default_step_id'];
 
   // `execution_time` is read by every server component, so the editor shows it everywhere.
   Object.values(componentSchemas).forEach((schema) => {
