@@ -94,7 +94,7 @@ function ai_scenario_guide_summary(): array
             'Timing: execution_time and step delay are ticks (50 per second); wait.duration, timeout, step timeout and activate_point.duration are seconds.',
             'Numbers of mobs, power, level, wait, timeouts and variable values accept expressions: players, alive, avg_level, max_level, step_time, ${var}, @tag (alive mobs of a tag), hp(@tag) (health %).',
             'Variables are per-run signed 32-bit counters, default 0: set_variable (set/add/sub/min/max), random_variable, trigger do. Show them in texts with ${var}.',
-            'Triggers react to CharacterDeath, CharacterDamage, PlayerGotItem, BossSpawn, BossDeath with filters (tag, bot_id, item_id, participant), an optional when-expression and one action: change a variable or goto a step.',
+            'Triggers react to combat, spawning, inventory, quest and profession events. They support filters, an optional when-expression and one action: change a variable or goto a step.',
             'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
             'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
         ],
@@ -153,7 +153,7 @@ function ai_scenario_guide_structure(): array
             'delay' => 'ticks to wait after the step is complete before leaving it (-1/absent = none); only ordinary transitions wait',
             'timeout' => 'seconds (number or expression); when it expires the step jumps to timeout_step_id',
             'timeout_step_id' => 'target of the step timeout (same run, or "::end")',
-            'msg_info' => 'objective line shown to participants while the step runs; supports ${var}',
+            'msg_info' => 'objective shown when the step starts and alongside live component progress; supports ${var}',
         ],
         'component_common_fields' => [
             'type' => 'component name (see section components; legacy names are aliases)',
@@ -207,7 +207,7 @@ function ai_scenario_guide_expressions(): array
             '${var}' => 'scenario variable (0 when unset)',
             '@tag' => 'number of alive mobs spawned with this tag in the run (mob tags only, not actor tags)',
             'hp(@tag)' => 'health percent of the tagged mob (boss phases)',
-            'event_value' => 'only in triggers: damage dealt (CharacterDamage) or item count (PlayerGotItem)',
+            'event_value' => 'only in triggers: the number provided by the event, such as a damage amount, item count, quest state or new level',
             'min(a,b) / max(a,b)' => 'functions used by the examples (e.g. "max(10, 25 - 3 * ${fury})")',
         ],
         'text' => 'In message.text, actor lines and step msg_info "${var}" prints a variable; when no variable has that name the inside is evaluated as a formula ("${players}", "${10 * ${wave}}"); unparsable placeholders stay literal. Dialog texts also know <player>.',
@@ -218,11 +218,19 @@ function ai_scenario_guide_expressions(): array
 function ai_scenario_guide_triggers(): array
 {
     return [
-        'shape' => '{event, filter:{tag|bot_id|item_id|participant}, when?, once?, do:{variable, operation, value} | goto:"step_id"}',
+        'shape' => '{event, filter:{tag|bot_id|item_id|quest_id|participant}, when?, once?, do:{variable, operation, value} | goto:"step_id"}',
         'events' => [
             'CharacterDeath' => 'a mob or participant died (filter participant:true for players, tag/bot_id for mobs)',
             'CharacterDamage' => 'damage dealt; event_value = damage',
+            'CharacterSpawn' => 'a character spawned or respawned; event_value = 1',
             'PlayerGotItem' => 'participant received an item; filter item_id; event_value = count',
+            'PlayerLostItem' => 'items were removed from the inventory; filter item_id; event_value = count removed',
+            'PlayerCraftItem' => 'crafting produced an item; filter item_id matches the resulting item; event_value = base quantity crafted',
+            'PlayerEquipItem' => 'an item was equipped; filter item_id; event_value = 1',
+            'PlayerUnequipItem' => 'an item was unequipped; filter item_id; event_value = 1',
+            'PlayerEnchantItem' => 'item enchantment changed; filter item_id; event_value = new enchantment level',
+            'PlayerQuestChangeState' => 'quest status changed; filter quest_id; event_value = 0 (not accepted), 1 (accepted) or 2 (finished)',
+            'PlayerProfessionLevelUp' => 'a profession gained a level; event_value = new level',
             'BossSpawn' => 'a boss mob appeared',
             'BossDeath' => 'a boss mob died',
         ],
@@ -239,9 +247,10 @@ function ai_scenario_guide_triggers(): array
             'boss phase at 50%' => '{"event":"CharacterDamage","filter":{"tag":"warden"},"when":"hp(@warden) <= 50","once":true,"goto":"warden_rage"}',
             'defeat after too many deaths' => '{"event":"CharacterDeath","filter":{"participant":true},"when":"${deaths} >= players + 2","once":true,"goto":"defeat"}',
             'loot counter' => '{"event":"PlayerGotItem","filter":{"item_id":136},"do":{"variable":"shards","operation":"add","value":"event_value"}}',
+            'quest completion' => '{"event":"PlayerQuestChangeState","filter":{"participant":true,"quest_id":7},"when":"event_value == 2","once":true,"goto":"victory"}',
             'victory on boss death' => '{"event":"BossDeath","filter":{"tag":"warden"},"once":true,"goto":"victory"}',
         ],
-        'see' => 'scenarios/example_12_echo_arena_triggers.json uses every event and filter.',
+        'see' => 'scenarios/example_12_echo_arena_triggers.json shows combat and loot triggers.',
     ];
 }
 
@@ -291,7 +300,7 @@ function ai_scenario_guide_components(): array
         'follow_camera' => ['category' => 'messages', 'kind' => 'action', 'does' => 'Lock cameras on a position for execution_time ticks.', 'fields' => ['position', 'execution_time', 'smooth'], 'outputs' => ['next_step_id'], 'tips' => 'execution_time 0 does not lock; several shots belong in a sequential step.'],
         'emote' => ['category' => 'messages', 'kind' => 'action', 'does' => 'Set eyes and optionally an emoticon for participants.', 'fields' => ['emote_type', 'emoticon_type'], 'outputs' => ['next_step_id']],
         'teleport' => ['category' => 'player', 'kind' => 'action', 'does' => 'Teleport all participants (waits until all have characters); same world only.', 'fields' => ['position'], 'outputs' => ['next_step_id']],
-        'moving_disable' => ['category' => 'player', 'kind' => 'action', 'does' => 'Freeze (state true) or release participants.', 'fields' => ['state'], 'outputs' => ['next_step_id'], 'tips' => 'Always release after a cutscene.'],
+        'character_restrictions' => ['category' => 'player', 'kind' => 'action', 'does' => 'Set movement, incoming damage and damage from the participants’ attacks independently.', 'fields' => ['movement_disabled', 'incoming_damage_disabled', 'outgoing_damage_disabled'], 'outputs' => ['next_step_id'], 'tips' => 'Movement defaults to disabled; damage defaults to enabled in both directions. Set all three flags to false to clear restrictions.'],
         'restore_resources' => ['category' => 'player', 'kind' => 'action', 'does' => 'Restore HP/MP/ammo.', 'fields' => ['restore_hp', 'restore_mp', 'restore_ammo'], 'outputs' => ['next_step_id']],
         'quest_action' => ['category' => 'player', 'kind' => 'action', 'does' => 'Accept or reset a quest for each participant.', 'fields' => ['quest_id', 'action'], 'outputs' => ['next_step_id']],
         'pick_item_task' => ['category' => 'player', 'kind' => 'objective', 'does' => 'Personal item drop for each participant; wait for pickups.', 'fields' => ['position', 'item', 'entire_group', 'chat', 'broadcast', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id']],
@@ -342,7 +351,7 @@ function ai_scenario_guide_patterns(): array
         ],
         'cutscene' => [
             'goal' => 'Ordered shots that players cannot interrupt.',
-            'recipe' => ['sequential step: moving_disable true → message (execution_time) → follow_camera A (execution_time) → follow_camera B → actor_action talk/move_to with follow_camera → moving_disable false'],
+            'recipe' => ['sequential step: character_restrictions (movement_disabled true) → message (execution_time) → follow_camera A (execution_time) → follow_camera B → actor_action talk/move_to with follow_camera → character_restrictions (all flags false)'],
             'avoid' => 'Several cameras in an all_of step start at once — only one shot is visible.',
             'seen_in' => ['example_06_pass_ambush_cutscene.json', 'quest_bots#91', 'quest_bots#286'],
         ],
@@ -422,7 +431,7 @@ function ai_scenario_guide_pitfalls(): array
         'ticks_vs_seconds' => ['problem' => 'execution_time/delay are ticks, wait/timeout are seconds.', 'fix' => '50 ticks = 1 second: a 3-second title is execution_time 150.'],
         'camera_zero' => ['problem' => 'follow_camera with execution_time 0 (or an old component-level "delay", which components do not read) does not lock the camera.', 'fix' => 'Give execution_time > 0 (ticks).'],
         'variable_shadows_builtin' => ['problem' => 'In texts ${name} prints a variable first and falls back to a formula, so a variable called players/alive/max_level hides the built-in value.', 'fix' => 'Never name variables like built-ins.'],
-        'frozen_players' => ['problem' => 'moving_disable true without a later release.', 'fix' => 'Release with moving_disable false at the end of the cutscene (and on every branch).'],
+        'frozen_players' => ['problem' => 'Character restrictions without a later release.', 'fix' => 'Clear the character restrictions at the end of the cutscene and on every exit branch.'],
         'base_steps_on_items' => ['problem' => 'Items and quest bots ignore base "steps".', 'fix' => 'Put the steps into on_use/on_got/... or on_recieve_objectives/on_end.'],
         'no_completion' => ['problem' => 'A world or dungeon run without scenario_complete/dungeon_complete grants no rewards / does not finish the dungeon.', 'fix' => 'End the success branch with scenario_complete {successful:true} (world) or dungeon_complete (dungeon).'],
         'teleport_other_world' => ['problem' => 'teleport moves only within the current world.', 'fix' => 'Pick coordinates on the scenario world (analyze_map).'],
@@ -526,7 +535,7 @@ function ai_scenario_guide_db_examples(): array
                 'learn' => 'How to pace a long dungeon: alternate story, puzzle and fight steps.'],
             ['source' => 'dungeons#4', 'world' => 18, 'mode' => 'dungeon', 'size' => '31 steps',
                 'what' => 'Cave dungeon with a trap, "reach the area" goals, a left/right path choice by two activate_point in an any_of step, both paths rejoining Main, and a frozen-camera boss intro.',
-                'techniques' => ['any_of choice with activate_point (path_choosing → Left/Right)', 'condition_movement as "go there" objective', 'moving_disable for the boss intro', 'emote on fights', 'branches that rejoin a common step'],
+                'techniques' => ['any_of choice with activate_point (path_choosing → Left/Right)', 'condition_movement as "go there" objective', 'character_restrictions for the boss intro', 'emote on fights', 'branches that rejoin a common step'],
                 'learn' => 'Branching dungeon layout; the only DB scenario with a player choice.'],
             ['source' => 'items#415 (Sweet mint)', 'world' => 1, 'mode' => 'world (use_scenario, duration 600)', 'size' => '8 steps',
                 'what' => 'Farm defence: initialize (flags, spawn, lives 3, restore, teleport) → story → three escalating waves (30/50/120 kills) → glowing-bear boss → thanks + emote → world_complete.',
@@ -579,7 +588,7 @@ function ai_scenario_guide_checklist(): array
     return [
         'scenario_mode matches the host; item/quest scenarios use on_* blocks only.',
         'Every link target exists in the same run or is "::end"; no orphan steps.',
-        'Cutscenes are sequential with execution_time; players are released after moving_disable.',
+        'Cutscenes are sequential with execution_time; character restrictions are cleared at the end of the cutscene.',
         'Every wait has an exit; every loop takes time; fail paths have timeouts.',
         'Tags are spawned before they are read; wave kill_target fits tagged counts.',
         'Variables are initialised (set) before use and shown with ${var} where helpful.',
@@ -633,7 +642,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
     $instantTypes = array_flip([
         'set_variable', 'random_variable', 'branch_variable', 'branch_random', 'check', 'message', 'emote',
         'group_set_flags', 'group_set_lives', 'group_set_spawn', 'restore_resources', 'door_control',
-        'quest_action', 'mob_control', 'spawn_mobs', 'moving_disable', 'teleport', 'actor_create', 'actor_remove',
+        'quest_action', 'mob_control', 'spawn_mobs', 'character_restrictions', 'teleport', 'actor_create', 'actor_remove',
     ]);
     // actor_action finishes at once unless it walks (and waits), talks or waits for readers
     $instantActorActions = ['teleport', 'look_at', 'say', 'emote', 'emoticon', 'hammer_dialog', 'behavior'];

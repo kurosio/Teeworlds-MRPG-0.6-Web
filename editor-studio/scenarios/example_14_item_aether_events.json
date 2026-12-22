@@ -231,8 +231,8 @@
         "completion_logic": "sequential",
         "components": [
           {
-            "type": "moving_disable",
-            "state": true
+            "type": "character_restrictions",
+            "movement_disabled": true
           },
           {
             "type": "follow_camera",
@@ -253,8 +253,8 @@
             "duration": 2
           },
           {
-            "type": "moving_disable",
-            "state": false
+            "type": "character_restrictions",
+            "movement_disabled": false
           },
           {
             "type": "scenario_complete",

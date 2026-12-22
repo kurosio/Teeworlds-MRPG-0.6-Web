@@ -17,7 +17,7 @@ Components use the scenario participants in every mode. Per-participant conditio
 `entire_group`: `false` — one participant is enough, `true` — every participant. The dynamic
 condition's participant counts are numeric comparisons; its item-count condition can also compare
 the sum across the group. Actions
-(`message`, `emote`, `follow_camera`, `teleport`, `moving_disable`, `restore_resources`) apply
+(`message`, `emote`, `follow_camera`, `teleport`, `character_restrictions`, `restore_resources`) apply
 to all participants and have no switch; `teleport` additionally waits until everybody has a
 character, so a group is not split.
 
@@ -51,7 +51,7 @@ not necessarily end its step: the step completion logic, other components and st
 | `emote` | Sets an emote and optionally sends an emoticon for participants with a character. |
 | `follow_camera` | Locks participant cameras to a position while its execution-time counter is positive; resets the view when the component ends. A zero duration does not lock the camera. |
 | `teleport` | Waits until all participants have characters, then teleports them to the position. |
-| `moving_disable` | Enables or disables movement on participants with a character. |
+| `character_restrictions` | Sets `movement_disabled`, `incoming_damage_disabled`, and `outgoing_damage_disabled` independently for each participant with a character. Clear the flags in a later step to restore movement and damage. Legacy `moving_disable` and its `state` field are still accepted. |
 | `restore_resources` | Restores selected health, mana and ammunition for participants with a character. |
 | `quest_action` | Accepts or resets a quest for each participant. Accepting an already accepted quest resets it first. |
 | `door_control` | Creates or removes a scenario-owned door by key in every scenario type. Creation uses the position; an empty key does nothing. |
@@ -131,7 +131,7 @@ over a counter comparison. An empty random branch uses the default transition.
 Each event run starts with an empty set of signed 32-bit counters, shared by its participants.
 Names match `[A-Za-z_][A-Za-z0-9_]{0,47}` and are case-sensitive. Numeric reads default to zero.
 Use `source_variable` instead of `value` to copy or combine counters. Arithmetic saturates.
-In message text or step msg_info, `${score}` shows the current value. Unknown placeholders stay literal.
+In message text, the step objective (`msg_info`), pickup announcements and capture text, `${score}` shows the current value. Unknown placeholders stay literal. The objective appears when the step starts and stays visible alongside live component progress when the component reports it.
 
 Open **Variables and branching** on an action or objective. Set `route_variable`, then
 `route_value` or `route_source` (takes priority). Try sample values without changing the saved
@@ -281,9 +281,23 @@ separately. It does not test the C++ loader or a live database or multiplayer se
 удаляет группу. Параметр **Keep mobs until** определяет время удаления группы.
 
 Откройте **Triggers** над редактором, чтобы выбрать событие, фильтры и одно
-действие: изменить переменную или перейти к шагу. Поле предмета появляется
-для `PlayerGotItem`. В условии и значении действия доступно `event_value`.
-При нескольких блоках список целей ограничен выбранным блоком.
+действие: изменить переменную или перейти к шагу. В условии и значении
+действия доступно `event_value`. Новые события поддерживают следующие значения.
+
+| Событие | `event_value` | Фильтр |
+|---|---|---|
+| `CharacterSpawn` | 1 при появлении или возрождении | Участник, бот или тег |
+| `PlayerLostItem` | Количество удалённых предметов | ID предмета |
+| `PlayerCraftItem` | Количество изготовленных предметов без бонуса | ID предмета-результата |
+| `PlayerEquipItem`, `PlayerUnequipItem` | 1 | ID предмета |
+| `PlayerEnchantItem` | Новый уровень зачарования | ID предмета |
+| `PlayerQuestChangeState` | 0 — не принят, 1 — принят, 2 — завершён | ID квеста |
+| `PlayerProfessionLevelUp` | Новый уровень профессии | Участник |
+
+Например, для перехода после завершения квеста выберите
+`PlayerQuestChangeState`, заполните ID квеста, включите фильтр участников и
+задайте условие `event_value == 2`. При нескольких блоках список целей
+ограничен выбранным блоком.
 
 Редко используемые поля находятся в **Advanced**. Секция раскрывается при
 отклонении от умолчания. Действия над строкой показываются при наведении или

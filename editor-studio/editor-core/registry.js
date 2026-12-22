@@ -208,8 +208,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         position: createField('vec2', 'Position', { x: 0, y: 0 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
         item: createField('item', 'Item', { id: 0, value: 0 }, { ui: { datasource: 'items', placeholder: '— select an item —', min: 0, max: 999999 } }),
         entire_group: createField('boolean', 'Every participant has to collect it', true),
-        chat: createField('text', 'Chat', '', { ui: { placeholder: 'Enter chat text', format: 'textarea' } }),
-        broadcast: createField('text', 'Broadcast to everyone', '', { ui: { placeholder: 'Enter the announcement text', format: 'textarea' } })
+        chat: createField('text', 'Chat', '', { textVars: true, ui: { placeholder: 'Enter chat text', format: 'textarea' } }),
+        broadcast: createField('text', 'Broadcast to everyone', '', { textVars: true, ui: { placeholder: 'Enter the announcement text', format: 'textarea' } })
       }
     },
     shootmarkers: {
@@ -409,13 +409,15 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         position: createField('vec2', 'Position', { x: 1497, y: 529 }, { ui: { min: -99999, max: 99999, step: 0.1 } })
       }
     },
-	moving_disable: {
-      name: 'Disable movement',
+    character_restrictions: {
+      name: 'Character restrictions',
       class: 'interactive',
       icon: 'fa-solid fa-person-walking-dashed-line-arrow-right',
-      desc: 'Enable or disable movement for participants with a character.',
+      desc: 'Set movement and damage restrictions for participants with a character.',
       fields: {
-        state: createField('boolean', 'Movement disabled', true)
+        movement_disabled: createField('boolean', 'Movement disabled', true),
+        incoming_damage_disabled: createField('boolean', 'Incoming damage disabled', false),
+        outgoing_damage_disabled: createField('boolean', 'Damage from own attacks disabled', false)
       }
     },
     emote: {
@@ -438,7 +440,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         position: createField('vec2', 'Position', { x: 400, y: 3000 }, { ui: { min: -99999, max: 99999, step: 0.1 } }),
         duration: createField('number', 'Duration (seconds)', 5, { ui: { min: 0, max: 9999 } }),
         entire_group: createField('boolean', 'Whole group', false),
-        action_text: createField('text', 'Action text', 'Main reactor overload', { ui: { placeholder: 'Action description', format: 'textarea' } })
+        action_text: createField('text', 'Action text', 'Main reactor overload', { textVars: true, ui: { placeholder: 'Action description', format: 'textarea' } })
       }
     },
   };
@@ -850,14 +852,30 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     logic: ['branch_random', 'dynamic_condition', 'condition_movement', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers'],
     mobs: ['defeat_mobs'], actors: ['actor_create', 'actor_action', 'actor_remove'],
     messages: ['message', 'wait', 'follow_camera', 'emote'],
-    player: ['teleport', 'moving_disable', 'quest_action', 'restore_resources'],
+    player: ['teleport', 'character_restrictions', 'quest_action', 'restore_resources'],
     scenario: ['activate_point', 'door_control', 'scenario_complete'],
     settings: ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']
   })) {
     for (const type of types) componentSchemas[type].category = category;
   }
 
-  const triggerEvents = ['CharacterDeath', 'CharacterDamage', 'PlayerGotItem', 'BossSpawn', 'BossDeath'];
+  const triggerEventIdFields = {
+    CharacterDeath: null,
+    CharacterDamage: null,
+    CharacterSpawn: null,
+    PlayerGotItem: 'item_id',
+    PlayerLostItem: 'item_id',
+    PlayerCraftItem: 'item_id',
+    PlayerEquipItem: 'item_id',
+    PlayerUnequipItem: 'item_id',
+    PlayerEnchantItem: 'item_id',
+    PlayerQuestChangeState: 'quest_id',
+    PlayerProfessionLevelUp: null,
+    BossSpawn: null,
+    BossDeath: null
+  };
+  const triggerEvents = Object.keys(triggerEventIdFields);
+  const triggerIdFilterFields = [...new Set(Object.values(triggerEventIdFields).filter(Boolean))];
   const triggerOperations = ['set', 'add', 'sub', 'min', 'max'];
   // A new trigger counts events (`add 1`); switching a goto trigger back to
   // "Update a variable" restores the same action.
@@ -865,6 +883,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   const triggerField = stepOptions => {
     const row = (data, { path }) => data.triggers?.[Number(path.split('.')[1])];
     const isAction = action => (data, ctx) => row(data, ctx)?._action === action;
+    const hasIdFilter = key => (data, ctx) => triggerEventIdFields[row(data, ctx)?.event] === key;
     return createField('list', 'Triggers', [], {
       ui: {
         layout: 'compact', hideLabel: true, addLabel: 'Add trigger', advancedLabel: 'Filters',
@@ -885,7 +904,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         }),
         once: createField('boolean', 'Once per run', false),
         'filter.participant': createField('boolean', 'Participants only', false, { group: 'advanced' }),
-        'filter.item_id': createField('number', 'Item ID', 0, { group: 'advanced', ui: { min: 0, step: 1, showWhen: (data, ctx) => row(data, ctx)?.event === 'PlayerGotItem' } }),
+        'filter.item_id': createField('number', 'Item ID', 0, { group: 'advanced', ui: { min: 0, step: 1, showWhen: hasIdFilter('item_id') } }),
+        'filter.quest_id': createField('number', 'Quest ID', 0, { group: 'advanced', ui: { min: 0, step: 1, showWhen: hasIdFilter('quest_id') } }),
         'filter.bot_id': createField('number', 'Bot template ID', 0, { group: 'advanced', ui: { min: 0, step: 1 } }),
         'filter.tag': { ...tagField(), group: 'advanced', ui: { datalist: 'sc-trigger-tags', placeholder: 'Any tag', tagRole: 'read' } }
       }
@@ -950,6 +970,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     set_group_lives: { type: 'group_set_lives' },
     world_group_lives: { type: 'group_set_lives' },
     set_group_spawn: { type: 'group_set_spawn' },
+    moving_disable: { type: 'character_restrictions', rename: { state: 'movement_disabled' } },
     quest_condition: { type: 'dynamic_condition', defaults: { condition_type: 'quest_state', step: -1, show_progress: false } },
     // older editor names
     check_has_item: { type: 'item_condition' },
@@ -1108,6 +1129,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     componentSchemas,
     componentCategories,
     triggerEvents,
+    triggerEventIdFields,
+    triggerIdFilterFields,
     triggerOperations,
     triggerDefault,
     triggerField,

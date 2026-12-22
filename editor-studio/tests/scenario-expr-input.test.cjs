@@ -201,9 +201,10 @@ test('only the texts the server expands carry ${var} expansion', () => {
       for (const [name, sub] of Object.entries(field?.itemFields || {})) if (sub?.textVars) marked.push(`${type}.${key}[].${name}`);
     }
   }
-  // message text, an actor's chat line, its talk lines and the lines of both actor dialogues (ExpandVariables in actors.h)
-  assert.deepEqual(marked.sort(), ['actor_action.dialog[].text', 'actor_action.lines[].text', 'actor_action.text', 'actor_create.dialog[].text', 'message.text']);
-  // the step hint (msg_info) is expanded too: its inputs carry the marker
+  assert.deepEqual(marked.sort(), [
+    'activate_point.action_text', 'actor_action.dialog[].text', 'actor_action.lines[].text', 'actor_action.text',
+    'actor_create.dialog[].text', 'message.text', 'pick_item_task.broadcast', 'pick_item_task.chat'
+  ]);
   assert.match(html, /class="msg-info-input[^"]*" data-scenario-text-vars="true"/);
   assert.match(html, /id="qp-msg" data-scenario-text-vars="true"/);
   assert.match(read('editor-core/field-renderer.js'), /field\?\.textVars\) attrs\.push\('data-scenario-text-vars="true"'\)/);

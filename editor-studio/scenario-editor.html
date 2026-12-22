@@ -1196,7 +1196,7 @@
                 <p id="qp-timeout-target-error" data-trigger-error aria-live="polite"></p>
             </div>
         </div>
-        <label>Message to the player</label>
+        <label>Player objective</label>
         <input type="text" id="qp-msg" data-scenario-text-vars="true" class="form-input w-full text-sm" placeholder="e.g. 'Find the exit'">
         <div class="qp-logic">
             <label>Component completion logic</label>
@@ -1284,7 +1284,7 @@
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                     <div>
-                        <label class="block text-sm font-medium editor-text mb-1">Message to the player</label>
+                        <label class="block text-sm font-medium editor-text mb-1">Player objective</label>
                         <input type="text" class="msg-info-input editor-input form-input" data-scenario-text-vars="true" placeholder="e.g. 'Find the exit'">
                     </div>
                     <div class="logic-selector-wrap">
@@ -2552,13 +2552,15 @@
                 for (const [index, trigger] of triggers.entries()) {
                     const at = (field, message) => [`triggers.${index}.${field}`, this.translateText(message)];
                     if (!schema.triggerEvents.includes(trigger?.event)) return at('event', 'Choose a game event.');
-                    for (const key of ['item_id', 'bot_id']) {
+                    for (const key of [...schema.triggerIdFilterFields, 'bot_id']) {
                         const id = trigger.filter?.[key];
                         if (id !== undefined && (!Number.isInteger(id) || id < 1 || id > 2147483647))
                             return at(`filter.${key}`, 'Enter a positive whole ID.');
                     }
-                    if (trigger.filter?.item_id !== undefined && trigger.event !== 'PlayerGotItem')
-                        return at('event', 'Only PlayerGotItem can filter by item ID.');
+                    for (const key of schema.triggerIdFilterFields) {
+                        if (trigger.filter?.[key] !== undefined && schema.triggerEventIdFields[trigger.event] !== key)
+                            return at('event', 'The selected event does not support this ID filter.');
+                    }
                     const when = expressionError?.(trigger.when, { textOnly: true, eventExpr: true });
                     if (when) return at('when', when);
                     // a filter or formula on a group this run never spawns never matches
@@ -2664,11 +2666,15 @@
                             trigger.do = draft.do ?? EditorCore.utils.cloneData(EditorCore.schemas.triggerDefault.do);
                             delete trigger.goto;
                         } else if (path === 'event' && trigger.event !== value) {
-                            if (value !== 'PlayerGotItem' && trigger.filter?.item_id !== undefined) {
-                                draft.item = trigger.filter.item_id;
-                                delete trigger.filter.item_id;
-                            } else if (value === 'PlayerGotItem' && draft.item !== undefined) {
-                                (trigger.filter ??= {}).item_id = draft.item;
+                            const { triggerEventIdFields, triggerIdFilterFields } = EditorCore.schemas;
+                            for (const key of triggerIdFilterFields) {
+                                if (triggerEventIdFields[value] === key) {
+                                    if (trigger.filter?.[key] === undefined && draft[key] !== undefined)
+                                        (trigger.filter ??= {})[key] = draft[key];
+                                } else if (trigger.filter?.[key] !== undefined) {
+                                    draft[key] = trigger.filter[key];
+                                    delete trigger.filter[key];
+                                }
                             }
                             trigger.event = value;
                         } else return false;
@@ -4814,7 +4820,7 @@
                 formulas.unshift(`<li><b>${E(T('Step'))}</b> <span>${E(T('Timeout (seconds or expression)'))}</span></li>`);
                 if (timers.length) formulas.push(`<li class="is-timer"><b>⏱ ${E(T('Timeout in seconds (0 disables timer)'))}</b> <span>${timers.join(' · ')}</span></li>`);
                 formulas.push(`<li><b>${E(T('Triggers'))}</b> <span>${E(T('Condition'))} · ${E(T('Value'))} · <span class="sx-event">event_value</span></span></li>`);
-                texts.unshift(`<li><b>${E(T('Step'))}</b> <span>${E(T('Message to the player'))}</span></li>`);
+                texts.unshift(`<li><b>${E(T('Step'))}</b> <span>${E(T('Player objective'))}</span></li>`);
                 const view = EditorCore.ScenarioExprInput;
                 const names = view ? Object.entries(view.names()).map(([name, hint]) => `<span class="sx-name" title="${E(T(hint))}">${name}</span>`).join(' ') : '';
                 const fns = view ? view.functions().map(name => `<span class="sx-fn">${name === 'hp' ? 'hp(<span class="sx-tag">@tag</span>)' : `${name}()`}</span>`).join(' ') : '';
