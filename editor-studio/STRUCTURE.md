@@ -236,7 +236,16 @@ check after changes in `editor-core/dialog-editor.js`.
 
 ### UI and utilities
 
-- **ui.js** — modal windows, toasts, basic UI helpers + Tabs (not tied to a specific editor).
+- **ui.js** — the shared modal and tab primitives, toasts and common UI helpers (not tied to a specific editor).
+  - `bindModal(element, options)` owns the lifecycle of a modal: visibility, Escape/backdrop
+    close, focus trapping/restoration, ARIA state and `data-modal-close` controls. Bind once
+    per modal root; do not add page-specific duplicate listeners for the same behavior.
+  - `mountTabs(root, options)` renders tab groups. Use `useRoot: true` to fill an existing
+    tab root, or omit it for the legacy wrapper API. It supports active state, badges,
+    `data-*` attributes, ARIA roles and keyboard navigation. Non-tab filter groups can use
+    `role: 'group'`, `buttonRole: false` and `keyboard: false`.
+  - For fields use `FieldRenderer`; for reusable field/list lifecycle use `FormRuntime`.
+    Page markup should describe the content and data, not reimplement common controls.
 - **utils.js** — common functions: escaping, `qs`, `debounce`, `cloneData` (one copy of data,
   instead of `JSON.parse(JSON.stringify(...))` in every page), `storage` (page settings in
   `localStorage`: JSON and text, with a private mode and a quota overflow handled in one place),
@@ -817,6 +826,11 @@ behave and look the same.
   ("No data — press "New item"").
 - **Errors are visible.** The server returns `{ error: "…" }` with a clear text, the toast
   shows exactly it, not "Error" without details.
+- **One modal lifecycle and one tab renderer.** Use `EditorCore.UI.bindModal()` for dialogs
+  and `data-modal-close` for close controls; do not duplicate Escape, backdrop or focus
+  handling in page scripts. Use `EditorCore.UI.mountTabs()` for tab groups and status filters.
+  Keep page-specific content and actions in the page, while shared behavior stays in
+  `editor-core/ui.js`.
 - **Text from the DB is escaped.** Lists and headers are built through `escapeHtml()`
   (`editor-core/utils.js`) — the name of an item or a nickname cannot inject markup.
 - **The number of actions is minimal.** The list on the left, the form on the right, three
