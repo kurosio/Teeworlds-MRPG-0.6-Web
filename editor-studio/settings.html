@@ -711,42 +711,47 @@
       toast('Deleted', 'success');
     };
 
+    const renameModalElement = EditorCore.UI.mountModal({
+      id: 'sync-profile-rename-modal',
+      html: `
+        <div id="sync-profile-rename-modal" class="hidden fixed inset-0 z-[720] items-center justify-center editor-modal-backdrop" aria-labelledby="sync-rename-title">
+          <div class="editor-modal-content editor-modal-shell w-full max-w-md p-4">
+            <div class="editor-modal-head">
+              <h3 id="sync-rename-title" class="editor-modal-title"><i class="fa-solid fa-pen" aria-hidden="true"></i> Rename</h3>
+            </div>
+            <div class="editor-modal-body">
+              <input id="sync-rename-name" type="text" class="w-full editor-input form-input" maxlength="40" />
+            </div>
+            <div class="editor-modal-foot">
+              <button id="sync-rename-cancel" type="button" class="editor-btn editor-btn-secondary" data-modal-close>Cancel</button>
+              <button id="sync-rename-apply" type="button" class="editor-btn editor-btn-primary">Done</button>
+            </div>
+          </div>
+        </div>
+      `
+    });
+    const renameProfileModal = EditorCore.UI.bindModal(renameModalElement, { initialFocus: '#sync-rename-name' });
+
     const renameProfile = id => {
       const p = profiles.find(pp => pp.id === id);
       if (!p) return;
 
-      const bg = document.createElement('div');
-      bg.className = 'modal-bg';
-      bg.innerHTML = `
-        <div class="modal-box">
-          <h3><i class="fa-solid fa-pen" style="color:#6366f1;margin-right:6px"></i>Rename</h3>
-          <input id="m-name" type="text" class="w-full editor-input form-input" maxlength="40" />
-          <div class="btns">
-            <button id="m-no" class="editor-btn editor-btn-secondary"><span>Cancel</span></button>
-            <button id="m-ok" class="editor-btn editor-btn-primary"><span>Done</span></button>
-          </div>
-        </div>`;
-      document.body.appendChild(bg);
-
-      const inp = $('m-name');
+      const inp = $('sync-rename-name');
       inp.value = p.name;
-      inp.focus();
-      inp.select();
 
-      const close = () => bg.remove();
       const apply = () => {
         const v = inp.value.trim();
         if (v && v !== p.name) {
           p.name = v;
           save(); render();
         }
-        close();
+        renameProfileModal.close();
       };
 
-      $('m-no').onclick = close;
-      $('m-ok').onclick = apply;
-      inp.onkeydown = e => { if (e.key === 'Enter') apply(); if (e.key === 'Escape') close(); };
-      bg.onclick = e => { if (e.target === bg) close(); };
+      $('sync-rename-apply').onclick = apply;
+      inp.onkeydown = event => { if (event.key === 'Enter') apply(); };
+      renameProfileModal.open();
+      inp.select();
     };
 
     /* ═══════════════════════════════════════════
@@ -1125,6 +1130,7 @@
     // ═══════════════════════════════════════════
     const syncProfilesEl = $('sync-profiles');
     const syncModal = $('sync-profile-modal');
+    const syncProfileModal = EditorCore.UI.bindModal(syncModal, { initialFocus: '#sync-f-name' });
     const syncModalTitle = $('sync-modal-title');
     const syncModalStatus = $('sync-modal-status');
     let syncEditingId = null;
@@ -1231,19 +1237,13 @@
       $('sync-f-pass').value = '';
       $('sync-f-set-target').checked = !profile;
       setSyncModalStatus('');
-      syncModal.classList.remove('hidden');
-      syncModal.classList.add('flex');
-      $('sync-f-name').focus();
+      syncProfileModal.open();
     };
 
-    const closeSyncProfileModal = () => {
-      syncModal.classList.add('hidden');
-      syncModal.classList.remove('flex');
-    };
+    const closeSyncProfileModal = () => syncProfileModal.close();
 
     $('btn-sync-add')?.addEventListener('click', () => openSyncProfileModal());
     $('sync-modal-cancel')?.addEventListener('click', closeSyncProfileModal);
-    syncModal?.addEventListener('click', (e) => { if (e.target === syncModal) closeSyncProfileModal(); });
 
     $('sync-modal-save')?.addEventListener('click', async () => {
       const name = $('sync-f-name').value.trim();
