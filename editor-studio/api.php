@@ -5,6 +5,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/api/db-core.php';
+require_once __DIR__ . '/api/scenario-files.php';
 
 bootstrap_editor_api(true);
 
@@ -93,7 +94,32 @@ if ($method === 'POST') {
 
     $data = json_decode($raw, true);
 
-    if (json_last_error() !== JSON_ERROR_NONE || !is_array($data) || !isset($data['filename'])) {
+    if (json_last_error() !== JSON_ERROR_NONE || !is_array($data)) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Некорректные данные'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    // Проверка содержимого сценария без сохранения: тот же валидатор, что и при save.
+    if (($data['action'] ?? '') === 'validate') {
+        if (!array_key_exists('content', $data)) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'error' => 'Не передано содержимое сценария'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $result = scenario_validate_content($data['content']);
+        echo json_encode([
+            'success' => true,
+            'valid' => empty($result['errors']),
+            'errors' => $result['errors'],
+            'warnings' => $result['warnings'],
+            'summary' => $result['summary'],
+            'references' => $result['references'],
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if (!isset($data['filename'])) {
         http_response_code(400);
         echo json_encode(['success' => false, 'error' => 'Некорректные данные'], JSON_UNESCAPED_UNICODE);
         exit;

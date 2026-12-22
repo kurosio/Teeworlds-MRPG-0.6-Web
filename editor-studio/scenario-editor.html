@@ -1183,6 +1183,12 @@
                 <input type="number" id="qp-delay" step="1" max="2147483647" class="form-input w-full text-sm" placeholder="0">
             </div>
         </div>
+        <div class="qp-row">
+            <div>
+                <label for="qp-call" title="When this step completes, jump into the called step as a subroutine and return here afterwards">Call step ID (phase subroutine)</label>
+                <input type="text" id="qp-call" class="form-input w-full text-sm" autocomplete="off" placeholder="(none)">
+            </div>
+        </div>
         <div class="qp-row qp-timer">
             <div>
                 <label for="qp-timeout">Timeout (seconds or expression)</label>
@@ -1266,6 +1272,7 @@
                 </div>
                 <div class="step-logic-badge ml-auto mr-2" data-logic="all_of" title="Component completion logic"></div>
                 <div class="step-delay-display hidden text-xs font-medium editor-soft editor-text px-2 py-1 rounded-md mr-4 items-center gap-1.5"></div>
+                <div class="step-call-display hidden text-xs font-medium editor-soft editor-text px-2 py-1 rounded-md mr-4 items-center gap-1.5"></div>
                 <div class="controls-container flex items-center gap-1">
                     <button class="control-btn duplicate-btn w-8 h-8 rounded-full editor-muted-text editor-hover editor-hover-warning transition-colors" title="Duplicate the step"><i class="fa-regular fa-copy"></i></button>
                     <button class="control-btn delete-btn w-8 h-8 rounded-full editor-muted-text editor-hover editor-hover-danger transition-colors" title="Delete the step"><i class="fa-regular fa-trash-can"></i></button>
@@ -1280,6 +1287,10 @@
                     <div>
                         <label class="block text-sm font-medium editor-text mb-1">Delay (ticks)</label>
                         <input type="number" step="1" max="2147483647" class="step-delay-input editor-input form-input" placeholder="0">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium editor-text mb-1" title="When this step completes, jump into the called step as a subroutine and return here afterwards">Call step ID (phase subroutine)</label>
+                        <input type="text" class="call-step-input editor-input form-input" data-scenario-step-ref="true" placeholder="(none)">
                     </div>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
@@ -1417,6 +1428,7 @@
                     element: document.getElementById('step-quick-popover'),
                     id: document.getElementById('qp-id'),
                     delay: document.getElementById('qp-delay'),
+                    call: document.getElementById('qp-call'),
                     timeout: document.getElementById('qp-timeout'),
                     timeoutTarget: document.getElementById('qp-timeout-target'),
                     msg: document.getElementById('qp-msg'),
@@ -1704,6 +1716,13 @@
                     this.syncStepCardFields(step);
                     this.dirty.markDirty();
                 });
+                qp.call?.addEventListener('input', () => {
+                    const step = this.findStep(qp.stepId); if (!step) return;
+                    if (qp.call.value.trim()) step.call_step_id = qp.call.value.trim();
+                    else delete step.call_step_id;
+                    this.syncStepCardFields(step);
+                    this.dirty.markDirty();
+                });
                 qp.timeout?.addEventListener('input', () => {
                     const step = this.findStep(qp.stepId);
                     if (!step) return;
@@ -1770,6 +1789,7 @@
                 qp.stepId = stepId;
                 qp.id.value = step.id;
                 qp.delay.value = step.delay || '';
+                qp.call.value = step.call_step_id || '';
                 if (qp.timeout && qp.timeoutTarget) {
                     qp.timeout.value = step.timeout ?? '';
                     this.populateStepDropdown(qp.timeoutTarget, step.timeout_step_id, null, this.getStepEventKey(step.id));
@@ -1810,6 +1830,9 @@
                 const delay = card.querySelector('.step-delay-input');
                 if (delay && delay !== document.activeElement) delay.value = step.delay || '';
                 this.updateStepDelayDisplay(card, step.delay || 0);
+                const call = card.querySelector('.call-step-input');
+                if (call && call !== document.activeElement) call.value = step.call_step_id || '';
+                this.updateStepCallDisplay(card, step);
                 if (card.classList.contains('is-collapsed')) this.updateStepCollapsedPreview(card, step);
             }
 
@@ -3125,6 +3148,13 @@
                     if (step.completion_logic !== undefined && typeof step.completion_logic !== 'string') return fail('Choose a completion rule.');
                     if (step.completion_logic === 'any_of' && !step.components?.length)
                         return fail('Add a component or change the completion rule so the step can finish.');
+                    if (step.call_step_id !== undefined) {
+                        if (typeof step.call_step_id !== 'string' ||
+                            (step.call_step_id && step.call_step_id !== '::end' &&
+                            (!ids.has(step.call_step_id) || !this.stepsShareEvent(step.id, step.call_step_id)))) {
+                            return fail(this.translateText('The called step must be an existing step of the same run.'));
+                        }
+                    }
                     for (const [index, component] of (step.components || []).entries()) {
                         const name = `№${index + 1} (${component?.type})`;
                         if (!this.componentAllowedInMode(component?.type)) return fail(`${name} is unavailable. Replace it or change the scenario type.`);
@@ -3386,9 +3416,30 @@
             addEventListeners() {
                 this.previewJsonButton?.addEventListener('click', () => this.openJsonPreview());
                 this.importJsonButton?.addEventListener('click', () => this.openJsonImport());
-                document.getElementById('check-scenario')?.addEventListener('click', () => {
-                    if (this.validateAllStepIds(true) && this.validateComponentsForSave()) {
-                        this.showToast('Steps and links passed validation.');
+                document.getElementById('check-scenario')?.addEventListener('click', async () => {
+                    // First the local checks (fast, no request); then the server validator,
+                    // which applies the same rules as a save plus the database references.
+                    if (!this.validateAllStepIds(true) || !this.validateComponentsForSave()) return;
+                    if (!this.apiBase) {
+                        await this.resolveApiBase();
+                    }
+                    const content = this.buildScenarioContent();
+                    try {
+                        const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { action: 'validate', content } });
+                        if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
+                        const result = response.data || {};
+                        const errors = Array.isArray(result.errors) ? result.errors : [];
+                        const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+                        if (errors.length) {
+                            this.showToast(`Validation found ${errors.length} error(s).`, 'error');
+                            this.showValidationReport(errors, warnings);
+                        } else {
+                            const note = warnings.length ? `${warnings.length} warning(s).` : 'No problems found.';
+                            this.showToast(`Scenario is valid. ${note}`, warnings.length ? 'warning' : 'success');
+                            if (warnings.length) this.showValidationReport([], warnings);
+                        }
+                    } catch (error) {
+                        this.showToast(`Validation failed: ${error.message}`, 'error');
                     }
                 });
                 // The overview context card is the persistent problem indicator:
@@ -3572,6 +3623,11 @@
                         else if (e.target.matches('.step-delay-input')) {
                             step.delay = Number(e.target.value) || 0;
                             this.updateStepDelayDisplay(stepCard, step.delay);
+                        }
+                        else if (e.target.matches('.call-step-input')) {
+                            if (e.target.value.trim()) step.call_step_id = e.target.value.trim();
+                            else delete step.call_step_id;
+                            this.updateStepCallDisplay(stepCard, step);
                         }
                     } else if (e.type === 'change') {
                         const step = this.findStep(stepId);
@@ -4141,6 +4197,8 @@
                 stepCard.querySelector('.step-delay-input').value = step.delay || '';
                 this.updateStepDelayDisplay(stepCard, step.delay);
                 stepCard.querySelector('.msg-info-input').value = step.msg_info || '';
+                stepCard.querySelector('.call-step-input').value = step.call_step_id || '';
+                this.updateStepCallDisplay(stepCard, step);
                 this.applyStepLogicVisuals(stepCard, step);
 
                 // Inbound-link badge: other steps point here, so deleting this
@@ -4214,6 +4272,19 @@
                 const display = stepCard.querySelector('.step-delay-display');
                 if (delay > 0) {
                     display.innerHTML = `<i class="fa-solid fa-stopwatch"></i> ${delay} ticks`;
+                    display.classList.remove('hidden');
+                    display.classList.add('flex');
+                } else {
+                    display.classList.add('hidden');
+                    display.classList.remove('flex');
+                }
+            }
+
+            updateStepCallDisplay(stepCard, step) {
+                const display = stepCard.querySelector('.step-call-display');
+                const callId = step?.call_step_id;
+                if (callId) {
+                    display.innerHTML = `<i class="fa-solid fa-code-branch"></i> calls ${callId}`;
                     display.classList.remove('hidden');
                     display.classList.add('flex');
                 } else {
@@ -6631,6 +6702,18 @@
             showToast(message, type = 'success') {
                 // Unified toast for all editors.
                 EditorCore.utils.showToast(message, type);
+            }
+
+            showValidationReport(errors, warnings) {
+                const lines = [];
+                for (const issue of errors) {
+                    lines.push(`✗ ${String(issue?.message || '')}` + (issue?.field ? ` [${issue.field}]` : ''));
+                }
+                for (const issue of warnings) {
+                    lines.push(`! ${String(issue?.message || '')}` + (issue?.field ? ` [${issue.field}]` : ''));
+                }
+                if (!lines.length) return;
+                EditorCore.Page.alert(lines.join('\n'), { title: 'Scenario validation' });
             }
             rebuildDataIndexes() {
                 this.stepIndex = new Map();

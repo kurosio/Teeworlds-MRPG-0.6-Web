@@ -524,7 +524,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   };
   componentSchemas.mob_condition = {
     name: 'Mob condition', icon: 'fa-solid fa-heart-pulse', class: 'condition',
-    desc: 'Wait for one condition of a tagged group: all defeated, one alive, spawn pending or a health threshold reached.',
+    desc: 'Wait for one condition of a tagged group: all defeated, one alive, spawn pending, a health threshold or a mob count.',
     category: 'mobs',
     fields: {
       tag: tagField(true),
@@ -533,7 +533,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         { value: 'any_alive', label: 'At least one tagged mob is alive' },
         { value: 'not_spawned', label: 'The group has not spawned yet' },
         { value: 'hp_below_percent', label: 'One mob falls below a health threshold' },
-        { value: 'hp_above_percent', label: 'One mob reaches a health threshold' }
+        { value: 'hp_above_percent', label: 'One mob reaches a health threshold' },
+        { value: 'count_alive_below', label: 'Fewer than N tagged mobs are alive' }
       ] } }),
       hp_below_percent: createField('number', 'Health below (%)', 50, {
         optional: true, ui: { min: 0, max: 100, step: 1, showWhen: { path: '_condition', equals: 'hp_below_percent' } }
@@ -541,9 +542,52 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       hp_above_percent: createField('number', 'Health above (%)', 50, {
         optional: true, ui: { min: 0, max: 100, step: 1, showWhen: { path: '_condition', equals: 'hp_above_percent' } }
       }),
+      count_alive_below: createField('number', 'Alive mob count below', 1, {
+        optional: true, ui: { min: 1, step: 1, showWhen: { path: '_condition', equals: 'count_alive_below' } }
+      }),
       all_dead: { default: true, optional: true, showWhen: false },
       any_alive: { default: true, optional: true, showWhen: false },
       not_spawned: { default: true, optional: true, showWhen: false }
+    }
+  };
+  componentSchemas.choice = {
+    name: 'Choice', icon: 'fa-solid fa-arrow-right-from-bracket', class: 'logic',
+    desc: 'Ask the participants to pick one of 2–4 options in chat: store the choice into a variable and jump to the picked option\'s step.',
+    category: 'logic',
+    fields: {
+      options: createField('list', 'Options', [
+        { label: 'Option 1', variable: 'choice_1', value: 1, step_id: '' }
+      ], {
+        optional: false,
+        itemFields: {
+          label: createField('text', 'Label (typed in chat)', '', { validate: { required: true } }),
+          variable: createField('text', 'Variable', '', { validate: { required: true } }),
+          value: createField('number', 'Value', 1),
+          step_id: createField('text', 'Step ID', '', { validate: { required: true } })
+        }
+      }),
+      entire_group: createField('boolean', 'Every participant has to pick', false, { optional: true }),
+      hidden: createField('boolean', 'Hide options in the broadcast', false, { optional: true })
+    }
+  };
+  componentSchemas.rank_ending = {
+    name: 'Ranked ending', icon: 'fa-solid fa-trophy', class: 'logic',
+    desc: 'End the scenario by score: read a variable once and jump to the ending step of the highest rank its value meets.',
+    category: 'logic',
+    fields: {
+      score_variable: createField('text', 'Score variable', 'score'),
+      ranks: createField('list', 'Ranks', [
+        { min_score: 0, step_id: '', label: 'Rank 1' }
+      ], {
+        optional: false,
+        itemFields: {
+          min_score: createField('number', 'Minimum score', 0),
+          step_id: createField('text', 'Ending step ID', '', { validate: { required: true } }),
+          label: createField('text', 'Rank label', '')
+        }
+      }),
+      result_variable: createField('text', 'Result variable (rank index)', '', { optional: true }),
+      default_step_id: createField('text', 'Step when no rank matches', '', { optional: true })
     }
   };
   componentSchemas.mob_control = {
@@ -857,7 +901,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   };
   for (const [category, types] of Object.entries({
     variables: ['set_variable', 'random_variable', 'branch_variable'],
-    logic: ['branch_random', 'dynamic_condition', 'condition_movement', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers'],
+    logic: ['branch_random', 'dynamic_condition', 'condition_movement', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers', 'choice', 'rank_ending'],
     mobs: ['defeat_mobs'], actors: ['actor_create', 'actor_action', 'actor_remove'],
     messages: ['message', 'wait', 'follow_camera', 'emote'],
     player: ['teleport', 'character_restrictions', 'quest_action', 'restore_resources'],
@@ -931,18 +975,27 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     defeat_mobs: ['Objective met', 'Time ran out'],
     check: ['Condition met', 'False or time ran out'],
     mob_condition: ['Condition met', 'Time ran out'],
+    choice: ['Option picked', 'Time ran out'],
     branch_random: ['True', 'False']
   })) {
     const schema = componentSchemas[type];
     schema.outcomes = labels;
     if (type === 'branch_random') continue;
-    schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'].includes(type);
+    schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs','choice'].includes(type);
     schema.linkTargets = ['pass_step_id','fail_step_id'];
     schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi() });
     schema.fields.timeout.expr = true;
     schema.fields.pass_step_id ??= createField('text', labels[0], '');
     schema.fields.fail_step_id ??= createField('text', labels[1], '');
   }
+
+  // `choice` branches per option (each option carries its own step_id), so the generic
+  // pass_step_id field does not apply: only the give-up timer links to a step.
+  componentSchemas.choice.fields.pass_step_id && delete componentSchemas.choice.fields.pass_step_id;
+  componentSchemas.choice.linkTargets = ['fail_step_id'];
+  // `rank_ending` samples the score once and jumps to the winning rank's step; no timer.
+  componentSchemas.rank_ending.outcomes = ['Rank matched', 'No rank matched'];
+  componentSchemas.rank_ending.linkTargets = [];
 
   // `execution_time` is read by every server component, so the editor shows it everywhere.
   Object.values(componentSchemas).forEach((schema) => {
