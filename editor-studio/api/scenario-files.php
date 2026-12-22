@@ -312,6 +312,7 @@ function scenario_known_component_types(): array
         'spawn_mobs',
         'mob_condition',
         'mob_control',
+        'mob_attack',
         'branch_random',
         'use_chat_code',
         'message',

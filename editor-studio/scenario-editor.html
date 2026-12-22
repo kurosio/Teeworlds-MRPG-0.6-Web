@@ -2919,7 +2919,7 @@
                 if (component.type === 'choice' && Array.isArray(component.options) && component.options.length &&
                     component.options.every(option => option?.when))
                     return ['options', this.translateText('Leave at least one option unconditional.')];
-                if (['spawn_mobs', 'mob_condition', 'mob_control'].includes(component.type) && !component.tag?.trim?.())
+                if (['spawn_mobs', 'mob_condition', 'mob_control', 'mob_attack'].includes(component.type) && !component.tag?.trim?.())
                     return ['tag', this.translateText('Enter a mob tag.')];
                 // the server tracks only tagged mobs, so «until the end of the scenario» needs a tag
                 if (component.keep === 'scenario' && !component.tag?.trim?.())
@@ -7243,6 +7243,15 @@
                             return `<b>${E(data.tag)}</b> · ${detail}${this.formatBranchSuffix(data)}`;
                         }
                         case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
+                        case 'mob_attack': {
+                            const shape = data.shape || 'circle';
+                            const shapeLabel = T({ circle: 'Circle', rect: 'Rectangle', line: 'Straight line', cone: 'Cone' }[shape] || 'Circle');
+                            const strikes = Number(data.strikes ?? 1);
+                            const repeat = strikes === 0 ? T('Repeating') : strikes > 1 ? T('{0} strikes', [E(strikes)]) : '';
+                            const warn = data.prepare > 0 ? ` · ${T('Warns {0} sec.', [E(data.prepare)])}` : '';
+                            const pin = data.freeze === true ? ` · ${T('Frozen')}` : '';
+                            return `<b>${E(data.tag)}</b> · ${shapeLabel}${warn}${repeat ? ` · ${repeat}` : ''}${pin} · ${T('Damage: {0}', [this.formulaHtml(data.damage)])}`;
+                        }
                         case 'defeat_mobs': {
                             const mode = data.mode || 'annihilation';
                             const options = EditorCore.schemas.componentSchemas.defeat_mobs.fields.mode.ui.options;

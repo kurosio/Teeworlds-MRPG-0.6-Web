@@ -1,0 +1,57 @@
+{
+  "scenario_mode": "dungeon",
+  "steps": [
+    {
+      "id": "spawn_boss",
+      "msg_info": "Появляется босс. Должен быть заморожен во время подготовки своих ударов.",
+      "components": [
+        { "type": "spawn_mobs", "tag": "boss", "keep": "scenario", "position": { "x": 500, "y": 200 }, "radius": 80, "mobs": [ { "bot_id": 10, "count": 1, "boss": true } ] }
+      ]
+    },
+    {
+      "id": "phase_freeze_warn",
+      "msg_info": "Фаза 1: босс заморожен и неуязвим, предупреждает круг, потом наносит удар.",
+      "components": [
+        { "type": "mob_attack", "tag": "boss", "shape": "circle", "anchor": "mob", "radius": 180, "prepare": 3, "damage": 20, "freeze": true, "invulnerable": "true", "effect": "explosion" }
+      ]
+    },
+    {
+      "id": "phase_simultaneous",
+      "msg_info": "Фаза 2: три области вокруг босса бьют одновременно.",
+      "components": [
+        { "type": "mob_attack", "tag": "boss", "shape": "circle", "anchor": "mob", "radius": 150, "offset": { "x": 0, "y": 0 }, "prepare": 2, "damage": 15, "simultaneous": true, "freeze": true, "effect": "hammer" }
+      ]
+    },
+    {
+      "id": "phase_repeating",
+      "msg_info": "Фаза 3: повторяющийся конус — 4 удара с паузой, босс движется freely.",
+      "components": [
+        { "type": "mob_attack", "tag": "boss", "shape": "cone", "anchor": "mob", "radius": 240, "angle": 90, "spread": 80, "strikes": 4, "interval": 2, "prepare": 1, "damage": 14, "freeze": false, "effect": "explosion" }
+      ]
+    },
+    {
+      "id": "phase_sequential",
+      "msg_info": "Фаза 4: фиксированные точки бьют по очереди (не одновременно).",
+      "components": [
+        { "type": "mob_attack", "tag": "boss", "shape": "circle", "anchor": "position", "position": { "x": 400, "y": 300 }, "count": 1, "radius": 120, "offset": { "x": 0, "y": 0 }, "prepare": 1, "damage": 12, "simultaneous": false, "interval": 1, "strikes": 3, "effect": "explosion" }
+      ]
+    },
+    {
+      "id": "phase_continuous",
+      "completion_logic": "any_of",
+      "msg_info": "Фаза 5: непрерывные удары до остановки компонента (гибель босса завершает фазу).",
+      "components": [
+        { "type": "mob_condition", "tag": "boss", "all_dead": true, "timeout": 30, "fail_step_id": "boss_down" },
+        { "type": "mob_attack", "tag": "boss", "shape": "circle", "anchor": "mob", "radius": 140, "strikes": 0, "interval": 1, "prepare": 0, "damage": 10, "effect": "explosion" }
+      ]
+    },
+    {
+      "id": "boss_down",
+      "completion_logic": "sequential",
+      "components": [
+        { "type": "message", "mode": "chat", "text": "Босс повержен. Механика атак завершена." },
+        { "type": "scenario_complete", "successful": true }
+      ]
+    }
+  ]
+}

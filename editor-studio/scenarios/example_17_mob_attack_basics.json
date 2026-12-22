@@ -1,0 +1,54 @@
+{
+  "scenario_mode": "universal",
+  "steps": [
+    {
+      "id": "spawn",
+      "msg_info": "Вызвать группу мобов для атак.",
+      "components": [
+        { "type": "spawn_mobs", "tag": "goblins", "keep": "step", "position": { "x": 320, "y": 200 }, "radius": 120, "mobs": [ { "bot_id": 1, "count": 3 } ] }
+      ]
+    },
+    {
+      "id": "circle_around_mob",
+      "msg_info": "Круг вокруг каждого мобa: предупреждение, потом удар.",
+      "components": [
+        { "type": "mob_attack", "tag": "goblins", "shape": "circle", "anchor": "mob", "radius": 150, "prepare": 2, "damage": 12, "effect": "explosion" }
+      ]
+    },
+    {
+      "id": "cone_around_mob",
+      "msg_info": "Конус перед каждым мобом по направлению.",
+      "components": [
+        { "type": "mob_attack", "tag": "goblins", "shape": "cone", "anchor": "mob", "radius": 220, "angle": 0, "spread": 70, "prepare": 2, "damage": 14, "effect": "hammer" }
+      ]
+    },
+    {
+      "id": "rect_at_point",
+      "msg_info": "Прямоугольник на фиксированной точке карты.",
+      "components": [
+        { "type": "mob_attack", "tag": "goblins", "shape": "rect", "anchor": "position", "position": { "x": 640, "y": 320 }, "width": 260, "height": 140, "angle": 30, "prepare": 2, "damage": 16 }
+      ]
+    },
+    {
+      "id": "line_at_point",
+      "msg_info": "Линия-слой вдоль оси X на фиксированной точке.",
+      "components": [
+        { "type": "mob_attack", "tag": "goblins", "shape": "line", "anchor": "position", "position": { "x": 480, "y": 480 }, "length": 360, "width": 50, "angle": 0, "prepare": 2, "damage": 14 }
+      ]
+    },
+    {
+      "id": "random_points",
+      "msg_info": "Случайные точки вокруг ориентира: несколько областей сразу.",
+      "components": [
+        { "type": "mob_attack", "tag": "goblins", "shape": "circle", "anchor": "random", "position": { "x": 640, "y": 320 }, "count": 4, "radius": 260, "offset": { "x": 0, "y": 0 }, "prepare": 2, "damage": 12, "simultaneous": true }
+      ]
+    },
+    {
+      "id": "done",
+      "components": [
+        { "type": "message", "mode": "chat", "text": "Готово: все формы области и способы позиционирования." },
+        { "type": "scenario_complete", "successful": true }
+      ]
+    }
+  ]
+}
