@@ -108,7 +108,7 @@ test('deleting a step resets step timers and trigger jumps that pointed at it', 
     triggers: [{ event: 'BossDeath', goto: 'b' }]
   });
   e.scenarioData.steps = e.scenarioData.steps.filter(step => step.id !== 'b');
-  const reset = e.resetLinksToStepIds('b');
+  const reset = e.resetLinksToStepIds('b', { keepTriggerGotos: true });
   assert.equal(reset.length, 2);
   assert.equal('timeout_step_id' in e.scenarioData.steps[0], false);
   // a dangling trigger goto is kept (and reported) instead of being blanked:
