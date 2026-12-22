@@ -25,6 +25,148 @@
     return modal;
   };
 
+  // One lifecycle for every non-native modal in Editor Studio. The content remains
+  // owned by its page; visibility, Escape/backdrop handling and focus are shared here.
+  const activeModals = [];
+  const MODAL_FOCUSABLE = [
+    'a[href]', 'area[href]', 'button:not([disabled])', 'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])', 'textarea:not([disabled])', 'iframe', '[tabindex]:not([tabindex="-1"])',
+    '[contenteditable="true"]'
+  ].join(',');
+
+  const bindModal = (element, cfg = {}) => {
+    if (!element?.addEventListener) return null;
+
+    const hiddenClass = cfg.hiddenClass === undefined ? 'hidden' : cfg.hiddenClass;
+    const visibleClass = cfg.visibleClass === undefined ? 'flex' : cfg.visibleClass;
+    const closeSelector = cfg.closeSelector === false ? '' : (cfg.closeSelector || '[data-modal-close]');
+    const closeOnBackdrop = cfg.closeOnBackdrop !== false;
+    const closeOnEscape = cfg.closeOnEscape !== false;
+    const trapFocus = cfg.trapFocus !== false;
+    let opened = false;
+    let destroyed = false;
+    let returnFocus = null;
+
+    const isTop = () => activeModals[activeModals.length - 1] === controller;
+    const focusable = () => Array.from(element.querySelectorAll(MODAL_FOCUSABLE)).filter(node =>
+      !node.hidden && !node.disabled && node.getAttribute('aria-disabled') !== 'true' &&
+      !node.closest('[hidden], [aria-hidden="true"]')
+    );
+
+    const focusInitial = () => {
+      const configured = typeof cfg.initialFocus === 'function'
+        ? cfg.initialFocus(element)
+        : typeof cfg.initialFocus === 'string'
+          ? element.querySelector(cfg.initialFocus)
+          : cfg.initialFocus;
+      const target = configured?.focus ? configured : focusable()[0] || element;
+      if (target === element && !element.hasAttribute('tabindex')) element.setAttribute('tabindex', '-1');
+      target.focus?.({ preventScroll: true });
+    };
+
+    const onKeydown = event => {
+      if (!opened || !isTop()) return;
+      if (event.key === 'Escape' && closeOnEscape) {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        return;
+      }
+      if (event.key !== 'Tab' || !trapFocus) return;
+
+      const items = focusable();
+      if (!items.length) {
+        event.preventDefault();
+        if (!element.hasAttribute('tabindex')) element.setAttribute('tabindex', '-1');
+        element.focus?.({ preventScroll: true });
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !element.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !element.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const onBackdropClick = event => {
+      if (closeOnBackdrop && event.target === element) close();
+    };
+
+    const onCloseControl = event => {
+      if (!closeSelector) return;
+      const button = event.target?.closest?.(closeSelector);
+      if (!button || !element.contains(button)) return;
+      event.preventDefault();
+      close();
+    };
+
+    const open = (trigger) => {
+      if (destroyed) return false;
+      if (!opened) {
+        returnFocus = trigger?.focus ? trigger : document.activeElement;
+        opened = true;
+        const existing = activeModals.indexOf(controller);
+        if (existing >= 0) activeModals.splice(existing, 1);
+        activeModals.push(controller);
+        if (hiddenClass) element.classList.remove(hiddenClass);
+        if (visibleClass) element.classList.add(visibleClass);
+        element.setAttribute('aria-hidden', 'false');
+        document.addEventListener('keydown', onKeydown, true);
+        cfg.onOpen?.(element);
+      } else {
+        const existing = activeModals.indexOf(controller);
+        if (existing >= 0) {
+          activeModals.splice(existing, 1);
+          activeModals.push(controller);
+        }
+      }
+      focusInitial();
+      return true;
+    };
+
+    const close = ({ restoreFocus = cfg.restoreFocus !== false, force = false } = {}) => {
+      if (!opened || destroyed) return false;
+      if (!force && typeof cfg.canClose === 'function' && cfg.canClose(element) === false) return false;
+      opened = false;
+      const index = activeModals.indexOf(controller);
+      if (index >= 0) activeModals.splice(index, 1);
+      if (hiddenClass) element.classList.add(hiddenClass);
+      if (visibleClass) element.classList.remove(visibleClass);
+      element.setAttribute('aria-hidden', 'true');
+      document.removeEventListener('keydown', onKeydown, true);
+      const target = returnFocus;
+      returnFocus = null;
+      if (restoreFocus && target?.isConnected && !element.contains(target)) target.focus?.({ preventScroll: true });
+      cfg.onClose?.(element);
+      return true;
+    };
+
+    const controller = {
+      element,
+      open,
+      close,
+      isOpen: () => opened,
+      destroy: () => {
+        if (destroyed) return;
+        close({ restoreFocus: false, force: true });
+        destroyed = true;
+        element.removeEventListener('click', onBackdropClick);
+        element.removeEventListener('click', onCloseControl);
+      }
+    };
+
+    if (!element.hasAttribute('role')) element.setAttribute('role', 'dialog');
+    if (!element.hasAttribute('aria-modal')) element.setAttribute('aria-modal', 'true');
+    if (!element.hasAttribute('aria-hidden')) element.setAttribute('aria-hidden', hiddenClass && element.classList.contains(hiddenClass) ? 'true' : 'false');
+    element.addEventListener('click', onBackdropClick);
+    element.addEventListener('click', onCloseControl);
+    return controller;
+  };
+
   const mountListContainer = ({ id, parent, className = '', emptyMessage }) => {
     let container = document.getElementById(id);
     if (!container) {
