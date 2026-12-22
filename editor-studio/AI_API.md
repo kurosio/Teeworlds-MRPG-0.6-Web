@@ -57,21 +57,21 @@ server files directly**.
      (`info.version` `2.0.0`), works on any hosting (**the recommended main URL**).
    - `GET /openapi.json` — the same document, but only with an active rewrite (Docker /
      `router.php`); without it — `403`.
-3. **MCP Server v2.1.0 (JSON-RPC 2.0)**:
+3. **MCP Server v2.2.0 (JSON-RPC 2.0)**:
    - `POST /mcp` (or `api/mcp.php`) — negotiation of protocol versions (`2024-11-05`,
-     `2025-03-26`, `2025-06-18`), **23 typed tools with `annotations`** (`readOnlyHint` /
-     `idempotentHint` / `destructiveHint`): `get_manifest`, `get_schema`, `search_editor`,
+     `2025-03-26`, `2025-06-18`), **24 typed tools with `annotations`** (`readOnlyHint` /
+     `idempotentHint` / `destructiveHint`): `bootstrap_editor`, `get_manifest`, `get_schema`, `search_editor`,
      `get_context`, `list_records`, `get_record`, `get_references`, `analyze_scenario`,
      `get_scenario_guide`, `analyze_map`, `get_map_screenshot`, `find_similar`,
      `validate_operations`, `preview_operations`, `apply_patch`, `propose_changes`, `copy_record`,
      `patch_json_record`, `get_history`, `manage_change_request`, `placement_check`,
      `check_points`, `audit_world_positions`.
    - Dynamic `resources/list`, `resources/templates/list` and `resources/read`:
-     `mrpg://manifest`, `mrpg://openapi`, `mrpg://llms.txt`, `mrpg://cookbook`,
+     `mrpg://bootstrap`, `mrpg://manifest`, `mrpg://openapi`, `mrpg://llms.txt`, `mrpg://cookbook`,
      `mrpg://scenario-guide`,
      `mrpg://schema/<resource>`, `mrpg://context/<resource>/<id>`.
-   - 6 specialized `prompts/*`: `create_mrpg_item`, `create_mrpg_quest_scene`,
-     `design_mrpg_scenario`, `safe_json_patch_edit`, `inspect_map_and_place_object`,
+   - 9 specialized `prompts/*`: `create_mrpg_item`, `create_mrpg_quest_scene`, `create_mrpg_content`,
+     `edit_mrpg_content`, `balance_mrpg_content`, `design_mrpg_scenario`, `safe_json_patch_edit`, `inspect_map_and_place_object`,
      `review_and_revise_request`.
    - The tool `get_map_screenshot` returns a native multimodal MCP block `type: "image"`
      (`image/png`) plus compact metadata of coordinates and structures.
@@ -80,6 +80,16 @@ server files directly**.
      `/api/mcp.php`, supports `--check` / `--health` for a quick connection diagnostic,
      `--timeout <seconds>` / `EDITOR_STUDIO_TIMEOUT` with a default timeout of 30 s and
      structured JSON-RPC errors `-32002`).
+
+### Fast AI session bootstrap
+
+Call `GET api/ai.php?action=bootstrap` once after authentication (or MCP `bootstrap_editor` / `mrpg://bootstrap`). It returns:
+- the live role, scopes, granted pages and accessible resource keys;
+- current account limits and whether this session can submit Change Requests;
+- compact create, edit, balance, scenario and map-placement workflows gated by the resources actually available;
+- operating rules for grounding, dependency preservation, validation, concurrency and administrator review.
+
+Full resource schemas are excluded by default. Keep `include_schemas=0` for normal initialization and fetch only `get_schema(resource)` for the task at hand. This reduces startup payloads and prevents loading irrelevant table definitions. The bootstrap is read-only and does not change any data.
 
 ### Live `manifest` (`api_version` `2.0`)
 
