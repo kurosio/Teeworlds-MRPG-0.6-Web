@@ -297,3 +297,37 @@ test('all 36 mob condition transitions survive saving and reopening', async (t) 
     editor.closeModal();
   }
 });
+
+test('world objectives switch modes in the form without stale settings or lost links', async t => {
+  const scenario = clone(BASE);
+  scenario.steps[0].components = [
+    { type:'spawn_mobs', tag:'boss', keep:'scenario', position:{x:10,y:20}, mobs:[{bot_id:5,count:1}] },
+    { type:'world_objective', mode:'defend', position:{x:10,y:20}, tag:'boss', radius:120, duration:12,
+      timeout:60, fail_step_id:'::end', pass_step_id:'end', future_field:'kept' }
+  ];
+  const { editor } = await page(t, { 'base.json':scenario });
+  const goal = editor.scenarioData.steps[0].components[1];
+  for (const mode of ['escort', 'boss', 'defend']) {
+    editor.openEditModal('start', goal.component_id);
+    const form = editor.modal.formContainer;
+    const input = key => form.querySelector('[name="'+key+'"]');
+    const select = input('mode');
+    select.value = mode;
+    select.dispatchEvent(new select.ownerDocument.defaultView.Event('change', { bubbles:true }));
+    assert.equal(!!input('radius'), mode !== 'boss');
+    assert.equal(!!input('hp_target'), mode === 'boss');
+    assert.equal(!!input('destination.x'), mode === 'escort');
+    assert.equal(!!input('tag'), mode !== 'escort');
+    if (mode !== 'escort') input('tag').value = 'boss';
+    if (mode === 'boss') input('hp_target').value = '35';
+    editor.saveModalChanges();
+    assert.equal(editor.isModalOpen(), false, mode);
+    assert.equal(goal.mode, mode);
+    assert.equal(goal.hp_target, mode === 'boss' ? 35 : undefined);
+    assert.equal('destination' in goal, mode === 'escort');
+    assert.equal('duration' in goal, mode !== 'boss');
+    assert.equal(goal.pass_step_id, 'end');
+    assert.equal(goal.fail_step_id, '::end');
+    assert.equal(goal.future_field, 'kept');
+  }
+});

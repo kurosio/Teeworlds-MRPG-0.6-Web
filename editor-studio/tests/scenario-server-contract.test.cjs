@@ -264,3 +264,25 @@ test('random formulas use scenario expressions and keep static range validation'
   assert.deepEqual(JSON.parse(result.stdout), [[], [], [], [], ['out_of_range'],
     ['invalid_integer'], ['invalid_integer'], ['invalid_integer'], [], []]);
 });
+
+test('world objectives validate geometry, active mode and HP limits', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $pos = ['x'=>1,'y'=>2];
+    $base = ['type'=>'world_objective','position'=>$pos];
+    $near = $base + ['radius'=>50,'duration'=>10];
+    $boss = $base + ['mode'=>'boss','tag'=>'boss'];
+    $escort = $near + ['mode'=>'escort'];
+    $cases = [$boss, $boss + ['hp_target'=>99], $near + ['mode'=>'defend','tag'=>'wave'],
+        $escort + ['destination'=>['x'=>9,'y'=>2]], $escort + ['destination'=>$pos],
+        $boss + ['hp_target'=>100], $near + ['mode'=>'defend'], $escort, $base + ['mode'=>'other']];
+    echo json_encode(array_map(fn($c) => array_column(scenario_validate_content(
+        ['steps'=>[['id'=>'a','components'=>[$c]]]])['errors'], 'field'), $cases));
+  `], { cwd:studio, encoding:'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const cases = JSON.parse(result.stdout);
+  assert.deepEqual(cases.slice(0,4), [[],[],[],[]]);
+  ['destination','hp_target','tag','destination','mode'].forEach((key,i) =>
+    assert.ok(cases[i+4].includes('content.steps[0].components[0].'+key), key));
+});

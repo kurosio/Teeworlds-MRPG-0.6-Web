@@ -512,6 +512,33 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       })
     }
   };
+  const nearObjective = { path: 'mode', in: ['defend', 'escort'] };
+  const objectivePoint = { min: -99999, max: 99999, step: 0.1 };
+  const objectiveTag = tagField(true);
+  objectiveTag.ui.showWhen = { path: 'mode', in: ['defend', 'boss'] };
+  componentSchemas.world_objective = {
+    name: 'World objective', class: 'combat', category: 'mobs', icon: 'fa-solid fa-flag-checkered',
+    desc: 'Hold a point against tagged mobs, escort cargo in a straight line or reach a boss health threshold.',
+    fields: {
+      mode: createField('text', 'Mode', 'defend', { ui: { type: 'select', options: [
+        { value: 'defend', label: 'Defend a point' },
+        { value: 'escort', label: 'Escort cargo' },
+        { value: 'boss', label: 'Boss phase' }
+      ] } }),
+      position: createField('vec2', 'Objective marker', { x: 0, y: 0 }, { ui: objectivePoint }),
+      destination: createField('vec2', 'Cargo destination', { x: 320, y: 0 }, {
+        ui: { ...objectivePoint, showWhen: { path: 'mode', equals: 'escort' } }
+      }),
+      tag: objectiveTag,
+      hp_target: createField('number', 'Boss health goal (%), 0 for defeat', 0, {
+        ui: { min: 0, max: 99, step: 1, showWhen: { path: 'mode', equals: 'boss' } }
+      }),
+      radius: createField('number', 'Participation radius', 160, { ui: { min: 1, max: 99999, step: 1, showWhen: nearObjective } }),
+      duration: createField('number', 'Active time (seconds)', 30, { ui: { min: 1, max: 86400, step: 1, showWhen: nearObjective } }),
+      entire_group: createField('boolean', 'Whole group', false, { ui: { showWhen: nearObjective } })
+    }
+  };
+
   componentSchemas.spawn_mobs = {
     name: 'Spawn mobs', icon: 'fa-solid fa-spaghetti-monster-flying', class: 'danger',
     desc: 'Create a tagged group and continue to the next component.',
@@ -979,6 +1006,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     use_chat_code: ['Code entered', 'Time ran out'],
     activate_point: ['Captured', 'Time ran out'],
     pick_item_task: ['Collected', 'Time ran out'],
+    world_objective: ['Objective met', 'Time ran out'],
     shootmarkers: ['Targets destroyed', 'Time ran out'],
     defeat_mobs: ['Objective met', 'Time ran out'],
     check: ['Condition met', 'False or time ran out'],
@@ -989,7 +1017,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     const schema = componentSchemas[type];
     schema.outcomes = labels;
     if (type === 'branch_random') continue;
-    schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs','choice'].includes(type);
+    schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','world_objective','defeat_mobs','choice'].includes(type);
     schema.linkTargets = type === 'choice' ? ['fail_step_id'] : ['pass_step_id', 'fail_step_id'];
     schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi() });
     schema.fields.timeout.expr = true;

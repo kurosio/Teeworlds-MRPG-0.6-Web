@@ -70,6 +70,7 @@ not necessarily end its step: the step completion logic, other components and st
 | `use_chat_code` | Waits for an exact chat message from one participant or everyone with `entire_group`. `hidden` hides the objective reminder, not the chat message itself. |
 | `item_condition` | Waits until the participants (one of them, or all of them with `entire_group`) have the required quantity, optionally removing that quantity from each. |
 | `pick_item_task` | Creates personal drops for eligible participants and waits for the pickups (all of them with `entire_group`); unused drops are cleaned up at step end. |
+| `world_objective` | [Защита точки, доставка груза и фазы босса](#world_objective) с общей полосой прогресса. |
 | `shootmarkers` | Creates markers and waits until participants destroy all of them with projectiles; remaining markers are cleaned up at step end. |
 | `defeat_mobs` | Spawns configured mobs. Annihilation waits until none remain, wave counts kills, and survival waits for a timer; scenario mobs are cleaned up at step end. |
 | `check` | Проверяет выражение при входе или ждёт выполнения условия до таймаута. |
@@ -354,3 +355,29 @@ unknown mob or actor tag, a loop without a wait, a world run without completion)
 | [Кристалл эфира](scenarios/example_14_item_aether_events.json) | Сценарий предмета: отдельные запуски при получении, использовании, надевании, снятии и потере. Случайный эффект при использовании, видение с заморозкой и камерой, загадка скрытым кодом чата. |
 | [Ночной дозор](scenarios/example_15_village_night_watch.json) | Мирные мобы (`neutral`, `ambient_chat`, радиус блуждания), патруль стражника, три сбора предметов в одном шаге, мишени-фонари. Сложность ночи зависит от переменной, мобы засыпают (`sleepy`), дверь, телепорт и оборона амбара. |
 | [Выбор и итог](scenarios/example_16_choice_rank.json) | Выбор в чате записывает очки, `rank_ending` направляет к концовке, тайм-аут ведёт к отдельному исходу. |
+
+### world_objective
+
+Метка брони и полоса над ней видны участникам. Координаты задаются в единицах мира.
+При выходе из шага метки исчезают. Повторный вход начинает цель заново.
+Успех использует `pass_step_id`, а при его отсутствии действует обычный порядок.
+Для ограничения общего времени укажите одновременно `timeout` и `fail_step_id`.
+
+- **Защита** (`defend`). Укажите `position`, `radius`, `duration` в секундах и тег противников `tag`. Пока участник рядом, прогресс растёт. Если точка пуста, он сохраняется. Противник с указанным тегом внутри радиуса уменьшает прогресс с той же скоростью до нуля. Создайте противников заранее, иначе защита начнётся без сопротивления.
+- **Доставка** (`escort`). Груз движется от `position` до `destination` за `duration` секунд сопровождения. Сердце отмечает место доставки. Выберите свободный прямой участок, груз не обходит стены. Вне радиуса груз ждёт. В обоих режимах `entire_group: true` требует присутствия всей группы.
+- **Фаза босса** (`boss`). Поставьте метку в арене и укажите уникальный тег босса. Для нескольких шагов создайте босса с `keep: "scenario"`. Цель ждёт появления тега. Положительный `hp_target` срабатывает при здоровье не выше порога, для нескольких мобов учитывается минимальный процент. При нуле цель ждёт исчезновения всех живых и ожидающих появления мобов тега. Для трёх фаз последовательно задайте 70, 30 и 0, добавляя между целями действия сценария.
+
+Пример доставки с ограничением времени
+
+```json
+{
+  "type": "world_objective",
+  "mode": "escort",
+  "position": {"x": 320, "y": 640},
+  "destination": {"x": 960, "y": 640},
+  "radius": 160,
+  "duration": 20,
+  "timeout": 60,
+  "fail_step_id": "::end"
+}
+```

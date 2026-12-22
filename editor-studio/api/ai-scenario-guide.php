@@ -307,6 +307,7 @@ function ai_scenario_guide_components(): array
         'restore_resources' => ['category' => 'player', 'kind' => 'action', 'does' => 'Restore HP/MP/ammo.', 'fields' => ['restore_hp', 'restore_mp', 'restore_ammo'], 'outputs' => ['next_step_id']],
         'quest_action' => ['category' => 'player', 'kind' => 'action', 'does' => 'Accept or reset a quest for each participant.', 'fields' => ['quest_id', 'action'], 'outputs' => ['next_step_id']],
         'pick_item_task' => ['category' => 'player', 'kind' => 'objective', 'does' => 'Personal item drop for each participant; wait for pickups.', 'fields' => ['position', 'item', 'entire_group', 'chat', 'broadcast', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id']],
+        'world_objective' => ['category'=>'mobs', 'kind'=>'objective', 'does'=>'Place a progress marker at position. Defend against tagged mobs, escort cargo or reach a boss HP target.', 'fields'=>['mode','position','destination','tag','duration','radius','hp_target','entire_group','timeout'], 'outputs'=>['pass_step_id','fail_step_id','next_step_id'], 'tips'=>'defend and escort require duration and radius. Escort needs a different destination. Defend and boss need a spawned tag. Chain boss objectives with descending hp_target percentages, ending at 0 for death.'],
         'shootmarkers' => ['category' => 'player', 'kind' => 'objective', 'does' => 'Targets to destroy with projectiles.', 'fields' => ['markers', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'markers: [{position, health}].'],
         'activate_point' => ['category' => 'player', 'kind' => 'objective', 'does' => 'Hold a point (128 px) for duration seconds; leaving resets.', 'fields' => ['position', 'duration', 'entire_group', 'action_text', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'Two activate_point in an any_of step = choose a path (dungeons#4 path_choosing).'],
         // scenario settings & completion
@@ -772,7 +773,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                 if (in_array($type, ['spawn_mobs', 'defeat_mobs'], true) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
                     $spawned[$c['tag']] = true;
                 }
-                if (in_array($type, ['mob_condition', 'mob_control'], true) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
+                if ((in_array($type, ['mob_condition', 'mob_control'], true) || ($type === 'world_objective' && ($c['mode'] ?? '') !== 'escort')) && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
                     $tagReads[$c['tag']] ??= "{$cPath}.tag";
                 }
                 $action = $type === 'actor_action' ? ($c['action'] ?? 'move_to') : null;
