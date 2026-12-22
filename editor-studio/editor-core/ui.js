@@ -421,7 +421,7 @@
 
     if (useRoot) {
       root.replaceChildren();
-      if (cfg.containerClass) root.classList.add(...String(cfg.containerClass).split(/\\s+/).filter(Boolean));
+      if (cfg.containerClass) root.classList.add(...String(cfg.containerClass).trim().split(/\s+/).filter(Boolean));
     } else {
       root.replaceChildren();
       wrap.className = cfg.containerClass || 'flex flex-wrap gap-2';
