@@ -370,33 +370,124 @@
    * @param {HTMLElement} root
    * @param {{tabs:Array<{id:string,title:string,icon?:string}>, active?:string, onChange?:(id:string)=>void}} cfg
    */
-  const mountTabs = (root, cfg) => {
+  const mountTabs = (root, cfg = {}) => {
     if (!root) return null;
-    const tabs = Array.isArray(cfg?.tabs) ? cfg.tabs : [];
-    const state = { active: cfg?.active || (tabs[0]?.id || '') };
+    const tabs = Array.isArray(cfg.tabs) ? cfg.tabs : [];
+    if (!tabs.length) {
+      root.replaceChildren();
+      return { getActive: () => '', setActive: () => false, destroy: () => root.replaceChildren() };
+    }
 
-    const render = () => {
-      root.innerHTML = '';
-      const wrap = document.createElement('div');
-      wrap.className = 'flex flex-wrap gap-2';
-      for (const t of tabs) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `editor-btn editor-btn-secondary ${t.id === state.active ? 'active' : ''}`;
-        btn.dataset.tabId = t.id;
-        btn.innerHTML = `${t.icon ? `<i class="fa-solid ${t.icon}"></i>` : ''}<span>${t.title}</span>`;
-        btn.addEventListener('click', () => {
-          state.active = t.id;
-          render();
-          if (typeof cfg?.onChange === 'function') cfg.onChange(t.id);
-        });
-        wrap.appendChild(btn);
+    const validIds = new Set(tabs.map(tab => String(tab?.id ?? '')).filter(Boolean));
+    const state = { active: validIds.has(String(cfg.active ?? '')) ? String(cfg.active) : String(tabs[0].id) };
+    const useRoot = cfg.useRoot === true;
+    const wrap = useRoot ? root : document.createElement('div');
+    const buttonClass = cfg.buttonClass || 'editor-btn editor-btn-secondary';
+    const activeClass = cfg.activeClassName === undefined ? 'active' : String(cfg.activeClassName || '');
+    const tabRole = cfg.buttonRole === false ? '' : (cfg.buttonRole || 'tab');
+    const role = cfg.role === false ? '' : (cfg.role || 'tablist');
+    const keyboard = cfg.keyboard !== false;
+    const buttons = new Map();
+
+    const update = () => {
+      for (const [id, button] of buttons) {
+        const active = id === state.active;
+        button.classList.toggle(activeClass, !!active && !!activeClass);
+        if (tabRole) {
+          button.setAttribute('aria-selected', active ? 'true' : 'false');
+          button.tabIndex = active ? 0 : -1;
+        }
       }
-      root.appendChild(wrap);
     };
 
-    render();
-    return { getActive: () => state.active, setActive: (id) => { state.active = id; render(); } };
+    const setActive = (id, notify = false, focus = false) => {
+      const next = String(id ?? '');
+      if (!validIds.has(next)) return false;
+      const changed = next !== state.active;
+      state.active = next;
+      update();
+      if (focus) buttons.get(next)?.focus();
+      if (notify && changed && typeof cfg.onChange === 'function') cfg.onChange(next);
+      return changed;
+    };
+
+    if (useRoot) {
+      root.replaceChildren();
+      if (cfg.containerClass) root.classList.add(...String(cfg.containerClass).split(/\\s+/).filter(Boolean));
+    } else {
+      root.replaceChildren();
+      wrap.className = cfg.containerClass || 'flex flex-wrap gap-2';
+      root.appendChild(wrap);
+    }
+    if (role) wrap.setAttribute('role', role);
+    if (cfg.ariaLabel) wrap.setAttribute('aria-label', String(cfg.ariaLabel));
+
+    for (const tab of tabs) {
+      if (!tab || !validIds.has(String(tab.id))) continue;
+      const id = String(tab.id);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = tab.className || buttonClass;
+      if (tabRole) button.setAttribute('role', tabRole);
+      button.dataset.tabId = id;
+      if (tab.disabled) button.disabled = true;
+      if (tab.title) button.title = String(tab.title);
+
+      if (tab.icon) {
+        const icon = document.createElement('i');
+        icon.className = `fa-solid ${String(tab.icon)}`;
+        icon.setAttribute('aria-hidden', 'true');
+        button.appendChild(icon);
+      }
+      const label = document.createElement('span');
+      label.textContent = String(tab.title ?? id);
+      button.appendChild(label);
+
+      if (tab.badgeId || tab.badge !== undefined && tab.badge !== null) {
+        const badge = document.createElement('span');
+        if (tab.badgeId) badge.id = String(tab.badgeId);
+        badge.className = tab.badgeClassName || cfg.badgeClassName || 'editor-tab-count';
+        badge.textContent = String(tab.badge ?? '');
+        if (tab.badgeLabel) badge.setAttribute('aria-label', String(tab.badgeLabel));
+        button.appendChild(badge);
+      }
+
+      if (tab.data && typeof tab.data === 'object') {
+        for (const [key, value] of Object.entries(tab.data)) {
+          if (!/^[a-z][a-z0-9-]*$/i.test(key) || value == null) continue;
+          button.dataset[key] = String(value);
+        }
+      }
+      if (tab.panelId) button.setAttribute('aria-controls', String(tab.panelId));
+      if (tabRole) button.setAttribute('aria-selected', id === state.active ? 'true' : 'false');
+      button.tabIndex = tabRole ? (id === state.active ? 0 : -1) : 0;
+      button.addEventListener('click', () => setActive(id, true));
+      buttons.set(id, button);
+      wrap.appendChild(button);
+    }
+
+    if (keyboard && tabRole) {
+      wrap.addEventListener('keydown', event => {
+        if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+        const enabled = tabs.map(tab => String(tab?.id ?? '')).filter(id =>
+          buttons.has(id) && !buttons.get(id).disabled
+        );
+        if (!enabled.length) return;
+        const current = Math.max(0, enabled.indexOf(state.active));
+        const index = event.key === 'Home' ? 0
+          : event.key === 'End' ? enabled.length - 1
+            : (current + (event.key === 'ArrowRight' ? 1 : -1) + enabled.length) % enabled.length;
+        event.preventDefault();
+        setActive(enabled[index], true, true);
+      });
+    }
+
+    update();
+    return {
+      getActive: () => state.active,
+      setActive: id => setActive(id),
+      destroy: () => root.replaceChildren()
+    };
   };
 
   /**
