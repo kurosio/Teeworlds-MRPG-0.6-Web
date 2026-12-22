@@ -465,9 +465,9 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
       urlPath: '/mcp', method: 'POST', headers: authHeaders,
       body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
     });
-    assert.equal(mcpTools.json.result.tools.length, 19);
+    assert.equal(mcpTools.json.result.tools.length, 24);
     const mcpToolNames = mcpTools.json.result.tools.map((t) => t.name);
-    for (const tool of ['search_editor', 'get_context', 'manage_change_request', 'analyze_scenario', 'analyze_map', 'get_map_screenshot', 'find_similar', 'apply_patch']) {
+    for (const tool of ['bootstrap_editor', 'search_editor', 'get_context', 'manage_change_request', 'analyze_scenario', 'analyze_map', 'get_map_screenshot', 'find_similar', 'apply_patch']) {
       assert.ok(mcpToolNames.includes(tool), `tools/list должен включать ${tool}`);
     }
 
@@ -475,6 +475,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
       urlPath: '/mcp', method: 'POST', headers: authHeaders,
       body: { jsonrpc: '2.0', id: 3, method: 'resources/list' },
     });
+    assert.ok(mcpResList.json.result.resources.some((r) => r.uri === 'mrpg://bootstrap'));
     assert.ok(mcpResList.json.result.resources.some((r) => r.uri === 'mrpg://schema/items'));
 
     const mcpResRead = await execRoute(php, {
@@ -521,12 +522,14 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
           else resolve(out.trim().split('\n').map((l) => JSON.parse(l)));
         });
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'initialize', params: {} }) + '\n');
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'get_manifest', arguments: { include_schemas: false } } }) + '\n');
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'tools/call', params: { name: 'bootstrap_editor', arguments: { include_schemas: false } } }) + '\n');
         child.stdin.end();
       });
       assert.equal(stdioOutput.length, 2);
       assert.equal(stdioOutput[0].result.serverInfo.name, 'mrpg-editor-studio-mcp');
-      assert.equal(stdioOutput[1].result.structuredContent.manifest.api_version, '2.0');
+      assert.equal(stdioOutput[1].result.structuredContent.ready, true);
+      assert.equal(stdioOutput[1].result.structuredContent.session.role, 'guest');
+      assert.ok(stdioOutput[1].result.structuredContent.workflows.balance);
     } finally {
       bridgeServer.close();
     }
