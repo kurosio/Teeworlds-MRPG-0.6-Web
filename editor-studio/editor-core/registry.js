@@ -524,18 +524,26 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   };
   componentSchemas.mob_condition = {
     name: 'Mob condition', icon: 'fa-solid fa-heart-pulse', class: 'condition',
-    desc: 'Wait for low health or the defeat of a tagged group.',
+    desc: 'Wait for one condition of a tagged group: all defeated, one alive, spawn pending or a health threshold reached.',
     category: 'mobs',
     fields: {
       tag: tagField(true),
       _condition: createField('text', 'Condition', 'all_dead', { optional: true, ui: { type: 'select', options: [
         { value: 'all_dead', label: 'All tagged mobs are defeated' },
-        { value: 'hp_below_percent', label: 'One mob falls below a health threshold' }
+        { value: 'any_alive', label: 'At least one tagged mob is alive' },
+        { value: 'not_spawned', label: 'The group has not spawned yet' },
+        { value: 'hp_below_percent', label: 'One mob falls below a health threshold' },
+        { value: 'hp_above_percent', label: 'One mob reaches a health threshold' }
       ] } }),
       hp_below_percent: createField('number', 'Health below (%)', 50, {
         optional: true, ui: { min: 0, max: 100, step: 1, showWhen: { path: '_condition', equals: 'hp_below_percent' } }
       }),
-      all_dead: { default: true, optional: true, showWhen: false }
+      hp_above_percent: createField('number', 'Health above (%)', 50, {
+        optional: true, ui: { min: 0, max: 100, step: 1, showWhen: { path: '_condition', equals: 'hp_above_percent' } }
+      }),
+      all_dead: { default: true, optional: true, showWhen: false },
+      any_alive: { default: true, optional: true, showWhen: false },
+      not_spawned: { default: true, optional: true, showWhen: false }
     }
   };
   componentSchemas.mob_control = {

@@ -1133,6 +1133,33 @@ function scenario_validate_content(
                                 }
                             }
                         }
+                        if ($cType === 'mob_condition') {
+                            // The same rule as the engine: exactly one condition of the group.
+                            $mobConditionKeys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent'];
+                            $mobConditionGiven = array_filter($mobConditionKeys, static function (string $key) use ($comp) {
+                                if (in_array($key, ['hp_below_percent', 'hp_above_percent'], true)) {
+                                    return array_key_exists($key, $comp);
+                                }
+                                return !empty($comp[$key]);
+                            });
+                            if (count($mobConditionGiven) !== 1) {
+                                $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.condition",
+                                    'message'=>'Выберите ровно одно условие: all_dead, any_alive, not_spawned, hp_below_percent или hp_above_percent.'];
+                            }
+                            foreach (['all_dead', 'any_alive', 'not_spawned'] as $flagKey) {
+                                if (array_key_exists($flagKey, $comp) && !is_bool($comp[$flagKey])) {
+                                    $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$flagKey}", 'message'=>'Укажите логическое значение.'];
+                                }
+                            }
+                            foreach (['hp_below_percent', 'hp_above_percent'] as $hpKey) {
+                                if (!array_key_exists($hpKey, $comp)) {
+                                    continue;
+                                }
+                                if (!is_int($comp[$hpKey]) || $comp[$hpKey] < 0 || $comp[$hpKey] > 100) {
+                                    $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.{$hpKey}", 'message'=>'Укажите целое число от 0 до 100.'];
+                                }
+                            }
+                        }
                         $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
                         $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'], true);
                         if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && (!$isNumber($comp['timeout'] ?? 0) || (is_int($comp['timeout'] ?? 0) && ($comp['timeout'] ?? 0) <= 0))) {
