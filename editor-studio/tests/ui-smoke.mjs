@@ -232,6 +232,77 @@ try {
     await shot(page, '04-back-to-list.png');
   });
 
+  if (FULL) await step('manage actors from a scenario block', async () => {
+    const actorPage = await desktop.newPage();
+    actorPage.on('pageerror', err => pageErrors.push(String(err?.stack || err)));
+    await actorPage.route(url => url.pathname.endsWith('/api/db.php') && url.searchParams.get('source') === 'bots', route => {
+      const bot = { value: 51, label: 'Guide fixture' };
+      return route.fulfill({ json: { ok: true, items: [bot], total: 1, item: bot } });
+    });
+    try {
+      await actorPage.goto(`${BASE}/scenario-editor.html`, { waitUntil: 'domcontentloaded' });
+      const file = 'example_03_bridge_escort.json';
+      await actorPage.waitForFunction(name => Array.from(document.querySelector('#scenario-select').options)
+        .some(option => option.value === name), file);
+      await actorPage.selectOption('#scenario-select', file);
+      const discard = actorPage.locator('.ec-dialog .ec-ok').first();
+      try {
+        await discard.waitFor({ timeout: 2500 });
+        await discard.click();
+      } catch { /* No confirmation when the previous scenario was clean. */ }
+
+      const briefing = actorPage.locator('.step-card[data-step-id="briefing"]');
+      await briefing.waitFor();
+      const open = actorPage.locator('.sc-strip [data-open-actors]');
+      const directory = actorPage.locator('#sc-actors-dialog[open]');
+      const modal = actorPage.locator('#modal-backdrop');
+      const form = modal.locator('form');
+      await open.click();
+      await directory.locator('[data-actors-step]').selectOption('briefing');
+      await directory.locator('[data-actors-create]').click();
+      check(await form.locator('[name="tag"]').inputValue() === 'actor', 'actor creation suggests a free tag');
+      await modal.locator('#modal-cancel').click();
+      await modal.waitFor({ state: 'hidden' });
+
+      await open.click();
+      const tags = directory.locator('[data-actors-tag]');
+      check(await tags.locator('option[value="actor"]').count() === 0, 'cancelling creation leaves no actor component');
+      await directory.locator('[data-actors-create]').click();
+      await form.locator('[data-field-path="bot_id"] .editor-dbcombo-input').fill('Guide fixture');
+      await form.locator('.editor-dbcombo-option').filter({ hasText: 'Guide fixture' }).click();
+      await modal.locator('#modal-save').click();
+      await modal.waitFor({ state: 'hidden' });
+      await open.click();
+      check(await tags.locator('option[value="actor"]').count() === 1, 'saving creation adds the actor to the selected block');
+      await tags.selectOption('guide');
+      await directory.locator('[data-actors-add="action"]').click();
+      check(await form.locator('[name="tag"]').inputValue() === 'guide', 'new action inherits the chosen actor tag');
+      await form.locator('[name="action"]').selectOption('say');
+      await form.locator('[name="text"]').fill('Team, follow me.');
+      await modal.locator('#modal-save').click();
+      await modal.waitFor({ state: 'hidden' });
+      await briefing.getByText('Says “Team, follow me.”').waitFor();
+      await open.click();
+      await tags.selectOption('guide');
+      await directory.getByText('Rename actor', { exact: true }).click();
+      await directory.locator('[data-actors-rename] [name="tag"]').fill('scout');
+      await directory.locator('[data-actors-rename] button').click();
+      check(await tags.inputValue() === 'scout' && await tags.locator('option[value="guide"]').count() === 0,
+        'renaming updates the actor and its references');
+      await directory.locator('[data-actors-close]').click();
+
+      await actorPage.locator('#view-mode-graph').click();
+      await actorPage.locator('.bp-toolbar [data-open-actors]').click();
+      await directory.waitFor();
+      await shot(actorPage, '08-actor-directory.png');
+      await actorPage.keyboard.press('Escape');
+      await directory.waitFor({ state: 'hidden' });
+      check(await actorPage.locator('#bp-canvas').isVisible(), 'actor directory opens and closes in the graph');
+    } finally {
+      await actorPage.close();
+    }
+  });
+
   await step('editor studio page tour (screenshots)', async () => {
     // Screenshots of EVERY editor-studio page, not just the scenario editor.
     // DB-backed pages render their error/empty states in CI (no game DB
