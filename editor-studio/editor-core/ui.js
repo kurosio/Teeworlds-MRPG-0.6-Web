@@ -449,6 +449,11 @@
         badge.className = tab.badgeClassName || cfg.badgeClassName || 'editor-tab-count';
         badge.textContent = String(tab.badge ?? '');
         if (tab.badgeLabel) badge.setAttribute('aria-label', String(tab.badgeLabel));
+        if (tab.badgeData && typeof tab.badgeData === 'object') {
+          for (const [key, value] of Object.entries(tab.badgeData)) {
+            if (/^[a-z][a-z0-9-]*$/i.test(key) && value != null) badge.dataset[key] = String(value);
+          }
+        }
         button.appendChild(badge);
       }
 
