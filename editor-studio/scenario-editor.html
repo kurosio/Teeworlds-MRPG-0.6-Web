@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="editor-core/blueprint-view.css">
     <script src="editor-core/scenario-links.js"></script>
     <script src="editor-core/scenario-events.js"></script>
+    <script src="editor-core/scenario-actors-panel.js"></script>
     <script src="editor-core/scenario-expr.js"></script>
     <script src="editor-core/scenario-expr-input.js"></script>
     <script src="editor-core/blueprint-view.js"></script>
@@ -1036,6 +1037,9 @@
         <article class="scenario-overview-card" title="Groups"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span><span class="scenario-overview-text"><span class="label">Groups</span><span class="value" id="scenario-stat-groups">0</span></span></article>
         <article class="scenario-overview-card is-wide" data-overview-context tabindex="0" role="button" title="Show the first broken link"><span class="scenario-overview-icon" aria-hidden="true"><i class="fa-solid fa-crosshairs"></i></span><span class="scenario-overview-text"><span class="label">Current context</span><span class="value text-base" id="scenario-stat-context">—</span></span></article>
     </section>
+    <button class="sc-actors-button" type="button" data-open-actors aria-haspopup="dialog">
+        <i class="fa-solid fa-person-walking" aria-hidden="true"></i> <span>Actors</span>
+    </button>
     <details id="sc-trigger-panel" class="editor-text">
         <summary><i class="fa-solid fa-bolt" aria-hidden="true"></i> Triggers <span data-trigger-count hidden></span></summary>
         <div id="sc-trigger-body"></div>
@@ -1092,6 +1096,7 @@
                     <div class="bp-sep"></div>
                     <button class="bp-tool-btn" id="bp-add-step" title="Add a step (double-click empty space)"><i class="fa-solid fa-plus"></i></button>
                     <button class="bp-tool-btn" id="bp-add-group" title="Add a group"><i class="fa-solid fa-layer-group"></i></button>
+                    <button class="bp-tool-btn" type="button" data-open-actors aria-haspopup="dialog" title="Actors" aria-label="Actors"><i class="fa-solid fa-person-walking" aria-hidden="true"></i></button>
                     <button class="bp-tool-btn" id="bp-add-comment" title="Add a comment"><i class="fa-solid fa-note-sticky"></i></button>
                     <div class="bp-sep"></div>
                     <button class="bp-tool-btn" id="bp-zoom-out" title="Zoom out"><i class="fa-solid fa-minus"></i></button>
@@ -1126,6 +1131,42 @@
     
     <svg id="connections-svg-container" class="fixed top-0 left-0 w-full h-full pointer-events-none z-10"></svg>
     
+    <dialog id="sc-actors-dialog" aria-labelledby="sc-actors-title">
+        <div class="editor-modal-shell">
+            <div class="editor-modal-head">
+                <h2 class="editor-modal-title" id="sc-actors-title">Actors</h2>
+                <button class="editor-icon-btn" type="button" data-actors-close title="Close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+            <div class="editor-modal-body sc-actors-body">
+                <div class="sc-actors-toolbar">
+                    <label class="editor-field"><span class="editor-label">Step for new components</span>
+                        <select class="editor-input form-select" data-actors-step autofocus></select>
+                    </label>
+                    <button class="editor-btn editor-btn-primary" type="button" data-actors-create><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Create actor</button>
+                </div>
+                <label class="editor-field"><span class="editor-label">Actor tag</span>
+                    <select class="editor-input form-select" data-actors-tag></select>
+                </label>
+                <p class="editor-help-text" data-actors-empty>No actors in this block.</p>
+                <div class="sc-actors-actions" data-actors-controls hidden>
+                    <button class="editor-btn editor-btn-secondary" type="button" data-actors-add="action"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add actor action</button>
+                    <button class="editor-btn editor-btn-secondary" type="button" data-actors-add="remove">Schedule actor removal</button>
+                    <details class="editor-details">
+                        <summary>Rename actor</summary>
+                        <form data-actors-rename class="sc-actors-rename" novalidate>
+                            <label class="editor-field"><span class="editor-label">New actor tag</span>
+                                <input class="editor-input form-input" type="text" name="tag" maxlength="48" autocomplete="off" spellcheck="false">
+                            </label>
+                            <button class="editor-btn editor-btn-secondary" type="submit">Rename in this block</button>
+                            <p role="alert" class="editor-validation-hint"></p>
+                        </form>
+                    </details>
+                </div>
+                <ul class="sc-actors-uses" data-actors-uses></ul>
+            </div>
+        </div>
+    </dialog>
+
     <div id="add-component-menu" class="hidden absolute z-[1000] editor-panel-card border editor-hairline shadow-lg rounded-lg p-2 w-80 flex flex-col gap-1"></div>
 
     <!-- Quick step settings popover (double-click on step header / node header) -->
@@ -1540,6 +1581,7 @@
             // KEYBOARD SHORTCUTS
             //==================================================
             handleGlobalKeydown(e) {
+                if (this.actorPanel?.open) return;
                 const key = (e.key || '').toLowerCase();
                 const ctrl = e.ctrlKey || e.metaKey;
 
@@ -3421,6 +3463,8 @@
                 this.setupQuickPopover();
                 this.setupTriggers();
                 this.setupVariables();
+                this.actorPanel = EditorCore.ScenarioActorsPanel.mount(this,
+                    document.getElementById('sc-actors-dialog'), document.querySelectorAll('[data-open-actors]'));
                 EditorCore.ScenarioExprInput?.setVariableProvider(() => this.cachedScenarioVariables());
                 EditorCore.ScenarioExprInput?.setTagProvider?.(kind => this.collectScenarioTags(kind));
                 this.setupStudioChrome();
@@ -5089,10 +5133,18 @@
                 this.dirty.markDirty();
             }
 
-            openEditModal(stepId, componentId) {
-                const component = this.findComponent(stepId, componentId);
-                if (!component) return;
+            openActorDraft(stepId, type, tag) {
                 const step = this.findStep(stepId);
+                if (!step || !this.componentTypes[type]) return;
+                const draft = { ...this.createComponentDefaults(type), component_id: this.generateUUID() };
+                if (tag) draft.tag = tag;
+                this.openEditModal(stepId, draft.component_id, draft);
+            }
+
+            openEditModal(stepId, componentId, draft = null) {
+                const component = draft || this.findComponent(stepId, componentId);
+                const step = this.findStep(stepId);
+                if (!step || !component) return;
                 const data = EditorCore.utils.cloneData(component);
                 // These blueprints keep omitted fields omitted (they mean the server default). The
                 // form shows those defaults instead of empty boxes: an empty number would come back
@@ -5107,9 +5159,9 @@
                 }
                 if (data.type === 'mob_condition')
                     data._condition = data.hp_below_percent === undefined ? 'all_dead' : 'hp_below_percent';
-                this.modal.context = { stepId, componentId, data, hadKeep: component.keep !== undefined };
+                this.modal.context = { stepId, componentId, data, draft, hadKeep: component.keep !== undefined };
                 const componentInfo = this.allComponentTypes[component.type] || { name: component.type };
-                this.modal.title.textContent = `Editing: ${componentInfo.name}`;
+                this.modal.title.textContent = draft ? this.translateText(componentInfo.name) : `Editing: ${componentInfo.name}`;
                 const modalIcon = this.modal.backdrop?.querySelector('#modal-icon');
                 if (modalIcon) modalIcon.className = `editor-modal-icon ${componentInfo.icon || 'fa-solid fa-puzzle-piece'}`;
                 const modalContent = this.modal.backdrop?.querySelector('#modal-content');
@@ -5117,7 +5169,9 @@
                 this.setupModalDynamicFieldRefresh(step);
                 this.renderModalForm(this.modal.context.data, step);
                 this.modal.backdrop.classList.remove('hidden');
-                this.modal.formContainer.querySelector('input, textarea, select')?.focus();
+                const draftFocus = draft && this.modal.formContainer.querySelector(draft.type === 'actor_create'
+                    ? '[data-field-path="bot_id"] input[type="search"]' : draft.tag && draft.type === 'actor_action' ? 'select[name="action"]' : '[name="tag"]');
+                (draftFocus || this.modal.formContainer.querySelector('input, textarea, select'))?.focus();
             }
 
             renderModalForm(data, step) {
@@ -5276,7 +5330,9 @@
                     }
                 }
 
-                const originalComponent = this.findComponent(this.modal.context.stepId, this.modal.context.componentId);
+                const { stepId, componentId, draft } = this.modal.context;
+                const step = draft && this.findStep(stepId);
+                const originalComponent = draft ? step && draft : this.findComponent(stepId, componentId);
                 if (!originalComponent) {
                     this.closeModal();
                     return;
@@ -5336,6 +5392,7 @@
                     delete originalComponent.position;
                 }
 
+                if (draft) (step.components ??= []).push(draft);
                 this.closeModal();
                 this.renderAll();
                 this.dirty.markDirty();
@@ -5345,8 +5402,11 @@
                 const form = this.modal.formContainer.querySelector('form');
                 const editedData = EditorCore.utils.cloneData(this.modal.context.data);
                 const schemaFields = this.allComponentTypes[editedData.type]?.fields || {};
+                const renderedLists = editedData.type?.startsWith('actor_')
+                    ? new Set(Array.from(form.querySelectorAll('[data-list-container]'), list => list.dataset.listContainer))
+                    : null;
                 Object.entries(schemaFields).forEach(([key, field]) => {
-                    if (field.type === 'list') editedData[key] = [];
+                    if (field.type === 'list' && (!renderedLists || renderedLists.has(key))) editedData[key] = [];
                 });
                 form.querySelectorAll('[name]').forEach((input) => {
                     const value = window.EditorCore.FieldRenderer.getInputValue(input);
@@ -5356,7 +5416,7 @@
                 // Keys the editor does not know (a newer server field, a hand-written note) stay.
                 Object.entries(schemaFields).forEach(([key, field]) => {
                     const before = this.modal.context.data?.[key];
-                    if (field.type !== 'list' || !field.itemFields || !Array.isArray(before)) return;
+                    if (field.type !== 'list' || !field.itemFields || !Array.isArray(before) || renderedLists && !renderedLists.has(key)) return;
                     editedData[key].forEach((item, index) => {
                         const old = before[index];
                         if (!item || typeof item !== 'object' || !old || typeof old !== 'object' || Array.isArray(old)) return;
@@ -7361,6 +7421,16 @@
             _addComponentOfType(type) {
                 const step = this.findStep(this.addComponentMenu.targetStepId);
                 if (type && step && Object.prototype.hasOwnProperty.call(this.componentTypes, type)) {
+                    if (['actor_create', 'actor_action', 'actor_remove'].includes(type)) {
+                        this.hideAddComponentMenu();
+                        const actors = EditorCore.ScenarioActorsPanel.collect(this.scenarioData.steps.filter(
+                            entry => this.getStepEventKey(entry.id) === this.getStepEventKey(step.id)));
+                        const created = [...actors].filter(([, actor]) => actor.created);
+                        const tag = type === 'actor_create' ? EditorCore.ScenarioActorsPanel.freeTag(actors)
+                            : created.length === 1 ? created[0][0] : '';
+                        this.openActorDraft(step.id, type, tag);
+                        return;
+                    }
                     const newComponent = this.createComponentDefaults(type);
                     newComponent.component_id = this.generateUUID();
                     step.components = step.components || [];

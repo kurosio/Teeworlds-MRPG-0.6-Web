@@ -296,6 +296,7 @@ code.sx-formula {
 
 .sc-strip #sc-trigger-panel { order: 2; margin: 0; flex: 0 0 auto; }
 .sc-strip #sc-trigger-panel > summary,
+.sc-actors-button,
 .sc-formula-help {
   display: inline-flex;
   align-items: center;
@@ -762,3 +763,29 @@ html[data-editor-theme="light"] { --sx-tag: #a21caf; }
 .sx-kind-tag { color: var(--sx-tag); background: color-mix(in srgb, var(--sx-tag) 14%, transparent); }
 .sx-kind-tag + .sx-suggest-label { color: var(--sx-tag); }
 .sx-badge-tag { color: var(--sx-tag); font-weight: 700; border-color: color-mix(in srgb, var(--sx-tag) 35%, transparent); background: color-mix(in srgb, var(--sx-tag) 8%, transparent); }
+
+.sc-actors-button { order: 2; cursor: pointer; border-color: var(--editor-tag-border); background: var(--editor-tag-bg); }
+.sc-actors-button:hover { background: var(--editor-tag-hover-bg); }
+#sc-actors-dialog {
+  width: min(680px, calc(100% - 24px));
+  margin: auto;
+  padding: 0;
+  color: var(--editor-text);
+  background: var(--editor-surface);
+  border: 1px solid var(--editor-line-strong);
+  border-radius: var(--editor-radius-lg);
+}
+#sc-actors-dialog::backdrop { background: rgb(5 8 15 / .64); }
+#sc-actors-dialog .editor-modal-shell { max-height: calc(100dvh - 24px); }
+.sc-actors-body { display: grid; gap: var(--editor-space-sm); }
+.sc-actors-toolbar, .sc-actors-rename { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.sc-actors-toolbar label, .sc-actors-rename label { flex: 1 1 13rem; min-width: 0; }
+.sc-actors-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sc-actors-actions[hidden] { display: none; }
+.sc-actors-actions details { flex: 1 1 100%; }
+.sc-actors-rename { padding: 8px; }
+.sc-actors-rename [role="alert"] { flex: 1 1 100%; }
+.sc-actors-rename [role="alert"]:empty { display: none; }
+.sc-actors-uses { display: grid; gap: 4px; }
+.sc-actors-uses li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid var(--editor-line); }
+.sc-actors-uses li span { overflow-wrap: anywhere; min-width: 0; }

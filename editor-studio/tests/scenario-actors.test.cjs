@@ -302,3 +302,64 @@ test('actor timeout policy, formula and camera survive the form without leaking 
     { type: 'actor_action', tag: 'guide', action: 'say', follow_camera: false, text: 'Ready' });
   assert.equal(e.componentFieldError({ type: 'actor_action', tag: 'guide', action: 'hammer_dialog' }, { id: 'walk' }), null);
 });
+
+test('the actor directory lists re-creations, references and missing declarations in its block', (t) => {
+  const { w } = editor(t);
+  w.eval(read('editor-core/scenario-actors-panel.js'));
+  const directory = w.EditorCore.ScenarioActorsPanel;
+  const creation = { type: 'actor_create', tag: 'guide' };
+  const walk = { type: 'actor_action', tag: 'guard', action: 'move_to', target: 'actor', target_tag: 'guide' };
+  const steps = [{ id: 'one', components: [creation] }, { id: 'two', components: [walk, { ...creation }] }];
+  const actors = directory.collect(steps);
+  assert.deepEqual(plain(actors.get('guide').uses.map(({ step, direct }) => [step.id, direct])),
+    [['one', true], ['two', false], ['two', true]]);
+  assert.equal(actors.get('guard').created, false);
+  assert.equal(directory.freeTag(directory.collect([{ id: 'one', components: [
+    { type: 'actor_action', tag: 'actor', target: 'actor', target_tag: 'actor_2' },
+  ] }])), 'actor_3');
+});
+
+test('renaming updates actor-specific references without changing an identically tagged mob or other run', (t) => {
+  const { w, e } = editor(t);
+  w.eval(read('editor-core/scenario-actors-panel.js'));
+  const directory = w.EditorCore.ScenarioActorsPanel;
+  const [main, walk, event] = e.scenarioData.steps;
+  event.components[0].tag = 'guide';
+  const dialogue = [{ speaker: 'actor', tag: 'guide', text: 'Ready' }, { speaker: 'player', tag: 'guide', text: 'Okay' }];
+  const talk = { type: 'actor_action', tag: 'companion', action: 'talk', lines: [{ tag: 'guide', text: 'Here' }] };
+  const move = { type: 'actor_action', tag: 'companion', action: 'move_to', target: 'actor', target_tag: 'guide' };
+  const remove = { type: 'actor_remove', tag: 'guide' };
+  const mob = { type: 'spawn_mobs', tag: 'guide' };
+  walk.components = [talk, move, remove, mob, { type: 'actor_action', tag: 'guide', action: 'dialog', dialog: dialogue }];
+  const scope = [main, walk];
+
+  assert.equal(directory.rename(scope, 'guide', 'companion'), 'exists');
+  assert.equal(directory.rename(scope, 'guide', 'with space'), 'invalid');
+  assert.equal(directory.rename(scope, 'guide', 'scout'), '');
+  assert.equal(main.components[0].tag, 'scout');
+  assert.equal(move.target_tag, 'scout');
+  assert.equal(remove.tag, 'scout');
+  assert.equal(talk.lines[0].tag, 'scout');
+  assert.deepEqual(dialogue.map(line => line.tag), ['scout', 'guide']);
+  assert.equal(mob.tag, 'guide');
+  assert.equal(event.components[0].tag, 'guide');
+});
+
+test('switching actor actions keeps unsaved lines until the user commits another action', (t) => {
+  const { w, e, schemas } = editor(t);
+  const fields = schemas.componentSchemas.actor_action.fields;
+  const container = w.document.createElement('div');
+  const talk = { type: 'actor_action', tag: 'guide', action: 'talk', lines: [{ text: 'Ready' }] };
+  e.modal = { formContainer: container, context: { data: talk } };
+  const display = (data) => {
+    container.innerHTML = `<form>${w.EditorCore.FieldRenderer.renderFields({ fields, data })}</form>`;
+  };
+  display(talk);
+  container.querySelector('[name="action"]').value = 'move_to';
+  const moving = e.collectModalFormData();
+  display(moving);
+  assert.equal(container.querySelector('[data-list-container="lines"]'), null);
+  container.querySelector('[name="action"]').value = 'talk';
+  assert.equal(e.collectModalFormData().lines[0].text, 'Ready');
+  assert.equal(schemas.pruneActorComponent(moving).lines, undefined);
+});
