@@ -293,7 +293,7 @@ function ai_allowed_resources(string $role, ?array $guestPages = null, bool $inc
 }
 
 /** Манифест возможностей API для AI-агента. */
-function ai_build_manifest(string $role, ?array $account, array $limits, ?array $guestPages = null, bool $includeSchemas = true): array
+function ai_build_manifest(string $role, ?array $account, array $limits, ?array $guestPages = null, bool $includeSchemas = true, bool $includeDomainSchemas = true): array
 {
     $resources = ai_allowed_resources($role, $guestPages, $includeSchemas);
     $scenarioAware = isset($resources['scenarios']) || isset($resources['items']) || isset($resources['quest_bots']) || isset($resources['dungeons']);
@@ -433,10 +433,10 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
         $manifest['resources'] = $resources;
     }
 
-    if ($scenarioAware) {
+    if ($includeDomainSchemas && $scenarioAware) {
         $manifest['scenario_schema'] = ai_schema_scenario_definitions();
     }
-    if (isset($resources['maps'])) {
+    if ($includeDomainSchemas && isset($resources['maps'])) {
         $manifest['map_schema'] = ai_schema_map_definitions();
     }
 
@@ -456,14 +456,13 @@ function ai_build_bootstrap(
     ?array $guestPages = null,
     bool $includeSchemas = false
 ): array {
-    $manifest = ai_build_manifest($role, $account, $limits, $guestPages, $includeSchemas);
+    $manifest = ai_build_manifest($role, $account, $limits, $guestPages, $includeSchemas, $includeSchemas);
     $resourceKeys = array_keys($manifest['resources_summary'] ?? []);
     $scopes = array_values(array_filter(
         is_array($manifest['auth']['token_scopes'] ?? null) ? $manifest['auth']['token_scopes'] : [],
         'is_string'
     ));
-    $canSubmit = $role === EDITOR_ROLE_GUEST
-        && count(array_intersect(['create', 'update', 'delete'], $scopes)) > 0;
+    $canSubmit = count(array_intersect(['create', 'update', 'delete'], $scopes)) > 0;
     $scenarioEnabled = in_array('scenarios', $resourceKeys, true);
     $mapEnabled = in_array('maps', $resourceKeys, true);
 
