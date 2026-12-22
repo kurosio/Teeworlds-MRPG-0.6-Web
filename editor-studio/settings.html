@@ -89,41 +89,6 @@
       background: color-mix(in srgb, var(--editor-primary) 6%, transparent);
     }
 
-    .modal-bg {
-      position: fixed;
-      inset: 0;
-      background: color-mix(in srgb, #05080f 70%, transparent);
-      backdrop-filter: blur(3px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      z-index: 9999;
-      padding: 16px;
-    }
-
-    .modal-box {
-      background: var(--editor-elevated-bg);
-      border: 1px solid var(--editor-line-strong);
-      border-radius: var(--editor-radius-lg);
-      padding: 20px;
-      width: min(360px, 100%);
-      box-shadow: var(--editor-shadow-lg);
-    }
-
-    .modal-box h3 {
-      margin: 0 0 12px;
-      font-size: var(--editor-text-lg);
-      font-weight: 650;
-      color: var(--editor-text);
-    }
-
-    .modal-box .btns {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-      margin-top: 16px;
-    }
-
     [data-source].active {
       background: color-mix(in srgb, var(--editor-primary) 14%, transparent);
       border-color: color-mix(in srgb, var(--editor-primary) 45%, transparent);
