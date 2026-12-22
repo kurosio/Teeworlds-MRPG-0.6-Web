@@ -1160,3 +1160,22 @@ test('scenario editor markup keeps the visual polish invariants', () => {
     assert.match(summary, /end of the scenario/);
   });
 });
+
+test('choice and ranked endings show only their actual fallback controls', () => {
+  withComponentForm(({e,body,show}) => {
+    show({type:'choice', options:[{label:'A',step_id:'b'},{label:'B',step_id:'::end'}], timeout:5, fail_step_id:'b'});
+    assert.equal(body.querySelector('[name=pass_step_id]'), null);
+    assert.match(body.querySelector('.sc-outcomes').textContent, /Time ran out/);
+    assert.match(body.querySelector('.sc-outcomes p').textContent, /Each answer/);
+    assert.equal(e.collectModalFormData().fail_step_id, 'b');
+    const rank = {type:'rank_ending', score_variable:'score', ranks:[{min_score:1,step_id:'::end'}], default_step_id:'b'};
+    show(rank);
+    assert.equal(body.querySelector('.sc-outcomes'), null);
+    assert.equal(body.querySelectorAll('[name=default_step_id]').length, 1);
+    const fallback = body.querySelector('select[name=default_step_id]');
+    assert.equal(fallback.value, 'b');
+    fallback.value = '::end';
+    assert.equal(e.collectModalFormData().default_step_id, '::end');
+    assert.ok(e.getGraphComponentFields(rank).includes('default_step_id'));
+  });
+});
