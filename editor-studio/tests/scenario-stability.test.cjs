@@ -186,6 +186,39 @@ test('the component form keeps unknown keys of list rows and the keep setting', 
   assert.equal(saved.keep, 'scenario');
 });
 
+test('choice option targets use the current scenario step dropdown', async (t) => {
+  const scenario = clone(BASE);
+  scenario.steps[0].components = [{
+    type: 'choice',
+    options: [
+      { label: 'Help', when: 'players >= 2', variable: 'score', value: 1, step_id: 'end' },
+      { label: 'Continue', when: '', variable: 'score', value: 5, step_id: 'missing_step' }
+    ]
+  }];
+  scenario.steps.push({ id: 'bonus', components: [{ type: 'scenario_complete' }] });
+  const { editor } = await page(t, { 'base.json': scenario });
+  const choice = editor.scenarioData.steps[0].components[0];
+
+  editor.openEditModal('start', choice.component_id);
+  const form = editor.modal.formContainer;
+  const first = form.querySelector('[name="options.0.step_id"]');
+  const second = form.querySelector('[name="options.1.step_id"]');
+
+  assert.equal(first?.tagName, 'SELECT', 'the target is a dropdown, not free text');
+  assert.equal(first.value, 'end', 'the existing target stays selected');
+  assert.ok([...first.options].some(option => option.value === 'bonus'), 'all steps in this event are available');
+  assert.ok([...first.options].some(option => option.value === '::end'), 'the scenario can be stopped explicitly');
+  assert.equal(second?.tagName, 'SELECT');
+  assert.equal(second.value, 'missing_step', 'an old missing target is preserved');
+  assert.equal(second.selectedOptions[0]?.dataset.linkState, 'missing');
+
+  first.value = 'bonus';
+  first.dispatchEvent(new first.ownerDocument.defaultView.Event('change', { bubbles: true }));
+  editor.saveModalChanges();
+  assert.equal(choice.options[0].step_id, 'bonus', 'the selected step is saved');
+  assert.equal(choice.options[1].step_id, 'missing_step', 'an untouched legacy value is not discarded');
+});
+
 test('the quick step settings keep the step card in sync', async (t) => {
   const { editor } = await page(t);
   const card = editor.editorContainer.querySelector('#step-card-start');
