@@ -257,13 +257,7 @@
           <h2 class="text-lg font-semibold">List sources</h2>
           <p class="editor-muted-text text-sm mt-1">Reference lists the editors use for dropdowns. Click to view the contents.</p>
 
-          <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <button class="editor-btn editor-btn-secondary active" data-source="quests"><i class="fa-solid fa-scroll"></i><span>Quests</span></button>
-            <button class="editor-btn editor-btn-secondary" data-source="items"><i class="fa-solid fa-box"></i><span>Items</span></button>
-            <button class="editor-btn editor-btn-secondary" data-source="worlds"><i class="fa-solid fa-globe"></i><span>Worlds</span></button>
-            <button class="editor-btn editor-btn-secondary" data-source="skills"><i class="fa-solid fa-wand-magic"></i><span>Skills</span></button>
-            <button class="editor-btn editor-btn-secondary" data-source="bots"><i class="fa-solid fa-robot"></i><span>Bots / Mobs</span></button>
-          </div>
+          <div id="source-tabs" class="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2" aria-label="List sources"></div>
 
           <div class="mt-4 editor-search">
             <i class="fa-solid fa-magnifying-glass"></i>
@@ -1115,14 +1109,28 @@
       }
     });
 
-    // Source buttons
-    document.querySelectorAll('[data-source]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        activeSource = btn.dataset.source;
-        document.querySelectorAll('[data-source]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
+    // Reference-list filters use the same accessible tab primitive as other editors.
+    EditorCore.UI.mountTabs($('source-tabs'), {
+      useRoot: true,
+      containerClass: 'mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2',
+      buttonClass: 'editor-btn editor-btn-secondary',
+      activeClassName: 'active',
+      role: 'group',
+      buttonRole: false,
+      keyboard: false,
+      ariaLabel: 'List sources',
+      active: activeSource,
+      tabs: [
+        { id: 'quests', title: 'Quests', icon: 'fa-scroll', data: { source: 'quests' } },
+        { id: 'items', title: 'Items', icon: 'fa-box', data: { source: 'items' } },
+        { id: 'worlds', title: 'Worlds', icon: 'fa-globe', data: { source: 'worlds' } },
+        { id: 'skills', title: 'Skills', icon: 'fa-wand-magic', data: { source: 'skills' } },
+        { id: 'bots', title: 'Bots / Mobs', icon: 'fa-robot', data: { source: 'bots' } },
+      ],
+      onChange: source => {
+        activeSource = source;
         loadSource(true);
-      });
+      },
     });
 
     // ═══════════════════════════════════════════
