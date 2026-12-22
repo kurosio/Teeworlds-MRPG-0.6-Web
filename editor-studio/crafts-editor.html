@@ -200,7 +200,7 @@
             <h2 id="rename-group-heading" class="text-lg font-bold">Rename group</h2>
             <p id="rename-scope" class="editor-muted-text text-sm mt-1">The name changes in every related recipe.</p>
           </div>
-          <button id="btn-rename-close" type="button" class="editor-icon-btn" title="Close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+          <button id="btn-rename-close" data-modal-close type="button" class="editor-icon-btn" title="Close" aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
         </div>
 
         <div class="editor-section mt-4">
@@ -221,7 +221,7 @@
         <div id="rename-validation" class="hidden text-sm mt-2" style="color: var(--editor-danger);" role="alert"></div>
         <div id="rename-error" class="hidden text-sm mt-2" style="color: var(--editor-danger);" role="alert"></div>
         <div class="flex justify-end gap-2 mt-5 pt-4 border-t editor-hairline">
-          <button id="btn-rename-cancel" type="button" class="editor-btn editor-btn-secondary">Cancel</button>
+          <button id="btn-rename-cancel" data-modal-close type="button" class="editor-btn editor-btn-secondary">Cancel</button>
           <button id="btn-rename-confirm" type="button" class="editor-btn editor-btn-primary" disabled>
             <i class="fa-solid fa-pen-to-square"></i><span>Rename</span>
           </button>
@@ -284,6 +284,11 @@
       renameError: document.getElementById('rename-error'),
     };
 
+
+    const renameModalUI = EditorCore.UI.bindModal(els.renameModal, {
+      initialFocus: els.renameInput,
+      canClose: () => !STATE.rename.busy,
+    });
 
     // Ingredient UI buttons
     if (els.addReq) {
@@ -474,20 +479,13 @@
         : target.level === 'group' ? `${target.mainGroup || '(no main group)'} › ${currentName}`
           : `${target.mainGroup || '(no main group)'} › ${target.group} › ${currentName}`;
       els.renameInput.value = currentName;
-      els.renameModal.classList.remove('hidden');
-      els.renameModal.classList.add('flex');
-      els.renameModal.setAttribute('aria-hidden', 'false');
       updateRenameDialog();
-      requestAnimationFrame(() => { els.renameInput.focus(); els.renameInput.select(); });
+      renameModalUI.open(STATE.rename.returnFocus);
+      requestAnimationFrame(() => { els.renameInput.select(); });
     };
 
-    const closeRenameDialog = ({ restoreFocus = true } = {}) => {
-      if (STATE.rename.busy) return;
-      els.renameModal.classList.add('hidden');
-      els.renameModal.classList.remove('flex');
-      els.renameModal.setAttribute('aria-hidden', 'true');
-      if (restoreFocus && STATE.rename.returnFocus?.isConnected) STATE.rename.returnFocus.focus();
-    };
+    const closeRenameDialog = ({ restoreFocus = true } = {}) =>
+      renameModalUI.close({ restoreFocus });
 
     const fillEditorDatalists = () => {
       const groups = Array.from(STATE.groups.keys())
@@ -1134,20 +1132,10 @@
       updateRenameDialog();
     });
     els.renameConfirm.addEventListener('click', renameGroupRecords);
-    els.renameCancel.addEventListener('click', () => closeRenameDialog());
-    els.renameClose.addEventListener('click', () => closeRenameDialog());
-    els.renameModal.addEventListener('click', (event) => {
-      if (event.target === els.renameModal) closeRenameDialog();
-    });
     els.renameInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !els.renameConfirm.disabled) {
         event.preventDefault();
         renameGroupRecords();
-      }
-    });
-    window.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !els.renameModal.classList.contains('hidden')) {
-        closeRenameDialog();
       }
     });
 
