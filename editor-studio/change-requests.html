@@ -186,10 +186,7 @@
     <!-- ═══════════════════ GUEST VIEW ═══════════════════ -->
     <div id="view-guest" class="cr-hidden">
       <div class="flex items-center justify-between gap-3 flex-wrap mb-4">
-        <div class="cr-tabs" role="tablist">
-          <button type="button" class="cr-tab active" data-guest-tab="draft"><i class="fa-solid fa-pen-to-square"></i>Draft <span class="cr-count" id="g-draft-count">0</span></button>
-          <button type="button" class="cr-tab" data-guest-tab="mine"><i class="fa-solid fa-inbox"></i>My requests <span class="cr-count" id="g-mine-count">0</span></button>
-        </div>
+        <div class="cr-tabs" id="g-tabs" role="tablist" aria-label="My requests"></div>
         <div class="text-xs cr-muted" id="g-limits"></div>
       </div>
 
@@ -265,20 +262,11 @@
         <div>Guest sign-in is currently <b>disabled</b> or no active guest account exists — guests cannot sign in or send requests. Enable access in “Access rules” and create accounts in “Guest users”.</div>
       </div>
 
-      <div class="cr-tabs mb-4" role="tablist" id="a-tabs">
-        <button type="button" class="cr-tab active" data-admin-tab="requests"><i class="fa-solid fa-inbox"></i>Requests</button>
-        <button type="button" class="cr-tab" data-admin-tab="audit"><i class="fa-solid fa-scroll"></i>Audit log</button>
-      </div>
+      <div class="cr-tabs mb-4" role="tablist" id="a-tabs" aria-label="Administration views"></div>
 
       <div class="cr-admin-layout" id="a-tab-requests">
         <aside class="cr-card cr-card-pad">
-          <div class="cr-tabs w-full mb-3" id="a-filters">
-            <button type="button" class="cr-tab active" data-status="pending">Pending <span class="cr-count" data-count="pending">0</span></button>
-            <button type="button" class="cr-tab" data-status="approved">Approved <span class="cr-count" data-count="approved">0</span></button>
-            <button type="button" class="cr-tab" data-status="rejected">Rejected <span class="cr-count" data-count="rejected">0</span></button>
-            <button type="button" class="cr-tab" data-status="withdrawn">Withdrawn <span class="cr-count" data-count="withdrawn">0</span></button>
-            <button type="button" class="cr-tab" data-status="all">All</button>
-          </div>
+          <div class="cr-tabs w-full mb-3" id="a-filters" aria-label="Filter requests by status"></div>
           <div class="editor-search">
             <i class="fa-solid fa-magnifying-glass"></i>
             <input id="a-search" type="search" class="w-full editor-input form-input" placeholder="Nickname, text, section, ID…" />
@@ -324,14 +312,14 @@
   </div>
 
   <!-- Guest settings modal (admin) -->
-  <div id="settings-modal" class="hidden fixed inset-0 z-[700] items-center justify-center editor-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div id="settings-modal" data-modal-close="none" class="hidden fixed inset-0 z-[700] items-center justify-center editor-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="editor-modal-content p-6 w-full max-w-2xl">
       <div class="flex items-start justify-between gap-3 mb-4">
         <div>
           <h3 id="settings-title" class="text-xl font-bold flex items-center gap-2"><i class="fa-solid fa-user-gear text-accent"></i>Access rules</h3>
           <p class="text-sm cr-muted mt-1">Guest accounts are created on the “Guest users” page, where each one also gets its own editor tabs. Here you set general limits and network rules.</p>
         </div>
-        <button type="button" class="editor-icon-btn" data-close-settings title="Close"><i class="fa-solid fa-xmark"></i></button>
+        <button type="button" class="editor-icon-btn" data-modal-close data-close-settings title="Close"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
       <div class="space-y-4">
@@ -375,7 +363,7 @@
       </div>
 
       <div class="flex justify-end gap-2 mt-6">
-        <button type="button" class="editor-btn editor-btn-secondary" data-close-settings>Cancel</button>
+        <button type="button" class="editor-btn editor-btn-secondary" data-modal-close data-close-settings>Cancel</button>
         <button type="button" class="editor-btn editor-btn-primary" id="s-save"><i class="fa-solid fa-floppy-disk"></i><span>Save</span></button>
       </div>
       <div id="s-status" class="text-sm mt-3"></div>
@@ -383,7 +371,7 @@
   </div>
 
   <!-- Review modal (approve / reject) -->
-  <div id="review-modal" class="hidden fixed inset-0 z-[700] items-center justify-center editor-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="review-title">
+  <div id="review-modal" data-modal-close="none" class="hidden fixed inset-0 z-[700] items-center justify-center editor-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="review-title">
     <div class="editor-modal-content p-6 w-full max-w-lg">
       <h3 id="review-title" class="text-xl font-bold mb-2"></h3>
       <p id="review-text" class="text-sm cr-muted mb-4"></p>
@@ -399,7 +387,7 @@
       </select>
       <textarea id="review-comment" rows="4" class="w-full editor-input form-textarea" maxlength="2000"></textarea>
       <div class="flex justify-end gap-2 mt-5">
-        <button type="button" class="editor-btn editor-btn-secondary" data-close-review>Cancel</button>
+        <button type="button" class="editor-btn editor-btn-secondary" data-modal-close data-close-review>Cancel</button>
         <button type="button" class="editor-btn editor-btn-primary" id="review-confirm"></button>
       </div>
       <div id="review-status" class="text-sm mt-3"></div>
@@ -414,6 +402,8 @@
     const esc = Page.esc;
     const toast = Page.toast;
     const T = Page.t;
+    const reviewModalUI = EditorCore.UI.bindModal($('review-modal'), { initialFocus: '#review-comment' });
+    const settingsModalUI = EditorCore.UI.bindModal($('settings-modal'), { initialFocus: '#s-enabled' });
     const Guest = EditorCore.Guest;
     const API = 'api/change-requests.php';
     const NICK_KEY = 'editorStudio.guestNickname';
@@ -901,11 +891,21 @@
 
     const setGuestTab = (tab) => {
       G.tab = tab;
-      document.querySelectorAll('[data-guest-tab]').forEach(b => b.classList.toggle('active', b.dataset.guestTab === tab));
+      guestTabs.setActive(tab);
       $('g-tab-draft').classList.toggle('cr-hidden', tab !== 'draft');
       $('g-tab-mine').classList.toggle('cr-hidden', tab !== 'mine');
       if (tab === 'mine') loadMine();
     };
+    const guestTabs = EditorCore.UI.mountTabs($('g-tabs'), {
+      useRoot: true, containerClass: 'cr-tabs', buttonClass: 'cr-tab', activeClassName: 'active',
+      role: 'tablist', ariaLabel: 'My requests',
+      active: 'draft',
+      tabs: [
+        { id: 'draft', title: 'Draft', icon: 'fa-pen-to-square', badge: 0, badgeId: 'g-draft-count', badgeClassName: 'cr-count', data: { guestTab: 'draft' } },
+        { id: 'mine', title: 'My requests', icon: 'fa-inbox', badge: 0, badgeId: 'g-mine-count', badgeClassName: 'cr-count', data: { guestTab: 'mine' } },
+      ],
+      onChange: setGuestTab,
+    });
 
     const initGuest = async () => {
       const account = Guest.account?.() || {};
@@ -921,7 +921,6 @@
       $('g-message').maxLength = lim?.message?.max || 2000;
       $('g-nickname').value = EditorCore.Page.storage.readText(NICK_KEY, '');
 
-      document.querySelectorAll('[data-guest-tab]').forEach(b => b.addEventListener('click', () => setGuestTab(b.dataset.guestTab)));
       $('g-nickname').addEventListener('input', () => {
         validateGuestForm();
         EditorCore.Page.storage.writeText(NICK_KEY, $('g-nickname').value.trim());
@@ -1136,11 +1135,21 @@
 
     const setAdminTab = (tab) => {
       A.tab = tab;
-      document.querySelectorAll('[data-admin-tab]').forEach(b => b.classList.toggle('active', b.dataset.adminTab === tab));
+      adminTabs.setActive(tab);
       $('a-tab-requests').classList.toggle('cr-hidden', tab !== 'requests');
       $('a-tab-audit').classList.toggle('cr-hidden', tab !== 'audit');
       if (tab === 'audit') loadAudit();
     };
+    const adminTabs = EditorCore.UI.mountTabs($('a-tabs'), {
+      useRoot: true, containerClass: 'cr-tabs mb-4', buttonClass: 'cr-tab', activeClassName: 'active',
+      role: 'tablist', ariaLabel: 'Administration views',
+      active: 'requests',
+      tabs: [
+        { id: 'requests', title: 'Requests', icon: 'fa-inbox', data: { adminTab: 'requests' } },
+        { id: 'audit', title: 'Audit log', icon: 'fa-scroll', data: { adminTab: 'audit' } },
+      ],
+      onChange: setAdminTab,
+    });
 
     const renderAdminDetail = () => {
       const r = A.detail;
@@ -1255,11 +1264,9 @@
       $('review-status').textContent = '';
       const preset = $('review-preset');
       if (preset) preset.value = '';
-      $('review-modal').classList.remove('hidden');
-      $('review-modal').classList.add('flex');
-      $('review-comment').focus();
+      reviewModalUI.open();
     };
-    const closeReview = () => { $('review-modal').classList.add('hidden'); $('review-modal').classList.remove('flex'); };
+    const closeReview = () => reviewModalUI.close();
 
     const recordSync = (applied) => {
       const Sync = EditorCore.Sync;
@@ -1339,10 +1346,9 @@
       $('s-max-pending').value = s.guest_max_pending;
       $('s-cooldown').value = s.guest_submit_cooldown;
       $('s-max-ops').value = s.guest_max_operations;
-      $('settings-modal').classList.remove('hidden');
-      $('settings-modal').classList.add('flex');
+      settingsModalUI.open();
     };
-    const closeSettings = () => { $('settings-modal').classList.add('hidden'); $('settings-modal').classList.remove('flex'); };
+    const closeSettings = () => settingsModalUI.close();
 
     const initAdmin = async () => {
       $('page-title').textContent = 'Guest requests';
@@ -1364,13 +1370,22 @@
           .map(([key, info]) => `<option value="${esc(key)}">${esc(info?.title || key)}</option>`).join('');
       }
 
-      $('a-filters').addEventListener('click', (e) => {
-        const b = e.target.closest('[data-status]');
-        if (!b) return;
-        A.status = b.dataset.status;
-        A.checked.clear();
-        document.querySelectorAll('#a-filters [data-status]').forEach(x => x.classList.toggle('active', x === b));
-        loadAdminList();
+      EditorCore.UI.mountTabs($('a-filters'), {
+        useRoot: true, containerClass: 'cr-tabs w-full mb-3', buttonClass: 'cr-tab', activeClassName: 'active',
+        role: 'group', buttonRole: false, keyboard: false, ariaLabel: 'Filter requests by status',
+        active: A.status || 'pending',
+        tabs: [
+          { id: 'pending', title: 'Pending', badge: 0, badgeId: 'a-count-pending', badgeClassName: 'cr-count', badgeData: { count: 'pending' }, data: { status: 'pending' } },
+          { id: 'approved', title: 'Approved', badge: 0, badgeId: 'a-count-approved', badgeClassName: 'cr-count', badgeData: { count: 'approved' }, data: { status: 'approved' } },
+          { id: 'rejected', title: 'Rejected', badge: 0, badgeId: 'a-count-rejected', badgeClassName: 'cr-count', badgeData: { count: 'rejected' }, data: { status: 'rejected' } },
+          { id: 'withdrawn', title: 'Withdrawn', badge: 0, badgeId: 'a-count-withdrawn', badgeClassName: 'cr-count', badgeData: { count: 'withdrawn' }, data: { status: 'withdrawn' } },
+          { id: 'all', title: 'All', data: { status: 'all' } },
+        ],
+        onChange: (status) => {
+          A.status = status;
+          A.checked.clear();
+          loadAdminList();
+        },
       });
       let t = null;
       $('a-search').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { A.q = $('a-search').value.trim(); loadAdminList(); }, 250); });
@@ -1406,7 +1421,6 @@
       $('a-bulk-reject').addEventListener('click', () => runBulk('reject'));
       $('a-bulk-delete').addEventListener('click', () => runBulk('delete'));
       $('a-bulk-clear').addEventListener('click', () => { A.checked.clear(); renderAdminRows(); });
-      document.querySelectorAll('[data-admin-tab]').forEach(b => b.addEventListener('click', () => setAdminTab(b.dataset.adminTab)));
       let auditT = null;
       $('a-audit-q').addEventListener('input', () => { clearTimeout(auditT); auditT = setTimeout(() => { A.auditQ = $('a-audit-q').value.trim(); loadAudit(); }, 300); });
       $('a-audit-more').addEventListener('click', () => loadAudit(true));
@@ -1444,8 +1458,6 @@
           loadAdminList();
         }
       });
-      document.querySelectorAll('[data-close-review]').forEach(b => b.addEventListener('click', closeReview));
-      document.querySelectorAll('[data-close-settings]').forEach(b => b.addEventListener('click', closeSettings));
       $('btn-guest-settings').addEventListener('click', openSettings);
       ['s-enabled', 's-remote'].forEach(id => $(id).addEventListener('change', () => { $(`${id}-toggle`).dataset.checked = $(id).checked ? '1' : '0'; }));
       $('s-open-guests')?.addEventListener('click', () => {
@@ -1467,7 +1479,6 @@
         closeSettings();
         $('a-guest-disabled').classList.toggle('cr-hidden', body.guest_enabled);
       });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeReview(); closeSettings(); } });
       $('btn-refresh').addEventListener('click', async () => { await loadAdminList(); if (A.selected) showAdminDetail(A.selected); });
 
       await loadAdminList();
