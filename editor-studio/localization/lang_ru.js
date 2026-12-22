@@ -3936,5 +3936,8 @@ window.EditorCoreLocalization.register({
     "Change hammer dialogue": "Изменить диалог по удару молотком",
     "For a hammer dialogue, an empty list disables it.": "Пустой список отключает диалог по удару молотком.",
     "Hammer dialogue: {0} line(s)": "Диалог по удару молотком: {0} реплик",
+    "Administration views": "Разделы администрирования",
+    "Filter requests by status": "Фильтр заявок по статусу",
+    "Integration configuration": "Конфигурация интеграции",
   },
 });
