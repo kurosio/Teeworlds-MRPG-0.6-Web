@@ -94,7 +94,7 @@ async function runHealthCheck() {
       protocolVersion: initJson?.result?.protocolVersion || null,
       tools_count: toolsJson?.result?.tools?.length ?? 0,
       authenticated: false,
-      auth: null,
+      session: null,
     };
     if (token) {
       const bootRes = await rpcPost({
