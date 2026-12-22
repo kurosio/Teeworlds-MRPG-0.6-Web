@@ -220,6 +220,41 @@ test('linking into another event is refused with a toast, inside one event it is
   assert.equal(editor.scenarioData.steps[0].components[0].next_step_id, 'step_d');
 });
 
+test('graph draws and edits a nested choice link without creating a dotted property', { skip: SKIP }, () => {
+  const { window, view, editor } = renderGraph();
+  const component = editor.findComponent('step_a', 'c_a');
+  component.options = [{ label:'A', step_id:'step_d' }];
+  editor.getGraphComponentFields = () => ['next_step_id', 'options.0.step_id'];
+  editor.getGraphComponentLinks = c => c.options?.[0]?.step_id
+    ? [{ field:'options.0.step_id', targetId:c.options[0].step_id }] : [];
+  editor.setGraphComponentLink = (c, field, target) => {
+    if (field !== 'options.0.step_id') return false;
+    c.options[0].step_id = target;
+    return true;
+  };
+  view.render();
+  assert.ok(window.document.querySelector('[data-step-id="step_a"] [data-field="options.0.step_id"]'));
+  assert.ok(view.getEdges().some(edge => edge.field === 'options.0.step_id' && edge.to === 'step_d'));
+  assert.equal(view.applyLink('step_a', 'c_a', 'options.0.step_id', 'step_a'), true);
+  assert.equal(component.options[0].step_id, 'step_a');
+  assert.equal(Object.hasOwn(component, 'options.0.step_id'), false);
+  view.clearLink('step_a', 'c_a', 'options.0.step_id');
+  assert.equal(component.options[0].step_id, '');
+});
+
+test('graph shows and edits the call target on the step', { skip: SKIP }, () => {
+  const { window, view, editor } = renderGraph();
+  const step = editor.findStep('step_a');
+  step.call_step_id = 'step_d';
+  view.render();
+  assert.ok(window.document.querySelector('[data-step-id="step_a"] [data-field="call_step_id"]'));
+  assert.ok(view.getEdges().some(edge => edge.field === 'call_step_id' && edge.to === 'step_d'));
+  assert.equal(view.applyLink('step_a', '', 'call_step_id', 'step_a'), true);
+  assert.equal(step.call_step_id, 'step_a');
+  view.clearLink('step_a', '', 'call_step_id');
+  assert.equal(step.call_step_id, undefined);
+});
+
 // ── Перетаскивание: одно измерение смещения на все жесты ───────────────────
 
 test('graph drags share one offset helper instead of a copy per handler', () => {

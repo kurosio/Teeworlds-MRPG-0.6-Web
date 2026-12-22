@@ -1086,6 +1086,32 @@
         body.appendChild(row);
       }
 
+      if (step.call_step_id) {
+        const row = document.createElement('div');
+        row.className = 'bp-step-timer';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.bpAction = 'settings';
+        const label = window.EditorCore.I18n?.t?.('Call step ID (phase subroutine)') || 'Call step ID (phase subroutine)';
+        button.textContent = `${label} → ${step.call_step_id}`;
+        row.appendChild(button);
+        const pin = document.createElement('span');
+        pin.className = 'bp-pin bp-pin-out bp-pin-dot is-connected';
+        pin.dataset.field = 'call_step_id';
+        pin.title = button.textContent;
+        pin.addEventListener('pointerdown', ev => {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.startConnect(step.id, '', 'call_step_id', pin, ev);
+        });
+        pin.addEventListener('click', ev => ev.stopPropagation());
+        pin.addEventListener('dblclick', ev => { ev.stopPropagation(); this.clearLink(step.id, '', 'call_step_id'); });
+        row.appendChild(pin);
+        this.pinOut.set(`${step.id}::call_step_id`, { pin, row });
+        body.appendChild(row);
+      }
+
       if (components.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'bp-empty-comp';
@@ -1110,8 +1136,8 @@
         const color = info.category
           ? `var(--sc-cat-${info.category}, ${CLASS_COLORS[info.class] || CLASS_COLORS.default})`
           : CLASS_COLORS[info.class] || CLASS_COLORS.default;
-        const fields = this.editor.getComponentLinkFields(comp) || ['next_step_id'];
-        const links = this.editor.getComponentLinks(comp, fields) || [];
+        const fields = this.editor.getGraphComponentFields?.(comp) || this.editor.getComponentLinkFields(comp) || ['next_step_id'];
+        const links = this.editor.getGraphComponentLinks?.(comp) || this.editor.getComponentLinks(comp, fields) || [];
         const linkByField = new Map(links.map(l => [l.field, l.targetId]));
 
         const row = document.createElement('div');
@@ -1232,6 +1258,8 @@
             const caption = window.EditorCore.I18n?.t?.(label) || label;
             pin.title = caption + ' · ' + pin.title;
           }
+          const nested = this.editor.getNestedStepLinks?.(comp).find(ref => ref.path === field);
+          if (nested?.owner?.label) pin.title = `${nested.owner.label} · ${pin.title}`;
           pin.addEventListener('pointerdown', ev => {
             if (ev.button !== 0) return;
             ev.preventDefault();
@@ -1742,8 +1770,12 @@
             crossEvent: this.eventKeyOfStep(timeoutTarget) !== fromKey
           });
         }
+        if (step.call_step_id && step.call_step_id !== '::end') {
+          edges.push({ from: step.id, to: step.call_step_id, field: 'call_step_id',
+            crossEvent: this.eventKeyOfStep(step.call_step_id) !== fromKey });
+        }
         (step.components || []).filter(Boolean).forEach(comp => {
-          (this.editor.getComponentLinks(comp) || []).forEach(link => {
+          (this.editor.getGraphComponentLinks?.(comp) || this.editor.getComponentLinks(comp) || []).forEach(link => {
             if (link.targetId === '::end') return;
             edges.push({
               from: step.id, to: link.targetId, comp, field: link.field,
@@ -2362,11 +2394,13 @@
         return false;
       }
       // the step timer has no component: the target lives on the step
-      const comp = field === 'timeout_step_id' && !componentId
+      const comp = ['timeout_step_id', 'call_step_id'].includes(field) && !componentId
         ? this.editor.findStep?.(stepId)
         : this.editor.findComponent?.(stepId, componentId);
       if (!comp) { this.render(); return false; }
-      comp[field] = targetId;
+      if (componentId && this.editor.setGraphComponentLink) {
+        if (!this.editor.setGraphComponentLink(comp, field, targetId)) return false;
+      } else comp[field] = targetId;
       this.invalidateEdgeCache();
       this.editor.dirty.markDirty?.();
       this.editor.renderAll();   // keeps list + graph in sync
@@ -2399,12 +2433,18 @@
     }
 
     clearLink(stepId, componentId, field) {
-      const comp = field === 'timeout_step_id' && !componentId
+      const comp = ['timeout_step_id', 'call_step_id'].includes(field) && !componentId
         ? this.editor.findStep?.(stepId)
         : this.editor.findComponent?.(stepId, componentId);
       if (!comp) return;
-      if (!comp[field]) return;
-      delete comp[field];
+      if (componentId && this.editor.setGraphComponentLink) {
+        const links = this.editor.getGraphComponentLinks(comp);
+        if (!links.some(link => link.field === field)) return;
+        if (!this.editor.setGraphComponentLink(comp, field, '')) return;
+      } else {
+        if (!comp[field]) return;
+        delete comp[field];
+      }
       delete this.bp.reroutes[this.wireKey({ from: stepId, compId: componentId, field })];
       this.invalidateEdgeCache();
       this.editor.dirty.markDirty?.();

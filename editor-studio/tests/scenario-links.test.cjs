@@ -38,6 +38,31 @@ const steps = [
   { id: 'd', components: [comp('c6', { _schemaFields: ['target_step_id'], target_step_id: 'a' })] } // self-event ok
 ];
 
+test('nested targets are indexed as inbound links without being pruned as ordinary fields', () => {
+  const row = { step_id: 'b', label: 'b' };
+  const component = { type: 'choice', component_id: 'choice1', options: [row] };
+  const index = SL.buildIndex([{ id:'a', components:[component] }, { id:'b', components:[] }], {
+    ...hooks, nestedRefsOf: item => item.type === 'choice'
+      ? item.options.map((owner, i) => ({ owner, field:'step_id', path:`options.${i}.step_id` })) : []
+  });
+  const link = index.inbound.get('b')[0];
+  assert.equal(link.owner, row);
+  assert.equal(link.key, 'step_id');
+  assert.equal(link.field, 'options.0.step_id');
+  assert.equal(index.linksOfComponent(component).length, 1);
+  assert.equal(index.dangling.length, 0);
+  assert.equal(row.label, 'b');
+  assert.equal(index.crossEvent.length, 1);
+  assert.equal(index.problemsByStep.get('a'), 1);
+  row.step_id = 'missing';
+  const missing = SL.buildIndex([{id:'a', components:[component]}], {
+    ...hooks, nestedRefsOf: item => item.options.map((owner, i) => ({owner, field:'step_id', path:`options.${i}.step_id`}))
+  });
+  assert.equal(missing.problemsByStep.get('a'), 1);
+  assert.equal(missing.dangling.length, 0, 'loading does not erase the required target');
+  assert.equal(row.step_id, 'missing');
+});
+
 test('buildIndex groups inbound/outgoing in one pass', () => {
   const idx = SL.buildIndex(steps, hooks);
   assert.equal(idx.inbound.get('b').length, 1);
