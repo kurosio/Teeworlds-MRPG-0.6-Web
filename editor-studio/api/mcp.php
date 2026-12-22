@@ -4,7 +4,7 @@
 //
 // Supports MCP protocol 2024-11-05 / 2025-03-26 / 2025-06-18:
 //   - initialize, ping
-//   - tools/list, tools/call (22 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
+//   - tools/list, tools/call (24 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
 //   - resources/list, resources/templates/list, resources/read (dynamic schemas + cookbook + manifest + OpenAPI + llms.txt + entity context)
 //   - prompts/list, prompts/get (tailored model-agnostic MRPG workflow prompts)
 //
@@ -20,7 +20,7 @@ require_once __DIR__ . '/db-history-lib.php';
 const MCP_PROTOCOL_VERSION = '2024-11-05';
 const MCP_SUPPORTED_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
 const MCP_SERVER_NAME = 'mrpg-editor-studio-mcp';
-const MCP_SERVER_VERSION = '2.1.0';
+const MCP_SERVER_VERSION = '2.2.0';
 
 function mcp_respond_rpc(mixed $id, mixed $result = null, ?array $error = null, int $status = 200): never
 {
@@ -579,7 +579,7 @@ function mcp_prompt_message(string $name, array $args): string
         'create_mrpg_content' => "MRPG Content Creation Workflow: " . $argTxt . "\n"
             . "1. If this connection/token has not been initialized yet, call bootstrap_editor once; use session.available_resources and session.scopes to confirm access.\n"
             . "2. Call get_schema(resource=...), search_editor and find_similar; inspect get_context and get_references when relationships or world placement matter.\n"
-            . "3. Build from live enum/required-field constraints and comparable records. For linked records, use one batch with ref/$alias; do not guess IDs.\n"
+            . "3. Build from live enum/required-field constraints and comparable records. For linked records, use one batch with ref/\$alias; do not guess IDs.\n"
             . "4. Run validate_operations and preview_operations; resolve every error and review all warnings/dangerous_actions.\n"
             . "5. Submit with propose_changes only when permitted and the user requested changes; describe scope, dependencies and assumptions.",
         'edit_mrpg_content' => "MRPG Safe Content Editing Workflow: " . $argTxt . "\n"
