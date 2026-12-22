@@ -7080,29 +7080,28 @@
                     return style.isEvent ? `${stepId} · ${style.label}` : stepId;
                 };
                 const choices = [
-                    { value: '', label: '-- Not selected --' },
-                    { value: '::end', label: 'Stop scenario (::end)' },
+                    { value: '', label: '-- Not selected --', selected: selectedValue === '' },
+                    { value: '::end', label: 'Stop scenario (::end)', selected: selectedValue === '::end' },
                     ...options.map(s => {
                         const foreign = eventKey !== null && this.getStepEventKey(s.id) !== eventKey;
+                        const linkState = s.missing ? 'missing' : foreign ? 'foreign' : '';
                         const warning = s.missing ? ' ⚠ missing' : foreign ? ' ⚠ other event' : '';
                         return {
                             value: s.id,
-                            label: `${EditorCore.utils.escapeHtml(optionLabel(s.id))}${warning}`
+                            label: `${EditorCore.utils.escapeHtml(optionLabel(s.id))}${warning}`,
+                            selected: s.id === selectedValue,
+                            linkState
                         };
                     })
                 ];
 
-                // With no DOM target, return the exact same choices to FieldRenderer's
-                // existing select control instead of creating a second picker.
-                if (!select) return choices;
+                // Both the existing navigation rows and FieldRenderer's existing select
+                // use this one source of step choices.
+                if (!select) return choices.map(({ value, label }) => ({ value, label }));
 
-                select.innerHTML = `<option value="">-- Not selected --</option><option value="::end" ${selectedValue === '::end' ? 'selected' : ''}>Stop scenario (::end)</option>` + options
-                    .map((s) => {
-                        const foreign = eventKey !== null && this.getStepEventKey(s.id) !== eventKey;
-                        const linkState = s.missing ? 'missing' : foreign ? 'foreign' : '';
-                        return `<option value="${EditorCore.utils.escapeHtml(s.id)}" ${linkState ? `data-link-state="${linkState}"` : ''} ${s.id === selectedValue ? 'selected' : ''}>${EditorCore.utils.escapeHtml(optionLabel(s.id))}${s.missing ? ' ⚠ missing' : foreign ? ' ⚠ other event' : ''}</option>`;
-                    })
-                    .join('');
+                select.innerHTML = choices.map(option =>
+                    `<option value="${EditorCore.utils.escapeHtml(option.value)}" ${option.linkState ? `data-link-state="${option.linkState}"` : ''} ${option.selected ? 'selected' : ''}>${option.label}</option>`
+                ).join('');
             }
             validateAllStepIds(report = false) {
                 const ids = new Map();
