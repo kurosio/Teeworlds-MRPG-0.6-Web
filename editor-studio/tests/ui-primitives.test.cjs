@@ -95,7 +95,7 @@ test('mountTabs supports shared tab roots, badges, data attributes and keyboard 
   const root = document.getElementById('tabs');
   const tabs = UI.mountTabs(root, {
     useRoot: true,
-    containerClass: 'tabs',
+    containerClass: 'tabs flex flex-wrap',
     buttonClass: 'tab',
     activeClassName: 'is-active',
     role: 'tablist',
