@@ -339,8 +339,10 @@ test('статическая согласованность AI ergonomics: OpenA
   }
   assert.ok(aiIndex.includes('tools_count: tools?.tools?.length'), 'Проверка соединения должна подтверждать список инструментов MCP');
   assert.ok(aiIndex.includes('Authenticated manifest check failed.'), 'Проверка соединения должна явно отклонять неуспешную аутентификацию');
+  assert.ok(aiIndex.includes('EditorCore.UI.mountTabs'), 'ai/index.php must use the shared tab renderer');
+  assert.ok(aiIndex.includes('../editor-core/ui.js'), 'ai/index.php loads only the shared UI primitives');
   for (const tab of ['mcp-http', 'mcp-stdio', 'chat-prompt', 'curl']) {
-    assert.ok(aiIndex.includes(`data-tab="${tab}"`), `ai/index.php должен содержать вкладку ${tab}`);
+    assert.ok(aiIndex.includes(`id: '${tab}'`), `ai/index.php must configure the ${tab} tab`);
   }
 
   const guestsHtml = read('guests-editor.html');
