@@ -2,7 +2,7 @@
 
 /**
  * tests/ai-ergonomics.test.cjs — End-to-End verification of AI DX / Ergonomics
- * improvements across REST (api/ai.php, /llms.txt, /ai), MCP v2.1.0 (api/mcp.php,
+ * improvements across REST (api/ai.php, /llms.txt, /ai), MCP v2.2.0 (api/mcp.php,
  * tools/mcp-stdio.mjs), OpenAPI 3.1.0, and Admin UI (guests-editor.html).
  *
  * Covers:
@@ -316,8 +316,9 @@ test('статическая согласованность AI ergonomics: OpenA
   assert.ok(openapi.paths['/llms.txt'], 'OpenAPI должен описывать /llms.txt');
   const getActions = openapi.paths['/api/ai.php'].get.parameters.find((p) => p.name === 'action').schema.enum;
   const postActions = openapi.paths['/api/ai.php'].post.parameters.find((p) => p.name === 'action').schema.enum;
-  for (const act of ['llms_txt', 'search', 'context', 'request']) {
+  for (const act of ['llms_txt', 'bootstrap', 'search', 'context', 'request']) {
     assert.ok(getActions.includes(act), `OpenAPI GET action должен включать ${act}`);
+  assert.ok(getActions.includes('bootstrap'), 'OpenAPI must expose the bootstrap GET action');
   }
   for (const act of ['request_reply', 'request_withdraw']) {
     assert.ok(postActions.includes(act), `OpenAPI POST action должен включать ${act}`);
@@ -334,6 +335,7 @@ test('статическая согласованность AI ergonomics: OpenA
   const aiIndex = read('ai/index.php');
   assert.ok(!aiIndex.includes('stdioFallback'), 'ai/index.php не должен содержать невалидное поле stdioFallback в MCP JSON');
   assert.ok(aiIndex.includes('llms_txt'), 'ai/index.php должен ссылаться на llms.txt');
+  assert.ok(aiIndex.includes('bootstrap_editor') && aiIndex.includes('mrpg://bootstrap'), 'AI onboarding should teach one-time bootstrap');
   for (const rpcMethod of ['initialize', 'tools/list', 'tools/call']) {
     assert.ok(aiIndex.includes(`'${rpcMethod}'`), `Проверка соединения должна вызывать MCP ${rpcMethod}`);
   }
@@ -411,6 +413,15 @@ test('End-to-End AI Ergonomics: bootstrap, llms.txt, search, 360° context, filt
   assert.ok(bootstrap.json.session.available_resources.includes('items'));
   assert.ok(bootstrap.json.workflows.create && bootstrap.json.workflows.edit && bootstrap.json.workflows.balance);
   assert.equal(bootstrap.json.manifest.resources, undefined, 'bootstrap should not load every schema by default');
+  assert.equal(bootstrap.json.manifest.scenario_schema, undefined, 'bootstrap should not load the full scenario schema by default');
+  assert.equal(bootstrap.json.manifest.map_schema, undefined, 'bootstrap should not load the full map schema by default');
+
+  const bootstrapFull = await execRoute(php, {
+    urlPath: '/api/ai.php', query: { action: 'bootstrap', include_schemas: '1' }, headers: fullHeaders,
+  });
+  assert.equal(bootstrapFull.status, 200, bootstrapFull.text);
+  assert.ok(bootstrapFull.json.manifest.resources.items.columns_schema);
+  assert.ok(bootstrapFull.json.manifest.scenario_schema);
 
   const readOnlyBootstrap = await execRoute(php, {
     urlPath: '/api/ai.php', query: { action: 'bootstrap' }, headers: roHeaders,
