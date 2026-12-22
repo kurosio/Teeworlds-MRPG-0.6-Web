@@ -84,7 +84,7 @@ if ($action === 'discovery') {
         'name_for_human' => 'Teeworlds-MRPG-0.6 Editor Studio',
         'name_for_model' => 'mrpg_editor_studio',
         'description_for_human' => 'AI-assisted content creation and review platform for Teeworlds MRPG 0.6 worlds, quests, items, NPCs, mobs, shops, and JSON scenarios.',
-        'description_for_model' => 'Model-agnostic REST & MCP JSON-RPC 2.0 platform for inspecting schemas/maps/references and submitting safe Change Requests for Teeworlds-MRPG-0.6. Read manifest first (api/ai.php?action=manifest), orient via action=search & action=context, analyze scenarios/maps (action=analyze & action=map_screenshot), find duplicates (action=similar), verify patch_json with read-only action=apply_patch, link new batch records via ref/$alias, then validate/preview and propose. Track/reply/withdraw pending requests via action=request / request_reply / request_withdraw.',
+        'description_for_model' => 'Model-agnostic REST & MCP JSON-RPC 2.0 platform for inspecting schemas/maps/references and submitting safe Change Requests for Teeworlds-MRPG-0.6. Initialize once via api/ai.php?action=bootstrap (or MCP bootstrap_editor), then read only required schemas; orient via action=search & action=context, analyze scenarios/maps (action=analyze & action=map_screenshot), find duplicates (action=similar), verify patch_json with read-only action=apply_patch, link new batch records via ref/$alias, then validate/preview and propose. Track/reply/withdraw pending requests via action=request / request_reply / request_withdraw.',
         'api_version' => '2.0',
         'onboarding_url' => $base . '/ai/',
         'llms_txt_url' => $base . '/api/ai.php?action=llms_txt',
