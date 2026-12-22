@@ -1179,3 +1179,20 @@ test('choice and ranked endings show only their actual fallback controls', () =>
     assert.ok(e.getGraphComponentFields(rank).includes('default_step_id'));
   });
 });
+
+test('mob objective forms expose automatic wave size and show the actual goal on the card', () => {
+  withComponentForm(({e,body,show}) => {
+    const wave = {type:'defeat_mobs',mode:'wave',kill_target:0,mobs:[],tag:'guards'};
+    show(wave);
+    assert.equal(body.querySelector('[name=kill_target]').min, '0');
+    assert.equal(body.querySelector('[name=duration]'), null);
+    assert.equal(e.collectModalFormData().kill_target, 0);
+    assert.match(e.getComponentSummary(wave), /guards.*spawned mob/);
+    assert.match(e.getComponentSummary({...wave,kill_target:12}), /Kills required: 12/);
+    const survival = {...wave, mode:'survival',duration:45};
+    show(survival);
+    assert.equal(body.querySelector('[name=kill_target]'), null);
+    assert.match(e.getComponentSummary(survival), /Survive for 45 seconds/);
+    assert.match(e.getComponentSummary({type:'mob_condition',tag:'guards',count_alive_below:3}), /Fewer than 3 mobs alive/);
+  });
+});
