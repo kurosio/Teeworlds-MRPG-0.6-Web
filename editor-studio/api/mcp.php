@@ -50,6 +50,18 @@ function mcp_tool_catalog(): array
 
     return [
         [
+            'name' => 'bootstrap_editor',
+            'description' => 'Initialize an AI authoring session once. Returns the authenticated role, token scopes, permitted resources, account limits, and compact create/edit/balance/scenario workflows. Does not load every schema by default; fetch only the schema needed for the current task.',
+            'annotations' => $ro + ['title' => 'Initialize AI Authoring Session'],
+            'inputSchema' => [
+                'type' => 'object',
+                'properties' => [
+                    'include_schemas' => ['type' => 'boolean', 'default' => false, 'description' => 'Load all granted schemas only when explicitly required; keep false for fast initialization.'],
+                ],
+                'additionalProperties' => false,
+            ],
+        ],
+        [
             'name' => 'get_manifest',
             'description' => 'Inspect Editor Studio AI API capabilities, role, scopes, granted pages, limits, and resource directory.',
             'annotations' => $ro + ['title' => 'Get AI Capabilities Manifest'],
@@ -678,7 +690,7 @@ if (in_array($rpcMethod, $publicMethods, true)) {
                 'name' => MCP_SERVER_NAME,
                 'version' => MCP_SERVER_VERSION,
             ],
-            'instructions' => 'Start by calling get_manifest or reading resource mrpg://cookbook. Orient quickly in 1 call via search_editor (cross-resource search) and get_context (full world/quest/item/bot snapshot). Reuse existing content with analyze_scenario and find_similar; before writing a scenario read get_scenario_guide (or prompt design_mrpg_scenario). For maps and spatial placement, call analyze_map and get_map_screenshot (native PNG). Read multiple IDs at once with get_record(ids=[...]), and filter/sort with list_records(filter, sort). Link newly created rows inside one atomic batch via symbolic "ref":"alias" and "$alias" (in FKs, DSL strings, or JSON). Verify patch_json via apply_patch, run validate_operations/preview_operations, submit via propose_changes, and track/reply/withdraw pending requests via manage_change_request.',
+            'instructions' => 'After authentication, call bootstrap_editor once per connection/token (or read mrpg://bootstrap) to get role, scopes, permitted resources and task workflows; keep include_schemas=false for fast startup. Then read mrpg://cookbook as needed. Orient quickly in 1 call via search_editor (cross-resource search) and get_context (full world/quest/item/bot snapshot). Reuse existing content with analyze_scenario and find_similar; before writing a scenario read get_scenario_guide (or prompt design_mrpg_scenario). For maps and spatial placement, call analyze_map and get_map_screenshot (native PNG). Read multiple IDs at once with get_record(ids=[...]), and filter/sort with list_records(filter, sort). Link newly created rows inside one atomic batch via symbolic "ref":"alias" and "$alias" (in FKs, DSL strings, or JSON). Verify patch_json via apply_patch, run validate_operations/preview_operations, submit via propose_changes, and track/reply/withdraw pending requests via manage_change_request.',
         ]);
     }
     if ($rpcMethod === 'ping') {
@@ -726,6 +738,7 @@ try {
         ai_require_scope('read');
         $allowed = ai_allowed_resources($ROLE, null, false);
         $list = [
+            ['uri' => 'mrpg://bootstrap', 'name' => 'AI Authoring Session Bootstrap', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://manifest', 'name' => 'AI Capabilities Manifest', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://cookbook', 'name' => 'MRPG Authoring Cookbook & DSL Cheat Sheet', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://scenario-guide', 'name' => 'MRPG Scenario Authoring Guide (semantics, components, patterns, pitfalls, examples)', 'mimeType' => 'application/json'],
@@ -765,6 +778,12 @@ try {
     if ($rpcMethod === 'resources/read') {
         ai_require_scope('read');
         $uri = trim((string)($rpcParams['uri'] ?? ''));
+        if ($uri === 'mrpg://bootstrap') {
+            $boot = ai_build_bootstrap($ROLE, $account, ai_manifest_limits($effectiveLimits), null, false);
+            mcp_respond_rpc($rpcId, [
+                'contents' => [['uri' => $uri, 'mimeType' => 'application/json', 'text' => (string)json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]],
+            ]);
+        }
         if ($uri === 'mrpg://manifest') {
             $man = ai_build_manifest($ROLE, $account, ai_manifest_limits($effectiveLimits), null, true);
             mcp_respond_rpc($rpcId, [
@@ -831,6 +850,18 @@ try {
     $args = is_array($rpcParams['arguments'] ?? null) ? $rpcParams['arguments'] : [];
 
     // ── Tool handlers ───────────────────────────────────────────────────────
+    if ($toolName === 'bootstrap_editor') {
+        ai_require_scope('read');
+        $boot = ai_build_bootstrap(
+            $ROLE,
+            $account,
+            ai_manifest_limits($effectiveLimits),
+            null,
+            !empty($args['include_schemas'])
+        );
+        mcp_respond_rpc($rpcId, mcp_tool_result($boot));
+    }
+
     if ($toolName === 'get_manifest') {
         ai_require_scope('read');
         $inc = !empty($args['include_schemas']);
