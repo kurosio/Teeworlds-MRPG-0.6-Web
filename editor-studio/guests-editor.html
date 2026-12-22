@@ -213,11 +213,7 @@
           <button type="button" class="editor-btn editor-btn-secondary" id="t-copy-secret"><i class="fa-solid fa-copy"></i><span>Copy</span></button>
         </div>
         <div class="flex items-center justify-between gap-2 mt-3 flex-wrap">
-          <div class="ai-snippet-tabs" id="t-snippet-tabs">
-            <button type="button" class="ai-snippet-tab is-active" data-snippet="mcp-http">HTTP MCP config</button>
-            <button type="button" class="ai-snippet-tab" data-snippet="mcp-stdio">Stdio MCP config</button>
-            <button type="button" class="ai-snippet-tab" data-snippet="prompt">Chat prompt</button>
-          </div>
+          <div class="ai-snippet-tabs" id="t-snippet-tabs" role="tablist" aria-label="Integration configuration"></div>
           <button type="button" class="editor-btn editor-btn-secondary editor-btn--xs" id="t-copy-snippet"><i class="fa-solid fa-copy"></i><span>Copy config</span></button>
         </div>
         <pre class="ai-snippet-pre" id="t-snippet-val"></pre>
@@ -246,6 +242,20 @@
       onClose: () => {
         $('t-secret-val').value = '';
         $('t-snippet-val').textContent = '';
+      },
+    });
+    const tokenSnippetTabs = EditorCore.UI.mountTabs($('t-snippet-tabs'), {
+      useRoot: true, containerClass: 'ai-snippet-tabs', buttonClass: 'ai-snippet-tab',
+      activeClassName: 'is-active', role: 'tablist', ariaLabel: 'Integration configuration',
+      active: 'mcp-http',
+      tabs: [
+        { id: 'mcp-http', title: 'HTTP MCP config', data: { snippet: 'mcp-http' } },
+        { id: 'mcp-stdio', title: 'Stdio MCP config', data: { snippet: 'mcp-stdio' } },
+        { id: 'prompt', title: 'Chat prompt', data: { snippet: 'prompt' } },
+      ],
+      onChange: id => {
+        state.tokenSnippetTab = id;
+        renderTokenSnippet();
       },
     });
 
@@ -685,6 +695,7 @@
       state.tokenGuestId = user.id;
       state.tokenGuestPages = Array.isArray(user.pages) ? user.pages.slice() : [];
       state.tokenSnippetTab = 'mcp-http';
+      tokenSnippetTabs.setActive('mcp-http');
       state.lastTokenScopes = [];
       $('t-name').value = '';
       $('t-expires').value = '';
@@ -792,15 +803,6 @@
     $('t-scope-presets')?.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-preset]');
       if (btn) applyScopePreset(btn.dataset.preset);
-    });
-    $('t-snippet-tabs')?.addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-snippet]');
-      if (!btn) return;
-      state.tokenSnippetTab = btn.dataset.snippet || 'mcp-http';
-      $('t-snippet-tabs').querySelectorAll('[data-snippet]').forEach((b) => {
-        b.classList.toggle('is-active', b === btn);
-      });
-      renderTokenSnippet();
     });
     $('g-save').addEventListener('click', save);
     $('g-enabled').addEventListener('change', () => { $('g-enabled-toggle').dataset.checked = $('g-enabled').checked ? '1' : '0'; });
