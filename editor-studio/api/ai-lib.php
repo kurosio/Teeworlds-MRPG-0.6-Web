@@ -463,8 +463,8 @@ function ai_build_bootstrap(
         is_array($manifest['auth']['token_scopes'] ?? null) ? $manifest['auth']['token_scopes'] : [],
         'is_string'
     ));
-    $canSubmit = count(array_intersect(['create', 'update', 'delete'], $scopes)) > 0;
-    $scenarioEnabled = in_array('scenarios', $resourceKeys, true);
+    $canSubmit = count(array_filter($manifest['resources_summary'] ?? [], static fn(array $resource): bool => !empty($resource['permissions']['propose']))) > 0;
+    $scenarioEnabled = count(array_intersect(['scenarios', 'items', 'dungeons', 'quest_bots'], $resourceKeys)) > 0;
     $mapEnabled = in_array('maps', $resourceKeys, true);
 
     $workflows = [
