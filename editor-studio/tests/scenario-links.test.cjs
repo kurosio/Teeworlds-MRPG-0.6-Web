@@ -101,11 +101,13 @@ test('problemsByStep counts schema problems (dangling + cross), not ::end or leg
 
 test('dangling links in event blocks are not misclassified as cross-event links', () => {
   const component = comp('nested-dangling', { options: [{ step_id: 'missing_nested' }] });
+  const nestedCross = comp('nested-cross', { options: [{ step_id: 'other_event' }] });
   const doc = [
     { id: 'event_step', components: [
       comp('schema-dangling', { _schemaFields: ['next_step_id'], next_step_id: 'missing_step' }),
       component,
-      comp('known-cross', { _schemaFields: ['next_step_id'], next_step_id: 'other_event' })
+      comp('known-cross', { _schemaFields: ['next_step_id'], next_step_id: 'other_event' }),
+      nestedCross
     ] },
     { id: 'other_event', components: [] }
   ];
@@ -117,17 +119,19 @@ test('dangling links in event blocks are not misclassified as cross-event links'
       : []
   });
 
+  // Nested fields are indexed and warned about, but intentionally stay outside
+  // the ordinary dangling list so generic cleanup cannot remove their data.
   assert.deepEqual(plain(index.dangling.map(link => [link.componentId, link.targetId])), [
-    ['schema-dangling', 'missing_step'],
-    ['nested-dangling', 'missing_nested']
+    ['schema-dangling', 'missing_step']
   ]);
   assert.deepEqual(plain(index.crossEvent.map(link => [link.componentId, link.targetId])), [
-    ['known-cross', 'other_event']
+    ['known-cross', 'other_event'],
+    ['nested-cross', 'other_event']
   ]);
   assert.equal(index.linksOfComponent(doc[0].components[0])[0].crossEvent, false);
   assert.equal(index.linksOfComponent(component)[0].crossEvent, false);
-  assert.equal(index.linksOfComponent(doc[0].components[2])[0].crossEvent, true);
-  assert.equal(index.problemsByStep.get('event_step'), 3);
+  assert.equal(index.linksOfComponent(nestedCross)[0].crossEvent, true);
+  assert.equal(index.problemsByStep.get('event_step'), 4);
 });
 
 test('buildIndex safely skips malformed component containers', () => {
