@@ -229,3 +229,22 @@ test('PHP accepts actor timeout formulas and validates timeout policy and camera
     'content.steps[0].components[0].on_move_timeout', 'content.steps[0].components[0].camera_smooth'
   ]]);
 });
+
+test('choice accepts old options and requires a fallback for conditional options', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $a = ['label'=>'A','variable'=>'vote','value'=>1,'step_id'=>'vote'];
+    $b = ['label'=>'B','variable'=>'vote','value'=>2,'step_id'=>'vote'];
+    $check = fn($x, $y) => array_column(scenario_validate_content(['steps'=>[
+      ['id'=>'vote','components'=>[['type'=>'choice','options'=>[$x,$y]]]]
+    ]])['errors'], 'code');
+    $group = $a + ['when'=>'players >= 2'];
+    echo json_encode([$check($a,$b), $check($group,$b + ['when'=>'']),
+        $check($group,$b + ['when'=>'players == 1']),
+        $check($a + ['when'=>'event_value'],$b), $check($a + ['when'=>1],$b)]);
+  `], { cwd: studio, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [[], [], ['missing_unconditional_option'],
+    ['invalid_expression'], ['invalid_expression']]);
+});

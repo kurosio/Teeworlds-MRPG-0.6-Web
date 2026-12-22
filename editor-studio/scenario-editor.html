@@ -2904,13 +2904,16 @@
                             for (const [index, item] of component[key].entries()) {
                                 for (const [name, subfield] of Object.entries(field.itemFields)) {
                                     if (!subfield.expr) continue;
-                                    const error = expressionError(item?.[name], subfield);
+                                    const error = expressionError(item?.[name], { ...subfield, textOnly: subfield.expr === 'text' });
                                     if (error) return [`${key}.${index}.${name}`, error];
                                 }
                             }
                         }
                     }
                 }
+                if (component.type === 'choice' && Array.isArray(component.options) && component.options.length &&
+                    component.options.every(option => option?.when))
+                    return ['options', this.translateText('Leave at least one option unconditional.')];
                 if (['spawn_mobs', 'mob_condition', 'mob_control'].includes(component.type) && !component.tag?.trim?.())
                     return ['tag', this.translateText('Enter a mob tag.')];
                 // the server tracks only tagged mobs, so «until the end of the scenario» needs a tag

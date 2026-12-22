@@ -559,11 +559,15 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     category: 'logic',
     fields: {
       options: createField('list', 'Options', [
-        { label: 'Option 1', variable: 'choice_1', value: 1, step_id: '' }
+        { label: 'Option 1', variable: 'choice_1', value: 1, step_id: '' },
+        { label: 'Option 2', variable: 'choice_1', value: 2, step_id: '' }
       ], {
         optional: false,
         itemFields: {
           label: createField('text', 'Label (typed in chat)', '', { validate: { required: true } }),
+          when: createField('text', 'Show if (blank for always)', '', {
+            expr: 'text', optional: true, allowEmpty: true, ui: { placeholder: 'players >= 2' }
+          }),
           variable: createField('text', 'Variable', '', { validate: { required: true } }),
           value: createField('number', 'Value', 1),
           step_id: createField('text', 'Step ID', '', { validate: { required: true } })
