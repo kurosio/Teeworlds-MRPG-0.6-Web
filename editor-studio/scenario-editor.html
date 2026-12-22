@@ -6968,13 +6968,15 @@
                         }
                     }
                 }
-                // a trigger goto with no remaining target has no valid automatic
-                // fallback (the server needs exactly one of goto/do): leave it
-                // dangling so validation reports a fixable error at save time
+                // Keep the explicit goto action so the trigger stays editable, but clear
+                // the deleted ID. The UI shows an empty step picker that must be reassigned.
+                // This also repairs legacy files with trigger targets that no longer exist.
                 for (const scope of ['', ...Object.keys(this.scenarioData?.eventTriggers || {})]) {
                     (this.getRunTriggers(scope) || []).forEach((trigger) => {
                         if (trigger && gone.has(trigger.goto)) {
-                            reset.push({ trigger: true, scope, field: 'goto', targetId: trigger.goto, kept: true });
+                            const targetId = trigger.goto;
+                            trigger.goto = '';
+                            reset.push({ trigger: true, scope, field: 'goto', targetId, kept: true });
                         }
                     });
                 }
