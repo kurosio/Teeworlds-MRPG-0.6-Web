@@ -205,6 +205,18 @@ try {
     $account = $IS_ADMIN ? null : editor_guest_user();
     $effectiveLimits = ai_effective_limits($IS_ADMIN, $account);
 
+    // ── GET bootstrap (compact permission-aware AI session initialization) ──
+    if ($action === 'bootstrap') {
+        $includeSchemas = ((string)($_GET['include_schemas'] ?? '0')) === '1';
+        respond(ai_build_bootstrap(
+            $ROLE,
+            $account,
+            ai_manifest_limits($effectiveLimits),
+            null,
+            $includeSchemas
+        ));
+    }
+
     // ── GET manifest ────────────────────────────────────────────────────────
     if ($action === 'manifest') {
         $includeSchemas = ((string)($_GET['include_schemas'] ?? '1')) !== '0';
