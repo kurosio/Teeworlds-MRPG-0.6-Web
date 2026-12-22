@@ -2901,7 +2901,8 @@
                             value.forEach((item, index) => collect(field.itemFields, item, `${path}.${index}.`));
                     }
                 };
-                collect(this.allComponentTypes[component.type]?.fields || {}, component);
+                const fields = this.allComponentTypes[component.type]?.fields || {};
+                collect(fields, component);
                 const expressionError = EditorCore.FieldRenderer?.expressionError;
                 if (expressionError) {
                     for (const { path, field, value } of expressions) {
@@ -2933,7 +2934,28 @@
                 }
                 const actorIssue = this.actorFieldError(component, step, actorTagsByRun, tagsByRun);
                 if (actorIssue) return actorIssue;
-                if (['mob_condition', 'mob_control'].includes(component.type)) {
+                const world = component.type === 'world_objective';
+                if (world) {
+                    const { mode, position, destination } = component;
+                    if (!fields.mode.ui.options.some(item => item.value === mode))
+                        return ['mode', this.translateText('Choose an objective mode.')];
+                    for (const key of mode === 'escort' ? ['position', 'destination'] : ['position']) {
+                        const { min, max } = fields[key].ui;
+                        if (!['x', 'y'].every(axis => Number.isFinite(component[key]?.[axis]) &&
+                            component[key][axis] >= min && component[key][axis] <= max))
+                            return [key, this.translateText('Enter valid map coordinates.')];
+                    }
+                    if (mode === 'escort' && position.x === destination.x && position.y === destination.y)
+                        return ['destination', this.translateText('Choose a destination different from the start.')];
+                    for (const key of mode === 'boss' ? ['hp_target'] : ['radius', 'duration']) {
+                        const { min, max } = fields[key].ui;
+                        const value = key === 'hp_target' && component[key] === undefined ? 0 : component[key];
+                        if (!Number.isInteger(value) || value < min || value > max)
+                            return [key, this.translateText('Enter a whole number from {0} to {1}.')
+                                .replace('{0}', min).replace('{1}', max)];
+                    }
+                }
+                if (['mob_condition', 'mob_control'].includes(component.type) || (world && component.mode !== 'escort')) {
                     const scope = this.getStepEventKey(step.id);
                     const tags = tagsByRun ? tagsByRun.get(scope) : this.scenarioMobTags(scope);
                     if (!tags?.has(component.tag))
@@ -5284,7 +5306,7 @@
                 // form shows those defaults instead of empty boxes: an empty number would come back
                 // as 0 (a spawn radius of 0, a follower that never catches up) and an unchecked box
                 // as false (a smooth camera turned hard).
-                if (data.type === 'spawn_mobs' || String(data.type || '').startsWith('actor_')) {
+                if (['spawn_mobs', 'world_objective'].includes(data.type) || String(data.type || '').startsWith('actor_')) {
                     const fields = this.allComponentTypes[data.type]?.fields || {};
                     EditorCore.schemas.applyDefaults(data, fields);
                     for (const [key, field] of Object.entries(fields)) {
@@ -5385,7 +5407,7 @@
 
                     const currentData = this.collectModalFormData();
                     // fields an actor form reveals now (a talk interval, a follower's distance) start at their defaults
-                    if (String(currentData.type || '').startsWith('actor_')) EditorCore.schemas.applyDefaults(currentData, this.allComponentTypes[currentData.type]?.fields || {});
+                    if (currentData.type === 'world_objective' || String(currentData.type || '').startsWith('actor_')) EditorCore.schemas.applyDefaults(currentData, this.allComponentTypes[currentData.type]?.fields || {});
                     // «Talk in chat» starts with the actor and somebody of the run to answer
                     if (actorForm && target.name === 'action' && currentData.action === 'talk' && !currentData.lines?.length)
                         this.seedTalk(currentData, step?.id);
@@ -5597,10 +5619,10 @@
                     if ((!originalComponent.keep || originalComponent.keep === 'step') &&
                         !this.modal.context.hadKeep) delete originalComponent.keep;
                 }
-                if (originalComponent.type === 'defeat_mobs') {
-                    for (const [key, field] of Object.entries(EditorCore.schemas.componentSchemas.defeat_mobs.fields)) {
+                if (['defeat_mobs', 'world_objective'].includes(originalComponent.type)) {
+                    for (const [key, field] of Object.entries(EditorCore.schemas.componentSchemas[originalComponent.type].fields)) {
                         const rule = field.ui?.showWhen;
-                        if (rule?.path === 'mode' && rule.equals !== originalComponent.mode) delete originalComponent[key];
+                        if (rule?.path === 'mode' && !(rule.in || [rule.equals]).includes(originalComponent.mode)) delete originalComponent[key];
                     }
                 }
                 for (const key of ['execution_time_variable','route_variable','route_source','source_variable','less_step_id','equal_step_id','greater_step_id']) {
@@ -7048,7 +7070,7 @@
                 }
 
                 const schema = this.componentTypes[component.type] || this.allComponentTypes[component.type];
-                if (['check', 'spawn_mobs', 'mob_condition', 'mob_control', 'actor_create', 'actor_action', 'actor_remove'].includes(component.type)) return component;
+                if (['check', 'spawn_mobs', 'world_objective', 'mob_condition', 'mob_control', 'actor_create', 'actor_action', 'actor_remove'].includes(component.type)) return component;
                 if (schema?.fields) {
                     // Form defaults for newly created components are deliberately convenient.
                     // Loaded blueprints must instead retain the server meaning of omitted fields.
@@ -7171,6 +7193,12 @@
                             return T('Condition: <b>{0}</b> {1} <b>{2}</b>{3}', [E(labels[data.condition_type] || data.condition_type || 'players_count'), E(data.compare || '>='), E(data.value ?? 1), data.invert ? T(', inverted') : '']) + suffix;
                         }
                         case 'pick_item_task': return T('Pick up item: <b>{0}</b> x <b>{1}</b>', [E(data.item?.id || '?'), E(data.item?.value || 0)]);
+                        case 'world_objective': {
+                            const modes = EditorCore.schemas.componentSchemas.world_objective.fields.mode.ui.options;
+                            const label = T(modes.find(item => item.value === data.mode)?.label || 'World objective');
+                            const goal = data.mode === 'boss' ? `${E(data.hp_target ?? 0)}%` : T('{0} seconds', [E(data.duration)]);
+                            return `${data.mode === 'escort' ? '' : actorTag}${label} · ${goal}${this.formatBranchSuffix(data)}`;
+                        }
                         case 'shootmarkers': return T('Markers: <b>{0}</b>', [E(data.markers?.length || 0)]);
                         case 'check': return `${this.formulaHtml(data.expr)}${this.formatBranchSuffix(data)}`;
                         case 'spawn_mobs': return `<b>${E(data.tag)}</b> · ${T('Mob templates: {0}', [data.mobs?.length || 0])} · ${data.keep === 'scenario' ? T('Kept until the end of the scenario') : T('Kept until the end of the step')}`;

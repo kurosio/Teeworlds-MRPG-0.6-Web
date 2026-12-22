@@ -329,6 +329,7 @@ function scenario_known_component_types(): array
         'item_condition',
         'pick_item_task',
         'shootmarkers',
+        'world_objective',
         'scenario_complete',
         'activate_point',
         'choice',
@@ -1142,6 +1143,37 @@ function scenario_validate_content(
                                 }
                             }
                         }
+                        if ($cType === 'world_objective') {
+                            $goal = $comp['mode'] ?? null;
+                            if (!in_array($goal, ['defend','escort','boss'], true)) {
+                                $errors[] = ['code'=>'invalid_enum_value', 'field'=>"{$cPath}.mode", 'message'=>'Выберите режим цели.'];
+                            }
+                            if ($goal !== 'escort' && (!is_string($comp['tag'] ?? null) || trim($comp['tag']) === '')) {
+                                $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.tag", 'message'=>'Укажите тег мобов.'];
+                            }
+                            $points = [];
+                            foreach ($goal === 'escort' ? ['position','destination'] : ['position'] as $key) {
+                                $point = $comp[$key] ?? null;
+                                foreach (['x','y'] as $axis) {
+                                    $v = $point[$axis] ?? null;
+                                    if ((!is_int($v) && !is_float($v)) || !is_finite($v) || abs($v) > 99999) {
+                                        $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$key}", 'message'=>'Укажите координаты на карте.'];
+                                        continue 2;
+                                    }
+                                }
+                                $points[] = [(float)$point['x'], (float)$point['y']];
+                            }
+                            if (count($points) === 2 && $points[0] === $points[1]) {
+                                $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.destination", 'message'=>'Конечная точка должна отличаться от начальной.'];
+                            }
+                            $ranges = $goal === 'boss' ? ['hp_target'=>[0,99]] : ['duration'=>[1,86400], 'radius'=>[1,99999]];
+                            foreach ($ranges as $key => [$min, $max]) {
+                                $v = array_key_exists($key, $comp) ? $comp[$key] : 0;
+                                if (!is_int($v) || $v < $min || $v > $max) {
+                                    $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.{$key}", 'message'=>"Укажите целое число от {$min} до {$max}."];
+                                }
+                            }
+                        }
                         if ($cType === 'mob_condition') {
                             $active = 0;
                             foreach (['all_dead', 'any_alive', 'not_spawned'] as $key) {
@@ -1269,7 +1301,7 @@ function scenario_validate_content(
                             }
                         }
                         $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
-                        $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs','choice'], true);
+                        $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','world_objective','defeat_mobs','choice'], true);
                         if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && (!$isNumber($comp['timeout'] ?? 0) || (is_int($comp['timeout'] ?? 0) && ($comp['timeout'] ?? 0) <= 0))) {
                             $errors[] = ['code'=>'missing_timeout', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите время для перехода по тайм-ауту.'];
                         }
