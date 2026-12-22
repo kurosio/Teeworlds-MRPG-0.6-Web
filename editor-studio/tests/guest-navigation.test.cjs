@@ -315,6 +315,10 @@ function draftPageHarness(ops, analysis = null) {
   };
   const EditorCore = {
     RequestWorkbench: workbenchHarness(),
+    UI: {
+      bindModal: () => ({ open() {}, close() {}, isOpen: () => false }),
+      mountTabs: () => ({ getActive: () => 'draft', setActive() {}, destroy() {} }),
+    },
     Guest: {
       resourceTitle: (resource) => resource,
       Draft: {
