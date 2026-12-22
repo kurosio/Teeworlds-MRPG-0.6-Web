@@ -248,3 +248,19 @@ test('choice accepts old options and requires a fallback for conditional options
   assert.deepEqual(JSON.parse(result.stdout), [[], [], ['missing_unconditional_option'],
     ['invalid_expression'], ['invalid_expression']]);
 });
+
+test('random formulas use scenario expressions and keep static range validation', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $roll = fn($a,$b) => ['type'=>'random_variable','variable'=>'roll','minimum'=>$a,'maximum'=>$b];
+    $chance = fn($p) => ['type'=>'branch_random','chance_percent'=>$p];
+    $cases = [$roll(1,6), $roll('players * 2',1), $roll(1,'players * 6'), $chance('players * 5'),
+      $roll(5,1), $roll('players +',1), $roll(1,2147483648), $chance('event_value'), $chance(0), $chance(100)];
+    echo json_encode(array_map(fn($c) => array_column(scenario_validate_content(
+      ['steps'=>[['id'=>'a','components'=>[$c]]]])['errors'], 'code'), $cases));
+  `, { cwd: studio, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), [[], [], [], [], ['out_of_range'],
+    ['invalid_integer'], ['invalid_integer'], ['invalid_integer'], [], []]);
+});

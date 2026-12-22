@@ -278,9 +278,9 @@ function ai_scenario_guide_components(): array
     return [
         // variables & logic
         'set_variable' => ['category' => 'variables', 'kind' => 'action', 'does' => 'Change a counter once per visit.', 'fields' => ['variable', 'operation', 'value', 'source_variable'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'operation set|add|sub|min (upper bound)|max (lower bound); source_variable copies/combines another counter; add + route_variable = loop counter.'],
-        'random_variable' => ['category' => 'variables', 'kind' => 'action', 'does' => 'Roll an integer in minimum..maximum once per visit.', 'fields' => ['variable', 'minimum', 'maximum'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'Follow with branch_variable for a 3-way random choice.'],
+        'random_variable' => ['category' => 'variables', 'kind' => 'action', 'does' => 'Roll an integer once per visit. Both inclusive bounds accept expressions. Dynamic bounds are sorted after evaluation.', 'fields' => ['variable', 'minimum', 'maximum'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'Follow with branch_variable for a 3-way random choice.'],
         'branch_variable' => ['category' => 'variables', 'kind' => 'decision', 'does' => 'Compare a counter on entry and jump.', 'fields' => ['route_variable', 'route_value'], 'outputs' => ['less_step_id', 'equal_step_id', 'greater_step_id'], 'tips' => 'route_source compares with another variable; an empty output keeps the ordinary order.'],
-        'branch_random' => ['category' => 'logic', 'kind' => 'decision', 'does' => 'Roll chance_percent once and jump.', 'fields' => ['chance_percent'], 'outputs' => ['true_step_id', 'false_step_id']],
+        'branch_random' => ['category' => 'logic', 'kind' => 'decision', 'does' => 'Evaluate chance_percent (integer or expression), clamp to 0..100 and roll once on entry.', 'fields' => ['chance_percent'], 'outputs' => ['true_step_id', 'false_step_id']],
         'check' => ['category' => 'logic', 'kind' => 'decision', 'does' => 'Evaluate an expression; without timeout decide at once, with timeout wait until it is true.', 'fields' => ['expr', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id'], 'tips' => '"@boss == 0", "hp(@titan) <= 33", "${kills} >= 10 + 5 * players".'],
         'dynamic_condition' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Participants, alive participants, item count (each or total) or quest state; wait, decide once, invert, time out.', 'fields' => ['condition_type', 'compare', 'value', 'item_id', 'item_scope', 'quest_id', 'quest_state', 'step', 'entire_group', 'invert', 'check_once', 'timeout', 'show_progress'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id'], 'tips' => 'condition_type players_count|alive_players_count|item_count|quest_state; check_once decides immediately (use it for "has item?" forks).'],
         'item_condition' => ['category' => 'player', 'kind' => 'condition', 'does' => 'Wait until participants have item_id x required; optionally remove it.', 'fields' => ['item_id', 'required', 'entire_group', 'remove', 'show_progress', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id'], 'tips' => 'No check_once: for an immediate fork use dynamic_condition item_count + check_once.'],
@@ -747,7 +747,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                         $collectText(is_array($line) ? ($line['text'] ?? null) : $line, "{$cPath}.{$lf2}[{$k}]");
                     }
                 }
-                foreach (['expr', 'value', 'duration', 'timeout', 'kill_target', 'power', 'minimum', 'maximum'] as $ef) {
+                foreach (['expr', 'value', 'duration', 'timeout', 'kill_target', 'power', 'minimum', 'maximum', 'chance_percent'] as $ef) {
                     $collectExpr($c[$ef] ?? null, "{$cPath}.{$ef}");
                 }
                 if (is_array($c['mobs'] ?? null)) {

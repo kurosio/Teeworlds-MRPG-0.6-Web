@@ -48,11 +48,11 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     },
     random_variable: {
       name: 'Roll a number', class: 'logic', icon: 'fa-solid fa-dice',
-      desc: 'Roll an integer once per visit and store it for later branches, timers and messages.',
+      desc: 'Roll once per visit and store the result. Both bounds accept formulas and are inclusive.',
       fields: {
         variable: createField('text', 'Variable name', 'roll', { varName: true }),
-        minimum: createField('number', 'Minimum (inclusive)', 1, {ui:{min:-2147483648,max:2147483647,step:1}}),
-        maximum: createField('number', 'Maximum (inclusive)', 6, {ui:{min:-2147483648,max:2147483647,step:1}})
+        minimum: createField('number', 'Minimum (inclusive)', 1, {expr: true, ui:{min:-2147483648,max:2147483647,step:1}}),
+        maximum: createField('number', 'Maximum (inclusive)', 6, {expr: true, ui:{min:-2147483648,max:2147483647,step:1}})
       }
     },
     set_variable: {
@@ -81,9 +81,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Random branch',
       class: 'logic',
       icon: 'fa-solid fa-shuffle',
-      desc: 'Choose the true or false step once using the configured percentage.',
+      desc: 'Choose a branch once per visit. Enter a percentage or formula. The result is limited to 0–100%.',
       fields: {
-        chance_percent: createField('number', 'Chance true (%)', 50, { ui: { min: 0, max: 100 } }),
+        chance_percent: createField('number', 'Chance true (%)', 50, { expr: true, ui: { min: 0, max: 100 } }),
         true_step_id: createField('text', 'TRUE branch', '', { ui: { placeholder: 'Step ID on success' } }),
         false_step_id: createField('text', 'FALSE branch', '', { ui: { placeholder: 'Step ID on failure' } })
       },
