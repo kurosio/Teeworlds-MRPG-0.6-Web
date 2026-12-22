@@ -5830,6 +5830,35 @@
                 const group = this.scenarioModes[this.currentMode]?.form === 'group';
                 const visibleFields = Object.fromEntries(Object.entries(filteredFields).filter(([path]) =>
                     group || !['entire_group', 'item_scope'].includes(path)));
+
+                // Choice targets live inside a repeated list, so render them with the same
+                // event-scoped step picker used by the component's top-level transitions.
+                if (data.type === 'choice' && visibleFields.options?.itemFields?.step_id) {
+                    const optionsField = visibleFields.options;
+                    const stepField = optionsField.itemFields.step_id;
+                    visibleFields.options = {
+                        ...optionsField,
+                        itemFields: {
+                            ...optionsField.itemFields,
+                            step_id: {
+                                ...stepField,
+                                ui: {
+                                    ...stepField.ui,
+                                    type: 'select',
+                                    options: (_formData, { value } = {}) => {
+                                        const select = document.createElement('select');
+                                        this.populateStepDropdown(select, value, null, eventScope);
+                                        return Array.from(select.options, option => ({
+                                            value: option.value,
+                                            label: this.escapeHtml(option.textContent || '')
+                                        }));
+                                    }
+                                }
+                            }
+                        }
+                    };
+                }
+
                 if (visibleFields.entire_group) {
                     const field = visibleFields.entire_group;
                     visibleFields.entire_group = {
