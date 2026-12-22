@@ -755,7 +755,7 @@ test('expression controls show inline errors and preserve numbers as JSON intege
   });
 });
 
-test('trigger form switches actions and limits item filters to item events', () => {
+test('trigger form switches actions and keeps compatible item and quest filters', () => {
   withComponentForm(({w,e}) => {
     w.eval(fs.readFileSync(path.join(root, 'editor-core/scenario-expr.js'), 'utf8'));
     w.document.body.innerHTML = '<details id="sc-trigger-panel" open><div id="sc-trigger-body"></div></details>';
@@ -788,8 +788,16 @@ test('trigger form switches actions and limits item filters to item events', () 
     change('_action', 'goto');
     assert.equal(field('goto').value, 'b');
     change('filter.item_id', '412');
+    change('event', 'PlayerCraftItem');
+    assert.equal(field('filter.item_id').value, '412');
+    change('event', 'PlayerQuestChangeState');
+    assert.equal(field('filter.item_id'), null);
+    change('filter.quest_id', '7');
+    assert.equal(e.triggerFieldError('', new Set(['a', 'b'])), null);
     change('event', 'BossDeath');
     assert.equal(e.scenarioData.triggers[0].filter, undefined);
+    change('event', 'PlayerQuestChangeState');
+    assert.equal(field('filter.quest_id').value, '7');
     change('event', 'PlayerGotItem');
     assert.equal(field('filter.item_id').value, '412');
   });

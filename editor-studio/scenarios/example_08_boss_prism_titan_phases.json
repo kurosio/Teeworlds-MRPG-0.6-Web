@@ -132,8 +132,8 @@
       "id": "awakening",
       "components": [
         {
-          "type": "moving_disable",
-          "state": true
+          "type": "character_restrictions",
+          "movement_disabled": true
         },
         {
           "type": "follow_camera",
@@ -180,8 +180,8 @@
       "msg_info": "Фаза ${phase}: титан ${hp(@titan)}%",
       "components": [
         {
-          "type": "moving_disable",
-          "state": false
+          "type": "character_restrictions",
+          "movement_disabled": false
         },
         {
           "type": "set_variable",

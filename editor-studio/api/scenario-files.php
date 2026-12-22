@@ -320,7 +320,7 @@ function scenario_known_component_types(): array
         'dynamic_condition',
         'condition_movement',
         'teleport',
-        'moving_disable',
+        'character_restrictions',
         'emote',
         'quest_action',
         'defeat_mobs',
@@ -364,6 +364,7 @@ function scenario_component_aliases(): array
         'set_group_lives' => 'group_set_lives',
         'world_group_lives' => 'group_set_lives',
         'set_group_spawn' => 'group_set_spawn',
+        'moving_disable' => 'character_restrictions',
         'quest_condition' => 'dynamic_condition',
         // older editor names
         'check_has_item' => 'item_condition',
@@ -382,6 +383,25 @@ function scenario_component_aliases(): array
 function scenario_legacy_component_types(): array
 {
     return array_keys(scenario_component_aliases());
+}
+
+function scenario_trigger_id_filters(): array
+{
+    return [
+        'CharacterDeath' => null,
+        'CharacterDamage' => null,
+        'CharacterSpawn' => null,
+        'PlayerGotItem' => 'item_id',
+        'PlayerLostItem' => 'item_id',
+        'PlayerCraftItem' => 'item_id',
+        'PlayerEquipItem' => 'item_id',
+        'PlayerUnequipItem' => 'item_id',
+        'PlayerEnchantItem' => 'item_id',
+        'PlayerQuestChangeState' => 'quest_id',
+        'PlayerProfessionLevelUp' => null,
+        'BossSpawn' => null,
+        'BossDeath' => null,
+    ];
 }
 
 /**
@@ -958,11 +978,13 @@ function scenario_validate_content(
     $knownTypes = array_flip(scenario_known_component_types());
     $legacyTypes = array_flip(scenario_legacy_component_types());
     $componentAliases = scenario_component_aliases();
+    $triggerIdFilters = scenario_trigger_id_filters();
 
     $validateStepGroup = static function (array $steps, string $scopePrefix, mixed $triggers = null) use (
         $knownTypes,
         $legacyTypes,
         $componentAliases,
+        $triggerIdFilters,
         &$errors,
         &$warnings
     ): void {
@@ -1102,6 +1124,15 @@ function scenario_validate_content(
                                     'message' => 'Редактор принимает тег актёра из 1–48 латинских букв, цифр и _.'];
                             }
                         }
+                        if ($cType === 'character_restrictions' || $cType === 'moving_disable') {
+                            $movementKey = array_key_exists('state', $comp) && !array_key_exists('movement_disabled', $comp)
+                                ? 'state' : 'movement_disabled';
+                            foreach ([$movementKey, 'incoming_damage_disabled', 'outgoing_damage_disabled'] as $key) {
+                                if (array_key_exists($key, $comp) && !is_bool($comp[$key])) {
+                                    $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$key}", 'message'=>'Укажите логическое значение.'];
+                                }
+                            }
+                        }
                         $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
                         $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','defeat_mobs'], true);
                         if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && (!$isNumber($comp['timeout'] ?? 0) || (is_int($comp['timeout'] ?? 0) && ($comp['timeout'] ?? 0) <= 0))) {
@@ -1194,9 +1225,23 @@ function scenario_validate_content(
             } else {
                 foreach ($triggers as $index => $trigger) {
                     $path = "{$triggerPath}[{$index}]";
-                    if (!is_array($trigger) || !in_array($trigger['event'] ?? '', ['CharacterDeath', 'CharacterDamage', 'PlayerGotItem', 'BossSpawn', 'BossDeath'], true)) {
+                    $event = is_array($trigger) ? ($trigger['event'] ?? null) : null;
+                    if (!is_string($event) || !array_key_exists($event, $triggerIdFilters)) {
                         $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.event", 'message'=>'Укажите поддерживаемое событие.'];
                         continue;
+                    }
+                    if (array_key_exists('filter', $trigger) && !is_array($trigger['filter'])) {
+                        $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$path}.filter", 'message'=>'Фильтр события должен быть объектом.'];
+                    } else {
+                        $filter = $trigger['filter'] ?? [];
+                        foreach (['item_id', 'quest_id'] as $key) {
+                            if (!array_key_exists($key, $filter)) continue;
+                            if ($triggerIdFilters[$event] !== $key) {
+                                $errors[] = ['code'=>'invalid_trigger', 'field'=>"{$path}.filter.{$key}", 'message'=>'Событие не поддерживает этот фильтр по ID.'];
+                            } elseif (!is_int($filter[$key]) || $filter[$key] < 1 || $filter[$key] > 2147483647) {
+                                $errors[] = ['code'=>'invalid_integer', 'field'=>"{$path}.filter.{$key}", 'message'=>'Укажите положительный целочисленный ID.'];
+                            }
+                        }
                     }
                     if (array_key_exists('when', $trigger) && !$isExpression($trigger['when'], true)) {
                         $errors[] = ['code'=>'invalid_expression', 'field'=>"{$path}.when", 'message'=>'Укажите выражение условия.'];

@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const studio = path.join(__dirname, '..');
 const context = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(studio, 'editor-core/registry.js'), 'utf8'), context);
-const { componentSchemas, scenarioModeSchemas, normalizeComponent, applyDefaults } = context.window.EditorCore.schemas;
+const { componentSchemas, scenarioModeSchemas, normalizeComponent, applyDefaults, triggerEventIdFields } = context.window.EditorCore.schemas;
 
 test('legacy dynamic condition fields survive form defaults', () => {
   const c = { type: 'dynamic_condition', required: 7, condition: 'finished' };
@@ -32,7 +32,57 @@ test('omitted quest action and wait duration retain server defaults', () => {
   }
 });
 
+test('character restrictions preserve old movement values and have independent defaults', () => {
+  for (const state of [undefined, true, false]) {
+    const component = { type: 'moving_disable', state };
+    assert.equal(normalizeComponent(component), true);
+    assert.equal(component.type, 'character_restrictions');
+    assert.equal('state' in component, false);
+    applyDefaults(component, componentSchemas.character_restrictions.fields);
+    assert.equal(component.movement_disabled, state ?? true);
+    assert.equal(component.incoming_damage_disabled, false);
+    assert.equal(component.outgoing_damage_disabled, false);
+  }
+  const component = { type: 'character_restrictions', movement_disabled: false, outgoing_damage_disabled: true };
+  applyDefaults(component, componentSchemas.character_restrictions.fields);
+  assert.equal(component.movement_disabled, false);
+  assert.equal(component.incoming_damage_disabled, false);
+  assert.equal(component.outgoing_damage_disabled, true);
+});
+
 const server = process.env.MRPG_SERVER_ROOT;
+test('trigger events and identifier filters match the server registry', { skip: !server && 'Set MRPG_SERVER_ROOT to a server checkout' }, () => {
+  const source = fs.readFileSync(path.join(server, 'src/game/server/core/scenarios/base/scenario_events.cpp'), 'utf8');
+  const serverEvents = Object.fromEntries([...source.matchAll(/\{"(\w+)", IEventListener::\w+(?:, "(\w+)")?\}/g)]
+    .map(([, event, key]) => [event, key ?? null]));
+  assert.deepEqual(serverEvents, { ...triggerEventIdFields });
+});
+
+test('PHP validates the same trigger IDs as the editor', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $cases = [
+      ['PlayerCraftItem', ['item_id'=>412]],
+      ['PlayerQuestChangeState', ['quest_id'=>7]],
+      ['CharacterSpawn', ['participant'=>true]],
+      ['PlayerEquipItem', ['quest_id'=>7]],
+      ['PlayerQuestChangeState', ['item_id'=>412]],
+      ['PlayerQuestChangeState', ['quest_id'=>'7']],
+    ];
+    $errors = [];
+    foreach ($cases as [$event, $filter]) {
+        $content = ['steps'=>[['id'=>'a']], 'triggers'=>[['event'=>$event, 'filter'=>$filter, 'goto'=>'a']]];
+        $errors[] = array_column(scenario_validate_content($content)['errors'], 'code');
+    }
+    echo json_encode(['events'=>scenario_trigger_id_filters(), 'errors'=>$errors]);
+  `], {cwd:studio, encoding:'utf8'});
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const { events, errors } = JSON.parse(result.stdout);
+  assert.deepEqual(events, { ...triggerEventIdFields });
+  assert.deepEqual(errors, [[], [], [], ['invalid_trigger'], ['invalid_trigger'], ['invalid_integer']]);
+});
+
 test('scenario catalogue matches the game server checkout', { skip: !server && 'Set MRPG_SERVER_ROOT to a server checkout' }, () => {
   const dir = path.join(server, 'src/game/server/core/scenarios/impl/components');
   const names = ['actions.h', 'conditions.h', 'objectives.h', 'actors.h'].flatMap(file =>
@@ -92,6 +142,9 @@ test('PHP accepts shared components, validates booleans and checks variable rout
       $make('universal', ['type'=>'use_chat_code', 'fail_step_id'=>'a', 'timeout'=>20]),
       $make('universal', ['type'=>'random_variable', 'variable'=>'die', 'minimum'=>6, 'maximum'=>1]),
       $make('world', ['type'=>'item_condition', 'fail_step_id'=>'absent']),
+      $make('universal', ['type'=>'moving_disable', 'state'=>false]),
+      $make('world', ['type'=>'character_restrictions', 'movement_disabled'=>false, 'incoming_damage_disabled'=>true]),
+      $make('dungeon', ['type'=>'character_restrictions', 'outgoing_damage_disabled'=>'false']),
     ];
     echo json_encode(array_map(fn($c) => array_column(scenario_validate_content($c)['errors'], 'code'), $cases));
   `], {cwd:studio, encoding:'utf8'});
@@ -112,6 +165,9 @@ test('PHP accepts shared components, validates booleans and checks variable rout
   assert.ok(codes[13].includes('broken_step_link'));
   assert.ok(codes[2].includes('invalid_field_type'));
   assert.equal(codes[3].length, 0);
+  assert.deepEqual(codes[14], []);
+  assert.deepEqual(codes[15], []);
+  assert.deepEqual(codes[16], ['invalid_field_type']);
 });
 
 

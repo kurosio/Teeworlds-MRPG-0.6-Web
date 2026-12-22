@@ -65,8 +65,8 @@
       "id": "freeze",
       "components": [
         {
-          "type": "moving_disable",
-          "state": true
+          "type": "character_restrictions",
+          "movement_disabled": true
         },
         {
           "type": "message",
@@ -262,8 +262,8 @@
       "msg_info": "Отбейтесь от волков. Повержено: ${kills}",
       "components": [
         {
-          "type": "moving_disable",
-          "state": false
+          "type": "character_restrictions",
+          "movement_disabled": false
         },
         {
           "type": "actor_action",
@@ -449,8 +449,8 @@
           "despawn": true
         },
         {
-          "type": "moving_disable",
-          "state": true
+          "type": "character_restrictions",
+          "movement_disabled": true
         },
         {
           "type": "actor_action",
@@ -524,8 +524,8 @@
           "tag": "scout"
         },
         {
-          "type": "moving_disable",
-          "state": false
+          "type": "character_restrictions",
+          "movement_disabled": false
         },
         {
           "type": "actor_action",
@@ -562,8 +562,8 @@
           "despawn": true
         },
         {
-          "type": "moving_disable",
-          "state": false
+          "type": "character_restrictions",
+          "movement_disabled": false
         },
         {
           "type": "actor_action",

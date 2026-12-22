@@ -199,6 +199,7 @@ function renderGraph() {
   const { window } = dom;
   window.requestAnimationFrame = cb => { cb(); return 0; };
   window.localStorage.clear();
+  window.eval(read('editor-core/registry.js'));
   window.eval(read('editor-core/blueprint-view.js'));
   const ed = graphEditor();
   const view = new window.EditorCore.BlueprintView(ed, window.document.getElementById('bp-canvas'));
@@ -245,6 +246,11 @@ test('changing the event of a trigger block drops an item filter other events ig
     ed.scenarioData.triggers[1].filter = { item_id: 5 };
     view.setTriggerEvent('', 1, 'PlayerGotItem');
     assert.equal(ed.scenarioData.triggers[1].filter.item_id, 5);
+    view.setTriggerEvent('', 1, 'PlayerEquipItem');
+    assert.equal(ed.scenarioData.triggers[1].filter.item_id, 5);
+    view.setTriggerEvent('', 1, 'PlayerQuestChangeState');
+    assert.equal(ed.scenarioData.triggers[1].filter, undefined);
+    ed.scenarioData.triggers[1].filter = { quest_id: 7 };
     view.setTriggerEvent('', 1, 'BossSpawn');
     assert.equal(ed.scenarioData.triggers[1].filter, undefined);
   } finally { window.close(); }

@@ -1580,9 +1580,11 @@
       const trigger = this.editor.getRunTriggers?.(scope)?.[index];
       if (!trigger || trigger.event === value) return;
       trigger.event = value;
-      // only PlayerGotItem filters by item: other events would ignore the trigger
-      if (value !== 'PlayerGotItem' && trigger.filter?.item_id !== undefined) {
-        delete trigger.filter.item_id;
+      if (trigger.filter) {
+        const { triggerEventIdFields, triggerIdFilterFields } = window.EditorCore.schemas;
+        for (const key of triggerIdFilterFields) {
+          if (triggerEventIdFields[value] !== key) delete trigger.filter[key];
+        }
         if (!Object.keys(trigger.filter).length) delete trigger.filter;
       }
       this.editor.dirty?.markDirty?.();
