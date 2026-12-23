@@ -93,7 +93,7 @@ Leave timings unset when they are unknown. The simulator deliberately returns nu
 
 - Mob XP, gold, material gain and expected item drops by cohort.
 - Effective mob kills/hour, XP/hour and gold/hour only when kill time is supplied; the model applies a simplified spawn/respawn capacity cap.
-- Gathering profession requirements, hits per harvest, weighted output and per-hour yield when action and respawn timing are both supplied.
+- Gathering profession requirements, hits per harvest, weighted output and harvest-rate estimates when the required action and respawn timing are supplied.
 - Automatic fishing with the measured runtime timing model; manual fishing remains untimed because player input is required.
 - Random weighted boxes and fixed box contents, with an explicit roll-count assumption/configuration.
 - Quest XP/gold scaling and item reward sources parsed from `quest_bots.TasksData.reward_items`.
