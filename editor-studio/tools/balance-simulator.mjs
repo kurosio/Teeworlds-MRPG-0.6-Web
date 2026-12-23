@@ -237,29 +237,73 @@ function addSource(sourceIndex, itemId, source) {
   sourceIndex[key].push(source);
 }
 
-function collectScenarioMobs(value, owner, output) {
+function collectScenarioMobs(value, owner, output, issues = []) {
   if (!value || typeof value !== 'object') return;
   if (Array.isArray(value)) {
-    for (const entry of value) collectScenarioMobs(entry, owner, output);
+    for (const entry of value) collectScenarioMobs(entry, owner, output, issues);
     return;
   }
   if (Array.isArray(value.mobs)) {
     for (let index = 0; index < value.mobs.length; index += 1) {
-      const mob = value.mobs[index];
-      const power = numeric(mob?.power, NaN);
-      if (Number.isFinite(power) && power > 0) {
-        output.push({
-          id: `${owner}:mob:${index}`,
-          base_power: Math.round(power),
-          source_owner: owner,
-          is_group: false,
-          player_stat_budgets: [],
+      const mob = value.mobs[index] ?? {};
+      const rawPower = mob.power ?? 1;
+      const rawLevel = mob.level ?? 1;
+      const rawCount = mob.count ?? 1;
+      const power = numeric(rawPower, NaN);
+      const level = numeric(rawLevel, NaN);
+      const count = numeric(rawCount, NaN);
+      if (!Number.isFinite(power) || power <= 0 || !Number.isInteger(power)) {
+        issues.push({
+          severity: 'warning',
+          code: 'scenario_mob_dynamic_power_not_simulated',
+          resource: owner.resource,
+          id: owner.id,
+          message: `Scenario mob ${index} uses a non-literal or invalid power value; the live expression is not evaluated by the offline model.`,
         });
       }
+      if (!Number.isFinite(level) || level <= 0 || !Number.isInteger(level)) {
+        issues.push({
+          severity: 'warning',
+          code: 'scenario_mob_dynamic_level_not_simulated',
+          resource: owner.resource,
+          id: owner.id,
+          message: `Scenario mob ${index} uses a non-literal or invalid level value; the live expression is not evaluated by the offline model.`,
+        });
+      }
+      if (!Number.isFinite(count) || count <= 0 || !Number.isInteger(count)) {
+        issues.push({
+          severity: 'warning',
+          code: 'scenario_mob_dynamic_count_not_simulated',
+          resource: owner.resource,
+          id: owner.id,
+          message: `Scenario mob ${index} uses a non-literal or invalid count value; the live expression is not evaluated by the offline model.`,
+        });
+      }
+      const drops = asArray(mob.drops).map((drop, slot) => ({
+        item_id: numeric(drop?.item_id, 0),
+        base_quantity: numeric(drop?.count, 1),
+        base_chance: numeric(drop?.chance, 0),
+        slot,
+      })).filter((drop) => drop.item_id > 0 && drop.base_quantity > 0 && drop.base_chance >= 0);
+      output.push({
+        id: `${owner.resource}:${owner.id}:mob:${index}`,
+        source_resource: owner.resource,
+        source_id: String(owner.id),
+        source_owner: `${owner.resource}:${owner.id}`,
+        source_item_id: owner.resource === 'items' ? String(owner.id) : null,
+        quest_id: owner.resource === 'quest_bots' ? String(owner.quest_id ?? '') : null,
+        bot_id: numeric(mob.bot_id, 0),
+        base_power: Number.isFinite(power) && power > 0 ? Math.round(power) : 1,
+        mob_level: Number.isFinite(level) && level > 0 ? Math.round(level) : 1,
+        spawn_count: Number.isFinite(count) && count > 0 ? Math.round(count) : 1,
+        boss: Boolean(mob.boss),
+        drops,
+        formula_inputs_verified: Number.isFinite(power) && power > 0 && Number.isFinite(level) && level > 0 && Number.isFinite(count) && count > 0,
+      });
     }
   }
   for (const [key, child] of Object.entries(value)) {
-    if (key !== 'mobs') collectScenarioMobs(child, owner, output);
+    if (key !== 'mobs') collectScenarioMobs(child, owner, output, issues);
   }
 }
 
@@ -276,6 +320,14 @@ function deriveReachableItems(itemSources, crafts, reachableQuestIds = new Set()
         conditional.push({ item_id: String(itemId), source_item_id: String(source.source_item_id) });
       } else if (['quest_step_reward', 'quest_action_pickup'].includes(source.type)) {
         conditional.push({ item_id: String(itemId), quest_id: String(source.quest_id), requires_quest_access: true });
+      } else if (source.type === 'scenario_mob_drop') {
+        conditional.push({
+          item_id: String(itemId),
+          source_resource: source.source_resource,
+          source_item_id: source.source_item_id ? String(source.source_item_id) : '',
+          quest_id: source.quest_id ? String(source.quest_id) : '',
+          requires_scenario_access: true,
+        });
       }
     }
   }
@@ -286,7 +338,10 @@ function deriveReachableItems(itemSources, crafts, reachableQuestIds = new Set()
     for (const source of conditional) {
       const sourceIsReachable = source.requires_quest_access
         ? reachableQuestIds.has(source.quest_id)
-        : reachable.has(source.source_item_id);
+        : source.requires_scenario_access
+          ? (source.source_resource === 'items' && reachable.has(source.source_item_id))
+            || (source.source_resource === 'quest_bots' && reachableQuestIds.has(source.quest_id))
+          : reachable.has(source.source_item_id);
       if (sourceIsReachable && !reachable.has(source.item_id)) {
         reachable.add(source.item_id);
         changed = true;
@@ -904,6 +959,50 @@ export function analyzeContentSnapshot(snapshot) {
     });
   }
 
+  const scenarioMobs = [];
+  for (const dungeon of asArray(resources.dungeons)) {
+    const scenario = parseJsonField(dungeon.Scenario);
+    if (scenario) collectScenarioMobs(scenario, { resource: 'dungeons', id: recordId(dungeon) }, scenarioMobs, issues);
+  }
+  for (const item of items) {
+    const scenario = parseJsonField(item.ScenarioData);
+    if (scenario) collectScenarioMobs(scenario, { resource: 'items', id: recordId(item) }, scenarioMobs, issues);
+  }
+  for (const questBot of asArray(resources.quest_bots)) {
+    const scenario = parseJsonField(questBot.ScenarioData);
+    if (scenario) collectScenarioMobs(scenario, {
+      resource: 'quest_bots',
+      id: recordId(questBot),
+      quest_id: numeric(questBot.QuestID, 0),
+    }, scenarioMobs, issues);
+  }
+  for (const scenarioMob of scenarioMobs) {
+    for (const drop of scenarioMob.drops) {
+      addSource(itemSources, drop.item_id, {
+        type: 'scenario_mob_drop',
+        source_resource: scenarioMob.source_resource,
+        source_id: scenarioMob.source_id,
+        source_item_id: scenarioMob.source_item_id,
+        quest_id: scenarioMob.quest_id,
+        mob_id: scenarioMob.id,
+        quantity: drop.base_quantity,
+        chance_pct: drop.base_chance,
+        access_status: scenarioMob.source_resource === 'dungeons'
+          ? 'requires_dungeon_entry_validation'
+          : 'conditional_on_owner_access',
+      });
+      if (!itemById.has(String(drop.item_id))) {
+        issues.push({
+          severity: 'error',
+          code: 'scenario_mob_drop_item_missing',
+          resource: scenarioMob.source_resource,
+          id: scenarioMob.source_id,
+          message: `Scenario mob drop references missing item ${drop.item_id}.`,
+        });
+      }
+    }
+  }
+
   const questProgression = analyzeQuestProgression(resources, itemSources, itemById);
   issues.push(...questProgression.issues);
 
@@ -1020,6 +1119,8 @@ export function analyzeContentSnapshot(snapshot) {
     quest_bot_steps: questProgression.steps.length,
     reachable_quests: questProgression.reachable_quest_ids.length,
     quest_item_sinks: questProgression.item_sinks.length,
+    scenario_mobs: scenarioMobs.length,
+    scenario_mob_drop_slots: scenarioMobs.reduce((sum, mob) => sum + mob.drops.length, 0),
     item_ids_with_known_sources: Object.keys(itemSources).length,
     reachable_item_count: reachableItemIds.length,
     craft_cycles: craftCycles.length,
@@ -1039,6 +1140,7 @@ export function analyzeContentSnapshot(snapshot) {
       entry_status: reachableQuestSet.has(String(quest.id)) ? 'known_npc_board_or_chain' : 'no_known_entry_path',
     })),
     quest_progression: questProgression,
+    scenario_mobs: scenarioMobs,
     item_sinks: questProgression.item_sinks,
     item_sources: itemSources,
     reachable_item_ids: reachableItemIds,
