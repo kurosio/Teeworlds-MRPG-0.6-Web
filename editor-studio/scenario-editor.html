@@ -1687,7 +1687,6 @@
             // no clickable way back into the graph ("collapsed the graph,
             // came back to steps, and can no longer enter graph mode").
             clearGraphFullscreen() {
-                if (!document.body.classList.contains('bp-fullscreen')) return;
                 document.body.classList.remove('bp-fullscreen');
                 if (this.bpFullscreenBtn) {
                     const icon = this.bpFullscreenBtn.querySelector('i');
@@ -7901,3 +7900,5 @@
     </script>
 </body>
 </html>
+
+[executed on device: Home-PC (bda2fd5e-9e7c-4e47-9334-86719a030fec)]

@@ -304,7 +304,7 @@ test('hide() and show() always clear the graph fullscreen class', { skip: SKIP }
 });
 
 test('switching back to the list clears fullscreen at the editor level too', () => {
-  const html = read('scenario-editor.html');
+  const html = read('scenario-editor.html').replace(/\r\n/g, '\n');
   assert.ok(html.includes('this.clearGraphFullscreen();\n                    this.blueprint?.hide();'),
     'list-ветка switchViewMode не чистит bp-fullscreen перед hide()');
   // Повторный клик по вкладке Graph при рассинхроне обязан оживить канвас.
@@ -375,3 +375,5 @@ test('a timeout target without a running timer is shown muted and offers no pin'
     assert.ok(armed.querySelector('.bp-pin'));
   } finally { window.close(); }
 });
+
+[executed on device: Home-PC (bda2fd5e-9e7c-4e47-9334-86719a030fec)]
