@@ -1,0 +1,138 @@
+{
+  "scenario_mode": "world",
+  "steps": [
+    {
+      "id": "departure",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_create",
+          "tag": "quartermaster",
+          "bot_id": 1103,
+          "position": {
+            "x": 640,
+            "y": 704
+          }
+        },
+        {
+          "type": "actor_action",
+          "tag": "quartermaster",
+          "action": "say",
+          "text": "Я поведу груз. Держитесь рядом и не оставляйте дорогу без защиты."
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "road_raiders",
+          "keep": "scenario",
+          "position": {
+            "x": 1120,
+            "y": 704
+          },
+          "radius": 160,
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "1 + players"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Сопроводите груз до безопасного лагеря."
+        }
+      ]
+    },
+    {
+      "id": "ambush_warning",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "road_raiders",
+          "shape": "line",
+          "anchor": "position",
+          "position": {
+            "x": 960,
+            "y": 704
+          },
+          "length": 300,
+          "width": 54,
+          "angle": 0,
+          "prepare": 3,
+          "damage": 12,
+          "effect": "explosion"
+        },
+        {
+          "type": "mob_condition",
+          "tag": "road_raiders",
+          "all_dead": true
+        }
+      ]
+    },
+    {
+      "id": "escort",
+      "msg_info": "Сопровождайте груз по дороге.",
+      "components": [
+        {
+          "type": "world_objective",
+          "mode": "escort",
+          "position": {
+            "x": 640,
+            "y": 704
+          },
+          "destination": {
+            "x": 1536,
+            "y": 704
+          },
+          "radius": 176,
+          "duration": 30,
+          "entire_group": true,
+          "timeout": 100,
+          "pass_step_id": "arrived",
+          "fail_step_id": "lost"
+        }
+      ]
+    },
+    {
+      "id": "arrived",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "quartermaster",
+          "action": "say",
+          "text": "Груз доставлен. Без вашей поддержки мы бы не добрались."
+        },
+        {
+          "type": "actor_remove",
+          "tag": "quartermaster"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "lost",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "quartermaster",
+          "action": "say",
+          "text": "Мы потеряли маршрут. Придётся отступить."
+        },
+        {
+          "type": "actor_remove",
+          "tag": "quartermaster"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}
