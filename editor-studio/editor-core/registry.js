@@ -579,6 +579,38 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       not_spawned: { default: true, optional: true, showWhen: false }
     }
   };
+  componentSchemas.mob_distance = {
+    name: 'Mob distance', icon: 'fa-solid fa-ruler-combined', class: 'condition',
+    desc: 'Route to a different step when the closest live tagged mob enters a configured distance band from a target.',
+    category: 'mobs',
+    fields: {
+      tag: tagField(true),
+      target_mode: createField('text', 'Measure distance to', 'participants', { ui: {
+        type: 'select', options: [
+          { value: 'participants', label: 'Nearest living participant' },
+          { value: 'mob_tag', label: 'Nearest living mob group' }
+        ]
+      } }),
+      target_tag: createField('text', 'Target mob tag', '', { optional: true, ui: {
+        datalist: 'sc-mob-tags', placeholder: 'target_group', tagRole: 'read',
+        showWhen: { path: 'target_mode', equals: 'mob_tag' }
+      } }),
+      ranges: createField('list', 'Distance branches (closest pair)', [
+        { label: 'Close', radius: 160, step_id: '' },
+        { label: 'Medium', radius: 320, step_id: '' },
+        { label: 'Long', radius: 520, step_id: '' }
+      ], {
+        optional: false,
+        itemFields: {
+          label: createField('text', 'Branch label', '', { optional: true }),
+          radius: createField('number', 'Maximum distance (units)', 160, {
+            ui: { min: 1, max: 99999, step: 1 }
+          }),
+          step_id: createField('text', 'Go to step', '', { validate: { required: true } })
+        }
+      })
+    }
+  };
   componentSchemas.choice = {
     name: 'Choice', icon: 'fa-solid fa-arrow-right-from-bracket', class: 'logic',
     desc: 'Ask the participants to pick one of 2–4 options in chat: store the choice into a variable and jump to the picked option\'s step.',
@@ -723,6 +755,11 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         min: -360, max: 360, step: 1, group: 'advanced',
         showWhen: data => attackIsDirectional(data) && (data.direction ?? 'target') === 'angle',
         help: 'Rectangle and line rotation; cone direction. 0 — to the right.'
+      } }),
+      target_range: createField('number', 'Maximum target acquisition range', 0, { ui: {
+        min: 0, max: 99999, step: 1, group: 'advanced',
+        showWhen: data => attackIsDirectional(data) && (data.direction ?? 'target') === 'target',
+        help: '0 means unlimited. A directional attack skips an area when no living target is inside this range.'
       } }),
       spread: createField('number', 'Cone spread (degrees)', 90, { ui: {
         min: 1, max: 360, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'cone' }
@@ -1129,6 +1166,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     defeat_mobs: ['Objective met', 'Time ran out'],
     check: ['Condition met', 'False or time ran out'],
     mob_condition: ['Condition met', 'Time ran out'],
+    mob_distance: ['Beyond configured radii', 'No valid target', 'Time ran out'],
     choice: ['Time ran out'],
     branch_random: ['True', 'False']
   })) {
@@ -1136,7 +1174,11 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     schema.outcomes = labels;
     if (type === 'branch_random') continue;
     schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','world_objective','defeat_mobs','choice'].includes(type);
-    schema.linkTargets = type === 'choice' ? ['fail_step_id'] : ['pass_step_id', 'fail_step_id'];
+    schema.linkTargets = type === 'choice'
+      ? ['fail_step_id']
+      : type === 'mob_distance'
+        ? ['out_of_range_step_id', 'no_target_step_id', 'fail_step_id']
+        : ['pass_step_id', 'fail_step_id'];
     schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi() });
     schema.fields.timeout.expr = true;
     schema.linkTargets.forEach((key, index) => {
