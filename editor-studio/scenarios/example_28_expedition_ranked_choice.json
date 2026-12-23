@@ -4,11 +4,11 @@
     "variables": [
       {
         "name": "renown",
-        "description": "Репутация экспедиции, определяет итоговую концовку."
+        "description": "Expedition renown; determines the final ending."
       },
       {
         "name": "ending_rank",
-        "description": "Индекс выбранного ранга концовки."
+        "description": "Index of the selected ending rank."
       }
     ]
   },
@@ -26,7 +26,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Экспедиция разделилась. Реши, кому доверить найденную карту."
+          "text": "The expedition is divided. Decide who should receive the map you found."
         }
       ]
     },
@@ -39,19 +39,19 @@
           "fail_step_id": "late",
           "options": [
             {
-              "label": "Отдать карту учёным",
+              "label": "Give the map to the scholars",
               "variable": "renown",
               "value": 7,
               "step_id": "scholars"
             },
             {
-              "label": "Поделиться с поселением",
+              "label": "Share it with the settlement",
               "variable": "renown",
               "value": 4,
               "step_id": "village"
             },
             {
-              "label": "Оставить карту себе",
+              "label": "Keep the map for yourself",
               "variable": "renown",
               "value": 1,
               "step_id": "self"
@@ -67,7 +67,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Учёные обещают сохранить открытие для всех."
+          "text": "The scholars promise to preserve the discovery for everyone."
         },
         {
           "type": "set_variable",
@@ -85,7 +85,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Поселение получает безопасный маршрут и делится припасами."
+          "text": "The settlement gains a safe route and shares its supplies."
         },
         {
           "type": "set_variable",
@@ -103,7 +103,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Ты сохраняешь карту, но экспедиция теряет доверие."
+          "text": "You keep the map, but the expedition loses trust."
         },
         {
           "type": "set_variable",
@@ -125,17 +125,17 @@
             {
               "min_score": 8,
               "step_id": "famous",
-              "label": "Легенда"
+              "label": "Legend"
             },
             {
               "min_score": 5,
               "step_id": "respected",
-              "label": "Уважаемый"
+              "label": "Respected"
             },
             {
               "min_score": 0,
               "step_id": "unknown",
-              "label": "Неизвестный"
+              "label": "Unknown"
             }
           ],
           "default_step_id": "unknown"
@@ -149,7 +149,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Экспедиция прославилась. Ранг: ${ending_rank}."
+          "text": "The expedition becomes famous. Ending rank: ${ending_rank}."
         },
         {
           "type": "scenario_complete",
@@ -164,7 +164,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Экспедиция заслужила уважение. Ранг: ${ending_rank}."
+          "text": "The expedition earns respect. Ending rank: ${ending_rank}."
         },
         {
           "type": "scenario_complete",
@@ -179,7 +179,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Экспедиция прошла тихо. Ранг: ${ending_rank}."
+          "text": "The expedition leaves little trace. Ending rank: ${ending_rank}."
         },
         {
           "type": "scenario_complete",
@@ -194,7 +194,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Решение не принято вовремя. Карта остаётся у экспедиции."
+          "text": "No decision was made in time. The map stays with the expedition."
         },
         {
           "type": "scenario_complete",
