@@ -13,7 +13,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const API_PATH = '/api/ai.php';
+const API_PATH = 'api/ai.php';
 const DEFAULT_PAGE_SIZE = 500;
 const DEFAULT_MAX_RECORDS = 20000;
 const BALANCE_RESOURCES = [
@@ -786,7 +786,6 @@ export function buildServerModelInput(snapshot, analysis = analyzeContentSnapsho
       guild_drop_chance_bonus_pct: 0,
     }];
     for (const profile of matched) {
-      const sourceRecord = asArray(resources.bots_mobs).find((row) => recordId(row) === mob.id);
       mobs.push({
         id: `${mob.id}@${profile.id ?? 'profile'}`,
         mob_level: mob.level || 1,
