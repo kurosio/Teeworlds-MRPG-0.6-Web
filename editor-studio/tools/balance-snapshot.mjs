@@ -73,6 +73,37 @@ function parseNodeProperties(value) {
   return result;
 }
 
+function parseQuestBotRewards(rows) {
+  const rewards = [];
+  const warnings = [];
+  for (const row of rows || []) {
+    const data = parseJson(row.TasksData, null);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
+    const entries = Array.isArray(data.reward_items) ? data.reward_items : [];
+    for (const reward of entries) {
+      const itemId = number(reward?.id, -1);
+      const amount = number(reward?.value, 0);
+      if (itemId <= 0 || amount <= 0) {
+        warnings.push({
+          quest_id: number(row.QuestID, 0),
+          quest_bot_id: number(row.ID, 0),
+          step: number(row.Step, 0),
+          code: 'invalid_quest_bot_reward',
+        });
+        continue;
+      }
+      rewards.push({
+        quest_id: number(row.QuestID, 0),
+        quest_bot_id: number(row.ID, 0),
+        step: number(row.Step, 0),
+        item_id: itemId,
+        amount,
+      });
+    }
+  }
+  return { rewards, warnings };
+}
+
 function parseRequiredItems(value) {
   const result = [];
   const text = String(value ?? '');
@@ -413,7 +444,7 @@ async function main() {
       id: number(row.ID),
       name: String(row.Name || ''),
       type_flags: typeFlags,
-      currency_item_id: number(row.Currency, 1),
+      currency_item_id: number(row.Currency, 0),
       world_id: number(row.WorldID, 0),
       storage_enabled: typeFlags.includes('storage'),
       // In the runtime WF_BUY shows BuyItem(): the player buys from the warehouse.
@@ -425,6 +456,7 @@ async function main() {
     };
   });
 
+  const questBotRewardData = parseQuestBotRewards(resourceData.quest_bots || []);
   const optionalExtras = {
     warehouses: resourceData.warehouses || [],
     quest_bots: resourceData.quest_bots || [],
@@ -454,6 +486,12 @@ async function main() {
       },
       normalized_warehouse_count: shops.length,
       warehouse_parser_warning_count: shops.reduce((sum, shop) => sum + shop.parser_warnings.length, 0),
+      quest_bot_reward_count: questBotRewardData.rewards.length,
+      quest_bot_parser_warning_count: questBotRewardData.warnings.length,
+      parser_warnings: [
+        ...shops.flatMap(shop => shop.parser_warnings.map(warning => ({ resource: 'warehouses', warehouse_id: shop.id, ...warning }))),
+        ...questBotRewardData.warnings,
+      ],
       player_telemetry_available: false,
       cohort_source: cli.cohorts ? 'user_supplied_file' : (cohorts.length ? 'config_file' : 'assumed_placeholder'),
       kill_time_source: configDoc.kill_seconds_by_mob ? mobKillTimeEvidence : 'not_supplied',
@@ -474,6 +512,7 @@ async function main() {
     mobs,
     nodes,
     quests,
+    quest_bot_rewards: questBotRewardData.rewards,
     recipes,
     shops,
     scenario_power_cases: configDoc.scenario_power_cases || [],
