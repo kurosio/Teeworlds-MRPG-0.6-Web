@@ -142,6 +142,21 @@ For each affected progression band:
 
 Report the journey stage map, milestones, cohorts, pacing/difficulty bottlenecks, progression skips/dead ends, normalized before/after metrics, viable/dominant routes, dependencies, alternatives, confidence and checks actually run. Prefer the smallest coherent changes. Never fix a symptom by blindly inflating XP, drops, stats or rewards.
 
+### Executable Balance Simulator
+
+The companion executable is documented in [BALANCE_SIMULATOR.md](BALANCE_SIMULATOR.md). It consists of the `balance_model` C++ target in the server repository and the read-only Editor Studio orchestration CLI `npm run analyze:balance`.
+
+For balance tasks, do not stop at reading formulas or producing a prose estimate:
+
+1. Build or locate the `balance_model` executable corresponding to the server revision being analyzed. Its output carries the compiled source revision.
+2. Fetch one fresh ACL-scoped Editor Studio snapshot and retain its content snapshot hash; do not combine resources from different snapshots during one comparison.
+3. Build cohorts from real builds/roles and actual bonus totals. For scenario scaling, supply one `player_stat_budgets` value per participant, using the same relevant raw-attribute sum as the server. Missing data must remain explicitly unknown.
+4. Run the simulator on baseline content, then on conservative and ambitious in-memory variants. Compare XP/gold/material/drop output, expected drop quantities, scenario mob power/rewards, progression kills/hours and dependency warnings.
+5. Reject variants that introduce missing references, craft cycles, quest-chain cycles or unreachable required sources. Run sensitivity variants for uncertain bonuses, party sizes and observed kill rates.
+6. Report formula revision, content snapshot hash, separate analysis-input hash, assumptions, resource coverage and unmodeled areas. A clean static report is not evidence that combat or the complete play experience has been proven balanced.
+
+The simulator is strictly read-only. Its variants are in-memory comparisons, not Editor Studio writes. Only submit changes through the normal `validate_operations` -> `preview_operations` -> `propose_changes` workflow when the user explicitly requests a Change Request and the session has permission.
+
 ### Deep balance analysis contract (`balance_framework`)
 
 For any gameplay, economy, progression, reward or combat tuning task, read `bootstrap.balance_framework` and use the MCP prompt `balance_mrpg_content`. The framework is methodological; it intentionally does not ship fixed prices, drop rates, player curves or owner-specific exceptions. It is also a shared quality gate for ordinary create/edit tasks: when a change affects numeric gameplay outcomes (price, stats, power, chance, quantity, reward, respawn or progression requirements), apply the relevant balance checks even if the request was not named “balance”. Purely narrative/presentation changes with no gameplay effect do not require a full pass.
