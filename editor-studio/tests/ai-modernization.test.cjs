@@ -467,6 +467,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
       'task profile must not suggest unavailable map tools');
     assert.equal(narrowBootstrap.json.content_quality_framework.version, '1.0');
     assert.equal(narrowBootstrap.json.content_quality_framework.available, true);
+    assert.equal(narrowBootstrap.json.capabilities.content_quality, true);
     assert.ok(narrowBootstrap.json.operating_rules.content_quality_gate);
     for (const stage of ['scope_and_baseline', 'resource_contract', 'dependency_graph', 'items_and_crafting', 'quest_integrity', 'scenario_integrity', 'world_placement', 'dialogue_and_text', 'final_gate']) {
       assert.ok(narrowBootstrap.json.content_quality_framework.pipeline[stage],
