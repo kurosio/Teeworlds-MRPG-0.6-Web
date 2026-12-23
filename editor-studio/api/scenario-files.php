@@ -1200,6 +1200,13 @@ function scenario_validate_content(
                                     'message'=>'Выберите ровно одно условие для мобов.'];
                             }
                         }
+                        if ($cType === 'mob_attack' && array_key_exists('target_range', $comp)) {
+                            $targetRange = $comp['target_range'];
+                            if (!is_int($targetRange) || $targetRange < 0 || $targetRange > 99999) {
+                                $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.target_range",
+                                    'message'=>'Дальность поиска цели должна быть целым числом от 0 до 99999 (0 — без ограничения).'];
+                            }
+                        }
                         if ($cType === 'mob_distance') {
                             $tag = $comp['tag'] ?? null;
                             if (!is_string($tag) || trim($tag) === '') {
