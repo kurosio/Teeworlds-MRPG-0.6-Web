@@ -756,10 +756,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         showWhen: data => attackIsDirectional(data) && (data.direction ?? 'target') === 'angle',
         help: 'Rectangle and line rotation; cone direction. 0 — to the right.'
       } }),
-      target_range: createField('number', 'Maximum target acquisition range', 0, { ui: {
+      target_range: createField('number', 'Maximum target acquisition range', 0, { expr: true, ui: {
         min: 0, max: 99999, step: 1, group: 'advanced',
         showWhen: data => attackIsDirectional(data) && (data.direction ?? 'target') === 'target',
-        help: '0 means unlimited. A directional attack skips an area when no living target is inside this range.'
+        help: '0 means unlimited. Supports expressions such as 200 + 50 * players. A directional attack skips an area when no living target is inside this range.'
       } }),
       spread: createField('number', 'Cone spread (degrees)', 90, { ui: {
         min: 1, max: 360, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'cone' }
