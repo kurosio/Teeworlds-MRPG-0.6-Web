@@ -1,5 +1,5 @@
 (() => {
-  const names = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
+  const names = ['players', 'alive', 'avg_level', 'max_level', 'step_time', 'target_hp', 'target_max_hp', 'target_hp_pct'];
   const operators = [
     ['||', 1], ['&&', 2], ['==', 3], ['!=', 3],
     ['<=', 4], ['>=', 4], ['<', 4], ['>', 4],
@@ -57,6 +57,7 @@
         const [low, high] = a <= b ? [a, b] : [b, a];
         return BigInt((ctx.random ?? defaultRandom)(asInt(low), asInt(high)));
       }
+      case 'pct': return bound((a * b) / 100n);
     }
   }
 
@@ -129,13 +130,13 @@
         if (!consume(')')) fail("Expected ')'");
         return ['hp', tag];
       }
-      if (!['min', 'max', 'clamp', 'rand'].includes(name)) fail('Unknown function', start);
+      if (!['min', 'max', 'clamp', 'rand', 'pct'].includes(name)) fail('Unknown function', start);
       const args = [];
       if (!consume(')')) {
         do args.push(expression(1, depth + 1)); while (consume(','));
         if (!consume(')')) fail("Expected ')'");
       }
-      if (args.length < 2 || (name === 'clamp' && args.length !== 3) || (name === 'rand' && args.length !== 2)) {
+      if (args.length < 2 || (name === 'clamp' && args.length !== 3) || ((name === 'rand' || name === 'pct') && args.length !== 2)) {
         fail('Wrong argument count', start);
       }
       return [name, ...args];
@@ -156,5 +157,5 @@
 
   const root = typeof window === 'undefined' ? globalThis : window;
   root.EditorCore ??= {};
-  root.EditorCore.ScenarioExpr = { parse, functions: ['min', 'max', 'clamp', 'rand', 'hp'], names };
+  root.EditorCore.ScenarioExpr = { parse, functions: ['min', 'max', 'clamp', 'rand', 'pct', 'hp'], names };
 })();

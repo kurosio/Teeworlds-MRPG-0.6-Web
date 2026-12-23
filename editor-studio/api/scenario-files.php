@@ -640,7 +640,7 @@ function scenario_expression_error(mixed $text, bool $allowEventValue = false): 
     if (strlen($text) > 4096) {
         return 'Выражение слишком длинное';
     }
-    $names = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
+    $names = ['players', 'alive', 'avg_level', 'max_level', 'step_time', 'target_hp', 'target_max_hp', 'target_hp_pct'];
     if ($allowEventValue) {
         $names[] = 'event_value';
     }
@@ -725,7 +725,7 @@ function scenario_expression_error(mixed $text, bool $allowEventValue = false): 
             }
             return;
         }
-        if (!in_array($name, ['min', 'max', 'clamp', 'rand'], true)) {
+        if (!in_array($name, ['min', 'max', 'clamp', 'rand', 'pct'], true)) {
             $fail('Неизвестная функция', $start);
         }
         $args = 0;
@@ -738,7 +738,7 @@ function scenario_expression_error(mixed $text, bool $allowEventValue = false): 
                 $fail("Ожидается ')'", $pos);
             }
         }
-        if ($args < 2 || ($name === 'clamp' && $args !== 3) || ($name === 'rand' && $args !== 2)) {
+        if ($args < 2 || ($name === 'clamp' && $args !== 3) || (($name === 'rand' || $name === 'pct') && $args !== 2)) {
             $fail('Неверное число аргументов', $start);
         }
     };
