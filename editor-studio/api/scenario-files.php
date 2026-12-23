@@ -1139,7 +1139,7 @@ function scenario_validate_content(
                         if ($cType === 'character_restrictions' || $cType === 'moving_disable') {
                             $movementKey = array_key_exists('state', $comp) && !array_key_exists('movement_disabled', $comp)
                                 ? 'state' : 'movement_disabled';
-                            foreach ([$movementKey, 'incoming_damage_disabled', 'outgoing_damage_disabled'] as $key) {
+                            foreach ([$movementKey, 'incoming_damage_disabled', 'outgoing_damage_disabled', 'fire_disabled'] as $key) {
                                 if (array_key_exists($key, $comp) && !is_bool($comp[$key])) {
                                     $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$key}", 'message'=>'Укажите логическое значение.'];
                                 }

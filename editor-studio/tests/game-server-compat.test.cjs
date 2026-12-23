@@ -236,6 +236,8 @@ mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadc
   assert.deepEqual(convert({ type: 'moving_disable', state: true }),
     { type: 'character_restrictions', movement_disabled: true });
   assert.ok(componentSchemas.character_restrictions.fields.incoming_damage_disabled);
+  assert.ok(componentSchemas.character_restrictions.fields.fire_disabled);
+  assert.equal(componentSchemas.character_restrictions.fields.fire_disabled.default, false);
   assert.ok(componentSchemas.mob_attack.fields.trigger_range);
   assert.ok(componentSchemas.mob_attack.fields.inner_radius);
 
@@ -261,6 +263,22 @@ mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadc
   const characterCpp = fs.readFileSync(path.join(repo, 'src/game/server/entities/character.cpp'), 'utf8');
   assert.match(characterCpp, /pTuningParams->m_Gravity = 0\.0f;/);
   assert.match(characterCpp, /void CCharacter::PinPosition\(vec2 Pos\)/);
+  const actionsH = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/impl/components/actions.h'), 'utf8');
+  assert.match(actionsH, /j\.value\("fire_disabled", false\)/);
+  assert.match(characterCpp, /if\(m_ScenarioFireDisabled \|\| m_ReloadTimer != 0\)/);
+  assert.match(attacksH, /CreateLaser\(From, To, LASERTYPE_FREEZE\)/);
+  assert.match(attacksH, /SetMarkerLaserType\(LASERTYPE_SHOTGUN\)/);
+  assert.match(attacksH, /CreateAreaFill\(\)/);
+  assert.match(attacksH, /CScenarioTargetExprContext Context\(\*Scenario\(\), pPlayer\)/);
+  const exprCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_expr.cpp'), 'utf8');
+  assert.match(exprCpp, /Name == "pct"/);
+  assert.match(fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_target_expr.h'), 'utf8'), /target_max_hp/);
+  assert.match(fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/entities/scenario_visuals.h'), 'utf8'), /MinSegments = 8, int MaxSegments = 12/);
+  const areaFillH = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/entities/attack_area_fill.h'), 'utf8');
+  assert.match(areaFillH, /SnapProjectile\(SnappingClient, ID, pFill->m_Sampler\(\)/);
+  const objectiveCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/entities/world_objective.cpp'), 'utf8');
+  assert.doesNotMatch(objectiveCpp, /LASERTYPE_DOOR/);
+  assert.match(objectiveCpp, /LASERTYPE_FREEZE/);
 
   // Broadcast appends are word-wrapped instead of one 200-char centered line.
   const playerCpp = fs.readFileSync(path.join(repo, 'src/game/server/player.cpp'), 'utf8');
@@ -277,6 +295,16 @@ mainRepoTest('AI schema documents component fields and the editor covers actor f
     assert.ok(fieldsFn[1].includes(`'${type}' =>`), `component fields documented for ${type}`);
   }
   assert.match(fieldsFn[1], /ring\|rect\|line\|cone/);
+  assert.match(fieldsFn[1], /'fire_disabled'/);
+  assert.match(aiSchemaPhp, /'cutscene_rule'/);
+  assert.match(aiSchemaPhp, /'dodge_phase_rule'/);
+  assert.match(aiSchemaPhp, /'damage_formula'/);
+  assert.match(aiSchemaPhp, /'pct\(percent, base\)'/);
+  assert.match(read('api/ai-scenario-guide.php'), /'pct\(percent, base\)'/);
+  const guidePhp = read('api/ai-scenario-guide.php');
+  assert.match(guidePhp, /'cutscene_weapon_fire'/);
+  assert.match(guidePhp, /'dodge_phase'/);
+  assert.match(guidePhp, /'dodge_phase_invulnerable_stuck'/);
   assert.match(aiSchemaPhp, /'group_policy' => \[/);
   assert.match(aiSchemaPhp, /'create_dungeon_group' => \[/);
   // The teaching example uses the server's message shape (mode + text), not chat fields.

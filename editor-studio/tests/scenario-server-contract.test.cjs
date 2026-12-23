@@ -103,12 +103,14 @@ test('character restrictions preserve old movement values and have independent d
     assert.equal(component.movement_disabled, state ?? true);
     assert.equal(component.incoming_damage_disabled, false);
     assert.equal(component.outgoing_damage_disabled, false);
+    assert.equal(component.fire_disabled, false);
   }
-  const component = { type: 'character_restrictions', movement_disabled: false, outgoing_damage_disabled: true };
+  const component = { type: 'character_restrictions', movement_disabled: false, outgoing_damage_disabled: true, fire_disabled: true };
   applyDefaults(component, componentSchemas.character_restrictions.fields);
   assert.equal(component.movement_disabled, false);
   assert.equal(component.incoming_damage_disabled, false);
   assert.equal(component.outgoing_damage_disabled, true);
+  assert.equal(component.fire_disabled, true);
 });
 
 const server = process.env.MRPG_SERVER_ROOT;

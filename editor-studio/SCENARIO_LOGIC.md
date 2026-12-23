@@ -58,6 +58,27 @@ separate from mob tags: `@tag` in formulas reads mob groups only. An action or a
 actor created in the same run. Every actor component has `follow_camera`: participant cameras
 follow the actor while the component runs, and `execution_time` keeps the component (and the
 camera) running for at least that many ticks.
+
+Cutscene rule: weapon shots are always disabled while a cutscene is in progress. Start it
+with `character_restrictions` (`movement_disabled: true`, `fire_disabled: true`), keep
+`fire_disabled: true` through every shot, and clear all flags (`fire_disabled: false`) at the
+end of the cutscene and on every exit branch.
+
+Dodge phase rule: when a boss enters a dodge phase, disable damage on that mob for the whole
+phase with `mob_control` (`invulnerable: true`). Players dodge telegraphed `mob_attack` areas
+with `prepare` (freeze-type boundary laser plus jittering projectiles inside the exact damage
+area, urgent shotgun-type outline before impact; stand outside the shape or in the safe center
+of a `ring`); let those strikes be the only player damage and restore
+`mob_control` (`invulnerable: false`) at the end and on every exit branch. Objective boundary
+lasers use the same freeze type, not the solid-door type.
+
+Damage formulas: `mob_attack.damage` accepts an integer or an expression evaluated separately
+for each hit participant. Besides variables (`${name}`), `@tag`, `hp(@tag)` and built-ins
+(`players`, `alive`, `avg_level`, `max_level`, `step_time`), it reads `target_hp`,
+`target_max_hp` and `target_hp_pct`; `pct(percent, base)` computes an integer percentage
+(`"pct(25, target_max_hp)"`, `"pct(10, ${power})"`). Keep formula-scaled outlines and marker
+counts bounded: circles use 8–12 laser segments and all projectile area markers of one attack
+share a single pool of at most 10 Snap IDs.
 The game server skips an actor component it cannot read (a step then silently loses it), so the
 save API rejects such settings as errors.
 
@@ -83,7 +104,7 @@ not necessarily end its step: the step completion logic, other components and st
 | `emote` | Sets an emote and optionally sends an emoticon for participants with a character. |
 | `follow_camera` | Locks participant cameras to a position while its execution-time counter is positive; resets the view when the component ends. A zero duration does not lock the camera. |
 | `teleport` | Waits until all participants have characters, then teleports them to the position. |
-| `character_restrictions` | Sets `movement_disabled`, `incoming_damage_disabled`, and `outgoing_damage_disabled` independently for each participant with a character. Clear the flags in a later step to restore movement and damage. Legacy `moving_disable` and its `state` field are still accepted. |
+| `character_restrictions` | Sets `movement_disabled`, `incoming_damage_disabled`, `outgoing_damage_disabled`, and `fire_disabled` independently for each participant with a character. `fire_disabled` blocks firing from every weapon (hammer, gun, shotgun, grenade, laser, ninja) and must stay true for the whole cutscene. Clear the flags in a later step to restore movement, weapon fire and damage. Legacy `moving_disable` and its `state` field are still accepted. |
 | `restore_resources` | Restores selected health, mana and ammunition for participants with a character. |
 | `quest_action` | Accepts or resets a quest for each participant. Accepting an already accepted quest resets it first. |
 | `door_control` | Creates or removes a scenario-owned door by key in every scenario type. Creation uses the position; an empty key does nothing. |
@@ -121,7 +142,7 @@ not necessarily end its step: the step completion logic, other components and st
 | `mob_distance` | Routes by the closest distance between the tagged mobs and their target (participants by default, or another `target_tag`). `ranges` must strictly increase; routes exist for no-target and out-of-range states, plus the shared timeout outcome. |
 | `world_objective` | World goal: `escort` a moving cargo point to `destination`, `defend` a circle against mobs of `tag`, or `boss` — damage the `tag` group to `hp_target` percent (0 = defeat it). |
 | `rank_ending` | Reads `score_variable` once on entry and jumps to the `step_id` of the highest `ranks` entry whose `min_score` is met; optionally stores the winning rank index into `result_variable`. |
-| `mob_attack` | Tagged mobs telegraph an area and strike participants inside it. Shapes: `circle`, `ring` (`inner_radius`..`radius`, center safe), `cone`, `rect`, `line`. Effects: `hammer`, `explosion`, `blast` (detonations around the perimeter). Anchors: `mob`, `player`, `position`, `random`. A mob-anchored round only happens when a participant is within reach (`trigger_range`, default the shape itself) — no empty strikes into thin air; skipped rounds do not count toward `strikes`. Directional shapes (and `freeze: true`) pin the mobs only while telegraphing and striking; between rounds they fight normally. `prepare` seconds of warning, the outline turns urgent shortly before impact, then `strikes` rounds every `interval` seconds. |
+| `mob_attack` | Tagged mobs telegraph an area and strike participants inside it. Shapes: `circle`, `ring` (`inner_radius`..`radius`, center safe), `cone`, `rect`, `line`. Effects: `hammer`, `explosion`, `blast` (detonations around the perimeter). Anchors: `mob`, `player`, `position`, `random`. A mob-anchored round only happens when a participant is within reach (`trigger_range`, default the shape itself) — no empty strikes into thin air; skipped rounds do not count toward `strikes`. Directional shapes (and `freeze: true`) pin the mobs only while telegraphing and striking; between rounds they fight normally. `prepare` seconds of warning; a freeze-type outline plus jittering projectile markers fill the exact damage area and switch to an urgent shotgun-type outline shortly before impact, then `strikes` rounds every `interval` seconds. |
 | `actor_create` | Creates or replaces a scripted actor (`bot_id`) at `position` under `tag`: optional hammer `dialog`, a lasting role (`behavior`: idle/patrol/follow, or `fight` for a standing fighter), optional fight-on-top (`fight`, `fight_tag`, `radius`, `power`), optional `follow_camera`. |
 | `actor_action` | One command for an actor by `tag`: `move_to` (target point/group/player/actor, `wait` or background, `on_move_timeout`), `wait_move`, `teleport`, `look_at`, `say`, `talk` (lines every `interval` seconds), `emote`, `emoticon`, `dialog`, `hammer_dialog`, or `behavior` to replace the role. |
 | `actor_remove` | Removes the actor of `tag` without death or rewards. |

@@ -414,11 +414,12 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       name: 'Character restrictions',
       class: 'interactive',
       icon: 'fa-solid fa-person-walking-dashed-line-arrow-right',
-      desc: 'Set movement and damage restrictions for participants with a character.',
+      desc: 'Set movement, weapon fire and damage restrictions for participants with a character.',
       fields: {
         movement_disabled: createField('boolean', 'Movement disabled', true),
         incoming_damage_disabled: createField('boolean', 'Incoming damage disabled', false),
-        outgoing_damage_disabled: createField('boolean', 'Damage from own attacks disabled', false)
+        outgoing_damage_disabled: createField('boolean', 'Damage from own attacks disabled', false),
+        fire_disabled: createField('boolean', 'Weapon fire disabled', false)
       }
     },
     emote: {
