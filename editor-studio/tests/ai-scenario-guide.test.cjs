@@ -47,7 +47,7 @@ test('trigger, expression and host facts match the editor and the validator', t 
   const data = php(t, `
     $g = ai_scenario_guide();
     $samples = [];
-    foreach ($g['expressions']['samples'] as $s) $samples[$s] = scenario_expression_error($s);
+    foreach ($g['expressions']['samples'] as $s) $samples[$s] = scenario_expression_error($s, false, str_contains($s, 'target_'));
     $typical = [];
     foreach ($g['triggers']['typical'] as $name => $json) $typical[$name] = json_decode($json, true);
     echo json_encode(['triggers' => $g['triggers'], 'samples' => $samples, 'typical' => $typical,
