@@ -4,7 +4,7 @@
     "variables": [
       {
         "name": "alarm",
-        "description": "0 — тихий проход, 1 — поднята тревога."
+        "description": "0 — stealth route, 1 — alarm raised."
       }
     ]
   },
@@ -40,7 +40,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Ночной пост. Один неверный шаг — и тревога поднимет весь гарнизон.",
+          "text": "Night watch. One wrong move will alert the entire garrison.",
           "execution_time": 100
         },
         {
@@ -54,7 +54,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Тишина. Кажется, на стене никого нет."
+              "text": "Quiet. I do not think anyone is on the wall."
             }
           ]
         },
@@ -91,13 +91,13 @@
           "fail_step_id": "detected",
           "options": [
             {
-              "label": "Отвлечь стражника",
+              "label": "Distract the guard",
               "variable": "alarm",
               "value": 0,
               "step_id": "quiet"
             },
             {
-              "label": "Атаковать пост",
+              "label": "Assault the post",
               "variable": "alarm",
               "value": 1,
               "step_id": "loud"
@@ -131,7 +131,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Ты прошёл незамеченным. Тревога: ${alarm}."
+          "text": "You slipped through unnoticed. Alarm: ${alarm}."
         },
         {
           "type": "actor_remove",
@@ -189,7 +189,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Пост подавлен. Тревога: ${alarm}."
+          "text": "The post is neutralized. Alarm: ${alarm}."
         },
         {
           "type": "actor_remove",
@@ -213,7 +213,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Стража заметила движение. Отряд окружён."
+          "text": "The guards spotted movement. The party is surrounded."
         },
         {
           "type": "scenario_complete",
