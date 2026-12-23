@@ -122,6 +122,31 @@ TOOLS_UID="$saved_tools_uid"
 TOOLS_GID="$saved_tools_gid"
 pass 'Compose builds from clean code and reads user config/data outside the checkout'
 
+# Compose readiness waits must be bounded. A stalled/unhealthy service must not
+# hang install/start or leave systemd waiting indefinitely.
+(
+    saved_docker_bin="${DOCKER_BIN:-}"
+    DOCKER_BIN="$TEST_DIR/fake-compose-wait"
+    docker_available() { return 0; }
+    require_docker() { :; }
+    preflight_tools_stack() { :; }
+    compose_tools() { printf '%s\n' "$*" >> "$TEST_DIR/compose-wait.args"; }
+    : > "$TEST_DIR/compose-wait.args"
+    TOOLS_COMPOSE_WAIT_TIMEOUT=180
+    compose_up_core --build || fail 'bounded Compose build/start failed'
+    grep -Fxq 'up -d --build --wait --wait-timeout 180' "$TEST_DIR/compose-wait.args" ||
+        fail 'build/start did not set a finite Compose health wait'
+    : > "$TEST_DIR/compose-wait.args"
+    compose_up_core || fail 'bounded Compose start failed'
+    grep -Fxq 'up -d --wait --wait-timeout 180' "$TEST_DIR/compose-wait.args" ||
+        fail 'start did not set a finite Compose health wait'
+    if TOOLS_COMPOSE_WAIT_TIMEOUT=0 compose_up_core >/dev/null 2>&1; then
+        fail 'zero Compose wait timeout was accepted'
+    fi
+    DOCKER_BIN="$saved_docker_bin"
+) || fail 'Compose startup wait regression test failed'
+pass 'install/start use a finite Compose health wait and reject an unbounded timeout'
+
 # A routine update refreshes the external Zoraxy image and every locally built service,
 # including their base images, before Compose reconciles the full stack.
 COMPOSE_UPDATE_LOG="$TEST_DIR/update-images.compose"

@@ -265,7 +265,7 @@ mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadc
   assert.match(characterCpp, /void CCharacter::PinPosition\(vec2 Pos\)/);
   const actionsH = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/impl/components/actions.h'), 'utf8');
   assert.match(actionsH, /j\.value\("fire_disabled", false\)/);
-  assert.match(characterCpp, /if\(m_ScenarioFireDisabled \|\| m_ReloadTimer != 0\)/);
+  assert.match(characterCpp, /DoWeaponSwitch\(\);\s*if\(m_ScenarioFireDisabled\)/);
   assert.match(attacksH, /CreateLaser\(From, To, LASERTYPE_FREEZE\)/);
   assert.match(attacksH, /SetMarkerLaserType\(LASERTYPE_SHOTGUN\)/);
   assert.match(attacksH, /CreateAreaFill\(\)/);
