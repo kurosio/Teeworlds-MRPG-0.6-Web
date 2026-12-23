@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "group_01",
-        "name": "Сбор отряда",
+        "name": "Squad Muster",
         "steps": [
           "muster",
           "intro"
@@ -13,7 +13,7 @@
       },
       {
         "id": "group_02",
-        "name": "Склеп",
+        "name": "The Crypt",
         "steps": [
           "gate",
           "altar",
@@ -23,7 +23,7 @@
       },
       {
         "id": "group_03",
-        "name": "Передышка",
+        "name": "Breather",
         "steps": [
           "regroup"
         ],
@@ -31,7 +31,7 @@
       },
       {
         "id": "group_04",
-        "name": "Огр",
+        "name": "The Ogre",
         "steps": [
           "ogre",
           "victory",
@@ -54,7 +54,7 @@
     "variables": [
       {
         "name": "deaths",
-        "description": "Падения участников; при 2 + players отряд отступает"
+        "description": "Participant knockouts; the squad retreats at 2 + players."
       }
     ]
   },
@@ -109,7 +109,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Я держу их на себе. Ты бей в спину."
+              "text": "I will keep them busy. Strike from behind."
             }
           ]
         },
@@ -153,7 +153,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Я хожу кругами, пока не увижу цель."
+              "text": "I patrol the perimeter until a target appears."
             }
           ]
         },
@@ -173,7 +173,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Я не воин. Держитесь ближе — подлечу между боями."
+              "text": "I am no fighter. Stay close and I will patch you up between battles."
             }
           ]
         },
@@ -191,7 +191,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Стою и жгу всё, что подойдёт ближе девятисот шагов."
+              "text": "I hold this position and burn anything that comes within range."
             }
           ]
         }
@@ -200,7 +200,7 @@
     {
       "id": "intro",
       "completion_logic": "sequential",
-      "msg_info": "Напиши «вперёд», когда будете готовы",
+      "msg_info": "Type “forward” when you are ready",
       "components": [
         {
           "type": "actor_action",
@@ -210,27 +210,27 @@
           "lines": [
             {
               "tag": "tank",
-              "text": "Наёмный отряд к вашим услугам."
+              "text": "The mercenary squad is at your service."
             },
             {
               "tag": "dps",
-              "text": "Платите вовремя — и мы живём долго.",
+              "text": "Pay on time and we will all live longer.",
               "emoticon": 5
             },
             {
               "tag": "healer",
-              "text": "Я лечу, но не воскрешаю. Жизней у вас две.",
+              "text": "I can heal, not resurrect. You have two shared lives.",
               "emoticon": 4
             },
             {
               "tag": "mage",
-              "text": "Ворота склепа откроются по слову «вперёд»."
+              "text": "The crypt gate opens when you say “forward”."
             }
           ]
         },
         {
           "type": "use_chat_code",
-          "code": "вперёд",
+          "code": "forward",
           "entire_group": false,
           "hidden": false,
           "timeout": 60,
@@ -242,7 +242,7 @@
     {
       "id": "gate",
       "completion_logic": "sequential",
-      "msg_info": "Склеп: уничтожьте 6 мертвецов из 7",
+      "msg_info": "Crypt: defeat 6 of the 7 undead.",
       "components": [
         {
           "type": "door_control",
@@ -297,7 +297,7 @@
     {
       "id": "altar",
       "completion_logic": "sequential",
-      "msg_info": "Удерживайте алтарь, пока маг читает печать",
+      "msg_info": "Hold the altar while the mage reads the seal.",
       "components": [
         {
           "type": "actor_action",
@@ -352,7 +352,7 @@
           },
           "duration": 10,
           "entire_group": false,
-          "action_text": "Удерживай алтарь",
+          "action_text": "Hold the altar",
           "timeout": 90,
           "pass_step_id": "night",
           "fail_step_id": "wipe"
@@ -362,13 +362,13 @@
     {
       "id": "night",
       "completion_logic": "sequential",
-      "msg_info": "Продержитесь 45 секунд",
+      "msg_info": "Survive for 45 seconds.",
       "components": [
         {
           "type": "actor_action",
           "tag": "tank",
           "action": "say",
-          "text": "Ночь пришла. Держимся!"
+          "text": "Night has fallen. Hold the line!"
         },
         {
           "type": "actor_action",
@@ -431,13 +431,13 @@
           "type": "actor_action",
           "tag": "healer",
           "action": "say",
-          "text": "Перевязала всех. Ещё одна жизнь в запасе."
+          "text": "Everyone is patched up. One shared life remains."
         },
         {
           "type": "actor_action",
           "tag": "mage",
           "action": "say",
-          "text": "Печать слабеет — за ней огр."
+          "text": "The seal is weakening. The ogre is behind it."
         },
         {
           "type": "wait",
@@ -450,7 +450,7 @@
       "completion_logic": "sequential",
       "timeout": 180,
       "timeout_step_id": "wipe",
-      "msg_info": "Огр: ${hp(@ogre)}%",
+      "msg_info": "Ogre: ${hp(@ogre)}%",
       "components": [
         {
           "type": "spawn_mobs",
@@ -525,7 +525,7 @@
           "type": "actor_action",
           "tag": "healer",
           "action": "say",
-          "text": "Он слабеет! Ещё немного!"
+          "text": "It is weakening! Keep going!"
         },
         {
           "type": "mob_control",
@@ -554,15 +554,15 @@
           "lines": [
             {
               "tag": "tank",
-              "text": "Огр повержен. Контракт выполнен."
+              "text": "The ogre is defeated. Contract fulfilled."
             },
             {
               "tag": "dps",
-              "text": "Падений у вас: ${deaths}. Неплохо."
+              "text": "Your knockout count: ${deaths}. Not bad."
             },
             {
               "tag": "healer",
-              "text": "Все живы — это главное.",
+              "text": "Everyone is alive. That is what matters.",
               "emoticon": 2
             }
           ]
@@ -586,7 +586,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Отряд отступает из склепа.",
+          "text": "The squad is retreating from the crypt.",
           "mode": "broadcast"
         },
         {
@@ -598,7 +598,7 @@
           "type": "actor_action",
           "tag": "tank",
           "action": "say",
-          "text": "Уходим! В другой раз."
+          "text": "Fall back! We will try again another time."
         },
         {
           "type": "scenario_complete",
@@ -708,7 +708,7 @@
         "y": 60,
         "w": 360,
         "h": 172,
-        "text": "Четыре роли: танк следует за группой, боец патрулирует по кругу, лекарь следует за танком (target: actor), маг стоит. У всех, кроме лекаря, fight с силой по формуле. Флаги группы, жизни и точка возрождения — в том же шаге.",
+        "text": "Four actor roles: the tank follows the group, the fighter patrols, the healer follows the tank (target: actor), and the mage holds position. Everyone except the healer has fight enabled with formula-based power. Group flags, shared lives, and the respawn point are configured together.",
         "color": "#5ad1b4"
       },
       {
@@ -717,7 +717,7 @@
         "y": 977,
         "w": 360,
         "h": 152,
-        "text": "Три режима целей: волна (kill_target 6 из 7 — волна не возрождает мобов), захват точки под натиском призраков, выживание 45 секунд. Код «вперёд» с одинаковыми выходами успеха и тайм-аута.",
+        "text": "Three objective modes: defeat a wave (kill_target 6 of 7; tagged mobs do not respawn), capture a point under ghost pressure, and survive for 45 seconds. The “forward” code and timeout converge on the same gate step.",
         "color": "#ffcf5a"
       },
       {
@@ -726,7 +726,7 @@
         "y": 1936,
         "w": 360,
         "h": 100,
-        "text": "Все актёры переключаются на тег ogre (fight_tag). На 30 % огр меняет поведение.",
+        "text": "All companions switch their fight_tag to ogre. At 30% HP, the ogre changes behavior.",
         "color": "#ff8fa3"
       }
     ]
