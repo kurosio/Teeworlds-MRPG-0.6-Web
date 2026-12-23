@@ -4,7 +4,48 @@
     "variables": [
       {
         "name": "relay",
-        "description": "Активированная ступень цепи маяков."
+        "description": "Number of activated beacons in the relay chain."
+      },
+      {
+        "name": "first_beacon",
+        "description": "Beacon activated first: 1 — west, 2 — east."
+      }
+    ],
+    "groups": [
+      {
+        "id": "g_start",
+        "name": "Raid Setup",
+        "steps": [
+          "arrival",
+          "choose_first"
+        ]
+      },
+      {
+        "id": "g_west",
+        "name": "West-First Route",
+        "steps": [
+          "west_first",
+          "west_defense",
+          "east_second"
+        ]
+      },
+      {
+        "id": "g_east",
+        "name": "East-First Route",
+        "steps": [
+          "east_first",
+          "east_defense",
+          "west_second"
+        ]
+      },
+      {
+        "id": "g_boss",
+        "name": "Boss Gate and Outcomes",
+        "steps": [
+          "boss_gate",
+          "victory",
+          "failure"
+        ]
       }
     ]
   },
@@ -51,13 +92,36 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Активируйте два маяка, чтобы открыть проход к логову."
+          "text": "Two relay beacons power the lair gate. Choose which side to secure first; the second side will become your follow-up objective."
         }
       ]
     },
     {
-      "id": "first_beacon",
-      "completion_logic": "sequential",
+      "id": "choose_first",
+      "components": [
+        {
+          "type": "choice",
+          "timeout": 40,
+          "fail_step_id": "failure",
+          "options": [
+            {
+              "label": "Secure the western beacon first",
+              "variable": "first_beacon",
+              "value": 1,
+              "step_id": "west_first"
+            },
+            {
+              "label": "Secure the eastern beacon first",
+              "variable": "first_beacon",
+              "value": 2,
+              "step_id": "east_first"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "west_first",
       "components": [
         {
           "type": "activate_point",
@@ -66,15 +130,15 @@
             "y": 576
           },
           "duration": 4,
-          "action_text": "Зарядить первый маяк",
+          "action_text": "Charge the western beacon",
           "timeout": 35,
-          "pass_step_id": "first_done",
+          "pass_step_id": "west_defense",
           "fail_step_id": "failure"
         }
       ]
     },
     {
-      "id": "first_done",
+      "id": "west_defense",
       "completion_logic": "sequential",
       "components": [
         {
@@ -85,7 +149,7 @@
         },
         {
           "type": "spawn_mobs",
-          "tag": "sentinels",
+          "tag": "west_sentinels",
           "keep": "scenario",
           "position": {
             "x": 960,
@@ -100,7 +164,7 @@
         },
         {
           "type": "mob_attack",
-          "tag": "sentinels",
+          "tag": "west_sentinels",
           "shape": "rect",
           "anchor": "position",
           "position": {
@@ -115,14 +179,14 @@
         },
         {
           "type": "mob_condition",
-          "tag": "sentinels",
-          "all_dead": true
+          "tag": "west_sentinels",
+          "all_dead": true,
+          "next_step_id": "east_second"
         }
       ]
     },
     {
-      "id": "second_beacon",
-      "completion_logic": "sequential",
+      "id": "east_second",
       "components": [
         {
           "type": "activate_point",
@@ -131,15 +195,93 @@
             "y": 576
           },
           "duration": 5,
-          "action_text": "Зарядить второй маяк",
+          "action_text": "Charge the eastern beacon",
           "timeout": 40,
-          "pass_step_id": "second_done",
+          "pass_step_id": "boss_gate",
           "fail_step_id": "failure"
         }
       ]
     },
     {
-      "id": "second_done",
+      "id": "east_first",
+      "components": [
+        {
+          "type": "activate_point",
+          "position": {
+            "x": 1280,
+            "y": 576
+          },
+          "duration": 5,
+          "action_text": "Charge the eastern beacon",
+          "timeout": 40,
+          "pass_step_id": "east_defense",
+          "fail_step_id": "failure"
+        }
+      ]
+    },
+    {
+      "id": "east_defense",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "relay",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "east_sentinels",
+          "keep": "scenario",
+          "position": {
+            "x": 1440,
+            "y": 704
+          },
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "1 + players"
+            }
+          ]
+        },
+        {
+          "type": "mob_attack",
+          "tag": "east_sentinels",
+          "shape": "cone",
+          "anchor": "mob",
+          "radius": 190,
+          "angle": 90,
+          "spread": 70,
+          "prepare": 2,
+          "damage": 13
+        },
+        {
+          "type": "mob_condition",
+          "tag": "east_sentinels",
+          "all_dead": true,
+          "next_step_id": "west_second"
+        }
+      ]
+    },
+    {
+      "id": "west_second",
+      "components": [
+        {
+          "type": "activate_point",
+          "position": {
+            "x": 832,
+            "y": 576
+          },
+          "duration": 4,
+          "action_text": "Charge the western beacon",
+          "timeout": 35,
+          "pass_step_id": "boss_gate",
+          "fail_step_id": "failure"
+        }
+      ]
+    },
+    {
+      "id": "boss_gate",
       "completion_logic": "sequential",
       "components": [
         {
@@ -152,6 +294,11 @@
           "type": "door_control",
           "action": "remove",
           "key": "raid_gate"
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Both relays are active. The lair gate is open. Prepare for the guardian."
         },
         {
           "type": "spawn_mobs",
@@ -186,7 +333,9 @@
           "type": "mob_condition",
           "tag": "raid_boss",
           "all_dead": true,
-          "pass_step_id": "victory"
+          "pass_step_id": "victory",
+          "timeout": 180,
+          "fail_step_id": "failure"
         }
       ]
     },
@@ -197,7 +346,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Цепь маяков активирована: ${relay}/2. Логово очищено."
+          "text": "Relay chain secured: ${relay}/2. First beacon selected: ${first_beacon}. The lair is clear."
         },
         {
           "type": "dungeon_complete",
@@ -215,9 +364,24 @@
           "key": "raid_gate"
         },
         {
+          "type": "mob_control",
+          "tag": "west_sentinels",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "east_sentinels",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "raid_boss",
+          "despawn": true
+        },
+        {
           "type": "message",
           "mode": "chat",
-          "text": "Цепь маяков прервана. Активировано: ${relay}/2."
+          "text": "The relay raid was interrupted. Active beacons: ${relay}/2."
         },
         {
           "type": "dungeon_complete",
