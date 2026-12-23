@@ -3979,7 +3979,7 @@ window.EditorCoreLocalization.register({
     "Explosion": "Взрыв",
     "Hammer hit": "Удар молотком",
     "Freeze the mobs during attack": "Фиксировать мобов на время атаки",
-    "Temporarily holds tagged mobs at their starting position and blocks movement/gravity while this component is active. Does not grant invulnerability.": "Временно удерживает мобов с указанным тегом в исходной позиции и блокирует движение и гравитацию, пока компонент активен. Не делает мобов неуязвимыми.",
+    "Directional shapes automatically hold tagged mobs in place for the active component. Other shapes can opt in. This only disables movement; incoming damage remains enabled.": "Направленные формы автоматически фиксируют мобов с указанным тегом на всё время активности компонента. Для остальных форм фиксацию можно включить отдельно. Блокируется только движение; входящий урон продолжает действовать.",
     "How many times the area is struck. 0 — sustained repeat until the component stops; use only when explicitly intended.": "Сколько раз поражается область. 0 — повторять до остановки компонента; используйте только при намеренной настройке непрерывной атаки.",
     "Seconds between repeated rounds and sequential areas. Repeats have a minimum 0.5 second cooldown.": "Интервал в секундах между повторными раундами и последовательными областями. Минимальная пауза между повторами — 0,5 секунды.",
     "Freeze the mobs during warning": "Заморозить мобов на время предупреждения",
