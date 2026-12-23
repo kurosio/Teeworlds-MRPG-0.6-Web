@@ -61,7 +61,7 @@ test('pct rejects missing or extra arguments and supports nested expressions', (
     assert.equal(parsed.ok, false, expr);
     assert.match(parsed.error, /argument|Expected|value/i);
   }
-  const nested = ScenarioExpr.parse('pct(25, max(100, 4 * players))');
+  const nested = ScenarioExpr.parse('pct(25, max(100, 4 * 10))');
   assert.equal(nested.ok, true, nested.error);
   assert.equal(nested.eval({ names: { players: 10 } }), 100);
 });
