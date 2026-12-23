@@ -465,6 +465,7 @@ satisfy it. The player set itself is not modified.
 
 
 Parallel routing rule:
-- In all_of and any_of steps, at most one component may declare an outgoing step target.
-- Multiple branch-capable components are only deterministic in sequential completion, which executes them in list order.
-- Use separate steps when a parallel step needs multiple independent branches.
+- In all_of steps, at most one component may declare an outgoing step target; several completed branches otherwise compete to move the same scenario.
+- any_of is a race by design: multiple branch-capable alternatives are allowed, and the first completed component wins (ties are resolved by component order in the blueprint).
+- Multiple branch-capable components are also deterministic in sequential completion, which executes them in list order.
+- Use separate steps when an all_of step needs multiple independent branches.

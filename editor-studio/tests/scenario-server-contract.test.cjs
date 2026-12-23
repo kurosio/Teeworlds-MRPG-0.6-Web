@@ -424,21 +424,23 @@ test('group policy is accepted only for group modes with bounded quorum settings
   assert.ok(out[3].some(x => x[1] === 'content.group_policy.resolve_after'));
   assert.ok(out[4].some(x => x[1] === 'content.group_policy.min_ratio'));
   assert.ok(out[5].some(x => x[0] === 'unknown_group_policy_field'));
-  assert.deepEqual(out[6], []);
+  assert.ok(out[6].some(x => x[0] === 'invalid_field_type' && x[1] === 'content.group_policy'));
 });
 
 test('scenario validator rejects ambiguous parallel branches and unknown completion logic', t => {
   const script = `
     require 'api/scenario-files.php';
-    $v = fn($step) => scenario_validate_content(['scenario_mode'=>'dungeon','steps'=>[$step]])['errors'];
+    $v = fn($step) => scenario_validate_content(['scenario_mode'=>'dungeon','steps'=>[$step,['id'=>'a','components'=>[]],['id'=>'b','components'=>[]]]])['errors'];
     $parallel = ['id'=>'race','components'=>[
       ['type'=>'message','next_step_id'=>'a'],
       ['type'=>'message','next_step_id'=>'b']
     ]];
     $sequential = $parallel; $sequential['completion_logic'] = 'sequential';
+    $anyOf = $parallel; $anyOf['completion_logic'] = 'any_of';
     echo json_encode([
       $v($parallel),
       $v($sequential),
+      $v($anyOf),
       $v(['id'=>'bad','completion_logic'=>'random','components'=>[]])
     ]);
   `;
@@ -448,7 +450,8 @@ test('scenario validator rejects ambiguous parallel branches and unknown complet
   const out=JSON.parse(result.stdout);
   assert.ok(out[0].some(e=>e.code==='ambiguous_parallel_branches'));
   assert.deepEqual(out[1],[]);
-  assert.ok(out[2].some(e=>e.code==='invalid_enum_value'));
+  assert.deepEqual(out[2],[]);
+  assert.ok(out[3].some(e=>e.code==='invalid_enum_value'));
 });
 
 test('PHP policy validator rejects null, numeric strings and event-scoped policy', t => {

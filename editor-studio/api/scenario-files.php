@@ -1156,7 +1156,7 @@ function scenario_validate_content(
                         if (is_array($candidate) && $hasBranchComponent($candidate)) ++$branchComponents;
                     }
                     $logic = $step['completion_logic'] ?? 'all_of';
-                    if (in_array($logic, ['all_of', 'any_of'], true) && $branchComponents > 1) {
+                    if ($logic === 'all_of' && $branchComponents > 1) {
                         $errors[] = ['code'=>'ambiguous_parallel_branches', 'field'=>"{$stepPath}.components",
                             'message'=>'Parallel steps may contain only one component with branch targets; use sequential completion or split the branches into separate steps.'];
                     }

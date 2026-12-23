@@ -565,7 +565,7 @@ test('preflight validates nested targets without rewriting the scenario', () => 
   const e = editor();
   const option = {label:'A', variable:'v', value:1, step_id:'b'};
   const rank = {label:'R', min_score:0, step_id:'::end'};
-  e.scenarioData.steps = [{id:'a', components:[
+  e.scenarioData.steps = [{id:'a', completion_logic:'any_of', components:[
     {type:'choice', options:[option]}, {type:'rank_ending', score_variable:'score', ranks:[rank]}
   ]}, {id:'b', components:[]}];
   assert.equal(e.validateComponentsForSave(), true);

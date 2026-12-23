@@ -3272,7 +3272,7 @@
                             if (!this.stepsShareEvent(step.id, target)) return fail(`${name}. Choose a step in the same event instead of “${target}”.`);
                         }
                     }
-                    if ((step.completion_logic || 'all_of') !== 'sequential' && branchComponents.length > 1) {
+                    if ((step.completion_logic || 'all_of') === 'all_of' && branchComponents.length > 1) {
                         return fail(this.translateText('This parallel step has multiple components with branch targets ({0}). Use sequential completion or split the branches into separate steps.', [branchComponents.join(', ')]));
                     }
                 }
