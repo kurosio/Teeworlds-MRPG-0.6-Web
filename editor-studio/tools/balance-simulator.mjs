@@ -910,7 +910,7 @@ export function compareReports(baseline, variant, label = 'variant') {
       scenario_power: compareModelRows(baseline.simulation.scenario_mob_power, variant.simulation.scenario_mob_power, 'id', {
         scaled_power: (row) => row.scaled_power,
       }),
-      experience_targets: compareModelRows(baseline.simulation.experience_targets, variant.simulation.experience_targets, 'target_level', {
+      experience_targets: compareModelRows(baseline.simulation.experience_targets, variant.simulation.experience_targets, 'id', {
         total_kills: (row) => row.total_kills,
         estimated_hours: (row) => row.estimated_hours,
       }),
