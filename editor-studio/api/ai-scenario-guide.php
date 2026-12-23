@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/scenario-files.php';
 
-const AI_SCENARIO_GUIDE_VERSION = '1.1';
+const AI_SCENARIO_GUIDE_VERSION = '1.3';
 
 /** Names of the guide sections (GET action=scenario_guide&section=<name>). */
 function ai_scenario_guide_sections(): array
@@ -94,7 +94,7 @@ function ai_scenario_guide_summary(): array
             'A step runs its components together (all_of, default), until the first wins (any_of) or one after another (sequential). Use sequential for cutscenes and ordered actions.',
             'Without a link the next step in array order follows; the last step ends the run; "::end" ends it explicitly.',
             'Timing: execution_time and step delay are ticks (50 per second); wait.duration, timeout, step timeout and activate_point.duration are seconds.',
-            'Numbers of mobs, power, level, wait, timeouts and variable values accept expressions: players, alive, avg_level, max_level, step_time, ${var}, @tag (alive mobs of a tag), hp(@tag) (health %).',
+            'Expressions are supported by documented numeric fields, including mobs[].count/level/power, wait.duration, timeouts, set_variable.value, and defeat_mobs.kill_target/duration. defeat_mobs evaluates kill_target and survival duration once when that objective starts.',
             'Variables are per-run signed 32-bit counters, default 0: set_variable (set/add/sub/min/max), random_variable, trigger do. Show them in texts with ${var}.',
             'Triggers react to combat, spawning, inventory, quest and profession events. They support filters, an optional when-expression and one action: change a variable or goto a step.',
             'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
@@ -200,7 +200,7 @@ function ai_scenario_guide_logic(): array
 function ai_scenario_guide_expressions(): array
 {
     return [
-        'where' => 'mob count/level/power, wait.duration, timeouts, set_variable.value, check.expr, trigger when and do.value, actor power/timeout; integers are saved as numbers, expressions as strings.',
+        'where' => 'mob count/level/power (mobs[].count/level/power), defeat_mobs.kill_target and survival duration, wait.duration, timeouts, set_variable.value, check.expr, trigger when and do.value, actor power/timeout; integers are saved as numbers and expressions as strings. Objective expressions are evaluated once when the objective starts.',
         'operators' => '|| && == != <= >= < > + - * / %, unary - !, parentheses; comparisons give 1/0; integer arithmetic saturates.',
         'names' => [
             'players' => 'participants in the run',
@@ -291,7 +291,7 @@ function ai_scenario_guide_components(): array
         'use_chat_code' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Wait for an exact chat code from one or all participants.', 'fields' => ['code', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id'], 'tips' => 'Several use_chat_code in an any_of step = a menu of answers, each with its own next_step_id.'],
         'wait' => ['category' => 'logic', 'kind' => 'timer', 'does' => 'Complete after duration seconds.', 'fields' => ['duration'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'duration accepts expressions; in an any_of step it is the timer that races an objective.'],
         // mobs
-        'defeat_mobs' => ['category' => 'mobs', 'kind' => 'objective', 'does' => 'Spawn mobs and wait: annihilation (all dead), wave (kill_target kills), survival (duration seconds).', 'fields' => ['mode', 'position', 'radius', 'activeradius', 'wanderradius', 'kill_target', 'duration', 'mobs', 'tag', 'keep', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'mobs: [{bot_id, count, level, power, boss, Behavior[], Debuffs[], drops}] — count/level/power accept expressions. Untagged mobs respawn; tagged do not.'],
+        'defeat_mobs' => ['category' => 'mobs', 'kind' => 'objective', 'does' => 'Spawn mobs and wait: annihilation (all dead), wave (kill_target kills, supports an expression evaluated once on start), survival (duration seconds, also supports an expression).', 'fields' => ['mode', 'position', 'radius', 'activeradius', 'wanderradius', 'kill_target', 'duration', 'mobs', 'tag', 'keep', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'kill_target and survival duration accept integer literals or expressions and are evaluated once when the objective starts. mob count/level/power also accept expressions. Untagged wave mobs respawn; tagged mobs do not, so a tagged wave kill_target must not exceed the initial spawned total.'],
         'spawn_mobs' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Spawn a tagged group and continue immediately.', 'fields' => ['tag', 'keep', 'position', 'mobs', 'radius', 'activeradius', 'wanderradius'], 'outputs' => ['next_step_id'], 'tips' => 'Pair with mob_condition/check/triggers; keep=scenario for a boss that lives through several steps.'],
         'mob_condition' => ['category' => 'mobs', 'kind' => 'condition', 'does' => 'Wait until the tagged group satisfies exactly one condition: all_dead, any_alive, not_spawned, hp_below_percent, hp_above_percent (0..100) or count_alive_below (the group spawned and fewer than N mobs are alive).', 'fields' => ['tag', 'all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id']],
         'choice' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Ask the participants to pick one of 2–4 options in chat: store the picked option\'s value into a variable and jump to its step.', 'fields' => ['options', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['fail_step_id', 'next_step_id'], 'tips' => 'options: [{label, variable, value, step_id}]; the participant types the label or the option number. Optional option.when is an expression evaluated once per visit. Keep one unconditional option. Numbers stay fixed.'],
@@ -745,7 +745,7 @@ function ai_scenario_guide_workflow(): array
         '4. Choose one primary archetype and at most one or two supporting mechanics. Prefer a different meaningful experience from the closest examples when the task allows it; do not add components for novelty alone.',
         '5. Gather ids and places: get_context(worlds,id), current records, find_similar, analyze_map/placement_check for every position; verify bot_id/item_id/quest_id.',
         '6. Draft the step/link graph first (unique ids, completion_logic, branch outcomes, timeouts, trigger scopes), then fill components from the live catalogue; keep each on_* block self-contained.',
-        '7. Implement only documented mechanics. Make choices consequential, random branches bounded/fair, boss phases ask for different counterplay, and loops timed with exits. Scale to players only when appropriate.',
+        '7. Implement only documented mechanics. Make choices consequential, random branches bounded/fair, boss phases ask for different counterplay, and loops timed with exits. Scale to players only in documented expression-capable fields. defeat_mobs.kill_target and survival duration support expressions and are evaluated once when the objective starts; use mob count/level/power formulas to scale the spawned group.',
         '8. Run analyze_scenario; fix all errors and design_hints, re-run after changes, then validate_operations and preview_operations. Do not claim zero errors unless the final analyzer returned zero.',
         '9. Propose: scenarios create/update/patch_json with baseHash, or DB patch_json on ScenarioData/Scenario/Data; preview → propose with a short design brief and the verification results.',
     ];
@@ -758,11 +758,11 @@ function ai_scenario_guide_checklist(): array
         'Every link target exists in the same run or is "::end"; no orphan steps.',
         'Cutscenes are sequential with execution_time; character restrictions are cleared at the end of the cutscene.',
         'Every wait has an exit; every loop takes time; fail paths have timeouts.',
-        'Tags are spawned before they are read; wave kill_target fits tagged counts.',
+        'defeat_mobs.kill_target and survival duration accept expressions evaluated once on objective start. Tagged wave mobs do not respawn, so their evaluated kill_target must fit the initial tagged spawn count.',
         'Variables are initialised (set) before use and shown with ${var} where helpful.',
         'Success ends with scenario_complete (world rewards) or dungeon_complete; failure ends with scenario_complete successful:false or "::end".',
         'Positions verified on the right world; ids exist (analyze_scenario has no missing references).',
-        'Numbers scale with players where the group size changes difficulty.',
+        'Use expressions in documented fields only. defeat_mobs.kill_target and survival duration support expressions and are evaluated once on objective start; mobs[].count/level/power also support expressions.',
         'The primary player verb and signature mechanic are explicit; the scenario does not simply reproduce the closest example.',
         'At least one meaningful gameplay beat changes the situation, player choice or objective; no component exists only to inflate complexity.',
     ];
@@ -916,6 +916,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                 foreach (['expr', 'value', 'duration', 'timeout', 'kill_target', 'power', 'minimum', 'maximum', 'chance_percent'] as $ef) {
                     $collectExpr($c[$ef] ?? null, "{$cPath}.{$ef}");
                 }
+
                 if (is_array($c['mobs'] ?? null)) {
                     $walkExprs($c['mobs'], "{$cPath}.mobs");
                 }
@@ -998,3 +999,113 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                         }
                         $total += $cnt;
                     }
+                    if ($known && $c['kill_target'] > $total) {
+                        $push('tagged_wave_kill_target', 'warning', "{$cPath}.kill_target", "Tagged wave mobs do not respawn: kill_target {$c['kill_target']} > spawned {$total}; the wave can never finish.");
+                    }
+                }
+                $et = $c['execution_time'] ?? 0;
+                $timed = (is_int($et) && $et > 0) || is_string($c['execution_time_variable'] ?? null);
+                $waits = ($type === 'check' && ($c['timeout'] ?? 0) !== 0 && ($c['timeout'] ?? 0) !== null && ($c['timeout'] ?? 0) !== '');
+                $quickActor = $action !== null && (in_array($action, $instantActorActions, true) ||
+                    ($action === 'move_to' && ($c['wait'] ?? true) === false));
+                if ((!isset($instantTypes[$type]) && !$quickActor) || $timed || $waits) {
+                    $instant = false;
+                }
+            }
+            if ($cameras >= 2 && $logic !== 'sequential') {
+                $push('parallel_cutscene', 'warning', "{$sPath}.completion_logic", "Step «{$sid}» has {$cameras} camera shots in {$logic}: they start at once. Use completion_logic \"sequential\".");
+            }
+            if (!$hasOrdinaryLink && isset($steps[$i + 1]['id'])) {
+                $edges[$sid][] = (string)$steps[$i + 1]['id'];
+            }
+            $stepInstant[$sid] = $instant && $components !== [];
+        }
+
+        foreach ($run['triggers'] as $k => $trigger) {
+            if (!is_array($trigger)) {
+                continue;
+            }
+            $tPath = "{$prefix}.triggers[{$k}]";
+            if (is_array($trigger['filter'] ?? null) && is_string($trigger['filter']['tag'] ?? null) && $trigger['filter']['tag'] !== '') {
+                $tagReads[$trigger['filter']['tag']] ??= "{$tPath}.filter.tag";
+            }
+            $collectExpr($trigger['when'] ?? null, "{$tPath}.when");
+            if (is_array($trigger['do'] ?? null)) {
+                if (is_string($trigger['do']['variable'] ?? null)) {
+                    $written[$trigger['do']['variable']] = true;
+                }
+                $collectExpr($trigger['do']['value'] ?? null, "{$tPath}.do.value");
+            }
+        }
+
+        foreach ($tagReads as $tag => $path) {
+            if (!isset($spawned[$tag])) {
+                $push('unknown_mob_tag', 'warning', $path, "Mob tag «{$tag}» is read but no spawn_mobs/defeat_mobs in this run creates it (actor tags do not count).");
+            }
+        }
+        foreach ($actorReads as $tag => $path) {
+            if (!isset($actors[$tag])) {
+                $push('unknown_actor_tag', 'warning', $path, "Actor tag «{$tag}» is used but no actor_create in this run creates it: the server skips the action (a target falls back to its position).");
+            }
+        }
+        foreach ($read as $var => $path) {
+            // in a text "${players}" falls back to the built-in name when no variable has it
+            if (!isset($written[$var]) && !in_array($var, $builtins, true)) {
+                $push('variable_never_written', 'hint', $path, "Variable «{$var}» is read but never set in this run (it stays 0).");
+            }
+        }
+        foreach (array_keys($written) as $var) {
+            if (!isset($read[$var])) {
+                $push('variable_never_read', 'hint', $prefix, "Variable «{$var}» is written but never read, shown or compared in this run.");
+            }
+        }
+
+        // a cycle of steps that take no time
+        $color = [];
+        $loopReported = false;
+        $dfs = static function (string $id, array $stack) use (&$dfs, &$color, $edges, $stepInstant, &$loopReported, $push, $prefix): void {
+            if ($loopReported || !($stepInstant[$id] ?? false)) {
+                return;
+            }
+            $color[$id] = 1;
+            $stack[] = $id;
+            foreach ($edges[$id] ?? [] as $next) {
+                if (!($stepInstant[$next] ?? false)) {
+                    continue;
+                }
+                if (($color[$next] ?? 0) === 1) {
+                    $cycle = array_slice($stack, (int)array_search($next, $stack, true));
+                    $push('instant_loop', 'warning', $prefix, 'Steps ' . implode(' → ', $cycle) . " → {$next} loop without anything that takes time (wait, objective, execution_time).");
+                    $loopReported = true;
+                    return;
+                }
+                if (($color[$next] ?? 0) === 0) {
+                    $dfs($next, $stack);
+                }
+            }
+            $color[$id] = 2;
+        };
+        foreach (array_keys($stepInstant) as $sid) {
+            if (($color[$sid] ?? 0) === 0) {
+                $dfs((string)$sid, []);
+            }
+        }
+
+        if ($scope === '' && in_array($mode, ['world', 'dungeon'], true) && !$hasCompletion) {
+            $push('no_completion', 'hint', $prefix, $mode === 'world'
+                ? 'World run has no scenario_complete: completion rewards (items.Data.use_scenario.rewards) are never granted.'
+                : 'Dungeon run has no dungeon_complete/scenario_complete: the dungeon never completes.');
+        }
+    }
+
+    $hasBlocks = false;
+    foreach (array_keys($runs) as $scope) {
+        if ($scope !== '') {
+            $hasBlocks = true;
+        }
+    }
+    if ($hasBlocks && isset($runs[''])) {
+        $push('base_steps_on_items', 'hint', 'content.steps', 'The file has both base steps and on_* blocks: items and quest bots run only the on_* blocks, dungeons only the base steps.');
+    }
+    return $hints;
+}

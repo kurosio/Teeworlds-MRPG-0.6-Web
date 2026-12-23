@@ -1303,6 +1303,7 @@ function scenario_validate_content(
                         }
                         $writesVariable = in_array($cType, ['set_variable','random_variable'], true);
                         $timedObjective = in_array($cType, ['use_chat_code','activate_point','pick_item_task','shootmarkers','world_objective','defeat_mobs','choice'], true);
+
                         if ($timedObjective && isset($comp['fail_step_id']) && $comp['fail_step_id'] !== '' && (!$isNumber($comp['timeout'] ?? 0) || (is_int($comp['timeout'] ?? 0) && ($comp['timeout'] ?? 0) <= 0))) {
                             $errors[] = ['code'=>'missing_timeout', 'field'=>"{$cPath}.timeout", 'message'=>'Укажите время для перехода по тайм-ауту.'];
                         }
@@ -1336,6 +1337,7 @@ function scenario_validate_content(
                             'random_variable' => ['minimum', 'maximum'],
                             'branch_random' => ['chance_percent'],
                             'wait' => ['duration'],
+                            'defeat_mobs' => ['kill_target', 'duration'],
                             default => [],
                         };
                         foreach ($expressionFields as $key) {

@@ -71,7 +71,7 @@ test('experience design framework covers distinct archetypes using only register
   const data = php(t, 'echo json_encode(["guide" => ai_scenario_guide(), "design" => ai_scenario_guide_experience_design(), "patterns" => ai_scenario_guide_patterns(), "section" => ai_scenario_guide_section("experience_design")]);');
   if (!data) return;
   const design = data.design;
-  assert.equal(data.guide.version, '1.1');
+  assert.equal(data.guide.version, '1.3');
   assert.ok(design.principle && design.design_brief && design.variety_dimensions);
   for (const archetype of [
     'social_investigation', 'exploration_and_discovery', 'logic_and_route_puzzle',
@@ -204,6 +204,28 @@ test('design hints follow actor tags and count instant actor steps', t => {
   assert.ok(hints.some(([code]) => code === 'instant_loop'), JSON.stringify(hints));
 });
 
+test('defeat_mobs kill_target and survival duration accept expressions', t => {
+  const data = php(t, `
+    $make = fn($target, $duration) => ['steps' => [['id' => 'wave', 'components' => [[
+      'type' => 'defeat_mobs', 'mode' => 'wave', 'kill_target' => $target, 'duration' => $duration,
+      'mobs' => [['bot_id' => 1, 'count' => 'min(6, 3 + players)']]
+    ]]]]];
+    echo json_encode([
+      'hints' => ai_scenario_design_hints($make('min(16, 10 + 2 * players)', 'max(20, 30 - 2 * players)')),
+      'guide' => ai_scenario_guide_components()['defeat_mobs']['tips'],
+      'summary' => ai_scenario_guide_summary()['core_rules'],
+    ]);
+  `);
+  if (!data) return;
+  assert.ok(!data.hints.some(h => h.code === 'invalid_kill_target'));
+  assert.match(data.guide, /kill_target and survival duration accept integer literals or expressions/i);
+  assert.match(data.guide, /evaluated once/i);
+  assert.ok(data.summary.some(rule => /defeat_mobs\.kill_target\/duration/i.test(rule)));
+  assert.equal(schemas.componentSchemas.defeat_mobs.fields.kill_target.expr, true);
+  assert.equal(schemas.componentSchemas.defeat_mobs.fields.duration.expr, true);
+});
+
+
 test('the curated examples raise no design warnings', t => {
   const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name) || name === 'dynamic_boss.json');
   const result = php(t, `
@@ -256,6 +278,7 @@ test('REST, MCP and OpenAPI publish the guide with the same sections', t => {
     "'mrpg://scenario-guide'", "'source' => ['type' => 'string', 'enum' => ['dungeons', 'items', 'quest_bots']"]) {
     assert.ok(mcp.includes(needle), `mcp.php: ${needle}`);
   }
+  assert.ok(mcp.includes('EXPRESSION SUPPORT RULE: defeat_mobs.kill_target and survival duration accept integer literals or scenario expressions'));
   const ai = read('api/ai.php');
   assert.ok(ai.includes("$action === 'scenario_guide'") && ai.includes('ai_analyze_embedded_scenario('));
   assert.ok(read('ai/index.php').includes("'get_scenario_guide'"));

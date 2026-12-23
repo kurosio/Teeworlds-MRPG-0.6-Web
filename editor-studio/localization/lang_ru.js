@@ -1260,6 +1260,8 @@ window.EditorCoreLocalization.register({
     "Reach a kill target": "Набрать заданное число убийств",
     "Survive for a set time": "Выжить заданное время",
     "Kill goal (0 uses the number spawned)": "Число убийств (0 — по числу появившихся мобов)",
+    "Accepts an integer or expression. The expression is evaluated once when the objective starts; for example, min(16, 10 + 2 * players).": "Принимает целое число или формулу. Формула вычисляется один раз при запуске цели. Например: min(16, 10 + 2 * players).",
+    "Accepts an integer or expression evaluated once when the survival objective starts.": "Принимает целое число или формулу, которая вычисляется один раз при запуске цели на выживание.",
     "Choose exactly one mob condition.": "Выберите ровно одно условие для мобов.",
     "Enter a whole number from {0} to {1}.": "Введите целое число от {0} до {1}.",
     "Fewer than {0} mobs alive": "В живых меньше {0} мобов",

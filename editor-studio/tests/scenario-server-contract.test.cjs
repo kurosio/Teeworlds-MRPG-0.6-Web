@@ -83,6 +83,31 @@ test('PHP validates the same trigger IDs as the editor', t => {
   assert.deepEqual(errors, [[], [], [], ['invalid_trigger'], ['invalid_trigger'], ['invalid_integer']]);
 });
 
+test('PHP accepts expressions in defeat_mobs kill_target and survival duration', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $make = fn($target, $duration) => ['scenario_mode'=>'world', 'steps'=>[['id'=>'wave', 'components'=>[[
+      'type'=>'defeat_mobs', 'mode'=>'wave', 'kill_target'=>$target, 'duration'=>$duration,
+      'position'=>['x'=>0,'y'=>0], 'mobs'=>[['bot_id'=>1,'count'=>'min(6, 3 + players)']]
+    ]]]]];
+    $expressions = scenario_validate_content($make('min(16, 10 + 2 * players)', 'max(20, 30 - 2 * players)'));
+    $static = scenario_validate_content($make(12, 30));
+    $invalid = scenario_validate_content($make('min(', 30));
+    echo json_encode([
+      'expressions'=>array_map(fn($e)=>[$e['code'],$e['field']], $expressions['errors']),
+      'static'=>array_map(fn($e)=>[$e['code'],$e['field']], $static['errors']),
+      'invalid'=>array_map(fn($e)=>[$e['code'],$e['field']], $invalid['errors'])
+    ]);
+  `], { cwd: studio, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const cases = JSON.parse(result.stdout);
+  assert.deepEqual(cases.expressions, []);
+  assert.deepEqual(cases.static, []);
+  assert.ok(cases.invalid.some(([code, field]) => code === 'invalid_integer' && field.endsWith('.kill_target')));
+});
+
+
 test('PHP warns about unsorted rank thresholds without rejecting or changing them', t => {
   const result = require('node:child_process').spawnSync('php', ['-r', `
     require 'api/scenario-files.php';
