@@ -586,6 +586,7 @@ function ai_build_bootstrap(
         'balance_framework' => [
             'version' => '1.0',
             'available' => $balanceEnabled,
+            'trigger' => 'Apply this framework to any create/edit that changes prices, power or stats, drop chances, quantities, rewards, respawn, unlock requirements or player time-to-obtain. Skip a full balance pass only for purely narrative/presentation edits with no gameplay or economy effect.',
             'principle' => 'Balance effective player outcomes and time/cost across the full reachable dependency graph, not isolated field values.',
             'authority' => [
                 'constraints' => 'Explicit owner-approved constraints and frozen decisions are hard boundaries until the owner changes them; a pending proposal or archived note is not approval.',
@@ -633,6 +634,7 @@ function ai_build_bootstrap(
             'preserve_data' => 'Read before editing. Prefer minimal RFC 7396 patch_json and preserve unknown or unrelated fields.',
             'grounding' => 'Do not invent IDs, enum values, server behavior, map coordinates, progression baselines or economy values. Retrieve evidence or label assumptions.',
             'dependencies' => 'Inspect inbound and outbound references and dependent content before changing linked entities. Use ref/$alias for linked records in the same batch.',
+            'numeric_balance_gate' => 'Whenever a task changes numeric gameplay/economy values or player outcomes (price, power, stats, chance, quantity, reward, respawn, requirements), run the relevant mandatory checks from balance_framework before proposing. Narrative-only edits with no gameplay effect do not require a full balance pass.',
             'quality' => 'Prefer coherent batches, minimal diffs, schema-valid values, duplicate checks and server-side semantic analysis. Do not trade correctness for fewer tool calls.',
             'verification' => 'Validate and preview the final operations; fix all errors and inspect every warning, resolved reference and dangerous action.',
             'submission' => $writableResources !== []
