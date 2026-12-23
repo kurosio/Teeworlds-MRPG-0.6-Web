@@ -49,6 +49,11 @@
     step_time: 'Seconds since the current step began'
   };
   const EVENT_NAME = 'Event value: damage dealt, items received, 1 for a death or a boss';
+  const DAMAGE_NAMES = {
+    target_hp: 'Current HP of the participant being hit (mob_attack.damage only)',
+    target_max_hp: 'Maximum HP of the participant being hit (mob_attack.damage only)',
+    target_hp_pct: 'Current HP percentage of the participant being hit (mob_attack.damage only)'
+  };
   const FUNCTIONS = {
     min: ['min(a, b, …)', 'Smallest of the values'],
     max: ['max(a, b, …)', 'Largest of the values'],
@@ -82,7 +87,7 @@
     return out;
   }
 
-  function tokenClass(tok, next, { event, vars, groups }) {
+  function tokenClass(tok, next, { event, damage, vars, groups }) {
     const s = tok.text;
     if (/^\s+$/.test(s)) return '';
     if (s.startsWith('@')) return s.length > 1 && groups.has(s.slice(1)) ? 'sx-tag' : 'sx-tag is-unknown';
@@ -93,7 +98,7 @@
     if (/^\d/.test(s)) return 'sx-num';
     if (/^[A-Za-z_]/.test(s)) {
       if (FUNCTIONS[s] && next?.text === '(') return 'sx-fn';
-      if (Object.hasOwn(NAMES, s)) return 'sx-name';
+      if (Object.hasOwn(NAMES, s) || (damage && Object.hasOwn(DAMAGE_NAMES, s))) return 'sx-name';
       if (s === 'event_value') return event ? 'sx-event' : 'sx-bad';
       return 'sx-bad';
     }
@@ -110,14 +115,14 @@
   }
 
   /** Coloured HTML of a formula. Numbers stay plain numbers. */
-  function highlight(value, { event = false, caret = -1, errors = true } = {}) {
+  function highlight(value, { event = false, damage = false, caret = -1, errors = true } = {}) {
     const text = String(value ?? '');
     const vars = variables();
     const groups = tags();
     const list = tokens(text);
     let errorAt = -1;
     if (errors && text.trim() && !/^-?\d+$/.test(text.trim())) {
-      const parsed = EC.ScenarioExpr?.parse?.(text, { allowEventValue: event });
+      const parsed = EC.ScenarioExpr?.parse?.(text, { allowEventValue: event, allowMobAttackDamage: damage });
       if (parsed && !parsed.ok && Number.isInteger(parsed.pos)) errorAt = parsed.pos;
     }
     // the error is drawn on the one token where the server stops reading
@@ -128,12 +133,12 @@
       if (caret >= tok.start && caret < tok.start + tok.text.length && caret !== -1) {
         // split the token at the caret so the completion popup can anchor there
         const cut = caret - tok.start;
-        const cls = tokenClass(tok, nextSolid(list, i), { event, vars, groups });
+        const cls = tokenClass(tok, nextSolid(list, i), { event, damage, vars, groups });
         const err = i === errorToken ? ' is-error' : '';
         html += `<span class="${cls}${err}">${esc(tok.text.slice(0, cut))}</span><span class="sx-caret"></span><span class="${cls}${err}">${esc(tok.text.slice(cut))}</span>`;
         return;
       }
-      const cls = tokenClass(tok, nextSolid(list, i), { event, vars, groups });
+      const cls = tokenClass(tok, nextSolid(list, i), { event, damage, vars, groups });
       const err = i === errorToken ? ' is-error' : '';
       html += cls || err ? `<span class="${cls}${err}">${esc(tok.text)}</span>` : esc(tok.text);
     });
@@ -243,7 +248,7 @@
     }));
   }
 
-  function suggestions(ctx, { mode, event, tagKind = 'mob' }) {
+  function suggestions(ctx, { mode, event, damage = false, tagKind = 'mob' }) {
     const prefix = (ctx?.prefix || '').toLowerCase();
     if (ctx?.kind === 'tag') {
       // only a tag field can ask for actors; `@` in a formula always means mobs
@@ -256,6 +261,7 @@
     if (mode !== 'text' && ctx?.kind !== 'var') {
       items = [
         ...Object.entries(NAMES).map(([name, hint]) => ({ kind: 'name', label: name, insert: name, key: name, hint: t(hint) })),
+        ...(damage ? Object.entries(DAMAGE_NAMES).map(([name, hint]) => ({ kind: 'name', label: name, insert: name, key: name, hint: t(hint) })) : []),
         ...(event ? [{ kind: 'event', label: 'event_value', insert: 'event_value', key: 'event_value', hint: t(EVENT_NAME) }] : []),
         ...Object.entries(FUNCTIONS).map(([name, [sig, hint, insert]]) => ({ kind: 'fn', label: sig, insert: insert || `${name}()`, caretBack: 1, key: name, hint: t(hint) })),
         ...items,
@@ -399,6 +405,7 @@
       this.role = input.dataset.scenarioTag || 'read';
       this.tagKind = input.dataset.scenarioTagKind || 'mob';
       this.event = input.dataset.eventExpr === 'true';
+      this.damage = input.dataset.damageExpr === 'true';
       this.multiline = input.localName === 'textarea';
       const host = input.parentElement;
       host.classList.add('sx-host');
@@ -532,7 +539,7 @@
         ? highlightText(this.input.value, { caret })
         : this.mode === 'name' ? highlightName(this.input.value, { caret })
           : this.mode === 'tag' ? highlightTag(this.input.value, { caret, role: this.role, kind: this.tagKind })
-            : highlight(this.input.value, { event: this.event, caret });
+            : highlight(this.input.value, { event: this.event, damage: this.damage, caret });
       this.mirror.scrollLeft = this.input.scrollLeft;
       this.mirror.scrollTop = this.input.scrollTop;
     }
@@ -602,6 +609,7 @@
     highlightTag,
     formulaHtml,
     suggestions: (text, caret, opts = {}) => suggestions(contextAt(text, caret, opts.mode || 'expr') || { kind: 'any', prefix: '' }, { mode: 'expr', ...opts }),
+    damageNames: () => ({ ...DAMAGE_NAMES }),
     variables: () => new Map(variables()),
     names: () => ({ ...NAMES }),
     functions: () => Object.keys(FUNCTIONS),
