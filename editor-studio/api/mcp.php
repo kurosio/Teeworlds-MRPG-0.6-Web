@@ -65,6 +65,100 @@ function mcp_runtime_status(): array
     ];
 }
 
+function mcp_execute_balance_snapshot(array $Snapshot): array
+{
+    $encoded = json_encode($Snapshot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (!is_string($encoded)) {
+        return ['ok' => false, 'code' => 'snapshot_encode_failed', 'error' => 'Snapshot could not be encoded as JSON.'];
+    }
+    if (strlen($encoded) > 16 * 1024 * 1024) {
+        return ['ok' => false, 'code' => 'snapshot_too_large', 'error' => 'Snapshot exceeds the 16 MiB simulator input limit.'];
+    }
+
+    $binarySetting = trim((string)(getenv('MRPG_BALANCE_SIMULATOR_BIN') ?: ''));
+    if ($binarySetting === '' || !function_exists('proc_open')) {
+        return [
+            'ok' => false,
+            'code' => 'balance_simulator_unavailable',
+            'available' => false,
+            'error' => 'The standalone balance simulator is not installed or proc_open is unavailable. The request was not approximated by a PHP fallback.',
+        ];
+    }
+
+    $binary = realpath($binarySetting);
+    if ($binary === false || !is_file($binary) || !is_executable($binary)) {
+        return [
+            'ok' => false,
+            'code' => 'balance_simulator_unavailable',
+            'available' => false,
+            'error' => 'The configured balance simulator executable is missing or not executable. No fallback calculation was performed.',
+        ];
+    }
+
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+    $process = @proc_open([$binary], $descriptors, $pipes, null, null, ['bypass_shell' => true]);
+    if (!is_resource($process)) {
+        return ['ok' => false, 'code' => 'balance_simulator_start_failed', 'error' => 'The standalone simulator process could not be started.'];
+    }
+
+    $offset = 0;
+    $length = strlen($encoded);
+    while ($offset < $length) {
+        $written = @fwrite($pipes[0], substr($encoded, $offset, 65536));
+        if (!is_int($written) || $written <= 0) {
+            @fclose($pipes[0]);
+            @proc_terminate($process);
+            @fclose($pipes[1]);
+            @fclose($pipes[2]);
+            @proc_close($process);
+            return ['ok' => false, 'code' => 'balance_simulator_input_failed', 'error' => 'The snapshot could not be fully delivered to the simulator.'];
+        }
+        $offset += $written;
+    }
+    @fclose($pipes[0]);
+
+    @stream_set_timeout($pipes[1], 30);
+    @stream_set_timeout($pipes[2], 5);
+    $stdout = @stream_get_contents($pipes[1]);
+    $stdoutMeta = @stream_get_meta_data($pipes[1]);
+    $stderr = @stream_get_contents($pipes[2]);
+    @fclose($pipes[1]);
+    @fclose($pipes[2]);
+
+    if (!empty($stdoutMeta['timed_out'])) {
+        @proc_terminate($process);
+        @proc_close($process);
+        return ['ok' => false, 'code' => 'balance_simulator_timeout', 'error' => 'The simulator exceeded the 30-second execution limit.'];
+    }
+
+    $exitCode = @proc_close($process);
+    if (!is_string($stdout) || strlen($stdout) > 8 * 1024 * 1024) {
+        return ['ok' => false, 'code' => 'balance_simulator_output_invalid', 'error' => 'The simulator returned no output or exceeded the 8 MiB report limit.'];
+    }
+
+    $report = json_decode($stdout, true);
+    if (!is_array($report)) {
+        return [
+            'ok' => false,
+            'code' => 'balance_simulator_invalid_json',
+            'error' => 'The simulator did not return valid JSON.',
+            'exit_code' => $exitCode,
+            'diagnostic' => is_string($stderr) ? substr($stderr, 0, 1000) : '',
+        ];
+    }
+
+    return [
+        'ok' => ($exitCode === 0) && (($report['verdict'] ?? 'error') !== 'error'),
+        'available' => true,
+        'exit_code' => $exitCode,
+        'report' => $report,
+    ];
+}
+
 function mcp_tool_catalog(): array
 {
     $ro = [
@@ -557,6 +651,22 @@ function mcp_prompts_catalog(): array
             ],
         ],
         [
+            'name' => 'simulate_balance',
+            'description' => 'Run the compiled, deterministic, read-only MRPG Balance Simulator against one normalized immutable Editor Studio snapshot. Uses shared server formulas for progression XP, mob rewards, bonus multipliers, quest rewards, mob attributes, scenario mob power, gathering/fishing expected yields and recipe/source invariants. Returns explicit verified/modeled/unknown limitations. Variant patches are evaluated on isolated copies; an explicit objective is required before ranking an option as optimal.',
+            'annotations' => $ro + ['title' => 'Simulate Full MRPG Balance'],
+            'inputSchema' => [
+                'type' => 'object',
+                'required' => ['snapshot'],
+                'properties' => [
+                    'snapshot' => [
+                        'type' => 'object',
+                        'description' => 'Normalized snapshot schema mrpg.balance.snapshot.v1. Include meta hashes/revisions, config, representative cohorts, items, attribute_definitions, mobs, nodes, quests, recipes, optional scenario_power_cases, variants and an explicit objective if candidate ranking is desired.',
+                    ],
+                ],
+                'additionalProperties' => false,
+            ],
+        ],
+        [
             'name' => 'design_mrpg_scenario',
             'description' => 'Design a distinctive, replayable MRPG player experience for a scenario file, dungeon, item or quest-bot step. Select a fitting archetype and mechanics from the live guide, compare examples to avoid repetitive flows, then build and analyze a runtime-safe step graph.',
             'arguments' => [
@@ -625,6 +735,9 @@ function mcp_prompt_message(string $name, array $args): string
             . "5. On a conflict, re-read and rebuild instead of retrying stale data. Submit via propose_changes only with the right scope.",
         'balance_mrpg_content' => "MRPG Full-Journey Evidence-First Balance Workflow: " . $argTxt . "\n"
             . "1. Initialize once; read bootstrap.balance_framework and task_profiles.balance. Use only ACL-visible resources and fetch schemas on demand. Treat this as a player-experience and progression task, not just a numeric tuning task.\n"
+            . "1b. Retrieve one bounded, immutable Editor Studio snapshot (filtered list_records/get_record calls) containing relevant cohorts, items, mob definitions/equipment/drop arrays, collecting nodes, quests, crafts and any modeled shops. Attach snapshot/config/server revisions and hashes. Build the normalized schema mrpg.balance.snapshot.v1 without guessing missing values.\n"
+            . "1c. Call simulate_balance(snapshot=...) before tuning. If it returns balance_simulator_unavailable, report that the executable is not deployed; continue with a manual evidence sweep but do not claim a simulator run.\n"
+            . "1d. Put candidate field changes into variants[].patches. Add sensitivity_cases[].patches for defensible uncertainty ranges (for example kill-time, respawn or measured resource yield), and use objective.metrics with owner-approved targets/tolerances. Compare mean and worst-case scores; stability_score is the worst-case owner-approved score. If any sensitivity case fails or the objective is not owner-approved, do not rank a configuration as stable or optimal. Re-run the selected candidate as the final isolated snapshot and retain its exact report/provenance.\n"
             . "2. Define the player journey scope: onboarding through endgame (or the explicitly affected slice), progression bands, milestone goals, roles/builds, solo/party sizes, expected session style, excluded systems and owner-approved constraints. Derive stage boundaries from live data, never invented level bands.\n"
             . "3. Build a fresh comparable baseline from one immutable snapshot: targets, adjacent-tier cohorts, representative players/builds, acquisition routes, unlock requirements, quests, encounters, rewards and repeatable content. Record sample sizes, outliers, timestamps, schema/config revision and server commit.\n"
             . "4. Verify the actual runtime formulas and behavior in the server source/config before calculating: stat and damage formulas, scaling host, chance/roll semantics, quantity, caps, rounding, modifiers, stacking, respawn, reward ownership/distribution, quest progression and failure handling. Record file/function/line. If not verified, mark unknown and do not guess.\n"
@@ -945,6 +1058,20 @@ try {
     $args = is_array($rpcParams['arguments'] ?? null) ? $rpcParams['arguments'] : [];
 
     // ── Tool handlers ───────────────────────────────────────────────────────
+    if ($toolName === 'simulate_balance') {
+        ai_require_scope('read');
+        $snapshot = $args['snapshot'] ?? null;
+        if (!is_array($snapshot)) {
+            mcp_respond_rpc($rpcId, mcp_tool_result([
+                'ok' => false,
+                'code' => 'invalid_snapshot',
+                'error' => 'Укажите snapshot как JSON object.',
+            ], true));
+        }
+        $result = mcp_execute_balance_snapshot($snapshot);
+        mcp_respond_rpc($rpcId, mcp_tool_result($result, empty($result['ok'])));
+    }
+
     if ($toolName === 'bootstrap_editor') {
         ai_require_scope('read');
         $boot = ai_build_bootstrap(
