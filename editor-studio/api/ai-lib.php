@@ -471,10 +471,10 @@ function ai_build_bootstrap(
         is_array($manifest['auth']['token_scopes'] ?? null) ? $manifest['auth']['token_scopes'] : [],
         'is_string'
     ));
-    $canSubmit = in_array('create', $scopes, true) || in_array('update', $scopes, true) || in_array('delete', $scopes, true);
+    $hasAnyWriteScope = (bool)array_intersect(['create', 'update', 'delete'], $scopes);
     $writableResources = [];
     foreach ($manifest['resources_summary'] ?? [] as $key => $resource) {
-        if (!empty($resource['permissions']['propose'])) {
+        if ($hasAnyWriteScope && !empty($resource['permissions']['propose'])) {
             $writableResources[] = (string)$key;
         }
     }
@@ -542,7 +542,7 @@ function ai_build_bootstrap(
             'granted_pages' => $manifest['auth']['granted_pages'] ?? [],
             'available_resources' => $resourceKeys,
             'writable_resources' => $writableResources,
-            'can_submit_change_requests' => $canSubmit && $writableResources !== [],
+            'can_submit_change_requests' => $writableResources !== [],
             'direct_db_writes_allowed' => false,
             'limits' => $manifest['limits'] ?? $limits,
         ],
@@ -554,7 +554,7 @@ function ai_build_bootstrap(
             'map_analysis' => $mapEnabled,
             'search' => in_array('read', $scopes, true),
             'safe_preview' => in_array('read', $scopes, true),
-            'change_request_submission' => $canSubmit && $writableResources !== [],
+            'change_request_submission' => $writableResources !== [],
         ],
         'task_profiles' => $profiles,
         'operating_rules' => [
@@ -564,7 +564,7 @@ function ai_build_bootstrap(
             'dependencies' => 'Inspect inbound and outbound references and dependent content before changing linked entities. Use ref/$alias for linked records in the same batch.',
             'quality' => 'Prefer coherent batches, minimal diffs, schema-valid values, duplicate checks and server-side semantic analysis. Do not trade correctness for fewer tool calls.',
             'verification' => 'Validate and preview the final operations; fix all errors and inspect every warning, resolved reference and dangerous action.',
-            'submission' => !empty($canSubmit) && $writableResources !== []
+            'submission' => $writableResources !== []
                 ? 'propose_changes creates an administrator-reviewed Change Request only; it never writes directly to the live game database or scenario files.'
                 : 'This session cannot submit Change Requests. Prepare a verified draft and do not claim it was submitted.',
             'conflicts' => 'On baseHash/version/expected_before conflicts, re-read current data and rebuild the patch; never blindly retry stale operations.',
