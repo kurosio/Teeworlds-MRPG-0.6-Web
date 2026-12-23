@@ -1,0 +1,99 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+let simulator;
+test.before(async () => {
+  simulator = await import('../tools/balance-simulator.mjs');
+});
+
+test('parses weighted gathering Properties using normalized probabilities', () => {
+  const values = simulator.parseNodeProperties('[101/25][102/3/75]');
+  assert.equal(values.length, 2);
+  assert.equal(values[0].item_id, 101);
+  assert.equal(values[0].probability, 0.25);
+  assert.equal(values[0].expected_quantity, 2);
+  assert.equal(values[1].item_id, 102);
+  assert.equal(values[1].probability, 0.75);
+  assert.equal(values[1].expected_quantity, 3.5);
+});
+
+test('parses craft ingredients using the server [ItemID/Value] grammar', () => {
+  assert.deepEqual(simulator.parseCraftIngredients('[101/4][102/2]'), [
+    { item_id: 101, quantity: 4 },
+    { item_id: 102, quantity: 2 },
+  ]);
+});
+
+test('parses explicit warehouse product costs and preserves implicit config-dependent costs', () => {
+  assert.deepEqual(simulator.parseWarehouseTrades('[101/2(50/7)]\n[102/1(25)]'), [
+    { item_id: 101, item_quantity: 2, price: 50, explicit_products_cost: 7 },
+    { item_id: 102, item_quantity: 1, price: 25, explicit_products_cost: null },
+  ]);
+});
+
+test('builds sources and finds craft cycles without inventing missing sources', () => {
+  const snapshot = {
+    resources: {
+      items: [
+        { ID: 101, Name: 'Ore', Data: { random_box: [{ item_id: 102, value: 3, chance: 25 }], box: [{ item_id: 103, value: 1 }] } },
+        { ID: 102, Name: 'Ingot', Data: { use_scenario: { rewards: [{ item_id: 103, value: 2, chance: 50 }] } } },
+        { ID: 103, Name: 'Tool' },
+      ],
+      bots_mobs: [
+        { ID: 201, BotID: 11, Level: 5, Power: 100, Number: 1, Respawn: 20,
+          it_drop_0: 102, it_drop_1: 0, it_drop_2: 0, it_drop_3: 0, it_drop_4: 0,
+          it_drop_count: '|2|0|0|0|0|', it_drop_chance: '|35|0|0|0|0|' },
+      ],
+      nodes_collecting: [
+        { ID: 301, Name: 'Mine', Type: 'ore', Level: 4, Health: 30, Properties: '[101/50][102/1/50]' },
+      ],
+      crafts: [
+        { ID: 401, ItemID: 102, ItemValue: 1, RequiredItems: '[101/2]', Price: 5, WorldID: 1 },
+        { ID: 402, ItemID: 101, ItemValue: 1, RequiredItems: '[102/1]', Price: 5, WorldID: 1 },
+      ],
+      warehouses: [
+        { ID: 501, Name: 'Vendor', Type: 'selling;storage', Currency: 101, Trades: '[103/1(20/4)]' },
+      ],
+      quests: [{ ID: 601, Name: 'First', NextQuestID: 0, Money: 10, Exp: 20 }],
+    },
+  };
+  const report = simulator.analyzeContentSnapshot(snapshot);
+  assert.equal(report.summary.mobs, 1);
+  assert.equal(report.summary.gathering_nodes, 1);
+  assert.equal(report.summary.craft_cycles, 1);
+  assert.equal(report.item_sources['102'].some((source) => source.type === 'random_box'), true);
+  assert.equal(report.item_sources['103'].some((source) => source.type === 'deterministic_box'), true);
+  assert.equal(report.item_sources['103'].some((source) => source.type === 'item_scenario_reward'), true);
+  assert.equal(report.item_sources['103'].some((source) => source.type === 'warehouse_trade'), true);
+  assert.equal(report.issues.some((issue) => issue.code === 'craft_dependency_cycle'), true);
+});
+
+test('sends live mob records and explicit cohorts to the server model', () => {
+  const snapshot = {
+    resources: {
+      items: [{ ID: 1, Name: 'Drop' }],
+      bots_mobs: [
+        { ID: 10, Level: 8, Power: 120, it_drop_0: 1, it_drop_1: 0, it_drop_2: 0, it_drop_3: 0, it_drop_4: 0,
+          it_drop_count: '|2|0|0|0|0|', it_drop_chance: '|40|0|0|0|0|' },
+      ],
+    },
+    player_profiles: [{ id: 'solo-8', level: 8, mob_drop_bonus_pct: 10 }],
+    experience_targets: [{ current_level: 5, target_level: 6, mob_level: 8, kills_per_hour: 50 }],
+  };
+  const input = simulator.buildServerModelInput(snapshot);
+  assert.equal(input.mobs.length, 1);
+  assert.equal(input.mobs[0].player_level, 8);
+  assert.equal(input.mobs[0].drops[0].base_chance, 40);
+  assert.equal(input.experience_targets[0].kills_per_hour, 50);
+});
+
+test('simulates with injected server-model runner and returns immutable source hash', () => {
+  const snapshot = { resources: { items: [], bots_mobs: [], crafts: [], nodes_collecting: [], warehouses: [], quests: [] } };
+  const report = simulator.simulateSnapshot(snapshot, {
+    modelRunner: (input) => ({ ok: true, model_version: 1, server_source_revision: 'test', mob_rewards: [], scenario_mob_power: [], experience_targets: [], received: input.schema_version }),
+  });
+  assert.equal(report.report_type, 'mrpg_balance_simulation');
+  assert.equal(report.simulation.received, 1);
+  assert.equal(typeof report.snapshot.hash, 'string');
+  assert.equal(report.write_policy.startsWith('read_only'), true);
+});
