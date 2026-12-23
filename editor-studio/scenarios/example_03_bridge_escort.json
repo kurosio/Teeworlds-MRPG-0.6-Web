@@ -101,11 +101,11 @@
           "lines": [
             {
               "tag": "guide",
-              "text": "Тропа через мост занята. Нас ${players}."
+              "text": "The bridge approach is blocked. There are ${players} of us."
             },
             {
               "tag": "guard",
-              "text": "Я прикрою группу.",
+              "text": "I will cover the group.",
               "emoticon": 1
             }
           ]
@@ -169,7 +169,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Группа переправилась.",
+          "text": "The group has crossed safely.",
           "mode": "chat"
         },
         {
@@ -184,7 +184,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Охрана приказала отступить.",
+          "text": "The guards have ordered a retreat.",
           "mode": "chat"
         },
         {
