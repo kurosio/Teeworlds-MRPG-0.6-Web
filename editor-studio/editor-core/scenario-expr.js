@@ -1,5 +1,7 @@
 (() => {
   const names = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
+  // These names are provided only while mob_attack.damage is evaluated.
+  const damageNames = ['target_hp', 'target_max_hp', 'target_hp_pct'];
   const operators = [
     ['||', 1], ['&&', 2], ['==', 3], ['!=', 3],
     ['<=', 4], ['>=', 4], ['<', 4], ['>', 4],
@@ -64,7 +66,7 @@
     }
   }
 
-  function parse(text, { allowEventValue = false } = {}) {
+  function parse(text, { allowEventValue = false, allowMobAttackDamage = false } = {}) {
     let pos = 0;
     const tags = new Set();
     const match = pattern => {
@@ -123,7 +125,7 @@
       const name = match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
       if (!name) fail('Expected a value');
       if (!consume('(')) {
-        if (!names.includes(name) && !(allowEventValue && name === 'event_value')) fail('Unknown name', start);
+        if (!names.includes(name) && !(allowEventValue && name === 'event_value') && !(allowMobAttackDamage && damageNames.includes(name))) fail('Unknown name', start);
         return ['name', name];
       }
       if (name === 'hp') {
@@ -160,5 +162,5 @@
 
   const root = typeof window === 'undefined' ? globalThis : window;
   root.EditorCore ??= {};
-  root.EditorCore.ScenarioExpr = { parse, functions: ['min', 'max', 'clamp', 'rand', 'pct', 'hp'], names };
+  root.EditorCore.ScenarioExpr = { parse, functions: ['min', 'max', 'clamp', 'rand', 'pct', 'hp'], names, damageNames };
 })();
