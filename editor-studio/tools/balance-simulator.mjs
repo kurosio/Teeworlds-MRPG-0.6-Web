@@ -223,9 +223,10 @@ export async function fetchEditorSnapshot({
     resources,
   };
   snapshot.snapshot_hash = sha256({
+    api_version: snapshot.bootstrap.api_version,
     resources: snapshot.resources,
     resource_meta: snapshot.resource_meta,
-    balance_framework_version: snapshot.bootstrap.balance_framework_version,
+    balance_framework: snapshot.bootstrap.balance_framework,
   });
   return snapshot;
 }
@@ -1176,12 +1177,23 @@ export function simulateSnapshot(snapshot, {
   const analysis = analyzeContentSnapshot(snapshot);
   const modelInput = buildServerModelInput(snapshot, analysis);
   const model = modelRunner(modelInput, serverModelPath);
-  const snapshotHash = snapshot.snapshot_hash ?? sha256(ensureResources(snapshot));
+  const snapshotHash = snapshot.snapshot_hash ?? sha256({
+    resources: ensureResources(snapshot),
+    resource_meta: snapshot.resource_meta ?? {},
+    api_version: snapshot.bootstrap?.api_version ?? null,
+    balance_framework: snapshot.bootstrap?.balance_framework ?? null,
+  });
+  const analysisInputHash = sha256({
+    snapshot_hash: snapshotHash,
+    player_profiles: asArray(snapshot.player_profiles),
+    experience_targets: asArray(snapshot.experience_targets),
+  });
   return {
     schema_version: 1,
     report_type: 'mrpg_balance_simulation',
     snapshot: {
       hash: snapshotHash,
+      analysis_input_hash: analysisInputHash,
       captured_at: snapshot.captured_at ?? null,
       source: snapshot.source ?? 'supplied-json-snapshot',
       server_source_revision: model.server_source_revision ?? 'unknown',
@@ -1273,7 +1285,9 @@ export function compareReports(baseline, variant, label = 'variant') {
   return {
     label,
     baseline_snapshot: baseline.snapshot.hash,
+    baseline_analysis_input_hash: baseline.snapshot.analysis_input_hash,
     variant_snapshot: variant.snapshot.hash,
+    variant_analysis_input_hash: variant.snapshot.analysis_input_hash,
     changed_counts: Object.fromEntries(Object.keys(after).map((key) => [key, {
       before: before[key] ?? null,
       after: after[key],
