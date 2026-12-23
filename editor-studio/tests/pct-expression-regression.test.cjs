@@ -22,6 +22,11 @@ test('pct evaluates integer percentage formulas', () => {
     assert.equal(parsed.ok, true, parsed.error);
     assert.equal(parsed.eval(ctx), expected, source);
   }
+  const contextOnly = ['target_hp', 'target_max_hp', 'target_hp_pct'];
+  for (const name of contextOnly) {
+    assert.equal(E.parse(name).ok, false, name);
+    assert.equal(E.parse(name, { allowMobAttackDamage: true }).ok, true, name);
+  }
   assert.ok(E.functions.includes('pct'));
 });
 
@@ -40,6 +45,9 @@ $cases = [
   'pct(25, target_max_hp)',
   'pct(10, 1000)',
   'max(10, pct(25, target_max_hp))',
+  'target_hp',
+  'target_max_hp',
+  'target_hp_pct',
   42,
   'pct(25)',
   'unknown(25, 100)',
@@ -56,8 +64,8 @@ echo json_encode($out);
   if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
   assert.equal(result.status, 0, result.stderr);
   const cases = JSON.parse(result.stdout);
-  assert.deepEqual(cases.slice(0, 4), [[], [], [], []]);
-  for (const index of [4, 5, 6]) {
+  assert.deepEqual(cases.slice(0, 7), [[], [], [], [], [], [], []]);
+  for (const index of [7, 8, 9]) {
     assert.ok(cases[index].some(([code, field]) =>
       code === 'invalid_integer' && field.endsWith('.damage')
     ), JSON.stringify(cases[index]));
