@@ -115,7 +115,7 @@ test('the module knows exactly the names and functions of the server parser', ()
   const view = loadInput();
   const cpp = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
   assert.deepEqual(plain(Object.keys(view.names())), cpp);
-  assert.deepEqual(plain(view.functions()), ['min', 'max', 'clamp', 'rand', 'hp']);
+  assert.deepEqual(plain(view.functions()), ['min', 'max', 'clamp', 'rand', 'pct', 'hp']);
 });
 
 test('@tag and hp(@tag): colours, completion and tag pickers', () => {
