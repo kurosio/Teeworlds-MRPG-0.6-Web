@@ -985,6 +985,17 @@
                     <option value="universal">Universal</option>
                     <option value="world">World</option>
                 </select>
+                <details id="group-policy-card" class="editor-soft rounded-lg p-3 mt-2 hidden">
+                    <summary class="font-semibold cursor-pointer">Group participation policy</summary>
+                    <p class="text-xs editor-muted-text mt-2">Optional anti-stall rule for group scenarios. Before the deadline, all participants are required by <code>entire_group</code>. After it, a configured quorum can complete the step without removing anyone.</p>
+                    <label class="flex items-center gap-2 mt-3 text-sm"><input id="group-policy-enable" type="checkbox"> Enable quorum fallback</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+                        <label class="text-xs">Resolve after (seconds)<input id="group-policy-resolve-after" type="number" min="1" max="86400" step="1" value="120" class="form-input w-full mt-1"></label>
+                        <label class="text-xs">Minimum players<input id="group-policy-min-participants" type="number" min="1" max="64" step="1" value="1" class="form-input w-full mt-1"></label>
+                        <label class="text-xs">Minimum group ratio<input id="group-policy-min-ratio" type="number" min="0" max="1" step="0.05" value="0" class="form-input w-full mt-1"></label>
+                    </div>
+                    <p id="group-policy-hint" class="text-xs editor-muted-text mt-2">After the deadline, an entire_group condition requires the configured minimum or ratio, whichever is higher. Death and respawn do not count as refusal.</p>
+                </details>
             </div>
             <button id="check-scenario" type="button" class="editor-btn editor-btn-secondary flex items-center gap-2" title="Check steps and links without saving">
                 <i class="fa-solid fa-list-check" aria-hidden="true"></i> <span>Check</span>
@@ -1370,6 +1381,12 @@
                 this.addGroupButton = document.getElementById('add-group-btn');
                 this.scenarioSelect = document.getElementById('scenario-select');
                 this.scenarioModeSelect = document.getElementById('scenario-mode-select');
+                this.groupPolicyCard = document.getElementById('group-policy-card');
+                this.groupPolicyEnable = document.getElementById('group-policy-enable');
+                this.groupPolicyResolveAfter = document.getElementById('group-policy-resolve-after');
+                this.groupPolicyMinParticipants = document.getElementById('group-policy-min-participants');
+                this.groupPolicyMinRatio = document.getElementById('group-policy-min-ratio');
+                this.groupPolicyHint = document.getElementById('group-policy-hint');
                 this.previewJsonButton = document.getElementById('preview-json-button');
                 this.importJsonButton = document.getElementById('import-json-button');
                 this.deleteScenarioBtn = document.getElementById('delete-scenario-btn');
@@ -3158,6 +3175,23 @@
                 this._stepEventKeyCache = null;
                 const tagsByRun = this.collectMobTagsByRun();
                 const actorTagsByRun = this.collectActorTagsByRun();
+                const policy = this.scenarioData.group_policy;
+                if (policy !== undefined) {
+                    if (!['dungeon','world'].includes(this.currentMode)) {
+                        this.showToast('Group policy is only supported by Dungeon and World scenarios.', 'error');
+                        return false;
+                    }
+                    const valid = policy && typeof policy === 'object' && !Array.isArray(policy) &&
+                        Number.isInteger(policy.resolve_after) && policy.resolve_after >= 1 && policy.resolve_after <= 86400 &&
+                        Number.isInteger(policy.min_participants) && policy.min_participants >= 1 && policy.min_participants <= 64 &&
+                        typeof policy.min_ratio === 'number' && Number.isFinite(policy.min_ratio) &&
+                        policy.min_ratio >= 0 && policy.min_ratio <= 1;
+                    if (!valid) {
+                        this.showToast('Group policy requires resolve_after 1–86400s, min_participants 1–64 and min_ratio 0–1.', 'error');
+                        this.groupPolicyCard?.setAttribute('open', '');
+                        return false;
+                    }
+                }
                 const validTicks = (value, min) => value === undefined ||
                     (Number.isInteger(value) && value >= min && value <= 2147483647);
                 for (const step of steps) {
@@ -3277,10 +3311,42 @@
                 return family ? family[0] : (this.embed?.enabled ? (this.embed.mode || 'default') : 'default');
             }
 
+            updateGroupPolicyUI() {
+                const groupMode = ['dungeon', 'world'].includes(this.currentMode);
+                if (this.groupPolicyCard) this.groupPolicyCard.classList.toggle('hidden', !groupMode);
+                const policy = this.scenarioData.group_policy;
+                const enabled = !!(policy && typeof policy === 'object' && !Array.isArray(policy));
+                if (this.groupPolicyEnable) this.groupPolicyEnable.checked = enabled;
+                if (this.groupPolicyResolveAfter) this.groupPolicyResolveAfter.value = enabled ? policy.resolve_after : 120;
+                if (this.groupPolicyMinParticipants) this.groupPolicyMinParticipants.value = enabled ? policy.min_participants : 1;
+                if (this.groupPolicyMinRatio) this.groupPolicyMinRatio.value = enabled ? policy.min_ratio : 0;
+                const active = groupMode && enabled;
+                [this.groupPolicyResolveAfter,this.groupPolicyMinParticipants,this.groupPolicyMinRatio]
+                    .forEach(input => { if(input) input.disabled = !active; });
+                if (this.groupPolicyHint) this.groupPolicyHint.textContent = active
+                    ? 'Before the deadline all participants are required. Afterwards, a minimum quorum is sufficient; nobody is automatically removed.'
+                    : 'Disabled by default. Existing scenarios retain strict entire_group behavior.';
+            }
+
+            updateGroupPolicyFromUI() {
+                if (!['dungeon','world'].includes(this.currentMode) || !this.groupPolicyEnable?.checked) {
+                    delete this.scenarioData.group_policy;
+                } else {
+                    this.scenarioData.group_policy = {
+                        resolve_after: Number(this.groupPolicyResolveAfter?.value ?? 120),
+                        min_participants: Number(this.groupPolicyMinParticipants?.value ?? 1),
+                        min_ratio: Number(this.groupPolicyMinRatio?.value ?? 0)
+                    };
+                }
+                this.dirty.markDirty();
+                this.updateGroupPolicyUI();
+            }
+
             applyMode(mode, { markDirty = false } = {}) {
                 const normalizedMode = this.scenarioModes[mode] ? mode : 'default';
                 this.currentMode = normalizedMode;
                 if (this.scenarioModeSelect) this.scenarioModeSelect.value = normalizedMode;
+                this.updateGroupPolicyUI();
                 this.componentTypes = this.getComponentTypesByMode(normalizedMode);
                 this.scenarioData.scenario_mode = normalizedMode;
                 if (markDirty) {
@@ -3510,6 +3576,9 @@
                     if (this.embed.enabled) this.applyEmbeddedScenario();
                     else this.saveScenario();
                 });
+                this.groupPolicyEnable?.addEventListener('change', () => this.updateGroupPolicyFromUI());
+                [this.groupPolicyResolveAfter, this.groupPolicyMinParticipants, this.groupPolicyMinRatio]
+                    .forEach(input => input?.addEventListener('change', () => this.updateGroupPolicyFromUI()));
                 this.scenarioModeSelect?.addEventListener('change', () => {
                     if (this.scenarioModeSelect.value === this.currentMode) return;
                     this.applyMode(this.scenarioModeSelect.value, { markDirty: true });
@@ -6074,6 +6143,7 @@
                         scenario_mode: basePayload.scenario_mode || eventEntries[0]?.[1]?.scenario_mode || null,
                         steps: mergedSteps,
                         triggers: basePayload.triggers,
+                        ...(basePayload.group_policy === undefined ? {} : { group_policy: basePayload.group_policy }),
                         editor_data: {
                             ...(basePayload.editor_data || {}),
                             groups: mergedGroups
@@ -6091,6 +6161,7 @@
                 let danglingLinks = [];
                 this.scenarioData = {
                     steps: payload.steps,
+                    ...(payload.group_policy === undefined ? {} : { group_policy: payload.group_policy }),
                     ...(payload.triggers === undefined ? {} : { triggers: payload.triggers }),
                     ...(Object.keys(eventTriggers).length ? { eventTriggers } : {}),
                     editor_data: {
@@ -6307,6 +6378,8 @@
                 const basePayload = collectPayloadForGroups(baseGroups, true);
                 if (this.scenarioData.triggers !== undefined)
                     basePayload.triggers = EditorCore.utils.cloneData(this.scenarioData.triggers);
+                if (this.scenarioData.group_policy !== undefined)
+                    basePayload.group_policy = EditorCore.utils.cloneData(this.scenarioData.group_policy);
 
                 const blueprintBlock = this.buildBlueprintBlock();
 

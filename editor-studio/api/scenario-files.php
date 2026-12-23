@@ -968,6 +968,39 @@ function scenario_validate_content(
     }
 
     $content = $norm['content'];
+    $scenarioMode = $content['scenario_mode'] ?? 'default';
+    $policy = $content['group_policy'] ?? null;
+    if ($policy !== null) {
+        $baseField = 'content.group_policy';
+        if (!is_array($policy) || array_is_list($policy)) {
+            $errors[] = ['code'=>'invalid_field_type', 'field'=>$baseField,
+                'message'=>'group_policy must be an object.'];
+        } elseif (!in_array($scenarioMode, ['dungeon', 'world'], true)) {
+            $errors[] = ['code'=>'unsupported_group_policy_mode', 'field'=>$baseField,
+                'message'=>'group_policy is only supported by dungeon and world scenarios.'];
+        } else {
+            foreach (['resolve_after'=>[1,86400], 'min_participants'=>[1,64]] as $key=>$bounds) {
+                if (!array_key_exists($key, $policy) || !is_int($policy[$key]) ||
+                    $policy[$key] < $bounds[0] || $policy[$key] > $bounds[1]) {
+                    $errors[] = ['code'=>'invalid_group_policy_value', 'field'=>"$baseField.$key",
+                        'message'=>"$key must be a whole number from {$bounds[0]} to {$bounds[1]}."];
+                }
+            }
+            if (!array_key_exists('min_ratio', $policy) || !is_numeric($policy['min_ratio']) ||
+                !is_finite((float)$policy['min_ratio']) || (float)$policy['min_ratio'] < 0 ||
+                (float)$policy['min_ratio'] > 1) {
+                $errors[] = ['code'=>'invalid_group_policy_value', 'field'=>"$baseField.min_ratio",
+                    'message'=>'min_ratio must be a number from 0 to 1.'];
+            }
+            foreach (array_keys($policy) as $key) {
+                if (!in_array($key, ['resolve_after','min_participants','min_ratio'], true)) {
+                    $errors[] = ['code'=>'unknown_group_policy_field', 'field'=>"$baseField.$key",
+                        'message'=>"Unknown group policy field: $key."];
+                }
+            }
+        }
+    }
+
     $allowedModes = ['default', 'dungeon', 'universal', 'world'];
     if (array_key_exists('scenario_mode', $content) && $content['scenario_mode'] !== null && $content['scenario_mode'] !== '') {
         if (!is_string($content['scenario_mode']) || !in_array($content['scenario_mode'], $allowedModes, true)) {

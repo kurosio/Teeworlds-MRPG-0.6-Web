@@ -1323,6 +1323,14 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   // Scenario modes
   // -------------------------------------------------------
 
+  const groupPolicySchema = {
+    fields: {
+      resolve_after: createField('number', 'Resolve after (seconds)', 120, { ui: { min: 1, max: 86400, step: 1 } }),
+      min_participants: createField('number', 'Minimum participants', 1, { ui: { min: 1, max: 64, step: 1 } }),
+      min_ratio: createField('number', 'Minimum group ratio', 0, { ui: { min: 0, max: 1, step: 0.05 } })
+    }
+  };
+
   const universalComponentTypes = Object.keys(componentSchemas);
   const componentAvailability = {};
 
@@ -1408,6 +1416,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     pruneActorComponent,
     trimActorTags,
     scenarioModeSchemas,
+    groupPolicySchema,
     componentAvailability,
     componentAliases,
     normalizeComponent,

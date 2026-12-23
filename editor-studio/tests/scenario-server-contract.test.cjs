@@ -400,3 +400,29 @@ test('world objectives validate geometry, active mode and HP limits', t => {
   ['destination','hp_target','tag','destination','mode'].forEach((key,i) =>
     assert.ok(cases[i+4].includes('content.steps[0].components[0].'+key), key));
 });
+
+test('group policy is accepted only for group modes with bounded quorum settings', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $policy = ['resolve_after'=>120,'min_participants'=>1,'min_ratio'=>0.5];
+    $validate = fn($mode,$p) => array_map(fn($e)=>[$e['code'],$e['field']],
+      scenario_validate_content(['scenario_mode'=>$mode,'group_policy'=>$p,'steps'=>[['id'=>'a','components'=>[]]]])['errors']);
+    echo json_encode([
+      $validate('dungeon',$policy), $validate('world',$policy), $validate('universal',$policy),
+      $validate('dungeon',array_replace($policy,['resolve_after'=>0])),
+      $validate('dungeon',array_replace($policy,['min_ratio'=>1.5])),
+      $validate('dungeon',array_replace($policy,['extra'=>true])),
+      $validate('dungeon',null)
+    ]);
+  `], { cwd:studio, encoding:'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const out = JSON.parse(result.stdout);
+  assert.deepEqual(out[0], []);
+  assert.deepEqual(out[1], []);
+  assert.equal(out[2][0][0], 'unsupported_group_policy_mode');
+  assert.ok(out[3].some(x => x[1] === 'content.group_policy.resolve_after'));
+  assert.ok(out[4].some(x => x[1] === 'content.group_policy.min_ratio'));
+  assert.ok(out[5].some(x => x[0] === 'unknown_group_policy_field'));
+  assert.deepEqual(out[6], []);
+});

@@ -45,6 +45,13 @@ completion hooks (including dungeon rewards) stay with the host.
 In the standalone editor select the scenario type in the header; embedded editors use the
 type supplied by the parent record and keep the selector disabled.
 
+For group scenarios, an optional top-level `group_policy` prevents one inactive member from
+holding the whole team forever. Without it, existing `entire_group: true` remains strict. With it,
+the full group is required until `resolve_after` seconds after the scenario starts; afterwards,
+`entire_group` conditions require at least `min_participants` or
+`ceil(current participants × min_ratio)`, whichever is greater. The policy never kicks anyone.
+A death/respawn is not treated as refusal.
+
 Components use the scenario participants in every mode. Per-participant conditions use
 `entire_group`: `false` — one participant is enough, `true` — every participant. The dynamic
 condition's participant counts are numeric comparisons; its item-count condition can also compare
@@ -437,3 +444,21 @@ Open an example JSON file from the scenario editor. The coordinates are illustra
   "fail_step_id": "::end"
 }
 ```
+
+Group policy example (top-level, Dungeon/World only):
+
+```json
+{
+  "scenario_mode": "dungeon",
+  "group_policy": {
+    "resolve_after": 120,
+    "min_participants": 2,
+    "min_ratio": 0.5
+  },
+  "steps": []
+}
+```
+
+All participants are required for the first 120 seconds. Afterwards an `entire_group`
+component can pass when at least the configured minimum or 50% of current participants
+satisfy it. The player set itself is not modified.
