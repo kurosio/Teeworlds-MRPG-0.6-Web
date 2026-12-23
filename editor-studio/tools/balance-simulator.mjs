@@ -91,9 +91,11 @@ export function parseNodeProperties(raw) {
 }
 
 export function parseCraftIngredients(raw) {
+  // CraftManager parses [ItemID/Value] (two values), unlike gathering
+  // Properties where [ItemID/Chance] is a weighted entry.
   return parseBracketEntries(raw)
-    .filter((entry) => Number.isInteger(entry.amount) && entry.amount > 0)
-    .map((entry) => ({ item_id: entry.item_id, quantity: entry.amount }));
+    .filter((entry) => entry.amount === null && Number.isInteger(entry.weight) && entry.weight > 0)
+    .map((entry) => ({ item_id: entry.item_id, quantity: entry.weight }));
 }
 
 /** Mirrors warehouse_data.cpp's [ItemID/Value(Price[/Products])] rows. */
@@ -454,6 +456,86 @@ export function analyzeContentSnapshot(snapshot) {
     });
   }
 
+  // Item Data JSON is interpreted by the live CItemDescription loader.
+  // Random box chances are weights normalized by ChanceProcessor; deterministic
+  // boxes guarantee every listed item once per use; use_scenario rewards carry
+  // an explicit chance percentage.
+  for (const item of items) {
+    const data = parseJsonField(item.Data);
+    if (!data || typeof data !== 'object') continue;
+    const randomBox = Array.isArray(data.random_box) ? data.random_box : [];
+    const validRandom = randomBox.map((entry) => ({
+      item_id: numeric(entry?.item_id, -1),
+      value: numeric(entry?.value, 1),
+      weight: numeric(entry?.chance, 100),
+    })).filter((entry) => entry.item_id > 0 && entry.value > 0 && entry.weight > 0);
+    const totalRandomWeight = validRandom.reduce((sum, entry) => sum + entry.weight, 0);
+    for (const entry of validRandom) {
+      const probability = totalRandomWeight > 0 ? entry.weight / totalRandomWeight : 0;
+      addSource(itemSources, entry.item_id, {
+        type: 'random_box',
+        source_item_id: numeric(item.ID, 0),
+        normalized_chance_pct: probability * 100,
+        expected_quantity_per_open: entry.value * probability,
+        configured_quantity: entry.value,
+        chance_basis: 'normalized_weight',
+      });
+      if (!itemById.has(String(entry.item_id))) {
+        issues.push({
+          severity: 'error',
+          code: 'random_box_item_missing',
+          resource: 'items',
+          id: recordId(item),
+          message: `Random box references missing item ${entry.item_id}.`,
+        });
+      }
+    }
+    const deterministicBox = Array.isArray(data.box) ? data.box : [];
+    for (const entry of deterministicBox) {
+      const itemId = numeric(entry?.item_id, -1);
+      const value = numeric(entry?.value, 1);
+      if (itemId <= 0 || value <= 0) continue;
+      addSource(itemSources, itemId, {
+        type: 'deterministic_box',
+        source_item_id: numeric(item.ID, 0),
+        guaranteed_quantity_per_open: value,
+        chance_pct: 100,
+      });
+      if (!itemById.has(String(itemId))) {
+        issues.push({
+          severity: 'error',
+          code: 'box_item_missing',
+          resource: 'items',
+          id: recordId(item),
+          message: `Deterministic box references missing item ${itemId}.`,
+        });
+      }
+    }
+    const scenarioRewards = Array.isArray(data.use_scenario?.rewards) ? data.use_scenario.rewards : [];
+    for (const reward of scenarioRewards) {
+      const itemId = numeric(reward?.item_id, -1);
+      const value = numeric(reward?.value, 0);
+      const chance = Math.max(0, Math.min(100, numeric(reward?.chance, 100)));
+      if (itemId <= 0 || value <= 0 || chance <= 0) continue;
+      addSource(itemSources, itemId, {
+        type: 'item_scenario_reward',
+        source_item_id: numeric(item.ID, 0),
+        quantity: value,
+        chance_pct: chance,
+        expected_quantity_per_completion: value * chance / 100,
+      });
+      if (!itemById.has(String(itemId))) {
+        issues.push({
+          severity: 'error',
+          code: 'item_scenario_reward_missing',
+          resource: 'items',
+          id: recordId(item),
+          message: `Item scenario reward references missing item ${itemId}.`,
+        });
+      }
+    }
+  }
+
   for (const craft of craftsRaw) {
     const requiredItems = parseCraftIngredients(String(craft.RequiredItems ?? ''));
     const outputId = numeric(craft.ItemID, 0);
@@ -532,14 +614,16 @@ export function analyzeContentSnapshot(snapshot) {
     const isBuying = flags.includes('buying');
     const isSelling = flags.includes('selling');
     for (const trade of trades) {
-      addSource(itemSources, trade.item_id, {
-        type: 'warehouse_trade',
-        source_id: recordId(warehouse),
-        direction: isSelling ? 'player_can_buy' : (isBuying ? 'player_can_sell' : 'configured_trade'),
-        currency_item_id: numeric(warehouse.Currency, 0),
-        currency_price: trade.price,
-        item_quantity: trade.item_quantity,
-      });
+      if (isSelling || isBuying) {
+        addSource(itemSources, trade.item_id, {
+          type: 'warehouse_trade',
+          source_id: recordId(warehouse),
+          direction: isSelling ? 'player_can_buy' : 'player_can_sell',
+          currency_item_id: numeric(warehouse.Currency, 0),
+          currency_price: trade.price,
+          item_quantity: trade.item_quantity,
+        });
+      }
       if (!itemById.has(String(trade.item_id))) {
         issues.push({
           severity: 'error',
@@ -549,7 +633,7 @@ export function analyzeContentSnapshot(snapshot) {
           message: `Warehouse trade references missing item ${trade.item_id}.`,
         });
       }
-      if (!itemById.has(String(numeric(warehouse.Currency, 0)))) {
+      if (numeric(warehouse.Currency, 0) > 0 && !itemById.has(String(numeric(warehouse.Currency, 0)))) {
         issues.push({
           severity: 'warning',
           code: 'warehouse_currency_missing',
@@ -585,7 +669,6 @@ export function analyzeContentSnapshot(snapshot) {
     });
   }
 
-  const quests = asArray(resources.quests);
   const questIssues = analyzeQuestChains(quests);
   issues.push(...questIssues);
   const questAnalysis = quests.map((quest) => ({
