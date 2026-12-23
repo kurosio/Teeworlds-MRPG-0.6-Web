@@ -218,6 +218,31 @@ test('the curated examples raise no design warnings', t => {
   for (const [file, warnings] of Object.entries(result)) assert.deepEqual(warnings, [], file);
 });
 
+test('all curated examples use English and demonstrate non-linear mechanics', t => {
+  const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name));
+  assert.equal(files.length, 30, 'the curated library has thirty examples');
+  for (const file of files) {
+    const source = read(`scenarios/${file}`);
+    assert.doesNotMatch(source, /[\u0400-\u04FF]/, `${file} contains English-only scenario text and editor notes`);
+    const content = JSON.parse(source);
+    const runs = [content, ...Object.entries(content).filter(([key, value]) => key.startsWith('on_') && value && typeof value === 'object').map(([, value]) => value)];
+    const types = new Set();
+    let nonLinear = Boolean(content.triggers?.length) || Object.keys(content).some(key => key.startsWith('on_'));
+    for (const run of runs) {
+      for (const step of run.steps || []) {
+        nonLinear ||= step.completion_logic === 'any_of' || Boolean(step.timeout_step_id);
+        for (const component of step.components || []) {
+          types.add(component.type);
+          nonLinear ||= ['choice', 'branch_variable', 'branch_random'].includes(component.type)
+            || ['pass_step_id', 'fail_step_id', 'true_step_id', 'false_step_id', 'less_step_id', 'equal_step_id', 'greater_step_id'].some(key => Object.hasOwn(component, key));
+        }
+      }
+    }
+    assert.ok(nonLinear, `${file} demonstrates a branch, choice, trigger, event block, or loop`);
+    assert.ok(types.size >= 3, `${file} combines multiple supported component types`);
+  }
+});
+
 test('REST, MCP and OpenAPI publish the guide with the same sections', t => {
   const sections = php(t, 'echo json_encode(ai_scenario_guide_sections());');
   if (!sections) return;
