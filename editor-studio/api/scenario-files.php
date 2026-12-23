@@ -969,8 +969,15 @@ function scenario_validate_content(
 
     $content = $norm['content'];
     $scenarioMode = $content['scenario_mode'] ?? 'default';
+    foreach ($content as $eventKey => $eventValue) {
+        if (is_string($eventKey) && str_starts_with($eventKey, 'on_') &&
+            is_array($eventValue) && array_key_exists('group_policy', $eventValue)) {
+            $errors[] = ['code'=>'invalid_group_policy_scope', 'field'=>"content.{$eventKey}.group_policy",
+                'message'=>'group_policy belongs to the whole scenario and cannot be stored inside an event block.'];
+        }
+    }
     $policy = $content['group_policy'] ?? null;
-    if ($policy !== null) {
+    if (array_key_exists('group_policy', $content)) {
         $baseField = 'content.group_policy';
         if (!is_array($policy) || array_is_list($policy)) {
             $errors[] = ['code'=>'invalid_field_type', 'field'=>$baseField,
@@ -986,7 +993,8 @@ function scenario_validate_content(
                         'message'=>"$key must be a whole number from {$bounds[0]} to {$bounds[1]}."];
                 }
             }
-            if (!array_key_exists('min_ratio', $policy) || !is_numeric($policy['min_ratio']) ||
+            if (!array_key_exists('min_ratio', $policy) ||
+                (!is_int($policy['min_ratio']) && !is_float($policy['min_ratio'])) ||
                 !is_finite((float)$policy['min_ratio']) || (float)$policy['min_ratio'] < 0 ||
                 (float)$policy['min_ratio'] > 1) {
                 $errors[] = ['code'=>'invalid_group_policy_value', 'field'=>"$baseField.min_ratio",
@@ -1018,7 +1026,25 @@ function scenario_validate_content(
     $componentAliases = scenario_component_aliases();
     $triggerIdFilters = scenario_trigger_id_filters();
 
+    $hasBranchComponent = static function (array $component): bool {
+        foreach ($component as $key => $value) {
+            if (is_string($key) && str_ends_with($key, '_step_id') &&
+                is_string($value) && trim($value) !== '') return true;
+        }
+        $nested = static function (mixed $value) use (&$nested): bool {
+            if (!is_array($value)) return false;
+            if (isset($value['step_id']) && is_string($value['step_id']) && trim($value['step_id']) !== '') return true;
+            foreach ($value as $child) if (is_array($child) && $nested($child)) return true;
+            return false;
+        };
+        foreach (['options', 'ranks', 'ranges'] as $field) {
+            if (isset($component[$field]) && $nested($component[$field])) return true;
+        }
+        return false;
+    };
+
     $validateStepGroup = static function (array $steps, string $scopePrefix, mixed $triggers = null) use (
+        $hasBranchComponent,
         $knownTypes,
         $legacyTypes,
         $componentAliases,
@@ -1105,13 +1131,13 @@ function scenario_validate_content(
                 $errors[] = ['code' => 'missing_required_field', 'field' => "{$stepPath}.components",
                     'message' => 'Для any_of нужен хотя бы один компонент.'];
             }
-            if (isset($step['completion_logic']) && is_string($step['completion_logic']) && $step['completion_logic'] !== '') {
+            if (array_key_exists('completion_logic', $step) && is_string($step['completion_logic'])) {
                 $allowedLogic = ['all_of', 'any_of', 'sequential'];
                 if (!in_array($step['completion_logic'], $allowedLogic, true)) {
-                    $warnings[] = [
-                        'code' => 'unknown_completion_logic',
+                    $errors[] = [
+                        'code' => 'invalid_enum_value',
                         'field' => "{$stepPath}.completion_logic",
-                        'message' => 'Нестандартное значение completion_logic: ' . $step['completion_logic'],
+                        'message' => 'completion_logic must be all_of, any_of or sequential.',
                     ];
                 }
             }
@@ -1125,6 +1151,15 @@ function scenario_validate_content(
                         'message' => 'Поле components в шаге должно быть массивом.',
                     ];
                 } else {
+                    $branchComponents = 0;
+                    foreach ($components as $candidate) {
+                        if (is_array($candidate) && $hasBranchComponent($candidate)) ++$branchComponents;
+                    }
+                    $logic = $step['completion_logic'] ?? 'all_of';
+                    if ($logic === 'all_of' && $branchComponents > 1) {
+                        $errors[] = ['code'=>'ambiguous_parallel_branches', 'field'=>"{$stepPath}.components",
+                            'message'=>'Parallel steps may contain only one component with branch targets; use sequential completion or split the branches into separate steps.'];
+                    }
                     foreach ($components as $cIdx => $comp) {
                         $cPath = "{$stepPath}.components[{$cIdx}]";
                         if (!is_array($comp)) {

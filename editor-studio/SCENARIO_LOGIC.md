@@ -462,3 +462,10 @@ Group policy example (top-level, Dungeon/World only):
 All participants are required for the first 120 seconds. Afterwards an `entire_group`
 component can pass when at least the configured minimum or 50% of current participants
 satisfy it. The player set itself is not modified.
+
+
+Parallel routing rule:
+- In all_of steps, at most one component may declare an outgoing step target; several completed branches otherwise compete to move the same scenario.
+- any_of is a race by design: multiple branch-capable alternatives are allowed, and the first completed component wins (ties are resolved by component order in the blueprint).
+- Multiple branch-capable components are also deterministic in sequential completion, which executes them in list order.
+- Use separate steps when an all_of step needs multiple independent branches.

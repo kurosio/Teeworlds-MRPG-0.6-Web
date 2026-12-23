@@ -424,5 +424,54 @@ test('group policy is accepted only for group modes with bounded quorum settings
   assert.ok(out[3].some(x => x[1] === 'content.group_policy.resolve_after'));
   assert.ok(out[4].some(x => x[1] === 'content.group_policy.min_ratio'));
   assert.ok(out[5].some(x => x[0] === 'unknown_group_policy_field'));
-  assert.deepEqual(out[6], []);
+  assert.ok(out[6].some(x => x[0] === 'invalid_field_type' && x[1] === 'content.group_policy'));
+});
+
+test('scenario validator rejects ambiguous parallel branches and unknown completion logic', t => {
+  const script = `
+    require 'api/scenario-files.php';
+    $v = fn($step) => scenario_validate_content(['scenario_mode'=>'dungeon','steps'=>[$step,['id'=>'a','components'=>[]],['id'=>'b','components'=>[]]]])['errors'];
+    $parallel = ['id'=>'race','completion_logic'=>'all_of','components'=>[
+      ['type'=>'message','next_step_id'=>'a'],
+      ['type'=>'message','next_step_id'=>'b']
+    ]];
+    $sequential = $parallel; $sequential['completion_logic'] = 'sequential';
+    $anyOf = $parallel; $anyOf['completion_logic'] = 'any_of';
+    echo json_encode([
+      $v($parallel),
+      $v($sequential),
+      $v($anyOf),
+      $v(['id'=>'bad','completion_logic'=>'random','components'=>[]]),
+      $v(['id'=>'empty','completion_logic'=>'','components'=>[]])
+    ]);
+  `;
+  const result = require('node:child_process').spawnSync('php', ['-r', script], {cwd:studio,encoding:'utf8'});
+  if(result.error?.code==='ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status,0,result.stderr);
+  const out=JSON.parse(result.stdout);
+  assert.ok(out[0].some(e=>e.code==='ambiguous_parallel_branches'));
+  assert.deepEqual(out[1],[]);
+  assert.deepEqual(out[2],[]);
+  assert.ok(out[3].some(e=>e.code==='invalid_enum_value'));
+  assert.ok(out[4].some(e=>e.code==='invalid_enum_value'));
+});
+
+test('PHP policy validator rejects null, numeric strings and event-scoped policy', t => {
+  const script = `
+    require 'api/scenario-files.php';
+    $base = ['resolve_after'=>120,'min_participants'=>1,'min_ratio'=>0.5];
+    $v = fn($content) => scenario_validate_content($content)['errors'];
+    echo json_encode([
+      $v(['scenario_mode'=>'dungeon','group_policy'=>null,'steps'=>[['id'=>'a']]]),
+      $v(['scenario_mode'=>'dungeon','group_policy'=>array_replace($base,['min_ratio'=>'0.5']),'steps'=>[['id'=>'a']]]),
+      $v(['scenario_mode'=>'dungeon','steps'=>[['id'=>'a']],'on_end'=>['group_policy'=>$base,'steps'=>[['id'=>'end']]]])
+    ]);
+  `;
+  const result = require('node:child_process').spawnSync('php', ['-r', script], {cwd:studio,encoding:'utf8'});
+  if(result.error?.code==='ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status,0,result.stderr);
+  const out=JSON.parse(result.stdout);
+  assert.ok(out[0].some(e=>e.code==='invalid_field_type'));
+  assert.ok(out[1].some(e=>e.field==='content.group_policy.min_ratio'));
+  assert.ok(out[2].some(e=>e.code==='invalid_group_policy_scope'));
 });
