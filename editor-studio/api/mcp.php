@@ -51,7 +51,7 @@ function mcp_tool_catalog(): array
     return [
         [
             'name' => 'bootstrap_editor',
-            'description' => 'Initialize an AI authoring session once. Returns authenticated scopes, exact readable and writable resources, feature capabilities, narrow task profiles, and evidence-first create/edit/balance/scenario/map workflows. Does not scan content or load all schemas; fetch only the target schema and related context needed for the current task.',
+            'description' => 'Initialize an AI authoring session once. Returns authenticated scopes, exact readable and writable resources, feature capabilities, permission-filtered task profiles, and the evidence-first balance framework (runtime verification, dependency graph, normalized value/time, combat modeling, convergence and sensitivity). Does not scan content or load all schemas; fetch only the target schema and related context needed for the current task.',
             'annotations' => $ro + ['title' => 'Initialize AI Authoring Session'],
             'inputSchema' => [
                 'type' => 'object',
