@@ -1418,7 +1418,23 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["runtime", "structure", "logic", "expressions", "triggers", "actors_and_tags", "components", "event_blocks", "patterns", "pitfalls", "examples", "db_examples", "workflow", "checklist"]
+              "enum": [
+                "runtime",
+                "structure",
+                "logic",
+                "expressions",
+                "triggers",
+                "actors_and_tags",
+                "components",
+                "event_blocks",
+                "patterns",
+                "pitfalls",
+                "examples",
+                "db_examples",
+                "checklist",
+                "experience_design",
+                "workflow"
+              ]
             },
             "description": "For action=scenario_guide: return one section instead of the whole guide."
           },
@@ -1682,7 +1698,7 @@
                         {
                           "id": 1,
                           "label": "Iron Ore",
-                          "score": 1.0,
+                          "score": 1,
                           "score_percent": 100
                         }
                       ],
