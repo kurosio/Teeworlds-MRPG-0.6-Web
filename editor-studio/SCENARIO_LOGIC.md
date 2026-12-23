@@ -26,7 +26,7 @@ Prefer the current components for their intended jobs:
 - `choice` — a real 2–4 option chat choice with stored value and target step; keep an unconditional option and a timeout route.
 - `rank_ending` — choose an ending from a settled score; accumulate score first and keep rank thresholds ordered.
 - `world_objective` — defend, escort or boss-HP objectives; use only the fields required by the live guide.
-- `mob_attack` — readable spatial hazards; choose a supported shape/anchor and give players a preparation window.
+- `mob_attack` — readable spatial hazards; choose a supported shape/anchor and give players a preparation window. Directional shapes default to `direction: "target"` (mob anchors face participants; player anchors face the tagged mob). Use a fixed `angle` only when explicitly intended. Keep `freeze` disabled unless the attacker must be held still; it blocks movement only, never incoming damage. Prefer finite `strikes` (1–3) and at least 0.5 seconds between repeats; `strikes: 0` is an intentional sustained loop, not a default.
 - `actor_create` / `actor_action` — characters that guide, reveal information, escort, argue, patrol or fight; avoid decorative actors without a purpose.
 - `triggers`, `mob_control`, `mob_condition` — state changes and phase control when they create meaningful gameplay, not just extra logic.
 
