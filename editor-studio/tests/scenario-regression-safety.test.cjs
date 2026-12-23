@@ -476,10 +476,10 @@ test('preflight locates broken branches and accepts stop and same-event links', 
   assert.match(message, /missing/);
   branch.true_step_id = 'b';
   e.isKnownScenarioEvent = key => key === 'on_start';
-  e.scenarioData.editor_data.groups.push({event_key:'on_start', steps:['b']});
+  e.scenarioData.editor_data.groups.push({id:'event_on_start', event_key:'on_start', steps:['b']});
   assert.equal(e.validateComponentsForSave(), false);
-  e.scenarioData.editor_data.groups[0].steps.push('a');
-  assert.equal(e.validateComponentsForSave(), true);
+  e.scenarioData.editor_data.groups[1].steps.push('a');
+  assert.equal(e.validateComponentsForSave(), true, 'base and event execution groups may reuse step IDs');
   e.scenarioData.editor_data.groups = [{event_key:'on_start', steps:['a']}];
   assert.equal(e.validateGroupMembership(), true, 'legacy event blocks without a visual group ID remain supported');
 });
