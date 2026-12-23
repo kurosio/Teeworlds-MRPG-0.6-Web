@@ -6,6 +6,13 @@ test.before(async () => {
   simulator = await import('../tools/balance-simulator.mjs');
 });
 
+test('matches server mob drop pipe parsing without shifting values after an empty slot', () => {
+  const values = simulator.parsePipeValues('|2||35|4|5|');
+  assert.deepEqual(values, [2, 0, 0, 0, 0]);
+  assert.deepEqual(simulator.parsePipeValues('2|3|4|'), [0, 0, 0, 0, 0]);
+  assert.deepEqual(simulator.parsePipeValues('|2|3|4|5|6|'), [2, 3, 4, 5, 6]);
+});
+
 test('parses weighted gathering Properties using normalized probabilities', () => {
   const values = simulator.parseNodeProperties('[101/25][102/3/75]');
   assert.equal(values.length, 2);
