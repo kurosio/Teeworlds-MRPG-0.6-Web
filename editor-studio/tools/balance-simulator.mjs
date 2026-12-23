@@ -853,6 +853,20 @@ function executeServerModel(modelInput, serverModelPath) {
   return output;
 }
 
+function applyJsonMergePatch(target, patch) {
+  if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
+    return structuredClone(patch);
+  }
+  const output = target && typeof target === 'object' && !Array.isArray(target)
+    ? structuredClone(target)
+    : {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete output[key];
+    else output[key] = applyJsonMergePatch(output[key], value);
+  }
+  return output;
+}
+
 function mergeVariant(snapshot, variant) {
   const next = structuredClone(snapshot);
   const resources = ensureResources(next);
@@ -864,7 +878,9 @@ function mergeVariant(snapshot, variant) {
     if (!change.patch || typeof change.patch !== 'object' || Array.isArray(change.patch)) {
       throw new Error('Each variant change needs a patch object.');
     }
-    Object.assign(row, change.patch);
+    const patched = applyJsonMergePatch(row, change.patch);
+    for (const key of Object.keys(row)) delete row[key];
+    Object.assign(row, patched);
   }
   next.resources = resources;
   next.snapshot_hash = sha256(resources);
@@ -903,6 +919,39 @@ export function simulateSnapshot(snapshot, {
     },
     write_policy: 'read_only; no game database, Editor Studio record or change request is modified',
   };
+}
+
+function compareMobDropRows(beforeRows, afterRows) {
+  const flatten = (rows) => {
+    const output = new Map();
+    for (const mob of asArray(rows)) {
+      for (const drop of asArray(mob.rewards?.drops)) {
+        output.set(`${mob.id}:${drop.item_id}`, { mob_id: mob.id, ...drop });
+      }
+    }
+    return output;
+  };
+  const before = flatten(beforeRows);
+  const after = flatten(afterRows);
+  const changes = [];
+  for (const [id, newDrop] of after) {
+    const oldDrop = before.get(id);
+    if (!oldDrop) {
+      changes.push({ id, status: 'added', after: newDrop });
+      continue;
+    }
+    const deltas = {};
+    for (const field of ['final_chance_pct', 'quantity_after_mob_bonus', 'expected_quantity_per_kill']) {
+      if (oldDrop[field] !== newDrop[field]) {
+        deltas[field] = { before: oldDrop[field], after: newDrop[field], delta: newDrop[field] - oldDrop[field] };
+      }
+    }
+    if (Object.keys(deltas).length) changes.push({ id, status: 'changed', deltas });
+  }
+  for (const id of before.keys()) {
+    if (!after.has(id)) changes.push({ id, status: 'removed' });
+  }
+  return changes;
 }
 
 function compareModelRows(beforeRows, afterRows, key, fields) {
@@ -950,6 +999,7 @@ export function compareReports(baseline, variant, label = 'variant') {
     }])),
     model_changes: {
       mob_rewards: compareModelRows(baseline.simulation.mob_rewards, variant.simulation.mob_rewards, 'id', mobFields),
+      mob_drops: compareMobDropRows(baseline.simulation.mob_rewards, variant.simulation.mob_rewards),
       scenario_power: compareModelRows(baseline.simulation.scenario_mob_power, variant.simulation.scenario_mob_power, 'id', {
         scaled_power: (row) => row.scaled_power,
       }),
