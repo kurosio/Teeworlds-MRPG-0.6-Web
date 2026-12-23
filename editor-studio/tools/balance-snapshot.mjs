@@ -394,8 +394,21 @@ async function main() {
 
   const warehouseRows = resourceData.warehouses || [];
   const shops = warehouseRows.map(row => {
-    const typeFlags = flagsText(row.Type).split(',').map(value => value.trim()).filter(Boolean);
+    const typeFlags = flagsText(row.Type).split(/[,|;]/).map(value => value.trim()).filter(Boolean);
     const parsed = parseWarehouseTrades(row.Trades, itemsById);
+    const trades = parsed.trades.map(trade => {
+      if (!typeFlags.includes('storage') || trade.products_cost !== null) return trade;
+      const percent = Number(config.percent_products_by_price);
+      return {
+        ...trade,
+        products_cost: Number.isFinite(percent)
+          ? Math.trunc((Math.max(1, trade.price) * percent) / 100)
+          : null,
+        products_cost_source: Number.isFinite(percent)
+          ? 'server_CTrade_GetProductsCost_translate_to_percent_rest'
+          : 'unknown_live_sv_percent_products_by_price',
+      };
+    });
     return {
       id: number(row.ID),
       name: String(row.Name || ''),
@@ -407,7 +420,7 @@ async function main() {
       // WF_SELL shows SellItem(): the player sells to the warehouse.
       sells_to_player: typeFlags.includes('buying'),
       buys_from_player: typeFlags.includes('selling'),
-      trades: parsed.trades,
+      trades,
       parser_warnings: parsed.warnings,
     };
   });
