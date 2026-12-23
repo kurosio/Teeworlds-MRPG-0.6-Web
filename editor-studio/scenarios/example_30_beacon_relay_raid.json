@@ -1,0 +1,229 @@
+{
+  "scenario_mode": "dungeon",
+  "editor_data": {
+    "variables": [
+      {
+        "name": "relay",
+        "description": "Активированная ступень цепи маяков."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "arrival",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "relay",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "group_set_flags",
+          "disable_group_damage": true,
+          "disable_group_collision": false,
+          "disable_group_hooking": false,
+          "disable_group_pvp": true
+        },
+        {
+          "type": "group_set_lives",
+          "action": "set",
+          "value": 2
+        },
+        {
+          "type": "group_set_spawn",
+          "enable_spawn": true,
+          "position": {
+            "x": 640,
+            "y": 640
+          }
+        },
+        {
+          "type": "door_control",
+          "action": "create",
+          "key": "raid_gate",
+          "position": {
+            "x": 1056,
+            "y": 640
+          }
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Активируйте два маяка, чтобы открыть проход к логову."
+        }
+      ]
+    },
+    {
+      "id": "first_beacon",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "activate_point",
+          "position": {
+            "x": 832,
+            "y": 576
+          },
+          "duration": 4,
+          "action_text": "Зарядить первый маяк",
+          "timeout": 35,
+          "pass_step_id": "first_done",
+          "fail_step_id": "failure"
+        }
+      ]
+    },
+    {
+      "id": "first_done",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "relay",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "sentinels",
+          "keep": "scenario",
+          "position": {
+            "x": 960,
+            "y": 704
+          },
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "1 + players"
+            }
+          ]
+        },
+        {
+          "type": "mob_attack",
+          "tag": "sentinels",
+          "shape": "rect",
+          "anchor": "position",
+          "position": {
+            "x": 896,
+            "y": 640
+          },
+          "width": 180,
+          "height": 100,
+          "angle": 0,
+          "prepare": 2,
+          "damage": 12
+        },
+        {
+          "type": "mob_condition",
+          "tag": "sentinels",
+          "all_dead": true
+        }
+      ]
+    },
+    {
+      "id": "second_beacon",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "activate_point",
+          "position": {
+            "x": 1280,
+            "y": 576
+          },
+          "duration": 5,
+          "action_text": "Зарядить второй маяк",
+          "timeout": 40,
+          "pass_step_id": "second_done",
+          "fail_step_id": "failure"
+        }
+      ]
+    },
+    {
+      "id": "second_done",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "relay",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "raid_gate"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "raid_boss",
+          "keep": "scenario",
+          "position": {
+            "x": 1600,
+            "y": 640
+          },
+          "mobs": [
+            {
+              "bot_id": 51,
+              "count": 1,
+              "boss": true,
+              "power": "100 + 15 * players"
+            }
+          ]
+        },
+        {
+          "type": "mob_attack",
+          "tag": "raid_boss",
+          "shape": "circle",
+          "anchor": "mob",
+          "radius": 190,
+          "prepare": 3,
+          "damage": 20,
+          "strikes": 2,
+          "interval": 2,
+          "effect": "explosion"
+        },
+        {
+          "type": "mob_condition",
+          "tag": "raid_boss",
+          "all_dead": true,
+          "pass_step_id": "victory"
+        }
+      ]
+    },
+    {
+      "id": "victory",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Цепь маяков активирована: ${relay}/2. Логово очищено."
+        },
+        {
+          "type": "dungeon_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "failure",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "raid_gate"
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Цепь маяков прервана. Активировано: ${relay}/2."
+        },
+        {
+          "type": "dungeon_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}
