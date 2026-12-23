@@ -852,7 +852,7 @@ function executeServerModel(modelInput, serverModelPath) {
   return output;
 }
 
-function applyJsonMergePatch(target, patch) {
+export function applyJsonMergePatch(target, patch) {
   if (patch === null || typeof patch !== 'object' || Array.isArray(patch)) {
     return structuredClone(patch);
   }
