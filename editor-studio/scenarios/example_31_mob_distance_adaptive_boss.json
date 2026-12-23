@@ -1,0 +1,185 @@
+{
+  "scenario_mode": "dungeon",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "g_setup",
+        "name": "Setup",
+        "steps": ["start"]
+      },
+      {
+        "id": "g_distance",
+        "name": "Distance routing",
+        "steps": ["distance_gate", "wait_target", "approach"]
+      },
+      {
+        "id": "g_attacks",
+        "name": "Adaptive attack patterns",
+        "steps": ["close_attack", "medium_attack", "far_attack"]
+      },
+      {
+        "id": "g_end",
+        "name": "Outcome",
+        "steps": ["victory"]
+      }
+    ],
+    "variables": []
+  },
+  "triggers": [
+    {
+      "event": "BossDeath",
+      "filter": { "tag": "boss" },
+      "once": true,
+      "goto": "victory"
+    }
+  ],
+  "steps": [
+    {
+      "id": "start",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "spawn_mobs",
+          "tag": "boss",
+          "keep": "scenario",
+          "position": { "x": 500, "y": 220 },
+          "radius": 0,
+          "mobs": [
+            {
+              "bot_id": 10,
+              "count": 1,
+              "boss": true,
+              "power": "90 + 15 * players"
+            }
+          ]
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "distance_gate"
+        }
+      ]
+    },
+    {
+      "id": "distance_gate",
+      "components": [
+        {
+          "type": "mob_distance",
+          "tag": "boss",
+          "target_mode": "participants",
+          "ranges": [
+            { "label": "Close", "radius": 150, "step_id": "close_attack" },
+            { "label": "Medium", "radius": 320, "step_id": "medium_attack" },
+            { "label": "Long", "radius": 520, "step_id": "far_attack" }
+          ],
+          "no_target_step_id": "wait_target",
+          "out_of_range_step_id": "approach"
+        }
+      ]
+    },
+    {
+      "id": "wait_target",
+      "msg_info": "The boss waits until a living target is available.",
+      "components": [
+        { "type": "wait", "duration": 1, "next_step_id": "distance_gate" }
+      ]
+    },
+    {
+      "id": "approach",
+      "msg_info": "The target is beyond the boss's attack envelope. Recheck distance before choosing a pattern.",
+      "components": [
+        { "type": "wait", "duration": 1, "next_step_id": "distance_gate" }
+      ]
+    },
+    {
+      "id": "close_attack",
+      "msg_info": "Close range: the boss turns a narrow cone toward the nearest participant.",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "cone",
+          "anchor": "mob",
+          "direction": "target",
+          "radius": 210,
+          "target_range": 220,
+          "spread": 55,
+          "prepare": 1.5,
+          "damage": 16,
+          "strikes": 1,
+          "effect": "hammer"
+        },
+        {
+          "type": "wait",
+          "duration": 0.8,
+          "next_step_id": "distance_gate"
+        }
+      ]
+    },
+    {
+      "id": "medium_attack",
+      "msg_info": "Medium range: the boss sweeps a target-directed lane.",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "line",
+          "anchor": "mob",
+          "direction": "target",
+          "length": 360,
+          "width": 58,
+          "target_range": "350 + 50 * players",
+          "prepare": 2,
+          "damage": 19,
+          "strikes": 1,
+          "effect": "explosion"
+        },
+        {
+          "type": "wait",
+          "duration": 0.8,
+          "next_step_id": "distance_gate"
+        }
+      ]
+    },
+    {
+      "id": "far_attack",
+      "msg_info": "Long range: the boss opens a wider cone, but only acquires targets inside its configured range.",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "cone",
+          "anchor": "mob",
+          "direction": "target",
+          "radius": 560,
+          "target_range": 560,
+          "spread": 85,
+          "prepare": 2.5,
+          "damage": 22,
+          "strikes": 1,
+          "effect": "explosion"
+        },
+        {
+          "type": "wait",
+          "duration": 0.8,
+          "next_step_id": "distance_gate"
+        }
+      ]
+    },
+    {
+      "id": "victory",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The adaptive boss encounter is complete."
+        },
+        { "type": "dungeon_complete", "successful": true }
+      ]
+    }
+  ]
+}
