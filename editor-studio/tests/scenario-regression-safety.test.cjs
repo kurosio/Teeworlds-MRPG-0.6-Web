@@ -475,7 +475,7 @@ test('preflight locates broken branches and accepts stop and same-event links', 
   assert.equal(focused, 'a');
   assert.match(message, /missing/);
   branch.true_step_id = 'b';
-  e.isKnownScenarioEvent = key => key === 'on_start';
+  e.scenarioEvents = {on_start:'Start'};
   e.scenarioData.editor_data.groups.push({id:'event_on_start', event_key:'on_start', steps:['b']});
   assert.equal(e.validateComponentsForSave(), false);
   e.scenarioData.editor_data.groups[1].steps.push('a');
