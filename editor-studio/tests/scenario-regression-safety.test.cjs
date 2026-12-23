@@ -480,6 +480,8 @@ test('preflight locates broken branches and accepts stop and same-event links', 
   assert.equal(e.validateComponentsForSave(), false);
   e.scenarioData.editor_data.groups[0].steps.push('a');
   assert.equal(e.validateComponentsForSave(), true);
+  e.scenarioData.editor_data.groups = [{event_key:'on_start', steps:['a']}];
+  assert.equal(e.validateGroupMembership(), true, 'legacy event blocks without a visual group ID remain supported');
 });
 
 test('preflight validates nested targets without rewriting the scenario', () => {
