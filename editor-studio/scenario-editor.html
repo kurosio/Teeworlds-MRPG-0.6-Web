@@ -7238,17 +7238,17 @@
 
                 for (const [groupIndex, group] of groups.entries()) {
                     if (!group || typeof group !== 'object' || Array.isArray(group)) {
-                        this.showToast(`Group #${groupIndex + 1} is invalid.`, 'error');
+                        this.showToast(EditorCore.I18n?.t?.('Group #{0} is invalid.', [groupIndex + 1]) || `Group #${groupIndex + 1} is invalid.`, 'error');
                         return false;
                     }
                     const groupId = typeof group.id === 'string' ? group.id.trim() : '';
                     if (!groupId || groupIds.has(groupId)) {
-                        this.showToast(`Group #${groupIndex + 1} has a missing or duplicate ID.`, 'error');
+                        this.showToast(EditorCore.I18n?.t?.('Group #{0} has a missing or duplicate ID.', [groupIndex + 1]) || `Group #${groupIndex + 1} has a missing or duplicate ID.`, 'error');
                         return false;
                     }
                     groupIds.add(groupId);
                     if (groupId !== group.id) {
-                        this.showToast(`Group #${groupIndex + 1} has surrounding whitespace in its ID; normalize it before saving.`, 'error');
+                        this.showToast(EditorCore.I18n?.t?.('Group #{0} has surrounding whitespace in its ID; normalize it before saving.', [groupIndex + 1]) || `Group #${groupIndex + 1} has surrounding whitespace in its ID; normalize it before saving.`, 'error');
                         return false;
                     }
                     if (!Array.isArray(group.steps)) {
