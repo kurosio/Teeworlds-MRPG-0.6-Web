@@ -83,7 +83,7 @@ server files directly**.
 
 ### Fast AI session bootstrap
 
-Call `GET api/ai.php?action=bootstrap` once after authentication (or MCP `bootstrap_editor` / `mrpg://bootstrap`). Bootstrap v2 returns:
+Call `GET api/ai.php?action=bootstrap` once after authentication (or MCP `bootstrap_editor` / `mrpg://bootstrap`). Bootstrap v2 (`bootstrap_version: 2.0`) returns:
 - live role, authentication method, token scopes, granted pages, readable resources and exact `session.writable_resources`;
 - `capabilities` flags for content authoring, balance analysis, scenarios, maps, search, preview and Change Request submission;
 - narrow `task_profiles` (`content`, `balance`, `scenario`, `map`) with only resources granted to this session and the matching workflow (null means unavailable);
