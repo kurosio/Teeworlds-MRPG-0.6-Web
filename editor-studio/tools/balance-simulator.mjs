@@ -281,7 +281,7 @@ function collectScenarioMobs(value, owner, output, issues = []) {
           message: `Scenario mob ${index} uses a non-literal or invalid level value; the live expression is not evaluated by the offline model.`,
         });
       }
-      if (!Number.isFinite(count) || count <= 0 || !Number.isInteger(count)) {
+      if (!Number.isFinite(count) || count < 0 || !Number.isInteger(count)) {
         issues.push({
           severity: 'warning',
           code: 'scenario_mob_dynamic_count_not_simulated',
@@ -290,12 +290,22 @@ function collectScenarioMobs(value, owner, output, issues = []) {
           message: `Scenario mob ${index} uses a non-literal or invalid count value; the live expression is not evaluated by the offline model.`,
         });
       }
-      const drops = asArray(mob.drops).map((drop, slot) => ({
+      const rawDrops = asArray(mob.drops);
+      if (rawDrops.length > 5) {
+        issues.push({
+          severity: 'warning',
+          code: 'scenario_mob_drop_slot_overflow',
+          resource: owner.resource,
+          id: owner.id,
+          message: `Scenario mob ${index} has ${rawDrops.length} drop entries; the runtime supports only five slots.`,
+        });
+      }
+      const drops = rawDrops.slice(0, 5).map((drop, slot) => ({
         item_id: numeric(drop?.item_id, 0),
-        base_quantity: numeric(drop?.count, 1),
-        base_chance: numeric(drop?.chance, 0),
+        base_quantity: Math.max(1, numeric(drop?.count, 1)),
+        base_chance: Math.max(0, numeric(drop?.chance, 0)),
         slot,
-      })).filter((drop) => drop.item_id > 0 && drop.base_quantity > 0 && drop.base_chance >= 0);
+      })).filter((drop) => drop.item_id > 0);
       output.push({
         id: `${owner.resource}:${owner.id}:mob:${index}`,
         source_resource: owner.resource,
@@ -306,13 +316,13 @@ function collectScenarioMobs(value, owner, output, issues = []) {
         bot_id: numeric(mob.bot_id, 0),
         base_power: Number.isFinite(power) && power > 0 ? Math.round(power) : 1,
         mob_level: Number.isFinite(level) && level > 0 ? Math.round(level) : 1,
-        spawn_count: Number.isFinite(count) && count > 0 ? Math.round(count) : 1,
+        spawn_count: Number.isFinite(count) && count >= 0 ? Math.round(count) : 1,
         boss: Boolean(mob.boss),
         tag: scenarioTag,
         keep_mode: keepMode,
         respawn_enabled: scenarioTag.length === 0,
         drops,
-        formula_inputs_verified: Number.isFinite(power) && power > 0 && Number.isFinite(level) && level > 0 && Number.isFinite(count) && count > 0,
+        formula_inputs_verified: Number.isFinite(power) && Number.isInteger(power) && Number.isFinite(level) && level > 0 && Number.isInteger(level) && Number.isFinite(count) && count >= 0 && Number.isInteger(count),
       });
     }
   }
