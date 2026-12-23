@@ -657,6 +657,12 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     { value: 'cone', label: 'Cone' }
   ] } });
   const attackShapeIs = (...shapes) => ({ path: 'shape', in: shapes });
+  const attackIsDirectional = data => ['rect', 'line', 'cone'].includes(data?.shape);
+  const attackFreezeField = createField('boolean', 'Freeze the mobs during warning', false, { ui: {
+    group: 'advanced',
+    disabledWhen: attackIsDirectional,
+    help: 'Rectangle, line and cone always freeze their tagged mobs during warning. Circles can optionally freeze them too.'
+  } });
   const attackAnchorField = createField('text', 'Centered on', 'mob', { ui: { type: 'select', options: [
     { value: 'mob', label: 'Each tagged mob' },
     { value: 'player', label: 'Each participant' },
@@ -705,8 +711,17 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       length: createField('number', 'Length', 0, { ui: {
         min: 0, max: 99999, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'line' }
       } }),
+      direction: createField('text', 'Attack direction', 'angle', { ui: {
+        type: 'select', group: 'advanced', showWhen: attackShapeIs('rect', 'line', 'cone'),
+        options: [
+          { value: 'angle', label: 'Angle' },
+          { value: 'target', label: 'Towards target' }
+        ],
+        help: 'Angle uses the configured angle. Towards target points each attack area at the nearest participant.'
+      } }),
       angle: createField('number', 'Angle (degrees)', 0, { ui: {
-        min: -360, max: 360, step: 1, group: 'advanced', showWhen: attackShapeIs('rect', 'line', 'cone'),
+        min: -360, max: 360, step: 1, group: 'advanced',
+        showWhen: data => attackIsDirectional(data) && (data.direction ?? 'angle') === 'angle',
         help: 'Rectangle and line rotation; cone direction. 0 — to the right.'
       } }),
       spread: createField('number', 'Cone spread (degrees)', 90, { ui: {
@@ -735,10 +750,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         group: 'advanced',
         help: 'On: every area strikes together. Off: areas strike one after another, each interval apart.'
       } }),
-      freeze: createField('boolean', 'Freeze the mobs during warning', false, { ui: {
-        group: 'advanced',
-        help: 'Blocks the tagged mobs‘ movement, gravity and incoming damage while the area is warned, including in the air. Restored when the attack ends.'
-      } }),
+      freeze: attackFreezeField,
       invulnerable: createField('text', 'Mob invulnerability', '', { optional: true, ui: {
         type: 'select', options: [
           { value: '', label: 'Leave as is' },
@@ -1241,6 +1253,17 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       changed = true;
     }
     if (trimActorTags(component)) changed = true;
+
+    if (component.type === 'mob_attack' && attackIsDirectional(component)) {
+      if (!['angle', 'target'].includes(component.direction)) {
+        component.direction = 'angle';
+        changed = true;
+      }
+      if (component.freeze !== true) {
+        component.freeze = true;
+        changed = true;
+      }
+    }
 
     Object.entries(componentSchemas[component.type]?.preset?.forced || {}).forEach(([key, value]) => {
       if (component[key] === undefined) {
