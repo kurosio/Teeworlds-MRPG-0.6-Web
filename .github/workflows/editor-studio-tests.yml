@@ -61,6 +61,9 @@ jobs:
       - name: Check (syntax, module wiring, i18n)
         working-directory: editor-studio
         run: node tools/check.mjs
+      - name: Check balance snapshot exporter syntax
+        working-directory: editor-studio
+        run: node --check tools/balance-snapshot.mjs
 
       - name: Run all test suites (whole editor-studio)
         working-directory: editor-studio
