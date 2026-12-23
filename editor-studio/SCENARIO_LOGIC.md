@@ -2,6 +2,38 @@
 
 The components in the add menu are grouped by purpose; the search looks through all groups.
 
+## Designing a distinct player experience
+
+Start with the experience, not a component list. Before writing JSON, define:
+
+- **Player promise:** what the scenario lets the player do and why it matters.
+- **Primary verb:** investigate, explore, escort, defend, capture, solve, choose, collect, survive, dodge, coordinate or fight.
+- **Core loop:** player action → feedback/pressure → changed situation → next decision or payoff.
+- **Signature mechanic:** the one moment or mechanic that makes this scenario memorable.
+- **Agency and consequence:** what choice, score, route, ally state or ending actually changes.
+- **Pacing and recovery:** how setup, pressure, pause, climax and failure/retry are arranged.
+
+Choose one primary archetype and only the supporting mechanics that help it. Useful archetypes already supported by the component catalogue include social investigation, exploration, route puzzles, escort/delivery, defend/capture, precision challenges, survival, dynamic encounters, phased bosses and choice/rank endings.
+
+The goal is not to use every archetype. A short quest-bot event may need one interaction; a long dungeon can alternate several beats. Avoid defaulting to **dialogue → three waves → boss** when another player action better serves the theme.
+
+### Variety without invented mechanics
+
+Compare two or three closest entries from the scenario example index and live DB examples. Compare their primary player verb and encounter structure, not only their theme or names. Reuse verified techniques, but do not copy the full sequence and merely rename IDs. When the request allows it, vary a meaningful dimension: player verb, pacing, agency, encounter shape, character role, world geometry, resolution or replayability.
+
+Prefer the current components for their intended jobs:
+
+- `choice` — a real 2–4 option chat choice with stored value and target step; keep an unconditional option and a timeout route.
+- `rank_ending` — choose an ending from a settled score; accumulate score first and keep rank thresholds ordered.
+- `world_objective` — defend, escort or boss-HP objectives; use only the fields required by the live guide.
+- `mob_attack` — readable spatial hazards; choose a supported shape/anchor and give players a preparation window.
+- `actor_create` / `actor_action` — characters that guide, reveal information, escort, argue, patrol or fight; avoid decorative actors without a purpose.
+- `triggers`, `mob_control`, `mob_condition` — state changes and phase control when they create meaningful gameplay, not just extra logic.
+
+For bosses, change the player's counterplay from phase to phase. A phase might require dodging an area attack, breaking a shield, holding a point or surviving reinforcements. A new message or a larger wave alone is not a new mechanic. Random branches must remain bounded, fair and completable.
+
+For every generated scenario, run `analyze_scenario`, fix all errors, review all `design_hints`, then validate and preview. Report zero errors only when the final analyzer result actually contains zero errors. An analyzer can verify many runtime hazards; it cannot prove that the scenario is enjoyable, so keep design judgment separate from runtime verification.
+
 ## Component palette by scenario mode
 
 Every mode offers the full catalogue. Universal and default run for one participant,
