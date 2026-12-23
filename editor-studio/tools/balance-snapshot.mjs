@@ -518,6 +518,7 @@ async function main() {
     shops,
     scenario_power_cases: configOverrides.scenario_power_cases || configDoc.scenario_power_cases || [],
     variants: configOverrides.variants || configDoc.variants || [],
+    sensitivity_cases: configOverrides.sensitivity_cases || configDoc.sensitivity_cases || [],
     ...((configOverrides.objective || configDoc.objective) ? { objective: (configOverrides.objective || configDoc.objective) } : {}),
   };
 
