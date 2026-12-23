@@ -604,6 +604,7 @@ function ai_build_bootstrap(
         'manifest' => $manifest,
         'capabilities' => [
             'content_authoring' => $hasItems || $hasQuests || $hasBots,
+            'content_quality' => $hasItems || $hasQuests || $hasBots || $scenarioEnabled || $mapEnabled,
             'balance_analysis' => $hasEconomy || $hasQuests || $hasBots,
             'scenario_authoring' => $scenarioEnabled,
             'map_analysis' => $mapEnabled,
