@@ -862,9 +862,40 @@ export function simulateSnapshot(snapshot, {
   };
 }
 
+function compareModelRows(beforeRows, afterRows, key, fields) {
+  const before = new Map(asArray(beforeRows).map((row) => [String(row[key]), row]));
+  const after = new Map(asArray(afterRows).map((row) => [String(row[key]), row]));
+  const results = [];
+  for (const [id, afterRow] of after) {
+    const beforeRow = before.get(id);
+    if (!beforeRow) {
+      results.push({ id, status: 'added', after: afterRow });
+      continue;
+    }
+    const deltas = {};
+    for (const [label, getter] of Object.entries(fields)) {
+      const oldValue = getter(beforeRow);
+      const newValue = getter(afterRow);
+      if (typeof oldValue === 'number' && typeof newValue === 'number' && oldValue !== newValue) {
+        deltas[label] = { before: oldValue, after: newValue, delta: newValue - oldValue };
+      }
+    }
+    if (Object.keys(deltas).length > 0) results.push({ id, status: 'changed', deltas });
+  }
+  for (const id of before.keys()) {
+    if (!after.has(id)) results.push({ id, status: 'removed' });
+  }
+  return results;
+}
+
 export function compareReports(baseline, variant, label = 'variant') {
   const before = baseline.analysis.summary;
   const after = variant.analysis.summary;
+  const mobFields = {
+    experience: (row) => row.rewards?.experience?.after_bonus,
+    gold: (row) => row.rewards?.gold?.after_bonus,
+    material: (row) => row.rewards?.material?.after_bonus,
+  };
   return {
     label,
     baseline_snapshot: baseline.snapshot.hash,
@@ -874,6 +905,16 @@ export function compareReports(baseline, variant, label = 'variant') {
       after: after[key],
       delta: typeof before[key] === 'number' && typeof after[key] === 'number' ? after[key] - before[key] : null,
     }])),
+    model_changes: {
+      mob_rewards: compareModelRows(baseline.simulation.mob_rewards, variant.simulation.mob_rewards, 'id', mobFields),
+      scenario_power: compareModelRows(baseline.simulation.scenario_mob_power, variant.simulation.scenario_mob_power, 'id', {
+        scaled_power: (row) => row.scaled_power,
+      }),
+      experience_targets: compareModelRows(baseline.simulation.experience_targets, variant.simulation.experience_targets, 'target_level', {
+        total_kills: (row) => row.total_kills,
+        estimated_hours: (row) => row.estimated_hours,
+      }),
+    },
     issue_codes_added: variant.analysis.issues.filter((issue) => !baseline.analysis.issues.some((old) =>
       old.code === issue.code && old.resource === issue.resource && old.id === issue.id)).map((issue) => issue.code),
     issue_codes_resolved: baseline.analysis.issues.filter((issue) => !variant.analysis.issues.some((next) =>
@@ -939,6 +980,9 @@ Options:
   --token-env NAME      Environment variable containing Bearer token (default EDITOR_STUDIO_TOKEN).
   --server-model FILE   Compiled C++ balance_model executable. Or use MRPG_BALANCE_MODEL.
   --format json|text    Output format (default text).
+  --profiles FILE       Add player cohorts and/or experience_targets as JSON.
+  --variants FILE       Add comparison variants as JSON array (or {variants:[...]}).
+  --save-snapshot FILE  Save the live Editor Studio snapshot before simulation.
   --output FILE         Write report to file instead of stdout.
   --help                Show this help.
 
@@ -961,6 +1005,18 @@ async function main() {
       editorUrl: options['editor-url'] ?? process.env.EDITOR_STUDIO_URL,
       token: process.env[tokenEnv],
     });
+  }
+  if (options.profiles) {
+    const profiles = JSON.parse(await readFile(resolve(options.profiles), 'utf8'));
+    snapshot.player_profiles = Array.isArray(profiles) ? profiles : asArray(profiles.player_profiles);
+    if (Array.isArray(profiles.experience_targets)) snapshot.experience_targets = profiles.experience_targets;
+  }
+  if (options.variants) {
+    const variants = JSON.parse(await readFile(resolve(options.variants), 'utf8'));
+    snapshot.variants = Array.isArray(variants) ? variants : asArray(variants.variants);
+  }
+  if (options['save-snapshot']) {
+    await writeFile(resolve(options['save-snapshot']), `${JSON.stringify(snapshot, null, 2)}\\n`, 'utf8');
   }
   const serverModelPath = options['server-model'] ?? process.env.MRPG_BALANCE_MODEL;
   const report = simulateSnapshot(snapshot, { serverModelPath });
