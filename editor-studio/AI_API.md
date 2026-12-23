@@ -111,6 +111,21 @@ The quality principle is that a record must be runtime-compatible, reachable in 
 
 The framework is intentionally methodology-only: it does not copy archive records, numeric values or owner-specific naming/length thresholds into live content. The checks use current schema/runtime/owner constraints and only the relevant domains.
 
+### Scenario experience design contract (`scenario_design_framework`)
+
+For scenario creation or redesign, read `bootstrap.scenario_design_framework` and `get_scenario_guide(section='experience_design')`. The framework complements the runtime/control-flow guide: it improves the player experience without inventing unsupported game mechanics.
+
+1. **Resolve the host first.** Determine whether the scenario runs as dungeon base steps, item `on_*`, quest-bot `on_*`, standalone file or world event. Each `on_*` block is an isolated run with its own IDs, variables, tags, actors and triggers.
+2. **Study the closest references.** Compare two or three examples by primary player verb and encounter structure. Inspect the exact JSON for the closest examples and re-read live DB records before reuse. Reuse techniques, not whole sequences.
+3. **Write a design brief.** Define the player promise, primary verb, core loop, signature mechanic, meaningful agency/consequence, pacing and failure/recovery behavior.
+4. **Select an archetype.** Choose one primary archetype and at most one or two supporting mechanics: social investigation, exploration, route puzzle, escort/delivery, defend/capture, precision challenge, survival, dynamic encounter, phased boss, choice/rank ending or world event. Scale complexity to the requested scope.
+5. **Create meaningful variety.** When the request allows it, vary a real design dimension from the closest examples: player verb, pacing, agency, encounter shape, character role, world geometry, resolution or replayability. Do not default to dialogue → waves → boss, and do not add components merely to look creative.
+6. **Use current mechanics only.** Prefer `choice` for a 2–4 option chat choice, `rank_ending` for a settled score, `world_objective` for documented defend/escort/boss-HP objectives, `mob_attack` for telegraphed spatial threats, actors for meaningful character roles and triggers for state changes. Verify every field against the live component catalogue/schema.
+7. **Plan control flow before JSON.** Design unique step IDs, completion modes, link targets, branch outcomes, timeouts, trigger scopes, variable reads/writes and tag creation. Every branch needs a valid route. Every loop must take time and have a terminating condition.
+8. **Guarantee readable counterplay.** Choices must affect route/state/score/ending; random branches must be fair and completable; boss phases must change player counterplay; area attacks need warning and response time; frozen-player restrictions must be released on every exit.
+9. **Verify iteratively.** Run `analyze_scenario`, fix all errors and review every `design_hint`; re-run after structural changes. Then run `validate_operations` and `preview_operations`. Never claim zero errors unless the final analyzer result actually contains zero errors.
+10. **Report design and evidence separately.** Return the brief, archetype, primary verb, signature mechanic, meaningful differences from the closest examples, flow/branches and the actual analyzer/validation results. Runtime checks do not prove subjective enjoyment.
+
 ### Deep balance analysis contract (`balance_framework`)
 
 For any gameplay, economy, progression, reward or combat tuning task, read `bootstrap.balance_framework` and use the MCP prompt `balance_mrpg_content`. The framework is methodological; it intentionally does not ship fixed prices, drop rates, player curves or owner-specific exceptions. It is also a shared quality gate for ordinary create/edit tasks: when a change affects numeric gameplay outcomes (price, stats, power, chance, quantity, reward, respawn or progression requirements), apply the relevant balance checks even if the request was not named “balance”. Purely narrative/presentation changes with no gameplay effect do not require a full pass.
