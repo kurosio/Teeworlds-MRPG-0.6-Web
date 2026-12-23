@@ -566,7 +566,7 @@ function mcp_prompt_message(string $name, array $args): string
         'create_mrpg_item' => "MRPG Item Authoring Workflow (concept: {$argTxt}):\n"
             . "1. Read `mrpg://cookbook` and call `get_schema(resource='items')` + `get_references(source='attributes')`.\n"
             . "2. Call `find_similar(resource='items', name=...)` and `search_editor(query=...)` to avoid duplicates and match existing stat/price balance.\n"
-            . "3. Ensure `Group` and `Type` match valid MRPG pairs (e.g. Equipment -> Equip hammer/gun/armor, Resource -> Resource mineable/harvestable/fishes, Potion -> Equip potion HP/MP).\n"
+            . "3. Ensure `Group` and `Type` match valid MRPG pairs (e.g. Equipment -> Equip hammer/gun/armor, Resource -> Resource mineable/harvestable/fishes, Potion -> Equip potion HP/MP). For numeric stats, attributes, price, chance, quantity or effects, read bootstrap.balance_framework and run the relevant balance_mrpg_content checks before choosing values.\n"
             . "4. To also create a craft recipe or shop entry in the same Change Request, set `\"ref\": \"new_item\"` on the item `create` op and reference `\"\$new_item\"` in `crafts.ItemID` or `\"[\$new_item/1(100)]\"` in `warehouses.Trades`.\n"
             . "5. Run `validate_operations` -> `preview_operations` -> `propose_changes` with a concise Russian/English summary.",
         'create_mrpg_quest_scene' => "MRPG Quest & Scenario Authoring Workflow ({$argTxt}):\n"
@@ -574,17 +574,17 @@ function mcp_prompt_message(string $name, array $args): string
             . "2. Call `analyze_scenario()` (corpus overview) and `get_scenario_guide(section='event_blocks')`: quest-bot scenarios run only on_recieve_objectives / on_complete_objectives / on_end; follow prompt design_mrpg_scenario for the scenario itself.\n"
             . "3. Call `analyze_map(world_id=...)` and `get_map_screenshot(world_id=..., target=...)` to pick valid standable coordinates (`point_check.nearest_standable_point`; remember `bots_npc`/`quest_bots` use `PosX`/`PosY`, `bots_mobs` uses `PositionX`/`PositionY`).\n"
             . "4. Call `find_similar(resource='quests', name=...)` to avoid duplicate quest names.\n"
-            . "5. Build ONE atomic operations batch using symbolic `ref`/`\$alias` (e.g. `ref:'q_main'` -> `GiveQuestID:'\$q_main'`, `QuestID:'\$q_main'`; `ref:'bot_guide'` -> `BotID:'\$bot_guide'`).\n"
+            . "5. Build ONE atomic operations batch using symbolic `ref`/`\$alias` (e.g. `ref:'q_main'` -> `GiveQuestID:'\$q_main'`, `QuestID:'\$q_main'`; `ref:'bot_guide'` -> `BotID:'\$bot_guide'`). If quest rewards, required-item costs, mob power, drops or repeatable progression change, run balance_mrpg_content for those values and their affected dependencies.\n"
             . "6. Run `validate_operations` -> `preview_operations` -> `propose_changes`.",
         'create_mrpg_content' => "MRPG Content Creation Workflow: " . $argTxt . "\n"
             . "1. If this connection/token has not been initialized yet, call bootstrap_editor once; use session.available_resources and session.scopes to confirm access.\n"
             . "2. Call get_schema(resource=...), search_editor and find_similar; inspect get_context and get_references when relationships or world placement matter.\n"
-            . "3. Build from live enum/required-field constraints and comparable records. For linked records, use one batch with ref/\$alias; do not guess IDs.\n"
+            . "3. Build from live enum/required-field constraints and comparable records. For linked records, use one batch with ref/\$alias; do not guess IDs. If any numeric gameplay/economy value or player outcome changes, read bootstrap.balance_framework and run the relevant balance_mrpg_content checks; narrative-only changes do not need a full balance pass.\n"
             . "4. Run validate_operations and preview_operations; resolve every error and review all warnings/dangerous_actions.\n"
             . "5. Submit with propose_changes only when permitted and the user requested changes; describe scope, dependencies and assumptions.",
         'edit_mrpg_content' => "MRPG Safe Content Editing Workflow: " . $argTxt . "\n"
             . "1. Read the current record with get_record(include_references=true) and the target get_schema; for scenarios also run analyze_scenario.\n"
-            . "2. Draft the smallest RFC 7396 patch_json that implements the requested changes; preserve unrelated fields, unknown metadata and existing references.\n"
+            . "2. Draft the smallest RFC 7396 patch_json that implements the requested changes; preserve unrelated fields, unknown metadata and existing references. If the patch changes prices, power/stats, chances, quantities, rewards, respawn or progression requirements, run the relevant balance_framework checks before finalizing it.\n"
             . "3. Keep the scenario sha256 as baseHash; use expected_before for important DB fields where useful.\n"
             . "4. Verify with apply_patch, then validate_operations and preview_operations; inspect the exact diff and dependent records.\n"
             . "5. On a conflict, re-read and rebuild instead of retrying stale data. Submit via propose_changes only with the right scope.",
