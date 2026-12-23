@@ -43,7 +43,7 @@
           "tag": "boss",
           "keep": "scenario",
           "position": { "x": 500, "y": 220 },
-          "radius": 0,
+          "radius": 80,
           "mobs": [
             {
               "bot_id": 10,
