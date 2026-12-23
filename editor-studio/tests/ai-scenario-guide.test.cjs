@@ -242,7 +242,7 @@ test('the curated examples raise no design warnings', t => {
 
 test('all curated examples use English and demonstrate non-linear mechanics', t => {
   const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name));
-  assert.equal(files.length, 30, 'the curated library has thirty examples');
+  assert.equal(files.length, 31, 'the curated library has thirty-one examples');
   for (const file of files) {
     const source = read(`scenarios/${file}`);
     assert.doesNotMatch(source, /[\u0400-\u04FF]/, `${file} contains English-only scenario text and editor notes`);
