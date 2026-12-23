@@ -596,9 +596,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         showWhen: { path: 'target_mode', equals: 'mob_tag' }
       } }),
       ranges: createField('list', 'Distance branches (closest pair)', [
-        { label: 'Close', radius: 160, step_id: '' },
-        { label: 'Medium', radius: 320, step_id: '' },
-        { label: 'Long', radius: 520, step_id: '' }
+        { label: 'Near range', radius: 160, step_id: '' },
+        { label: 'Mid range', radius: 320, step_id: '' },
+        { label: 'Far range', radius: 520, step_id: '' }
       ], {
         optional: false,
         itemFields: {
