@@ -68,7 +68,10 @@ test('mob distance exposes ordered range routing and bounded target acquisition'
   assert.equal(schema.fields.target_tag.optional, true);
   assert.equal(schema.fields.ranges.type, 'list');
   assert.equal(schema.fields.ranges.default.length, 3);
-  assert.deepEqual(schema.linkTargets, ['out_of_range_step_id', 'no_target_step_id', 'fail_step_id']);
+  assert.equal(schema.linkTargets.length, 3);
+  assert.equal(schema.linkTargets[0], 'out_of_range_step_id');
+  assert.equal(schema.linkTargets[1], 'no_target_step_id');
+  assert.equal(schema.linkTargets[2], 'fail_step_id');
   assert.ok(schema.fields.out_of_range_step_id);
   assert.ok(schema.fields.no_target_step_id);
 
@@ -264,6 +267,8 @@ test('PHP accepts shared components, validates booleans and checks variable rout
         'ranges'=>[['radius'=>150, 'step_id'=>'absent']]]),
       $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>-1]),
       $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>250]),
+      $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>-1]),
+      $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>250]),
     ];
     echo json_encode(array_map(fn($c) => array_column(scenario_validate_content($c)['errors'], 'code'), $cases));
   `], {cwd:studio, encoding:'utf8'});
@@ -295,6 +300,8 @@ test('PHP accepts shared components, validates booleans and checks variable rout
   assert.ok(codes[22].includes('broken_step_link'));
   assert.ok(codes[23].includes('out_of_range'));
   assert.deepEqual(codes[24], []);
+  assert.ok(codes[25].includes('out_of_range'));
+  assert.deepEqual(codes[26], []);
 });
 
 
