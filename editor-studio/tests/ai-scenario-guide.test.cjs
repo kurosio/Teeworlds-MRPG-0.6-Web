@@ -71,7 +71,7 @@ test('experience design framework covers distinct archetypes using only register
   const data = php(t, 'echo json_encode(["guide" => ai_scenario_guide(), "design" => ai_scenario_guide_experience_design(), "patterns" => ai_scenario_guide_patterns(), "section" => ai_scenario_guide_section("experience_design")]);');
   if (!data) return;
   const design = data.design;
-  assert.equal(data.guide.version, '1.3');
+  assert.equal(data.guide.version, '1.4');
   assert.ok(design.principle && design.design_brief && design.variety_dimensions);
   for (const archetype of [
     'social_investigation', 'exploration_and_discovery', 'logic_and_route_puzzle',
