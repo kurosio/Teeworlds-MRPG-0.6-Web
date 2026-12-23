@@ -465,6 +465,20 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(narrowBootstrap.json.task_profiles.content.resources.includes('items'));
     assert.equal(narrowBootstrap.json.task_profiles.map.workflow, null,
       'task profile must not suggest unavailable map tools');
+    assert.equal(narrowBootstrap.json.scenario_design_framework.version, '1.0');
+    assert.equal(narrowBootstrap.json.scenario_design_framework.available, true);
+    assert.equal(narrowBootstrap.json.capabilities.scenario_design_quality, true);
+    assert.equal(narrowBootstrap.json.manifest.capabilities.scenario_design_quality, true);
+    assert.match(narrowBootstrap.json.manifest.recommended_workflow.scenario_design, /experience_design/i);
+    assert.equal(narrowBootstrap.json.manifest.capabilities.scenario_design_quality, true);
+    for (const resource of narrowBootstrap.json.scenario_design_framework.resources) {
+      assert.ok(narrowBootstrap.json.session.available_resources.includes(resource),
+        `scenario design framework must not advertise inaccessible resource ${resource}`);
+    }
+    for (const field of ['player_promise', 'primary_player_verb', 'core_loop', 'signature_mechanic', 'agency_and_consequence']) {
+      assert.ok(narrowBootstrap.json.scenario_design_framework.required_brief.includes(field));
+    }
+
     assert.equal(narrowBootstrap.json.content_quality_framework.version, '1.0');
     assert.equal(narrowBootstrap.json.content_quality_framework.available, true);
     assert.equal(narrowBootstrap.json.capabilities.content_quality, true);
@@ -595,7 +609,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     });
     assert.equal(scenarioPrompt.status, 200, scenarioPrompt.text);
     const scenarioPromptText = scenarioPrompt.json.result.messages[0].content.text;
-    for (const phrase of ['ticks', 'seconds', 'call_step_id', 'mob tags', 'actor tags', 'success, failure']) {
+    for (const phrase of ['ticks', 'seconds', 'call_step_id', 'mob tags', 'actor tags', 'success, failure', 'design brief', 'primary player verb', 'signature mechanic', 'two or three closest examples', 'one primary archetype', 'choice', 'rank_ending', 'world_objective', 'mob_attack', 'zero errors']) {
       assert.ok(scenarioPromptText.toLowerCase().includes(phrase.toLowerCase()),
         `scenario authoring prompt must require ${phrase}`);
     }

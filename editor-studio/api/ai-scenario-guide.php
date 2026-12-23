@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/scenario-files.php';
 
-const AI_SCENARIO_GUIDE_VERSION = '1.0';
+const AI_SCENARIO_GUIDE_VERSION = '1.1';
 
 /** Names of the guide sections (GET action=scenario_guide&section=<name>). */
 function ai_scenario_guide_sections(): array
@@ -24,7 +24,7 @@ function ai_scenario_guide_sections(): array
     return [
         'runtime', 'structure', 'logic', 'expressions', 'triggers', 'actors_and_tags',
         'components', 'event_blocks', 'patterns', 'pitfalls', 'examples', 'db_examples',
-        'workflow', 'checklist',
+        'experience_design', 'workflow', 'checklist',
     ];
 }
 
@@ -44,6 +44,7 @@ function ai_scenario_guide(?string $scenariosDir = null): array
         'components' => ai_scenario_guide_components(),
         'event_blocks' => ai_scenario_guide_event_blocks(),
         'patterns' => ai_scenario_guide_patterns(),
+        'experience_design' => ai_scenario_guide_experience_design(),
         'pitfalls' => ai_scenario_guide_pitfalls(),
         'examples' => ai_scenario_guide_examples($scenariosDir),
         'db_examples' => ai_scenario_guide_db_examples(),
@@ -72,6 +73,7 @@ function ai_scenario_guide_section(string $section, ?string $scenariosDir = null
         'components' => ai_scenario_guide_components(),
         'event_blocks' => ai_scenario_guide_event_blocks(),
         'patterns' => ai_scenario_guide_patterns(),
+        'experience_design' => ai_scenario_guide_experience_design(),
         'pitfalls' => ai_scenario_guide_pitfalls(),
         'examples' => ai_scenario_guide_examples($scenariosDir),
         'db_examples' => ai_scenario_guide_db_examples(),
@@ -99,7 +101,8 @@ function ai_scenario_guide_summary(): array
             'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
         ],
         'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
-        'examples' => 'scenarios/example_01…15_*.json (editor-saved, annotated with groups and graph notes) + dynamic_boss.json + tutorial_data.json; see section examples.',
+        'examples' => 'scenarios/example_01…18_*.json (editor-saved, annotated with groups and graph notes) + dynamic_boss.json + tutorial_data.json; see section examples.',
+        'experience_design' => 'Choose a distinct player verb and primary archetype; combine only mechanics that create meaningful agency, variety and a clear payoff. Read section experience_design before designing a new scenario.',
         'db_examples' => 'Real scenarios in the DB: dungeons.Scenario (4 dungeons), items.ScenarioData (world events on_use 411–437), quest_bots.ScenarioData (cutscenes on quest steps); see section db_examples.',
         'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion.',
     ];
@@ -392,9 +395,24 @@ function ai_scenario_guide_patterns(): array
             'seen_in' => ['items#437 (alive_players_count ≤ 1 vs wait 200)', 'example_09 (spell_frogs step timeout)'],
         ],
         'choice_menu' => [
-            'goal' => 'Player chooses.',
-            'recipe' => ['any_of step with several use_chat_code (each next_step_id) — or several activate_point (walk to a door) — plus an optional step timeout for "no answer"'],
-            'seen_in' => ['example_05_campfire_dispute.json', 'dungeons#4 path_choosing'],
+            'goal' => 'Player makes a visible choice that routes the run and stores the selected value.',
+            'recipe' => ['prefer choice with 2–4 options [{label, variable, value, step_id}]; keep at least one unconditional option and set timeout + fail_step_id for no answer', 'use any_of with separate activate_point/use_chat_code/condition_movement only for a physical or spatial choice, not as a substitute for the chat choice menu'],
+            'seen_in' => ['example_16_choice_rank.json', 'example_05_campfire_dispute.json', 'dungeons#4 path_choosing'],
+        ],
+        'ranked_ending' => [
+            'goal' => 'Resolve accumulated performance into a clear ending/rank.',
+            'recipe' => ['accumulate score with set_variable or relevant triggers', 'after the score is final, use rank_ending with ascending ranks[{min_score, step_id}] and a default_step_id; inspect result_variable only if later text/logic needs the selected rank'],
+            'seen_in' => ['example_16_choice_rank.json', 'items#412 Big Pig'],
+        ],
+        'objective_control' => [
+            'goal' => 'Give players a non-kill objective such as defending, escorting or reaching a boss phase target.',
+            'recipe' => ['use world_objective with the documented mode and required position/destination/tag/duration/radius/hp_target fields', 'defend/escort need duration and radius; escort needs destination; defend and boss HP targets need a mob tag; use timeout/fail path when the objective can expire'],
+            'seen_in' => ['example_03_bridge_escort.json', 'example_04_signal_tower.json', 'example_07_mercenary_squad.json'],
+        ],
+        'telegraphed_area_attacks' => [
+            'goal' => 'Create readable spatial threats that reward movement and positioning.',
+            'recipe' => ['spawn a tagged mob group, then use mob_attack with circle/rectangle/line/cone and a valid anchor', 'set prepare to give players a response window; vary strikes/interval/simultaneous only when the phase requires it'],
+            'seen_in' => ['example_17_mob_attack_basics.json', 'example_18_mob_attack_boss_combo.json'],
         ],
         'item_fork' => [
             'goal' => 'Branch on owning an item or a quest state.',
@@ -420,6 +438,134 @@ function ai_scenario_guide_patterns(): array
 }
 
 /** Mistakes that the JSON validator does not (fully) catch. Keys are stable codes. */
+/**
+ * Creative design guidance built only from mechanics supported by the live component registry.
+ * It separates experience design from JSON/runtime correctness.
+ */
+function ai_scenario_guide_experience_design(): array
+{
+    return [
+        'principle' => 'Design the player experience first and assemble it from verified runtime mechanics. Variety comes from different player verbs, decisions, pressure patterns and consequences—not from adding more components.',
+        'design_brief' => [
+            'promise' => 'One sentence describing what the players will experience and why it matters in the game world.',
+            'host_and_audience' => 'Resolve the host, scenario mode, solo/group behavior, world and participating players before choosing mechanics.',
+            'primary_player_verb' => 'Choose the main action players perform: investigate, travel, escort, protect, capture, solve, choose, collect, survive, fight, dodge, coordinate or rescue.',
+            'core_loop' => 'Describe the repeatable or central loop as player action -> feedback/pressure -> changed situation -> next decision or payoff.',
+            'signature_moment' => 'Name one memorable mechanic or scene that distinguishes this scenario from the closest examples.',
+            'agency_and_consequence' => 'State which decisions are available and what actually changes: route, encounter, ally state, score/rank or ending. Do not promise consequences the host cannot implement.',
+            'pacing' => 'Plan the rhythm (quiet/setup, action, reversal, recovery, climax, resolution) only as needed; vary the rhythm rather than forcing every beat into every scenario.',
+            'failure_and_recovery' => 'Define timeout, failure, retreat, retry or partial-success behavior where the design needs it.',
+        ],
+        'archetypes' => [
+            'social_investigation' => [
+                'experience' => 'Uncover a disagreement, clue, deception or request through characters and dialogue rather than a default combat opener.',
+                'components' => ['actor_create', 'actor_action', 'choice', 'check', 'dynamic_condition', 'message'],
+                'variation' => 'Use different speakers, evidence, optional questions and a meaningful final decision; actors and dialogue should reveal or change something.',
+            ],
+            'exploration_and_discovery' => [
+                'experience' => 'Move through a place, notice a landmark, find a route or reveal a hidden area.',
+                'components' => ['condition_movement', 'actor_action', 'follow_camera', 'message', 'activate_point', 'door_control'],
+                'variation' => 'Change the spatial route, clue order, landmark or traversal constraint; verify every point on the correct map.',
+            ],
+            'logic_and_route_puzzle' => [
+                'experience' => 'Interpret clues, activate mechanisms, select a route or satisfy a condition before a gate opens.',
+                'components' => ['choice', 'check', 'branch_variable', 'dynamic_condition', 'activate_point', 'shootmarkers', 'door_control'],
+                'variation' => 'Let observations or actions determine the solution; use branches that rejoin only when the consequences are genuinely equivalent.',
+            ],
+            'escort_and_delivery' => [
+                'experience' => 'Move a character or cargo through a changing route while players protect, guide or make route decisions.',
+                'components' => ['actor_create', 'actor_action', 'world_objective', 'spawn_mobs', 'mob_condition', 'mob_attack'],
+                'variation' => 'Vary route pressure, companion role, optional detours or delivery condition. Keep escort movement and combat readable as separate responsibilities.',
+            ],
+            'defend_and_capture' => [
+                'experience' => 'Hold, recover or defend a place while pressure changes over time.',
+                'components' => ['world_objective', 'activate_point', 'spawn_mobs', 'mob_control', 'mob_attack', 'check'],
+                'variation' => 'Change the protected target, attack direction, control-reset behavior or phase objective rather than merely increasing enemy count.',
+            ],
+            'precision_and_skill_challenge' => [
+                'experience' => 'Use aim, movement, timing, positioning or area awareness to complete a clear task.',
+                'components' => ['shootmarkers', 'activate_point', 'condition_movement', 'mob_attack', 'wait', 'choice'],
+                'variation' => 'Vary the skill being tested and provide readable preparation/feedback; do not make failure depend on an invisible or unavoidable condition.',
+            ],
+            'survival_and_resource_pressure' => [
+                'experience' => 'Stay alive, manage limited time/lives or protect a group through a pressure window.',
+                'components' => ['defeat_mobs', 'dynamic_condition', 'group_set_lives', 'group_set_spawn', 'restore_resources', 'wait', 'check'],
+                'variation' => 'Change pressure cadence, safe windows, recovery decisions or survival objective; avoid an endless unchanging wave loop.',
+            ],
+            'dynamic_encounter' => [
+                'experience' => 'Replay an encounter with a controlled variation in enemy behavior, route, hazard or objective.',
+                'components' => ['random_variable', 'branch_random', 'branch_variable', 'spawn_mobs', 'mob_control', 'mob_attack', 'world_objective'],
+                'variation' => 'Randomize a small number of bounded, legible alternatives. Every branch must be valid, completable and reasonably comparable in difficulty.',
+            ],
+            'boss_with_counterplay' => [
+                'experience' => 'A boss changes its behavior and asks players to respond differently in each phase.',
+                'components' => ['spawn_mobs', 'mob_condition', 'mob_control', 'mob_attack', 'world_objective', 'shootmarkers', 'check'],
+                'supporting_features' => ['run-level triggers for phase transitions and event-driven state changes'],
+                'variation' => 'Give each phase a distinct threat and player answer (dodge, break shield, control space, interrupt or survive). Telegraph attacks with prepare time and make phase exits explicit.',
+            ],
+            'choice_and_ranked_outcome' => [
+                'experience' => 'Players make a tactical/story choice or build a score that changes the ending.',
+                'components' => ['choice', 'set_variable', 'rank_ending', 'message', 'actor_action'],
+                'supporting_features' => ['run-level triggers for score accumulation and state changes'],
+                'variation' => 'Options should be mutually understandable and change route, state, score or ending. Accumulate the score before rank_ending; provide a default/timeout path.',
+            ],
+            'world_event' => [
+                'experience' => 'A summoned or timed group activity with shared objectives and an explicit completion result.',
+                'components' => ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'world_objective', 'spawn_mobs', 'mob_attack', 'scenario_complete'],
+                'variation' => 'Use the actual item.Data.use_scenario host settings and reward contract; vary the shared objective, encounter rhythm and group coordination.',
+            ],
+        ],
+        'variety_dimensions' => [
+            'primary_verb' => 'Do not default to kill unless combat is the requested purpose; choose a different central player action when it fits.',
+            'pacing' => 'Rotate between exploration, dialogue, puzzle, timed action, combat, recovery and choice; avoid repeating the same beat order.',
+            'agency' => 'Vary solo decision, group decision, route fork, optional objective, score threshold or no-choice linear flow according to the host.',
+            'encounter_shape' => 'Use one strong encounter, multiple short encounters, timed defense, escort pressure, spatial hazard, puzzle gate or boss phases as appropriate.',
+            'character_roles' => 'Actors may be guides, witnesses, rivals, escorts, guards or combat helpers; do not add decorative actors without a job.',
+            'world_use' => 'Use landmarks, doors, routes, points and arena geometry as mechanics, not only as coordinates for spawning enemies.',
+            'resolution' => 'Vary clean success, rescue, retreat, partial success or ranked ending where the scenario supports it.',
+            'replayability' => 'Use bounded random branches or player-count-aware variation only when it improves replay value and remains fair.',
+        ],
+        'composition_rules' => [
+            'Choose one primary archetype and at most one or two supporting mechanics; do not combine every available archetype.',
+            'A small event may be a single distinctive interaction. A long dungeon/event can alternate several beats, but every beat must advance the same promise.',
+            'Use an uncommon mechanic because it supports the concept, not to maximize component count or novelty for its own sake.',
+            'Before drafting, compare the primary verb, encounter shape and beat order with the closest file and DB examples. Change at least one meaningful dimension when the task allows it; do not disguise a copied flow with renamed IDs or dialogue.',
+            'Make every branch matter. If outcomes rejoin immediately with no state, route, score or later consequence difference, prefer one clear path.',
+            'For boss phases, change player counterplay, not only mob count, power or message text. Every hazard needs warning, response window and a resolved state.',
+            'Scale counts or timing to players only where the mechanic benefits from it; use live formulas and run the balance checks when numeric outcomes change.',
+        ],
+        'anti_patterns' => [
+            'dialogue_then_three_waves_then_boss by default, regardless of the requested theme',
+            'choices with different labels but the same downstream result and no tracked state',
+            'actors that do not speak, move, guide, escort, fight or otherwise affect the experience',
+            'random branches that can create a dead end, missing target or materially unfair encounter',
+            'boss phases that only repeat the same spawn-and-kill loop with a new message',
+            'long cutscenes that freeze players without a clear release on every exit',
+            'extra components, variables or triggers that do not contribute to player-visible behavior',
+        ],
+        'reference_method' => [
+            'Read patterns and the indexed examples. Select two or three closest examples by mechanic and host, not just by theme.',
+            'Read only the closest example files and live DB records; use them to verify exact JSON shape and real behavior, not to copy their full structure.',
+            'When examples overlap strongly, choose a different player verb or encounter structure if the requested goal permits it.',
+            'Treat DB example summaries as leads only; re-read live records before reuse.',
+        ],
+        'acceptance' => [
+            'The brief names a distinct player experience, primary verb and signature mechanic.',
+            'The sequence has clear player feedback, meaningful progression and a deliberate resolution.',
+            'The design is not a renamed copy of the closest existing example; selected mechanics fit the theme and host.',
+            'All selected mechanics and fields exist in the current component catalogue and host contract.',
+            'Every branch has a valid outcome; choices have meaningful consequences; random branches are bounded and fair.',
+            'Boss hazards are telegraphed and have counterplay; loops have a timed action and an exit.',
+            'The final analyzer reports zero errors; all design_hints/warnings are resolved or explicitly justified with evidence.',
+        ],
+        'non_goals' => [
+            'Do not invent new component types, fields, trigger events, expression functions or runtime behavior.',
+            'Do not add complexity merely to appear creative; preserve the intended scope and runtime cost.',
+            'Do not promise that analysis alone proves the scenario enjoyable; report what was validated and what remains a design judgment.',
+        ],
+    ];
+}
+
 function ai_scenario_guide_pitfalls(): array
 {
     return [
@@ -582,12 +728,14 @@ function ai_scenario_guide_workflow(): array
 {
     return [
         '1. Clarify host and mode: scenario file, dungeon (base steps), item (which on_* block; world event needs Data.use_scenario), quest bot step (which on_* block).',
-        '2. Read the guide sections components, patterns and pitfalls; open the closest example (section examples) and DB scenario (section db_examples) with get_record.',
-        '3. Gather ids and places: get_context(worlds,id), find_similar, analyze_map/placement_check for every position; bots_info for bot_id, items for item_id.',
-        '4. Draft the flow as steps first (ids, completion_logic, links), then fill components; keep each block self-contained; decide variables and tags up front.',
-        '5. Make it dynamic: scale count/power/timeouts with players/max_level, use variables and triggers for phases, add a fail branch and a safety exit.',
-        '6. Validate: analyze_scenario (references + design_hints) and validate_operations; fix every error and review every hint.',
-        '7. Propose: scenarios create/replace/patch_json with baseHash, or DB patch_json on ScenarioData/Scenario/Data; preview → propose with a summary of the flow.',
+        '2. Read experience_design, patterns, components, pitfalls and the indexed examples. Compare two or three closest files/DB examples by player verb and encounter structure.',
+        '3. Write a design brief: player promise, primary verb, core loop, signature mechanic, agency/consequence, pacing and failure/recovery behavior.',
+        '4. Choose one primary archetype and at most one or two supporting mechanics. Prefer a different meaningful experience from the closest examples when the task allows it; do not add components for novelty alone.',
+        '5. Gather ids and places: get_context(worlds,id), current records, find_similar, analyze_map/placement_check for every position; verify bot_id/item_id/quest_id.',
+        '6. Draft the step/link graph first (unique ids, completion_logic, branch outcomes, timeouts, trigger scopes), then fill components from the live catalogue; keep each on_* block self-contained.',
+        '7. Implement only documented mechanics. Make choices consequential, random branches bounded/fair, boss phases ask for different counterplay, and loops timed with exits. Scale to players only when appropriate.',
+        '8. Run analyze_scenario; fix all errors and design_hints, re-run after changes, then validate_operations and preview_operations. Do not claim zero errors unless the final analyzer returned zero.',
+        '9. Propose: scenarios create/update/patch_json with baseHash, or DB patch_json on ScenarioData/Scenario/Data; preview → propose with a short design brief and the verification results.',
     ];
 }
 
@@ -603,6 +751,8 @@ function ai_scenario_guide_checklist(): array
         'Success ends with scenario_complete (world rewards) or dungeon_complete; failure ends with scenario_complete successful:false or "::end".',
         'Positions verified on the right world; ids exist (analyze_scenario has no missing references).',
         'Numbers scale with players where the group size changes difficulty.',
+        'The primary player verb and signature mechanic are explicit; the scenario does not simply reproduce the closest example.',
+        'At least one meaningful gameplay beat changes the situation, player choice or objective; no component exists only to inflate complexity.',
     ];
 }
 
