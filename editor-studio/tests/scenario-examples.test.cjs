@@ -86,7 +86,7 @@ for (const name of files) {
           for (const key of ['variable', 'source_variable', 'route_variable', 'route_source', 'execution_time_variable'])
             if (c[key]) assert.match(c[key], VAR, `${label}.${key}`);
           for (const [key, field] of Object.entries(schema.fields || {})) {
-            if (field.expr) formula(c[key], `${label}.${key}`);
+            if (field.expr) formula(c[key], `${label}.${key}`, c.type === 'mob_attack' && key === 'damage' ? { allowMobAttackDamage: true } : {});
             if (field.type === 'list' && field.itemFields && Array.isArray(c[key])) {
               for (const item of c[key]) for (const [sub, subField] of Object.entries(field.itemFields))
                 if (subField.expr) formula(item[sub], `${label}.${key}.${sub}`);
