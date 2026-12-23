@@ -376,4 +376,3 @@ test('a timeout target without a running timer is shown muted and offers no pin'
   } finally { window.close(); }
 });
 
-[executed on device: Home-PC (bda2fd5e-9e7c-4e47-9334-86719a030fec)]
