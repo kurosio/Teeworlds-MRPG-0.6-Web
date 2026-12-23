@@ -68,9 +68,9 @@
           "tag": "boss",
           "target_mode": "participants",
           "ranges": [
-            { "label": "Close", "radius": 150, "step_id": "close_attack" },
-            { "label": "Medium", "radius": 320, "step_id": "medium_attack" },
-            { "label": "Long", "radius": 520, "step_id": "far_attack" }
+            { "label": "Near range", "radius": 150, "step_id": "close_attack" },
+            { "label": "Mid range", "radius": 320, "step_id": "medium_attack" },
+            { "label": "Far range", "radius": 520, "step_id": "far_attack" }
           ],
           "no_target_step_id": "wait_target",
           "out_of_range_step_id": "approach"
