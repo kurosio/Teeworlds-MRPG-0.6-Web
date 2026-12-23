@@ -61,6 +61,17 @@ test('event_value is valid only in trigger formulas', () => {
   assert.ok(!inStep.includes('event_value'));
 });
 
+test('mob attack target HP names are accepted and suggested only in damage formulas', () => {
+  const view = loadInput();
+  const formula = 'pct(25, target_max_hp)';
+  assert.match(view.highlight(formula, { damage: true }), /class="sx-name">target_max_hp<\/span>/);
+  assert.match(view.highlight(formula), /sx-bad is-error/);
+  const contextual = view.suggestions('target_', 7, { damage: true }).map(item => item.key);
+  assert.deepEqual(plain(contextual), ['target_hp', 'target_max_hp', 'target_hp_pct']);
+  const regular = view.suggestions('target_', 7).map(item => item.key);
+  assert.deepEqual(plain(regular), []);
+});
+
 test('unknown ${name} in a text is flagged, an unclosed one stays open', () => {
   const view = loadInput();
   const html = view.highlightText('Kills: ${kills}, ${nope} and ${ki');
