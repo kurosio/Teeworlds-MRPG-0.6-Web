@@ -108,16 +108,31 @@ not necessarily end its step: the step completion logic, other components and st
 | `check` | Проверяет выражение при входе или ждёт выполнения условия до таймаута. |
 | `spawn_mobs` | Призывает мобов с тегом и сразу завершает действие. |
 | `mob_condition` | Ждёт одного из условий группы по тегу: `all_dead`, `any_alive`, `not_spawned`, `hp_below_percent`, `hp_above_percent` (0–100) или `count_alive_below` (группа спавнилась и живых мобов меньше N). |
+| `mob_distance` | Маршрутизирует сценарий по ближайшей паре «живой моб с исходным тегом — живая цель»: `ranges[]` задаёт 1–8 возрастающих радиусов и целевой шаг для каждого диапазона. Можно измерять до участников или другой группы мобов. |
 | `choice` | Просит участников выбрать один из 2–4 вариантов в чате (название варианта или его номер): сохраняет значение в переменную варианта и переходит к его шагу. Поле `options[].when` проверяется один раз при каждом входе в выбор. Например, `"when": "players >= 2"` открывает вариант для группы. Недоступные ответы нельзя выбрать по имени или номеру. Нумерация сохраняется. Оставьте хотя бы один вариант без условия или с пустой строкой. |
 | `rank_ending` | Один раз читает переменную (`score_variable`) и переходит к последнему в списке рангу, порог которого достигнут; индекс ранга сохраняется в `result_variable`. Чтобы выбрать наибольший достигнутый порог, располагайте ранги по возрастанию `min_score`. При одинаковых порогах выбирается последний. |
 | `mob_control` | Добавляет поведение, меняет неуязвимость или удаляет группу с тегом. |
-| `mob_attack` | Показывает предупреждение об опасной области и наносит удар по участникам внутри неё. Поддерживает круг, прямоугольник, линию и конус, привязку к мобу или точке, несколько областей, повторные и непрерывные удары. Опционально замораживает мобов с тегом на время предупреждения. |
+| `mob_attack` | Показывает предупреждение об опасной области и наносит удар по участникам внутри неё. Поддерживает круг, прямоугольник, линию и конус, привязку к мобу или точке, несколько областей, повторные и непрерывные удары. `target_range` ограничивает дальность поиска цели (0 — без ограничения) и не меняет радиус поражения. |
 | `actor_create` | Creates the actor of a tag: a database bot (`bot_id` gives the name, skin and equipment) at `position` that only the participants see. It cannot be damaged, hooked or pushed and stays until `actor_remove` or the end of the scenario. Its role (`behavior`) lasts until another role replaces it: `idle` stands, `patrol` walks `points` (`wait` seconds each, `loop` around or back and forth), `follow` keeps `distance` from the group (default: the participant in the middle of the group), the nearest player or an actor (`target`, `target_tag`) and appears next to it beyond `catch_up`. `fight` on top of any role attacks this scenario's mobs (`fight_tag`, or all) within `radius` with the given `power`, then returns to the role. An optional `dialog` answers a hammer hit like an NPC dialogue; the role waits while a participant reads it. Creating the same tag again replaces the actor. |
 | `actor_action` | One action of the actor of a tag. `move_to` walks (or runs) along the path finder to a point, the group, the nearest player or an actor (`target`, `distance`) and waits for the arrival unless `wait` is false; after `timeout` seconds (a number or expression) the actor is placed at the target or stops in place with `on_move_timeout: "stop"`; the role only pauses meanwhile. `wait_move` waits for a background walk. `teleport`, `look_at`, `say`, `emote`, `emoticon` act at once; `talk` posts `lines` of several actors to chat every `interval` seconds with the speakers facing each other; `dialog` opens a window for every participant and waits until all have read it; `hammer_dialog` replaces the dialogue triggered by a hammer hit (an empty list clears it); `behavior` replaces the role (with `fight`). Set `camera_smooth: false` for an immediate camera transition. A missing actor is logged and skipped. |
 | `actor_remove` | Removes the actor of a tag without a death, kill message or respawn. |
 | `activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
 
 For `mob_condition`, health thresholds use the lowest integer health percentage among living tagged mobs. Before a group spawns its health is 100; after all mobs die it is 0, unless a spawn is pending. The upper threshold also requires that the group has spawned.
+
+### Adaptive attacks by distance
+
+`mob_distance` is a routing gate, not an attack. Put it in its own step before the attack steps:
+
+- `tag` identifies the source mob group. `target_mode: "participants"` (default) measures to live participants; `target_mode: "mob_tag"` measures to a different live `target_tag`.
+- The server measures the minimum 2D distance across all live source/target pairs. A single nearby source/target pair is enough to select the near branch.
+- `ranges` is an ordered list of 1–8 entries: `{label, radius, step_id}`. Radii are inclusive maximum bounds and must strictly increase. For radii 150, 320, 520: distance 0–150 selects the close branch; greater than 150 and up to 320 selects medium; greater than 320 and up to 520 selects long.
+- `no_target_step_id` handles a missing live source or target. `out_of_range_step_id` handles a live target beyond the last radius. When those links are empty, the normal `fail_step_id` / `timeout` rules apply; with no failure route or timeout, the gate keeps watching.
+- Every `ranges[].step_id` and optional route must point to a step in the same event block. The graph editor displays each array link as its own connector.
+- Keep `mob_attack` components in the destination steps. Do not put an attack beside `mob_distance` in an `all_of` step, because all components start together and the attack would begin before routing completes.
+- `mob_attack.target_range` caps the range used to acquire a live target for directional shapes. Zero means unlimited. It is separate from the attack hit radius/reach: a cone may have a long hit radius but only acquire a target within a shorter target range.
+
+Example chain: spawn `boss` → `mob_distance` routes to `close_attack`, `mid_attack`, or `far_attack` → each destination step defines its own cone/line/circle pattern → each attack step returns to the distance gate for dynamic re-evaluation.
 
 ## Doors
 
