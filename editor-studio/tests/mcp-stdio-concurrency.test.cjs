@@ -52,7 +52,7 @@ test('stdio bridge allows independent requests to finish concurrently and suppre
   try {
     bridge = spawn(process.execPath, [
       BRIDGE,
-      '--url', \`http://127.0.0.1:\${port}/api/mcp.php\`,
+      '--url', `http://127.0.0.1:${port}/api/mcp.php`,
       '--concurrency', '3',
     ], { stdio: ['pipe', 'pipe', 'pipe'] });
 
