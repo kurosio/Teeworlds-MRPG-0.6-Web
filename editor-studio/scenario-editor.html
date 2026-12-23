@@ -3232,6 +3232,7 @@
                 const steps = this.scenarioData.steps;
                 const ids = new Set(steps.map(step => step.id));
                 this._stepEventKeyCache = null;
+                if (!this.validateGroupMembership()) return false;
                 const tagsByRun = this.collectMobTagsByRun();
                 const actorTagsByRun = this.collectActorTagsByRun();
                 const validTicks = (value, min) => value === undefined ||
@@ -7188,23 +7189,88 @@
                     .join('');
             }
             validateAllStepIds(report = false) {
+                // Validate the document model first: the DOM is only a projection and may
+                // contain no step inputs in graph/embedded/headless contexts.
                 const ids = new Map();
                 let allValid = true;
-                this.editorContainer.querySelectorAll('.step-id-input').forEach(input => {
+                const steps = Array.isArray(this.scenarioData?.steps) ? this.scenarioData.steps : [];
+                for (const step of steps) {
+                    const id = typeof step?.id === 'string' ? step.id.trim() : '';
+                    if (!id || !/^[a-zA-Z0-9_]+$/.test(id) || ids.has(id)) {
+                        allValid = false;
+                        if (id && ids.has(id)) ids.get(id).invalid = true;
+                        else if (id) ids.set(id, { invalid: true });
+                    } else {
+                        ids.set(id, { invalid: false });
+                    }
+                }
+
+                // Preserve inline feedback for currently rendered inputs, including a value
+                // that has not yet been committed by the debounced editor handler.
+                const inputIds = new Map();
+                const inputs = this.editorContainer?.querySelectorAll?.('.step-id-input') || [];
+                inputs.forEach(input => {
                     const currentId = input.value.trim();
                     input.classList.remove('ring-2', 'ring-red-500');
-                    if (!currentId || !/^[a-zA-Z0-9_]+$/.test(currentId) || ids.has(currentId)) {
+                    if (!currentId || !/^[a-zA-Z0-9_]+$/.test(currentId) || inputIds.has(currentId)) {
                         input.classList.add('ring-2', 'ring-red-500');
                         allValid = false;
-                        if (ids.has(currentId)) ids.get(currentId).classList.add('ring-2', 'ring-red-500');
-                    } else ids.set(currentId, input);
+                        if (inputIds.has(currentId)) inputIds.get(currentId).classList.add('ring-2', 'ring-red-500');
+                    } else {
+                        inputIds.set(currentId, input);
+                    }
                 });
                 if (report && !allValid) {
                     this.showToast('Use unique step IDs containing Latin letters, digits and underscores.', 'error');
                     if (this.viewMode === 'graph') this.switchViewMode('list');
-                    this.editorContainer.querySelector('.step-id-input.ring-red-500')?.focus();
+                    this.editorContainer?.querySelector?.('.step-id-input.ring-red-500')?.focus();
                 }
                 return allValid;
+            }
+
+            validateGroupMembership() {
+                const steps = Array.isArray(this.scenarioData?.steps) ? this.scenarioData.steps : [];
+                const ids = new Set(steps.map(step => step?.id).filter(id => typeof id === 'string' && id));
+                const groups = Array.isArray(this.scenarioData?.editor_data?.groups)
+                    ? this.scenarioData.editor_data.groups : [];
+                const groupIds = new Set();
+                const membership = new Map();
+
+                for (const [groupIndex, group] of groups.entries()) {
+                    if (!group || typeof group !== 'object' || Array.isArray(group)) {
+                        this.showToast(`Group #${groupIndex + 1} is invalid.`, 'error');
+                        return false;
+                    }
+                    const groupId = typeof group.id === 'string' ? group.id.trim() : '';
+                    if (!groupId || groupIds.has(groupId)) {
+                        this.showToast(`Group #${groupIndex + 1} has a missing or duplicate ID.`, 'error');
+                        return false;
+                    }
+                    groupIds.add(groupId);
+                    if (!Array.isArray(group.steps)) {
+                        this.showToast(`Group “${groupId}” must contain a step list.`, 'error');
+                        return false;
+                    }
+                    const local = new Set();
+                    for (const stepId of group.steps) {
+                        if (typeof stepId !== 'string' || !ids.has(stepId)) {
+                            this.showToast(`Group “${groupId}” references a missing step.`, 'error');
+                            return false;
+                        }
+                        if (local.has(stepId)) {
+                            this.showToast(`Step “${stepId}” appears more than once in group “${groupId}”.`, 'error');
+                            return false;
+                        }
+                        local.add(stepId);
+                        const previous = membership.get(stepId);
+                        if (previous) {
+                            this.showToast(`Step “${stepId}” belongs to both “${previous}” and “${groupId}”. A step can belong to only one group.`, 'error');
+                            return false;
+                        }
+                        membership.set(stepId, groupId);
+                    }
+                }
+                return true;
             }
             collectAllDoorKeys() {
                 const keys = new Set();
