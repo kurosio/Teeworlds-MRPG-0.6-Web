@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "g1",
-        "name": "Информация и выбор",
+        "name": "Briefing and Choice",
         "steps": [
           "brief",
           "choice"
@@ -13,7 +13,7 @@
       },
       {
         "id": "g2",
-        "name": "Три маршрута",
+        "name": "Three Routes",
         "steps": [
           "archive",
           "keeper",
@@ -28,7 +28,7 @@
     "variables": [
       {
         "name": "route",
-        "description": "Выбранный путь: 1 — архив, 2 — смотритель, 0 — выход."
+        "description": "Chosen route: 1 — archive, 2 — keeper, 0 — leave."
       }
     ]
   },
@@ -36,12 +36,12 @@
     {
       "id": "brief",
       "completion_logic": "sequential",
-      "msg_info": "Осмотри храмовую панель и выбери способ открыть хранилище.",
+      "msg_info": "Inspect the temple console and choose how to open the vault.",
       "components": [
         {
           "type": "message",
           "mode": "chat",
-          "text": "Панель заперта. Можно прочитать архив, поговорить со смотрителем или уйти."
+          "text": "The console is locked. Read the archive, ask the keeper, or leave."
         },
         {
           "type": "door_control",
@@ -69,19 +69,19 @@
           "fail_step_id": "leave",
           "options": [
             {
-              "label": "Прочитать архив",
+              "label": "Read the archive",
               "variable": "route",
               "value": 1,
               "step_id": "archive"
             },
             {
-              "label": "Спросить смотрителя",
+              "label": "Ask the keeper",
               "variable": "route",
               "value": 2,
               "step_id": "keeper"
             },
             {
-              "label": "Уйти",
+              "label": "Leave the temple",
               "variable": "route",
               "value": 0,
               "step_id": "leave"
@@ -97,7 +97,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "В архиве найден порядок переключателей: солнце, луна, звезда."
+          "text": "The archive reveals the switch order: sun, moon, star."
         },
         {
           "type": "shootmarkers",
@@ -145,7 +145,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Старый механизм ещё помнит мой голос."
+              "text": "The old mechanism still remembers my voice."
             }
           ]
         },
@@ -156,7 +156,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Открой заслонку и нажми центральную плиту."
+              "text": "Open the shutter, then press the central plate."
             }
           ]
         },
@@ -167,7 +167,7 @@
             "y": 576
           },
           "duration": 3,
-          "action_text": "Активировать плиту",
+          "action_text": "Activate the plate",
           "pass_step_id": "finish",
           "timeout": 25,
           "fail_step_id": "leave"
@@ -186,7 +186,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Ты покидаешь храм, не открыв хранилище."
+          "text": "You leave the temple without opening the vault."
         },
         {
           "type": "scenario_complete",
@@ -220,7 +220,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Хранилище открыто по архивному коду. Маршрут: ${route}."
+          "text": "The vault opens with the archive sequence. Route: ${route}."
         },
         {
           "type": "scenario_complete",
@@ -239,7 +239,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Смотритель помог открыть хранилище. Маршрут: ${route}."
+          "text": "The keeper helps you open the vault. Route: ${route}."
         },
         {
           "type": "scenario_complete",
