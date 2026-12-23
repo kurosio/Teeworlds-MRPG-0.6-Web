@@ -126,6 +126,22 @@ For scenario creation or redesign, read `bootstrap.scenario_design_framework` an
 9. **Verify iteratively.** Run `analyze_scenario`, fix all errors and review every `design_hint`; re-run after structural changes. Then run `validate_operations` and `preview_operations`. Never claim zero errors unless the final analyzer result actually contains zero errors.
 10. **Report design and evidence separately.** Return the brief, archetype, primary verb, signature mechanic, meaningful differences from the closest examples, flow/branches and the actual analyzer/validation results. Runtime checks do not prove subjective enjoyment.
 
+### Whole-journey experience balance
+
+Balance is not a collection of independently reasonable item or monster values. Evaluate the player's complete path from onboarding to endgame, and the transitions between stages. Use the live `bootstrap.balance_framework.experience_balance` contract as the source for player-journey checks.
+
+For each affected progression band:
+
+- Map the player path from initial access through goals, acquisition routes, build growth, unlock gates, encounters, rewards and the next milestone. Derive stage boundaries from current data and owner-approved targets; do not invent level ranges.
+- Compare like-for-like solo and party cohorts, representative builds/roles, ordinary and efficient routes, and adjacent progression stages. State sample sizes, data freshness and missing cohorts.
+- Measure effective time between meaningful milestones, including travel, competition, waiting, consumables, fees, retries and recovery where the runtime/data supports it. A theoretical drop expectation is not a guaranteed player outcome.
+- Model difficulty as several dimensions: damage pressure, survivability, clarity/counterplay, execution precision, resource/time pressure, coordination and recovery cost. Check abrupt spikes, trivialized content, mechanics introduced without preparation, and party-size unfairness.
+- Verify that rewards are useful when earned, meaningful choices have real trade-offs, mandatory items have reachable sources, alternate routes exist where intended, and one farm/build/profession does not invalidate the rest of the game.
+- Inspect friction and failure recovery. A challenging encounter should offer understandable feedback and a viable way to try again; a failure should not silently lock the player out of progression.
+- Use evidence labels and confidence gates. Do not invent telemetry, claim player enjoyment from static validation, or call a tuning value ideal without stating its objective, evidence and uncertainty.
+
+Report the journey stage map, milestones, cohorts, pacing/difficulty bottlenecks, progression skips/dead ends, normalized before/after metrics, viable/dominant routes, dependencies, alternatives, confidence and checks actually run. Prefer the smallest coherent changes. Never fix a symptom by blindly inflating XP, drops, stats or rewards.
+
 ### Deep balance analysis contract (`balance_framework`)
 
 For any gameplay, economy, progression, reward or combat tuning task, read `bootstrap.balance_framework` and use the MCP prompt `balance_mrpg_content`. The framework is methodological; it intentionally does not ship fixed prices, drop rates, player curves or owner-specific exceptions. It is also a shared quality gate for ordinary create/edit tasks: when a change affects numeric gameplay outcomes (price, stats, power, chance, quantity, reward, respawn or progression requirements), apply the relevant balance checks even if the request was not named “balance”. Purely narrative/presentation changes with no gameplay effect do not require a full pass.
