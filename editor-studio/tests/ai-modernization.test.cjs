@@ -472,6 +472,11 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(narrowBootstrap.json.task_profiles.balance.resources.includes('items'));
     assert.equal(narrowBootstrap.json.task_profiles.balance.workflow, 'balance');
     assert.ok(narrowBootstrap.json.balance_framework.required_result.normalized_comparison);
+    for (const resource of Object.values(narrowBootstrap.json.balance_framework.domains).flat()) {
+      assert.ok(narrowBootstrap.json.session.available_resources.includes(resource),
+        `balance framework must not advertise inaccessible resource ${resource}`);
+    }
+
     assert.match(narrowBootstrap.json.balance_framework.convergence, /not verified/i);
     assert.ok(narrowBootstrap.json.workflows.balance.quality.some((rule) => /verified runtime facts/i.test(rule)));
 
