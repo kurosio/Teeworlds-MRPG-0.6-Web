@@ -493,6 +493,8 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.equal(readOnlyBootstrap.json.capabilities.change_request_submission, false);
 
     assert.ok(narrowBootstrap.json.operating_rules.tool_failures);
+    assert.ok(narrowBootstrap.json.operating_rules.numeric_balance_gate);
+    assert.match(narrowBootstrap.json.balance_framework.trigger, /price, power or stats/i);
 
 
 
@@ -535,6 +537,13 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
       assert.ok(balancePromptText.toLowerCase().includes(phrase.toLowerCase()),
         `balance_mrpg_content prompt must require ${phrase}`);
     }
+    const itemPrompt = await execRoute(php, {
+      urlPath: '/mcp', method: 'POST', headers: authHeaders,
+      body: { jsonrpc: '2.0', id: 26, method: 'prompts/get', params: { name: 'create_mrpg_item', arguments: { concept: 'tiered equipment item' } } },
+    });
+    assert.equal(itemPrompt.status, 200, itemPrompt.text);
+    assert.match(itemPrompt.json.result.messages[0].content.text, /balance_mrpg_content checks/i);
+
 
     }
 
