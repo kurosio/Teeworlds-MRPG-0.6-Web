@@ -4,11 +4,37 @@
     "variables": [
       {
         "name": "deaths",
-        "description": "Количество смертей участников."
+        "description": "Number of participant deaths."
       },
       {
         "name": "returns",
-        "description": "Количество возвращений участников после появления."
+        "description": "Number of participant respawns."
+      }
+    ],
+    "groups": [
+      {
+        "id": "g_checkpoint",
+        "name": "Checkpoint Setup",
+        "steps": [
+          "checkpoint"
+        ]
+      },
+      {
+        "id": "g_assault",
+        "name": "Hold the Line",
+        "steps": [
+          "assault",
+          "debrief"
+        ]
+      },
+      {
+        "id": "g_outcomes",
+        "name": "Outcome Branches",
+        "steps": [
+          "flawless",
+          "worn",
+          "breach"
+        ]
       }
     ]
   },
@@ -34,6 +60,15 @@
         "operation": "add",
         "value": 1
       }
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "when": "${deaths} >= 3",
+      "once": true,
+      "goto": "breach"
     }
   ],
   "steps": [
@@ -76,7 +111,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Последний рубеж. У группы три общие жизни. Точка возрождения активирована."
+          "text": "Last stand. The party shares three lives. The checkpoint is active."
         }
       ]
     },
@@ -121,7 +156,9 @@
           "tag": "assault",
           "all_dead": true
         }
-      ]
+      ],
+      "timeout": 120,
+      "timeout_step_id": "breach"
     },
     {
       "id": "debrief",
@@ -133,13 +170,65 @@
           "despawn": true
         },
         {
+          "type": "check",
+          "expr": "${deaths} == 0",
+          "pass_step_id": "flawless",
+          "fail_step_id": "worn"
+        }
+      ]
+    },
+    {
+      "id": "flawless",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Perfect defense. No one fell. The team held the line without using a life."
+        },
+        {
           "type": "message",
           "mode": "chat",
-          "text": "Позиция удержана. Погибших: ${deaths}. Возвращений: ${returns}."
+          "text": "Deaths: ${deaths}. Respawns: ${returns}."
         },
         {
           "type": "scenario_complete",
           "successful": true
+        }
+      ]
+    },
+    {
+      "id": "worn",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The checkpoint held, but the victory came at a cost. Deaths: ${deaths}; respawns: ${returns}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "breach",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "assault",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The checkpoint has been overrun. Deaths: ${deaths}; respawns: ${returns}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
         }
       ]
     }
