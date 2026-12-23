@@ -169,11 +169,17 @@ services:
     networks:
       - tools-net
     healthcheck:
-      # A public endpoint that needs neither the game database nor a login.
-      test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://127.0.0.1/api/ai.php?action=openapi']
-      interval: 30s
+      # Check the MCP transport entrypoint and PHP runtime itself, not only
+      # the static OpenAPI response. This remains database- and auth-independent.
+      test:
+        - CMD-SHELL
+        - >-
+          curl --fail --silent --show-error --max-time 8
+          http://127.0.0.1/api/mcp.php
+          | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'
+      interval: 20s
       timeout: 10s
-      retries: 3
+      retries: 5
       start_period: 60s
     logging: *logging
 
