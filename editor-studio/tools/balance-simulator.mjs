@@ -1211,6 +1211,7 @@ export function buildServerModelInput(snapshot, analysis = analyzeContentSnapsho
   }];
 
   for (const scenarioMob of scenarioMobs) {
+    if (!scenarioMob.formula_inputs_verified) continue;
     for (const profile of cohorts) {
       const budgets = asArray(profile.player_stat_budgets).map((value) => Math.trunc(numeric(value, 0)));
       const cohortId = profile.id ?? 'profile';
@@ -1237,6 +1238,9 @@ export function buildServerModelInput(snapshot, analysis = analyzeContentSnapsho
         tag: scenarioMob.tag,
         keep_mode: scenarioMob.keep_mode,
         respawn_enabled: scenarioMob.respawn_enabled,
+        assumptions: budgets.length === 0
+          ? ['No raw player stat budgets supplied; scenario mob uses base power without player scaling.']
+          : [],
       };
       scenarioRewards.push(modelCase);
       if (budgets.length > 0) {
