@@ -193,6 +193,11 @@ test('PHP warns about unsorted rank thresholds without rejecting or changing the
   assert.ok(cases[3].errors.includes('invalid_field_type'));
 });
 
+test('mob_attack damage accepts formulas in the editor schema', () => {
+  const damage = componentSchemas.mob_attack.fields.damage;
+  assert.equal(damage.expr, true);
+});
+
 test('scenario catalogue matches the game server checkout', { skip: !server && 'Set MRPG_SERVER_ROOT to a server checkout' }, () => {
   const dir = path.join(server, 'src/game/server/core/scenarios/impl/components');
   const names = ['actions.h', 'attacks.h', 'conditions.h', 'objectives.h', 'actors.h'].flatMap(file =>
