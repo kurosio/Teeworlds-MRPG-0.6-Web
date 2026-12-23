@@ -431,7 +431,7 @@ test('scenario validator rejects ambiguous parallel branches and unknown complet
   const script = `
     require 'api/scenario-files.php';
     $v = fn($step) => scenario_validate_content(['scenario_mode'=>'dungeon','steps'=>[$step,['id'=>'a','components'=>[]],['id'=>'b','components'=>[]]]])['errors'];
-    $parallel = ['id'=>'race','components'=>[
+    $parallel = ['id'=>'race','completion_logic'=>'all_of','components'=>[
       ['type'=>'message','next_step_id'=>'a'],
       ['type'=>'message','next_step_id'=>'b']
     ]];
@@ -441,7 +441,8 @@ test('scenario validator rejects ambiguous parallel branches and unknown complet
       $v($parallel),
       $v($sequential),
       $v($anyOf),
-      $v(['id'=>'bad','completion_logic'=>'random','components'=>[]])
+      $v(['id'=>'bad','completion_logic'=>'random','components'=>[]]),
+      $v(['id'=>'empty','completion_logic'=>'','components'=>[]])
     ]);
   `;
   const result = require('node:child_process').spawnSync('php', ['-r', script], {cwd:studio,encoding:'utf8'});
@@ -452,6 +453,7 @@ test('scenario validator rejects ambiguous parallel branches and unknown complet
   assert.deepEqual(out[1],[]);
   assert.deepEqual(out[2],[]);
   assert.ok(out[3].some(e=>e.code==='invalid_enum_value'));
+  assert.ok(out[4].some(e=>e.code==='invalid_enum_value'));
 });
 
 test('PHP policy validator rejects null, numeric strings and event-scoped policy', t => {

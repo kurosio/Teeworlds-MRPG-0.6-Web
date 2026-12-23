@@ -96,6 +96,8 @@ test('parallel branch components are rejected; sequential routing remains availa
     ]
   },{id:'a',components:[]},{id:'b',components:[]}];
   assert.equal(e.validateComponentsForSave(), false);
+  e.scenarioData.steps[0].completion_logic = 'any_of';
+  assert.equal(e.validateComponentsForSave(), true);
   e.scenarioData.steps[0].completion_logic = 'sequential';
   assert.equal(e.validateComponentsForSave(), true);
 });
