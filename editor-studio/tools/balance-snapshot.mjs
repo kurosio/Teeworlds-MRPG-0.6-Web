@@ -186,14 +186,20 @@ async function main() {
   const cohorts = Array.isArray(cohortsDoc)
     ? cohortsDoc
     : (Array.isArray(cohortsDoc?.cohorts) ? cohortsDoc.cohorts : []);
-  const cohortList = cohorts.length ? cohorts : [{
-    id: 'default_assumed',
-    level: 1,
-    assumed: true,
-    bonuses: {},
-    profession_levels: { miner: 1, farmer: 1, fisherman: 1 },
-    attributes: { Efficiency: 1, Extraction: 1, Patience: 1 },
-  }];
+  const cohortList = cohorts.length
+    ? cohorts.map((cohort, index) => ({
+        ...cohort,
+        id: String(cohort.id ?? 'cohort_' + (index + 1)),
+        assumed: cohort.assumed ?? true,
+      }))
+    : [{
+        id: 'default_assumed',
+        level: 1,
+        assumed: true,
+        bonuses: {},
+        profession_levels: { miner: 1, farmer: 1, fisherman: 1 },
+        attributes: { Efficiency: 1, Extraction: 1, Patience: 1 },
+      }];
 
   const requiredResources = ['items', 'bots_info', 'bots_mobs', 'nodes_collecting', 'quests', 'crafts', 'attributes'];
   const optionalResources = ['warehouses', 'quest_bots', 'quest_boards', 'dungeons', 'worlds', 'scenarios'];
@@ -241,6 +247,8 @@ async function main() {
   const itemsById = new Map(items.map(item => [item.id, item]));
   const botsInfoById = new Map((resourceData.bots_info || []).map(row => [number(row.ID), row]));
 
+  const mobKillTimes = configDoc.kill_seconds_by_mob || {};
+  const mobKillTimeEvidence = String(configDoc.kill_seconds_evidence || 'operator_supplied_model');
   const mobs = (resourceData.bots_mobs || []).map(row => {
     const botInfo = botsInfoById.get(number(row.BotID));
     const equipment = aggregateEquipment(botInfo, itemsById);
@@ -268,7 +276,10 @@ async function main() {
       drops,
       equipment_item_ids: equipment.item_ids,
       equipment_attributes: equipment.attributes,
-      kill_seconds: null,
+      kill_seconds: Number.isFinite(Number(mobKillTimes[String(number(row.ID))])) && Number(mobKillTimes[String(number(row.ID))]) > 0
+        ? Number(mobKillTimes[String(number(row.ID))])
+        : null,
+      kill_seconds_evidence: mobKillTimes[String(number(row.ID))] ? mobKillTimeEvidence : 'unknown',
     };
   });
 
@@ -281,7 +292,12 @@ async function main() {
     world_id: number(row.WorldID, 0),
     switch_id: number(row.SwitchID, 0),
     items: parseNodeProperties(row.Properties),
-    respawn_seconds: null,
+    respawn_seconds: Number.isFinite(Number(configDoc.respawn_seconds_by_node?.[String(number(row.ID))]))
+      ? Number(configDoc.respawn_seconds_by_node[String(number(row.ID))])
+      : null,
+    action_seconds_per_hit: Number.isFinite(Number(configDoc.action_seconds_per_hit_by_node?.[String(number(row.ID))]))
+      ? Number(configDoc.action_seconds_per_hit_by_node[String(number(row.ID))])
+      : null,
   }));
 
   const quests = (resourceData.quests || []).map(row => ({
@@ -349,6 +365,8 @@ async function main() {
       },
       player_telemetry_available: false,
       cohort_source: cli.cohorts ? 'user_supplied_file' : (cohorts.length ? 'config_file' : 'assumed_placeholder'),
+      kill_time_source: configDoc.kill_seconds_by_mob ? mobKillTimeEvidence : 'not_supplied',
+      node_timing_source: (configDoc.action_seconds_per_hit_by_node || configDoc.respawn_seconds_by_node) ? 'operator_supplied' : 'not_supplied',
     },
     config,
     config_provenance: {
