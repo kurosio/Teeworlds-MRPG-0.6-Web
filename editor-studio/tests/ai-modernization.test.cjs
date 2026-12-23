@@ -441,6 +441,8 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.equal(man.json.manifest.api_version, '2.0');
     assert.equal(man.json.manifest.capabilities.auto_resource_discovery, true);
     assert.equal(man.json.manifest.capabilities.patch_json_merge, true);
+    assert.ok(man.json.manifest.recommended_workflow.balance_analysis,
+      'manifest must direct balance tasks to the evidence-first workflow');
     assert.ok(man.json.manifest.resources.items.examples.create);
     assert.ok(man.json.manifest.resources.items.examples.update_patch_json);
     assert.ok(man.json.manifest.resources.scenarios.examples.create);
@@ -472,6 +474,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(narrowBootstrap.json.task_profiles.balance.resources.includes('items'));
     assert.equal(narrowBootstrap.json.task_profiles.balance.workflow, 'balance');
     assert.ok(narrowBootstrap.json.balance_framework.required_result.normalized_comparison);
+    assert.match(narrowBootstrap.json.balance_framework.model_tooling, /shared deterministic read-only entrypoint/i);
     for (const resource of Object.values(narrowBootstrap.json.balance_framework.domains).flat()) {
       assert.ok(narrowBootstrap.json.session.available_resources.includes(resource),
         `balance framework must not advertise inaccessible resource ${resource}`);
