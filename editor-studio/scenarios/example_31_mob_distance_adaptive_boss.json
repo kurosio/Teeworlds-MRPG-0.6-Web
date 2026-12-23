@@ -55,7 +55,7 @@
         },
         {
           "type": "wait",
-          "duration": 1,
+          "duration": "1",
           "next_step_id": "distance_gate"
         }
       ]
@@ -81,14 +81,14 @@
       "id": "wait_target",
       "msg_info": "The boss waits until a living target is available.",
       "components": [
-        { "type": "wait", "duration": 1, "next_step_id": "distance_gate" }
+        { "type": "wait", "duration": "1", "next_step_id": "distance_gate" }
       ]
     },
     {
       "id": "approach",
       "msg_info": "The target is beyond the boss's attack envelope. Recheck distance before choosing a pattern.",
       "components": [
-        { "type": "wait", "duration": 1, "next_step_id": "distance_gate" }
+        { "type": "wait", "duration": "1", "next_step_id": "distance_gate" }
       ]
     },
     {
@@ -112,7 +112,7 @@
         },
         {
           "type": "wait",
-          "duration": 0.8,
+          "duration": "0.8",
           "next_step_id": "distance_gate"
         }
       ]
@@ -138,7 +138,7 @@
         },
         {
           "type": "wait",
-          "duration": 0.8,
+          "duration": "0.8",
           "next_step_id": "distance_gate"
         }
       ]
@@ -164,7 +164,7 @@
         },
         {
           "type": "wait",
-          "duration": 0.8,
+          "duration": "0.8",
           "next_step_id": "distance_gate"
         }
       ]
