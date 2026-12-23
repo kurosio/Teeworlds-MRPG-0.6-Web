@@ -1202,9 +1202,14 @@ function scenario_validate_content(
                         }
                         if ($cType === 'mob_attack' && array_key_exists('target_range', $comp)) {
                             $targetRange = $comp['target_range'];
-                            if (!is_int($targetRange) || $targetRange < 0 || $targetRange > 99999) {
-                                $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.target_range",
-                                    'message'=>'Дальность поиска цели должна быть целым числом от 0 до 99999 (0 — без ограничения).'];
+                            if (is_int($targetRange)) {
+                                if ($targetRange < 0 || $targetRange > 99999) {
+                                    $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.target_range",
+                                        'message'=>'Дальность поиска цели должна быть целым числом от 0 до 99999 (0 — без ограничения).'];
+                                }
+                            } elseif (!$isExpression($targetRange)) {
+                                $errors[] = ['code'=>'invalid_expression', 'field'=>"{$cPath}.target_range",
+                                    'message'=>'Укажите целую дальность или допустимое числовое выражение (0 — без ограничения).'];
                             }
                         }
                         if ($cType === 'mob_distance') {
