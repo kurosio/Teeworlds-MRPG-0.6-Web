@@ -7245,10 +7245,16 @@
                         return false;
                     }
 
-                    // Legacy event blocks may contain only {event_key, steps}. They are
-                    // execution scopes, not graph groups: keep accepting them and validate
-                    // their step references locally without requiring a visual group ID.
+                    // Legacy event-only blocks can be represented as {event_key, steps}.
+                    // They still participate in the event membership index, but don't need
+                    // a graph-frame ID. Each event execution owns its own disjoint step set.
                     const hasVisualGroupIdentity = typeof group.id === 'string' && group.id.length > 0;
+                    const eventKey = typeof group.event_key === 'string' && group.event_key !== 'general' &&
+                        Object.prototype.hasOwnProperty.call(this.scenarioEvents || {}, group.event_key)
+                        ? group.event_key : '';
+                    const membership = membershipByEvent.get(eventKey) || new Map();
+                    membershipByEvent.set(eventKey, membership);
+                    const groupLabel = hasVisualGroupIdentity ? group.id.trim() : `#${groupIndex + 1}`;
                     if (!hasVisualGroupIdentity) {
                         if (Array.isArray(group.steps)) {
                             const local = new Set();
@@ -7258,6 +7264,12 @@
                                     return false;
                                 }
                                 local.add(stepId);
+                                const previous = membership.get(stepId);
+                                if (previous) {
+                                    this.showToast(EditorCore.I18n?.t?.('Step “{0}” appears in both group “{1}” and group “{2}” of the same event.', [stepId, previous, groupLabel]) || `Step “${stepId}” appears in both group “${previous}” and group “${groupLabel}” of the same event.`, 'error');
+                                    return false;
+                                }
+                                membership.set(stepId, groupLabel);
                             }
                         } else if (group.steps !== undefined) {
                             this.showToast(EditorCore.I18n?.t?.('Group #{0} must contain a step list.', [groupIndex + 1]) || `Group #${groupIndex + 1} must contain a step list.`, 'error');
@@ -7281,11 +7293,6 @@
                         return false;
                     }
                     const local = new Set();
-                    const eventKey = typeof group.event_key === 'string' && group.event_key !== 'general' &&
-                        Object.prototype.hasOwnProperty.call(this.scenarioEvents || {}, group.event_key)
-                        ? group.event_key : '';
-                    const membership = membershipByEvent.get(eventKey) || new Map();
-                    membershipByEvent.set(eventKey, membership);
                     for (const stepId of group.steps) {
                         if (typeof stepId !== 'string' || !ids.has(stepId)) {
                             this.showToast(EditorCore.I18n?.t?.('Group “{0}” references a missing step.', [groupId]) || `Group “${groupId}” references a missing step.`, 'error');
