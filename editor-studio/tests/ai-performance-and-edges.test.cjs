@@ -792,6 +792,56 @@ echo json_encode($out);
     }
   }
 
+  // Part B: bounded concurrency must prevent one slow request from blocking fast requests.
+  const started = [];
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const msg = JSON.parse(body);
+      if (msg.method === 'slow') {
+        started.push('slow');
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: 'slow' } }));
+        }, 180);
+        return;
+      }
+      if (msg.method === 'notify') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      started.push(String(msg.method));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: msg.method } }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  try {
+    const bridge = spawn(process.execPath, [
+      path.join(ROOT, 'tools/mcp-stdio.mjs'),
+      '--url', `http://127.0.0.1:${port}/api/mcp.php`,
+      '--concurrency', '3',
+    ], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    bridge.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'slow' }) + '\\n');
+    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'fast' }) + '\\n');
+    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notify' }) + '\\n');
+    bridge.stdin.end();
+    const code = await new Promise((resolve) => bridge.on('close', resolve));
+    assert.equal(code, 0);
+    const lines = stdout.trim().split('\\n').map((line) => JSON.parse(line));
+    assert.deepEqual(lines.map((line) => line.id), [2, 1],
+      'responses should be emitted as requests finish, not input order');
+    assert.ok(started.includes('slow') && started.includes('fast'));
+    assert.equal(lines.length, 2, 'JSON-RPC notifications must not emit a response');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+
   // Part B: tools/mcp-stdio.mjs framing safety against malformed inputs & HTML 200 responses
   const server = http.createServer((req, res) => {
     let body = '';
