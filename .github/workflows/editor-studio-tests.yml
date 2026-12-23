@@ -61,6 +61,9 @@ jobs:
       - name: Check (syntax, module wiring, i18n)
         working-directory: editor-studio
         run: node tools/check.mjs
+      - name: Check balance snapshot exporter syntax
+        working-directory: editor-studio
+        run: node --check tools/balance-snapshot.mjs
 
       - name: Run all test suites (whole editor-studio)
         working-directory: editor-studio
@@ -84,6 +87,8 @@ jobs:
         with:
           php-version: '8.3'
           extensions: mbstring
+      - name: Check MCP API PHP syntax
+        run: php -l editor-studio/api/mcp.php
 
       - name: Serve editor-studio (real PHP stack) and run the browser UI smoke
         working-directory: ${{ github.workspace }}
