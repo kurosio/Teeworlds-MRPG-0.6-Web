@@ -778,7 +778,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         min: 0, max: 60, step: 0.1, group: 'advanced',
         help: 'How long the danger area is shown before the strike. 0 — strike immediately.'
       } }),
-      damage: createField('number', 'Damage', 10, { expr: true, ui: {
+      damage: createField('number', 'Damage', 10, { expr: true, damageExpr: true, ui: {
         min: 0, max: 99999, step: 1, group: 'advanced'
       } }),
       effect: createField('text', 'Effect', 'explosion', { ui: { type: 'select', options: [
