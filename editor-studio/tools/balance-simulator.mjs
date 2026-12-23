@@ -48,10 +48,19 @@ function recordId(record) {
 
 function parsePipeValues(raw, expectedLength = 5) {
   const values = Array(expectedLength).fill(0);
-  if (typeof raw !== 'string' || raw.trim() === '') return values;
-  const matches = [...raw.matchAll(/[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi)];
-  for (let i = 0; i < Math.min(expectedLength, matches.length); i += 1) {
-    values[i] = numeric(matches[i][0], 0);
+  // Match the server's ParsePipedValues sscanf format: "|v1|v2|...|".
+  // A missing value stops subsequent assignments instead of shifting later
+  // numbers into an earlier slot.
+  if (typeof raw !== 'string' || raw.trim() === '' || !raw.startsWith('|')) return values;
+  const segments = raw.split('|');
+  for (let index = 0; index < expectedLength; index += 1) {
+    const segment = segments[index + 1];
+    if (segment === undefined || segment.trim() === '') break;
+    const match = segment.match(/^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/i);
+    if (!match) break;
+    const value = Number(match[0]);
+    if (!Number.isFinite(value)) break;
+    values[index] = value;
   }
   return values;
 }
