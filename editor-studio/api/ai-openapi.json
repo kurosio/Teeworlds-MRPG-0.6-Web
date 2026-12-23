@@ -1431,9 +1431,9 @@
                 "pitfalls",
                 "examples",
                 "db_examples",
-                "checklist",
                 "experience_design",
-                "workflow"
+                "workflow",
+                "checklist"
               ]
             },
             "description": "For action=scenario_guide: return one section instead of the whole guide."
