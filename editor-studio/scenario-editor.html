@@ -2918,7 +2918,7 @@
                 if (component.type === 'choice' && Array.isArray(component.options) && component.options.length &&
                     component.options.every(option => option?.when))
                     return ['options', this.translateText('Leave at least one option unconditional.')];
-                if (['spawn_mobs', 'mob_condition', 'mob_control', 'mob_attack'].includes(component.type) && !component.tag?.trim?.())
+                if (['spawn_mobs', 'mob_condition', 'mob_control', 'mob_attack', 'mob_distance'].includes(component.type) && !component.tag?.trim?.())
                     return ['tag', this.translateText('Enter a mob tag.')];
                 // the server tracks only tagged mobs, so «until the end of the scenario» needs a tag
                 if (component.keep === 'scenario' && !component.tag?.trim?.())
@@ -2958,7 +2958,7 @@
                                 .replace('{0}', min).replace('{1}', max)];
                     }
                 }
-                if (['mob_condition', 'mob_control'].includes(component.type) || (world && component.mode !== 'escort')) {
+                if (['mob_condition', 'mob_control', 'mob_distance'].includes(component.type) || (world && component.mode !== 'escort')) {
                     const scope = this.getStepEventKey(step.id);
                     const tags = tagsByRun ? tagsByRun.get(scope) : this.scenarioMobTags(scope);
                     if (!tags?.has(component.tag))
@@ -2972,6 +2972,33 @@
                     if (range && (!Number.isInteger(component[key]) || component[key] < range.min || component[key] > range.max))
                         return [key, this.translateText('Enter a whole number from {0} to {1}.')
                             .replace('{0}', range.min).replace('{1}', range.max)];
+                }
+                if (component.type === 'mob_distance') {
+                    const mode = component.target_mode ?? 'participants';
+                    if (!['participants', 'mob_tag'].includes(mode))
+                        return ['target_mode', this.translateText('Choose a target type.')];
+                    if (mode === 'participants' && component.target_tag)
+                        return ['target_tag', this.translateText('A target tag is only used when measuring to another mob group.')];
+                    if (mode === 'mob_tag') {
+                        if (!component.target_tag?.trim?.())
+                            return ['target_tag', this.translateText('Enter a target mob tag.')];
+                        if (component.target_tag === component.tag)
+                            return ['target_tag', this.translateText('Source and target mob tags must be different.')];
+                        if (!tagsByRun?.get(this.getStepEventKey(step.id))?.has(component.target_tag))
+                            return ['target_tag', this.translateText('No mob group declares “{0}” in this run.').replace('{0}', () => component.target_tag)];
+                    }
+                    const ranges = component.ranges;
+                    if (!Array.isArray(ranges) || ranges.length < 1 || ranges.length > 8)
+                        return ['ranges', this.translateText('Add between 1 and 8 distance branches.')];
+                    let previousRadius = 0;
+                    for (let index = 0; index < ranges.length; index++) {
+                        const range = ranges[index];
+                        if (!Number.isInteger(range?.radius) || range.radius < 1 || range.radius > 99999 || range.radius <= previousRadius)
+                            return [`ranges.${index}.radius`, this.translateText('Distance radii must be whole numbers and strictly increase.')];
+                        if (typeof range.step_id !== 'string' || !range.step_id.trim())
+                            return [`ranges.${index}.step_id`, this.translateText('Choose a target step for this distance branch.')];
+                        previousRadius = range.radius;
+                    }
                 }
                 return null;
             }
