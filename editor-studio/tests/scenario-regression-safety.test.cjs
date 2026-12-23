@@ -1221,6 +1221,8 @@ test('step ID preflight validates the in-memory model when the editor has no ren
   assert.equal(e.validateAllStepIds(), false, 'duplicate model IDs must fail without DOM inputs');
   e.scenarioData.steps[1].id = 'contains-dash';
   assert.equal(e.validateAllStepIds(), false, 'model IDs must follow the server-safe alphabet');
+  e.scenarioData.steps[1].id = ' second ';
+  assert.equal(e.validateAllStepIds(), false, 'whitespace must not be silently normalized on save');
   e.scenarioData.steps[1].id = '';
   assert.equal(e.validateAllStepIds(), false, 'missing IDs must fail');
 });
@@ -1249,6 +1251,8 @@ test('scenario preflight rejects duplicate group IDs and duplicate step entries'
   assert.equal(e.validateGroupMembership(), false, 'group IDs key graph frames and must be unique');
   e.scenarioData.editor_data.groups = [{id:'g',name:'One',steps:['a','a']}];
   assert.equal(e.validateGroupMembership(), false, 'duplicate membership within one group is invalid');
+  e.scenarioData.editor_data.groups = [{id:' g ',name:'One',steps:['a']}];
+  assert.equal(e.validateGroupMembership(), false, 'group IDs must not be normalized implicitly');
 });
 
 test('component and event links remain valid with disjoint group membership', () => {
