@@ -311,6 +311,7 @@ function scenario_known_component_types(): array
         'check',
         'spawn_mobs',
         'mob_condition',
+        'mob_distance',
         'mob_control',
         'mob_attack',
         'branch_random',
@@ -1199,6 +1200,80 @@ function scenario_validate_content(
                                     'message'=>'Выберите ровно одно условие для мобов.'];
                             }
                         }
+                        if ($cType === 'mob_attack' && array_key_exists('target_range', $comp)) {
+                            $targetRange = $comp['target_range'];
+                            if (is_int($targetRange)) {
+                                if ($targetRange < 0 || $targetRange > 99999) {
+                                    $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.target_range",
+                                        'message'=>'Дальность поиска цели должна быть целым числом от 0 до 99999 (0 — без ограничения).'];
+                                }
+                            } elseif (!$isExpression($targetRange)) {
+                                $errors[] = ['code'=>'invalid_expression', 'field'=>"{$cPath}.target_range",
+                                    'message'=>'Укажите целую дальность или допустимое числовое выражение (0 — без ограничения).'];
+                            }
+                        }
+                        if ($cType === 'mob_distance') {
+                            $tag = $comp['tag'] ?? null;
+                            if (!is_string($tag) || trim($tag) === '') {
+                                $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.tag",
+                                    'message'=>'Укажите тег атакующей группы мобов.'];
+                            }
+                            $targetMode = $comp['target_mode'] ?? 'participants';
+                            if (!is_string($targetMode) || !in_array($targetMode, ['participants', 'mob_tag'], true)) {
+                                $errors[] = ['code'=>'invalid_value', 'field'=>"{$cPath}.target_mode",
+                                    'message'=>'Выберите участников или группу мобов в качестве цели.'];
+                            } elseif ($targetMode === 'mob_tag') {
+                                $targetTag = $comp['target_tag'] ?? null;
+                                if (!is_string($targetTag) || trim($targetTag) === '') {
+                                    $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.target_tag",
+                                        'message'=>'Укажите тег группы мобов-целей.'];
+                                } elseif (is_string($tag) && trim($tag) !== '' && trim($tag) === trim($targetTag)) {
+                                    $errors[] = ['code'=>'invalid_value', 'field'=>"{$cPath}.target_tag",
+                                        'message'=>'Группа источника и группа цели должны иметь разные теги.'];
+                                }
+                            } elseif (isset($comp['target_tag']) && $comp['target_tag'] !== '') {
+                                $errors[] = ['code'=>'invalid_value', 'field'=>"{$cPath}.target_tag",
+                                    'message'=>'target_tag используется только для режима mob_tag.'];
+                            }
+
+                            $branches = $comp['ranges'] ?? null;
+                            if (!is_array($branches) || !array_is_list($branches) || count($branches) < 1 || count($branches) > 8) {
+                                $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.ranges",
+                                    'message'=>'Укажите от 1 до 8 веток расстояния.'];
+                            } else {
+                                $previousRadius = 0;
+                                foreach ($branches as $rIdx => $range) {
+                                    $rPath = "{$cPath}.ranges[{$rIdx}]";
+                                    if (!is_array($range) || array_is_list($range)) {
+                                        $errors[] = ['code'=>'invalid_field_type', 'field'=>$rPath,
+                                            'message'=>'Каждая ветка расстояния должна быть объектом.'];
+                                        continue;
+                                    }
+                                    $radius = $range['radius'] ?? null;
+                                    if (!is_int($radius) || $radius < 1 || $radius > 99999) {
+                                        $errors[] = ['code'=>'out_of_range', 'field'=>"{$rPath}.radius",
+                                            'message'=>'Радиус должен быть целым числом от 1 до 99999.'];
+                                        $previousRadius = null;
+                                    } else {
+                                        if ($previousRadius !== null && $radius <= $previousRadius) {
+                                            $errors[] = ['code'=>'distance_range_order', 'field'=>"{$rPath}.radius",
+                                                'message'=>'Радиусы должны строго возрастать: каждая следующая ветка покрывает больший диапазон.'];
+                                        }
+                                        $previousRadius = $radius;
+                                    }
+                                    if (!is_string($range['step_id'] ?? null) || trim($range['step_id']) === '') {
+                                        $errors[] = ['code'=>'missing_required_field', 'field'=>"{$rPath}.step_id",
+                                            'message'=>'Для каждой ветки укажите целевой шаг.'];
+                                    } else {
+                                        $linkChecks[] = ['field'=>"{$rPath}.step_id", 'target'=>trim($range['step_id'])];
+                                    }
+                                    if (array_key_exists('label', $range) && !is_string($range['label'])) {
+                                        $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$rPath}.label",
+                                            'message'=>'Название ветки должно быть строкой.'];
+                                    }
+                                }
+                            }
+                        }
                         if ($cType === 'choice') {
                             // The same rule as the engine: 2–4 options, each with label,
                             // variable, value and step_id.
@@ -1371,7 +1446,7 @@ function scenario_validate_content(
                             }
                         }
 
-                        foreach (['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id', 'less_step_id', 'equal_step_id', 'greater_step_id'] as $linkKey) {
+                        foreach (['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id', 'less_step_id', 'equal_step_id', 'greater_step_id', 'out_of_range_step_id', 'no_target_step_id'] as $linkKey) {
                             if (array_key_exists($linkKey, $comp) && !is_string($comp[$linkKey])) {
                                 $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$linkKey}", 'message'=>'ID шага должен быть строкой.'];
                             }

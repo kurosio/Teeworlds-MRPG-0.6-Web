@@ -24,22 +24,65 @@ test('legacy dynamic condition fields survive form defaults', () => {
   assert.equal(explicit.quest_state, 'accepted');
 });
 
-test('directional mob attacks aim by angle or target and force warning freeze', () => {
+test('directional mob attacks default to target and movement-only freeze', () => {
   const schema = componentSchemas.mob_attack;
-  assert.deepEqual(schema.fields.direction.ui.options.map(option => option.value), ['angle', 'target']);
+  assert.equal(schema.fields.direction.ui.options.length, 2);
+  assert.equal(schema.fields.direction.ui.options[0].value, 'angle');
+  assert.equal(schema.fields.direction.ui.options[1].value, 'target');
+  assert.equal(schema.fields.direction.default, 'target');
+  assert.equal(schema.fields.freeze.default, false);
+  assert.equal(typeof schema.fields.freeze.ui.showWhen, 'function');
+  assert.equal(schema.fields.strikes.default, 1);
+  assert.equal(schema.fields.interval.default, 1);
+
   for (const shape of ['rect', 'line', 'cone']) {
-    const component = { type: 'mob_attack', shape, freeze: false };
-    assert.equal(normalizeComponent(component), true);
-    assert.equal(component.direction, 'angle');
+    const component = { type: 'mob_attack', shape };
+    normalizeComponent(component);
+    applyDefaults(component, schema.fields);
+    assert.equal(component.direction, 'target');
     assert.equal(component.freeze, true);
     assert.equal(schema.fields.freeze.ui.showWhen(component), false);
-    assert.equal(schema.fields.angle.ui.showWhen(component), true);
-    assert.equal(schema.fields.angle.ui.showWhen({ ...component, direction: 'target' }), false);
+    assert.equal(schema.fields.angle.ui.showWhen(component), false);
+    assert.equal(schema.fields.angle.ui.showWhen({ ...component, direction: 'angle' }), true);
   }
+
+  const explicitAngle = { type: 'mob_attack', shape: 'cone', direction: 'angle', angle: 180, freeze: false };
+  normalizeComponent(explicitAngle);
+  applyDefaults(explicitAngle, schema.fields);
+  assert.equal(explicitAngle.direction, 'angle');
+  assert.equal(explicitAngle.angle, 180);
+  assert.equal(explicitAngle.freeze, true);
+
   const circle = { type: 'mob_attack', shape: 'circle', freeze: false };
   normalizeComponent(circle);
+  applyDefaults(circle, schema.fields);
   assert.equal(circle.freeze, false);
   assert.equal(schema.fields.freeze.ui.showWhen(circle), true);
+});
+
+test('mob distance exposes ordered range routing and bounded target acquisition', () => {
+  const schema = componentSchemas.mob_distance;
+  assert.ok(schema, 'mob_distance is registered');
+  assert.equal(schema.fields.tag.validate.required, true);
+  assert.equal(schema.fields.target_mode.default, 'participants');
+  assert.equal(schema.fields.target_tag.optional, true);
+  assert.equal(schema.fields.ranges.type, 'list');
+  assert.equal(schema.fields.ranges.default.length, 3);
+  assert.equal(schema.linkTargets.length, 3);
+  assert.equal(schema.linkTargets[0], 'out_of_range_step_id');
+  assert.equal(schema.linkTargets[1], 'no_target_step_id');
+  assert.equal(schema.linkTargets[2], 'fail_step_id');
+  assert.ok(schema.fields.out_of_range_step_id);
+  assert.ok(schema.fields.no_target_step_id);
+
+  const attack = componentSchemas.mob_attack;
+  assert.equal(attack.fields.target_range.default, 0);
+  assert.equal(attack.fields.target_range.expr, true);
+  assert.equal(attack.fields.target_range.ui.min, 0);
+  assert.equal(attack.fields.target_range.ui.max, 99999);
+  assert.equal(attack.fields.target_range.ui.showWhen({ shape: 'cone', direction: 'target' }), true);
+  assert.equal(attack.fields.target_range.ui.showWhen({ shape: 'cone', direction: 'angle' }), false);
+  assert.equal(attack.fields.target_range.ui.showWhen({ shape: 'circle', direction: 'target' }), false);
 });
 
 test('omitted quest action and wait duration retain server defaults', () => {
@@ -166,7 +209,7 @@ test('scenario catalogue matches the game server checkout', { skip: !server && '
 });
 
 test('dynamic components and expression fields are present on both sides', () => {
-  for (const type of ['check', 'spawn_mobs', 'mob_condition', 'mob_control']) {
+  for (const type of ['check', 'spawn_mobs', 'mob_condition', 'mob_distance', 'mob_control']) {
     assert.ok(componentSchemas[type], type);
   }
   for (const type of ['defeat_mobs', 'spawn_mobs']) {
@@ -210,6 +253,24 @@ test('PHP accepts shared components, validates booleans and checks variable rout
       $make('universal', ['type'=>'moving_disable', 'state'=>false]),
       $make('world', ['type'=>'character_restrictions', 'movement_disabled'=>false, 'incoming_damage_disabled'=>true]),
       $make('dungeon', ['type'=>'character_restrictions', 'outgoing_damage_disabled'=>'false']),
+      $make('universal', ['type'=>'mob_distance', 'tag'=>'hunters', 'target_mode'=>'participants',
+        'ranges'=>[['radius'=>150, 'step_id'=>'::end'], ['radius'=>320, 'step_id'=>'::end']],
+        'no_target_step_id'=>'::end', 'out_of_range_step_id'=>'::end']),
+      $make('universal', ['type'=>'mob_distance', 'tag'=>'hunters',
+        'ranges'=>[['radius'=>150, 'step_id'=>'::end'], ['radius'=>150, 'step_id'=>'::end']]]),
+      $make('universal', ['type'=>'mob_distance', 'tag'=>'hunters',
+        'ranges'=>[['radius'=>150, 'step_id'=>'']]]),
+      $make('universal', ['type'=>'mob_distance', 'tag'=>'hunters', 'target_mode'=>'mob_tag', 'target_tag'=>'hunters',
+        'ranges'=>[['radius'=>150, 'step_id'=>'::end']]]),
+      $make('universal', ['type'=>'mob_distance', 'tag'=>'hunters', 'target_mode'=>'participants', 'target_tag'=>'extra',
+        'ranges'=>[['radius'=>150, 'step_id'=>'::end']]]),
+      $make('universal', ['type'=>'mob_distance', 'tag'=>'hunters',
+        'ranges'=>[['radius'=>150, 'step_id'=>'absent']]]),
+
+      $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>'200 + 50 * players']),
+      $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>'players + unknown(']),
+      $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>-1]),
+      $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>250]),
     ];
     echo json_encode(array_map(fn($c) => array_column(scenario_validate_content($c)['errors'], 'code'), $cases));
   `], {cwd:studio, encoding:'utf8'});
@@ -233,6 +294,16 @@ test('PHP accepts shared components, validates booleans and checks variable rout
   assert.deepEqual(codes[14], []);
   assert.deepEqual(codes[15], []);
   assert.deepEqual(codes[16], ['invalid_field_type']);
+  assert.deepEqual(codes[17], []);
+  assert.ok(codes[18].includes('distance_range_order'));
+  assert.ok(codes[19].includes('missing_required_field'));
+  assert.ok(codes[20].includes('invalid_value'));
+  assert.ok(codes[21].includes('invalid_value'));
+  assert.ok(codes[22].includes('broken_step_link'));
+  assert.deepEqual(codes[23], []);
+  assert.ok(codes[24].includes('invalid_expression'));
+  assert.ok(codes[25].includes('out_of_range'));
+  assert.deepEqual(codes[26], []);
 });
 
 

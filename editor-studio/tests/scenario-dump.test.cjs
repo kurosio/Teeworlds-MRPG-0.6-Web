@@ -144,7 +144,10 @@ test('shipped scenario examples open, validate and retain their routes on save',
     const original = JSON.parse(source);
     const {editor, realm} = openEditor(original.scenario_mode);
     editor.loadScenarioData(realm.JSON.parse(source), 1);
-    assert.equal(editor.validateComponentsForSave(), true, file);
+    const validationMessages = [];
+    const showToast = editor.showToast.bind(editor);
+    editor.showToast = (message, ...args) => { validationMessages.push(String(message)); showToast(message, ...args); };
+    assert.equal(editor.validateComponentsForSave(), true, `${file}: ${validationMessages.join(' | ')}`);
     const saved = JSON.parse(JSON.stringify(editor.buildScenarioContent()));
     assert.deepEqual(saved.steps.map(step => step.id), original.steps.map(step => step.id), file);
     assert.deepEqual(saved.triggers, original.triggers, file);

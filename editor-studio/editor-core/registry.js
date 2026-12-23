@@ -579,6 +579,38 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       not_spawned: { default: true, optional: true, showWhen: false }
     }
   };
+  componentSchemas.mob_distance = {
+    name: 'Mob distance', icon: 'fa-solid fa-ruler-combined', class: 'condition',
+    desc: 'Route to a different step when the closest live tagged mob enters a configured distance band from a target.',
+    category: 'mobs',
+    fields: {
+      tag: tagField(true),
+      target_mode: createField('text', 'Measure distance to', 'participants', { ui: {
+        type: 'select', options: [
+          { value: 'participants', label: 'Nearest living participant' },
+          { value: 'mob_tag', label: 'Nearest living mob group' }
+        ]
+      } }),
+      target_tag: createField('text', 'Target mob tag', '', { optional: true, ui: {
+        datalist: 'sc-mob-tags', placeholder: 'target_group', tagRole: 'read',
+        showWhen: { path: 'target_mode', equals: 'mob_tag' }
+      } }),
+      ranges: createField('list', 'Distance branches (closest pair)', [
+        { label: 'Near range', radius: 160, step_id: '' },
+        { label: 'Mid range', radius: 320, step_id: '' },
+        { label: 'Far range', radius: 520, step_id: '' }
+      ], {
+        optional: false,
+        itemFields: {
+          label: createField('text', 'Branch label', '', { optional: true }),
+          radius: createField('number', 'Maximum distance (units)', 160, {
+            ui: { min: 1, max: 99999, step: 1 }
+          }),
+          step_id: createField('text', 'Go to step', '', { validate: { required: true } })
+        }
+      })
+    }
+  };
   componentSchemas.choice = {
     name: 'Choice', icon: 'fa-solid fa-arrow-right-from-bracket', class: 'logic',
     desc: 'Ask the participants to pick one of 2–4 options in chat: store the choice into a variable and jump to the picked option\'s step.',
@@ -660,7 +692,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   const attackIsDirectional = data => ['rect', 'line', 'cone'].includes(data?.shape);
   const attackFreezeField = createField('boolean', 'Freeze the mobs during attack', false, { ui: {
     group: 'advanced',
-    help: 'Temporarily holds tagged mobs at their starting position and blocks movement/gravity while this component is active. Does not grant invulnerability.'
+    showWhen: data => !attackIsDirectional(data),
+    help: 'Directional shapes automatically hold tagged mobs in place for the active component. Other shapes can opt in. This only disables movement; incoming damage remains enabled.'
   } });
   const attackAnchorField = createField('text', 'Centered on', 'mob', { ui: { type: 'select', options: [
     { value: 'mob', label: 'Each tagged mob' },
@@ -710,18 +743,23 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       length: createField('number', 'Length', 0, { ui: {
         min: 0, max: 99999, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'line' }
       } }),
-      direction: createField('text', 'Attack direction', 'angle', { ui: {
+      direction: createField('text', 'Attack direction', 'target', { ui: {
         type: 'select', group: 'advanced', showWhen: attackShapeIs('rect', 'line', 'cone'),
         options: [
           { value: 'angle', label: 'Angle' },
           { value: 'target', label: 'Towards target' }
         ],
-        help: 'Angle uses the configured angle. Towards target points each attack area at the nearest participant.'
+        help: 'Towards target is the default: mob anchors face the nearest participant, player anchors face the nearest tagged mob. Use Angle only when explicitly required.'
       } }),
       angle: createField('number', 'Angle (degrees)', 0, { ui: {
         min: -360, max: 360, step: 1, group: 'advanced',
-        showWhen: data => attackIsDirectional(data) && (data.direction ?? 'angle') === 'angle',
+        showWhen: data => attackIsDirectional(data) && (data.direction ?? 'target') === 'angle',
         help: 'Rectangle and line rotation; cone direction. 0 — to the right.'
+      } }),
+      target_range: createField('number', 'Maximum target acquisition range', 0, { expr: true, ui: {
+        min: 0, max: 99999, step: 1, group: 'advanced',
+        showWhen: data => attackIsDirectional(data) && (data.direction ?? 'target') === 'target',
+        help: '0 means unlimited. Supports expressions such as 200 + 50 * players. A directional attack skips an area when no living target is inside this range.'
       } }),
       spread: createField('number', 'Cone spread (degrees)', 90, { ui: {
         min: 1, max: 360, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'cone' }
@@ -739,11 +777,11 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       ] } }),
       strikes: createField('number', 'Number of strikes', 1, { ui: {
         min: 0, max: 9999, step: 1, group: 'advanced',
-        help: 'How many times the area is struck. 0 — strike continuously until the component stops.'
+        help: 'How many times the area is struck. 0 — sustained repeat until the component stops; use only when explicitly intended.'
       } }),
-      interval: createField('number', 'Interval between strikes (seconds)', 0, { ui: {
-        min: 0, max: 600, step: 0.1, group: 'advanced',
-        help: 'Seconds between strikes (repeating) and between sequential areas.'
+      interval: createField('number', 'Interval between strikes (seconds)', 1, { ui: {
+        min: 0.5, max: 600, step: 0.1, group: 'advanced',
+        help: 'Seconds between repeated rounds and sequential areas. Repeats have a minimum 0.5 second cooldown.'
       } }),
       simultaneous: createField('boolean', 'Strike all areas at once', true, { ui: {
         group: 'advanced',
@@ -1128,6 +1166,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     defeat_mobs: ['Objective met', 'Time ran out'],
     check: ['Condition met', 'False or time ran out'],
     mob_condition: ['Condition met', 'Time ran out'],
+    mob_distance: ['Beyond configured radii', 'No valid target', 'Time ran out'],
     choice: ['Time ran out'],
     branch_random: ['True', 'False']
   })) {
@@ -1135,7 +1174,11 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     schema.outcomes = labels;
     if (type === 'branch_random') continue;
     schema.timedObjective = ['use_chat_code','activate_point','pick_item_task','shootmarkers','world_objective','defeat_mobs','choice'].includes(type);
-    schema.linkTargets = type === 'choice' ? ['fail_step_id'] : ['pass_step_id', 'fail_step_id'];
+    schema.linkTargets = type === 'choice'
+      ? ['fail_step_id']
+      : type === 'mob_distance'
+        ? ['out_of_range_step_id', 'no_target_step_id', 'fail_step_id']
+        : ['pass_step_id', 'fail_step_id'];
     schema.fields.timeout ??= createField('number', 'Timeout in seconds (0 disables timer)', 0, { ui: timeoutUi() });
     schema.fields.timeout.expr = true;
     schema.linkTargets.forEach((key, index) => {
@@ -1254,8 +1297,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     if (trimActorTags(component)) changed = true;
 
     if (component.type === 'mob_attack' && attackIsDirectional(component)) {
+      // Directional attacks face a live target by default and pin the attacking mobs
+      // for their full active window. Freeze is movement-only; incoming damage stays enabled.
       if (!['angle', 'target'].includes(component.direction)) {
-        component.direction = 'angle';
+        component.direction = 'target';
         changed = true;
       }
       if (component.freeze !== true) {

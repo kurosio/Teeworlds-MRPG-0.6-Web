@@ -518,6 +518,20 @@ test('graph link operations read and update only registered nested targets', () 
   assert.equal(e.setGraphComponentLink(ranked, 'ranks.0.step_id', 'b'), true);
   assert.equal(ranked.ranks[0].step_id, 'b');
   assert.equal(ranked.ranks[0].label, 'rank');
+
+  const distance = {
+    type:'mob_distance',
+    ranges:[{label:'near', radius:150, step_id:'a'}, {label:'far', radius:320, step_id:'b'}]
+  };
+  assert.ok(e.getGraphComponentFields(distance).includes('ranges.0.step_id'));
+  assert.equal(e.getGraphComponentLinks(distance).find(link => link.field === 'ranges.1.step_id').targetId, 'b');
+  assert.equal(e.setGraphComponentLink(distance, 'ranges.1.step_id', 'c'), true);
+  assert.equal(distance.ranges[1].step_id, 'c');
+  assert.equal(distance.ranges[1].radius, 320);
+  const links = e.getComponentLinks(distance);
+  assert.equal(links.length, 2);
+  assert.equal(links[0].label, 'near');
+  assert.equal(links[1].label, 'far');
 });
 
 test('preflight catches stalled empty any_of and invalid timers without rewriting data', () => {
