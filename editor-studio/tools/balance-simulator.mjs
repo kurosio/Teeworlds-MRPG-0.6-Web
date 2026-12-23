@@ -728,7 +728,9 @@ export function analyzeContentSnapshot(snapshot) {
   const mobAnalysis = [];
   const nodeAnalysis = [];
   const craftAnalysis = [];
+  const craftSinks = [];
   const warehouseAnalysis = [];
+  const warehouseSinks = [];
 
   for (const mob of mobs) {
     const ids = Array.from({ length: 5 }, (_, index) => numeric(mob[`it_drop_${index}`], 0));
@@ -919,6 +921,15 @@ export function analyzeContentSnapshot(snapshot) {
     const ingredients = [];
     for (const ingredient of requiredItems) {
       ingredients.push(ingredient);
+      craftSinks.push({
+        type: 'craft_ingredient',
+        craft_id: recordId(craft),
+        output_item_id: outputId,
+        output_quantity: outputValue,
+        item_id: ingredient.item_id,
+        quantity: ingredient.quantity,
+        consumes: true,
+      });
       if (!itemById.has(String(ingredient.item_id))) {
         issues.push({
           severity: 'error',
@@ -1058,6 +1069,17 @@ export function analyzeContentSnapshot(snapshot) {
           message: `Warehouse trade references missing item ${trade.item_id}.`,
         });
       }
+      if (isBuying) {
+        warehouseSinks.push({
+          type: 'warehouse_npc_purchase',
+          warehouse_id: recordId(warehouse),
+          item_id: trade.item_id,
+          quantity: trade.item_quantity,
+          currency_item_id: numeric(warehouse.Currency, 0),
+          currency_price: trade.price,
+          consumes: true,
+        });
+      }
       if (numeric(warehouse.Currency, 0) > 0 && !itemById.has(String(numeric(warehouse.Currency, 0)))) {
         issues.push({
           severity: 'warning',
@@ -1133,6 +1155,8 @@ export function analyzeContentSnapshot(snapshot) {
     quest_bot_steps: questProgression.steps.length,
     reachable_quests: questProgression.reachable_quest_ids.length,
     quest_item_sinks: questProgression.item_sinks.length,
+    craft_item_sinks: craftSinks.length,
+    warehouse_item_sinks: warehouseSinks.length,
     scenario_mobs: scenarioMobs.length,
     scenario_mob_drop_slots: scenarioMobs.reduce((sum, mob) => sum + mob.drops.length, 0),
     item_ids_with_known_sources: Object.keys(itemSources).length,
@@ -1147,7 +1171,9 @@ export function analyzeContentSnapshot(snapshot) {
     mob_records: mobAnalysis,
     gathering_nodes: nodeAnalysis,
     crafts: craftAnalysis,
+    craft_sinks: craftSinks,
     warehouses: warehouseAnalysis,
+    warehouse_sinks: warehouseSinks,
     quests: questAnalysis.map((quest) => ({
       ...quest,
       known_entry_path: reachableQuestSet.has(String(quest.id)),
@@ -1155,7 +1181,7 @@ export function analyzeContentSnapshot(snapshot) {
     })),
     quest_progression: questProgression,
     scenario_mobs: scenarioMobs,
-    item_sinks: questProgression.item_sinks,
+    item_sinks: [...craftSinks, ...warehouseSinks, ...questProgression.item_sinks],
     item_sources: itemSources,
     reachable_item_ids: reachableItemIds,
     craft_cycles: craftCycles,
