@@ -564,16 +564,16 @@ function mcp_prompt_message(string $name, array $args): string
     $argTxt = json_encode($args, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     return match ($name) {
         'create_mrpg_item' => "MRPG Item Authoring Workflow (concept: {$argTxt}):\n"
-            . "1. Read `mrpg://cookbook` and call `get_schema(resource='items')` + `get_references(source='attributes')`.\n"
-            . "2. Call `find_similar(resource='items', name=...)` and `search_editor(query=...)` to avoid duplicates and match existing stat/price balance.\n"
-            . "3. Ensure `Group` and `Type` match valid MRPG pairs (e.g. Equipment -> Equip hammer/gun/armor, Resource -> Resource mineable/harvestable/fishes, Potion -> Equip potion HP/MP). For numeric stats, attributes, price, chance, quantity or effects, read bootstrap.balance_framework and run the relevant balance_mrpg_content checks before choosing values.\n"
+            . "1. Read `mrpg://cookbook`, `bootstrap.content_quality_framework`, and call `get_schema(resource='items')` + `get_references(source='attributes')`.\n"
+            . "2. Call `find_similar(resource='items', name=...)` and `search_editor(query=...)`; compare purpose, effects and use cases to avoid functional duplicates, not only duplicate names.\n"
+            . "3. Ensure `Group`/`Type` are valid live enum pairs. Define the item's gameplay role, progression tier, valid acquisition path and intended consumer/use; verify referenced attributes and effect semantics against the current server source. For numeric stats, attributes, price, chance, quantity or effects, also read bootstrap.balance_framework and run relevant balance_mrpg_content checks before choosing values.\n"
             . "4. To also create a craft recipe or shop entry in the same Change Request, set `\"ref\": \"new_item\"` on the item `create` op and reference `\"\$new_item\"` in `crafts.ItemID` or `\"[\$new_item/1(100)]\"` in `warehouses.Trades`.\n"
             . "5. Run `validate_operations` -> `preview_operations` -> `propose_changes` with a concise Russian/English summary.",
         'create_mrpg_quest_scene' => "MRPG Quest & Scenario Authoring Workflow ({$argTxt}):\n"
-            . "1. Call `get_context(resource='worlds', id=world_id)` to see existing NPCs, mobs, quests, shops, and map path in one shot.\n"
-            . "2. Call `analyze_scenario()` (corpus overview) and `get_scenario_guide(section='event_blocks')`: quest-bot scenarios run only on_recieve_objectives / on_complete_objectives / on_end; follow prompt design_mrpg_scenario for the scenario itself.\n"
-            . "3. Call `analyze_map(world_id=...)` and `get_map_screenshot(world_id=..., target=...)` to pick valid standable coordinates (`point_check.nearest_standable_point`; remember `bots_npc`/`quest_bots` use `PosX`/`PosY`, `bots_mobs` uses `PositionX`/`PositionY`).\n"
-            . "4. Call `find_similar(resource='quests', name=...)` to avoid duplicate quest names.\n"
+            . "1. Read `bootstrap.content_quality_framework`; call `get_context(resource='worlds', id=world_id)` to inspect existing NPCs, mobs, quests, shops, paths and world ownership.\n"
+            . "2. Call `find_similar(resource='quests', name=...)`; inspect similar quest chains by objectives/rewards, not name only. Check how the quest is acquired (NPC GiveQuestID, board, prerequisite/NextQuest or intentional scenario route) and ensure the chain is reachable.\n"
+            . "3. Call `analyze_scenario()` and read the live scenario guide `event_blocks`; quest-bot scenario hosts use the supported on_recieve_objectives / on_complete_objectives / on_end blocks, each as an independent run.\n"
+            . "4. Call `analyze_map(world_id=...)` and a focused `get_map_screenshot`; verify every NPC, quest-bot, mob and move_to position with placement_check/check_points. Use the actual resource coordinate fields (`PosX`/`PosY` versus `PositionX`/`PositionY`) and nearest standable points.\n"
             . "5. Build ONE atomic operations batch using symbolic `ref`/`\$alias` (e.g. `ref:'q_main'` -> `GiveQuestID:'\$q_main'`, `QuestID:'\$q_main'`; `ref:'bot_guide'` -> `BotID:'\$bot_guide'`). If quest rewards, required-item costs, mob power, drops or repeatable progression change, run balance_mrpg_content for those values and their affected dependencies.\n"
             . "6. Run `validate_operations` -> `preview_operations` -> `propose_changes`.",
         'create_mrpg_content' => "MRPG Content Creation Workflow: " . $argTxt . "\n"
