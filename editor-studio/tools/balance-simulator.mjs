@@ -262,6 +262,42 @@ function collectScenarioMobs(value, owner, output) {
   }
 }
 
+function deriveReachableItems(itemSources, crafts) {
+  const reachable = new Set();
+  const conditional = [];
+  for (const [itemId, sources] of Object.entries(itemSources)) {
+    for (const source of sources) {
+      if (['mob_drop', 'gathering_node', 'warehouse_trade'].includes(source.type)) {
+        if (source.type !== 'warehouse_trade' || source.direction === 'player_can_buy' || source.direction === 'player_can_buy_and_sell') {
+          reachable.add(String(itemId));
+        }
+      } else if (['random_box', 'deterministic_box', 'item_scenario_reward'].includes(source.type)) {
+        conditional.push({ item_id: String(itemId), source_item_id: String(source.source_item_id) });
+      }
+    }
+  }
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const source of conditional) {
+      if (reachable.has(source.source_item_id) && !reachable.has(source.item_id)) {
+        reachable.add(source.item_id);
+        changed = true;
+      }
+    }
+    for (const craft of crafts) {
+      if (craft.output_item_id <= 0 || craft.required_items.length === 0) continue;
+      const inputsReachable = craft.required_items.every((entry) => reachable.has(String(entry.item_id)));
+      if (inputsReachable && !reachable.has(String(craft.output_item_id))) {
+        reachable.add(String(craft.output_item_id));
+        changed = true;
+      }
+    }
+  }
+  return [...reachable].sort((a, b) => Number(a) - Number(b));
+}
+
 function detectCraftCycles(crafts) {
   const graph = new Map();
   for (const craft of crafts) {
@@ -615,14 +651,16 @@ export function analyzeContentSnapshot(snapshot) {
     const isSelling = flags.includes('selling');
     for (const trade of trades) {
       if (isSelling || isBuying) {
-        addSource(itemSources, trade.item_id, {
-          type: 'warehouse_trade',
-          source_id: recordId(warehouse),
-          direction: isSelling ? 'player_can_buy' : 'player_can_sell',
-          currency_item_id: numeric(warehouse.Currency, 0),
-          currency_price: trade.price,
-          item_quantity: trade.item_quantity,
-        });
+        if (isSelling) {
+          addSource(itemSources, trade.item_id, {
+            type: 'warehouse_trade',
+            source_id: recordId(warehouse),
+            direction: isBuying ? 'player_can_buy_and_sell' : 'player_can_buy',
+            currency_item_id: numeric(warehouse.Currency, 0),
+            currency_price: trade.price,
+            item_quantity: trade.item_quantity,
+          });
+        }
       }
       if (!itemById.has(String(trade.item_id))) {
         issues.push({
@@ -669,6 +707,9 @@ export function analyzeContentSnapshot(snapshot) {
     });
   }
 
+  const reachableItemIds = deriveReachableItems(itemSources, craftAnalysis);
+  const reachableItemSet = new Set(reachableItemIds);
+
   const questIssues = analyzeQuestChains(quests);
   issues.push(...questIssues);
   const questAnalysis = quests.map((quest) => ({
@@ -683,13 +724,13 @@ export function analyzeContentSnapshot(snapshot) {
 
   for (const item of items) {
     const id = recordId(item);
-    if (!itemSources[id]) {
+    if (!reachableItemSet.has(id)) {
       issues.push({
         severity: 'warning',
         code: 'item_source_not_found_in_scanned_domains',
         resource: 'items',
         id,
-        message: 'No source was found in the scanned mob drops, gathering nodes, crafts or warehouse trades. Other reward/runtime sources may exist and are not ruled out.',
+        message: 'No reachable source path was found through loaded mob drops, gathering nodes, player-buyable warehouse trades, item containers, item-scenario rewards or fully supplied craft recipes. Other reward/runtime sources may exist and are not ruled out.',
       });
     }
   }
@@ -702,6 +743,7 @@ export function analyzeContentSnapshot(snapshot) {
     warehouses: warehouseAnalysis.length,
     quests: questAnalysis.length,
     item_ids_with_known_sources: Object.keys(itemSources).length,
+    reachable_item_count: reachableItemIds.length,
     craft_cycles: craftCycles.length,
     errors: issues.filter((issue) => issue.severity === 'error').length,
     warnings: issues.filter((issue) => issue.severity === 'warning').length,
@@ -715,6 +757,7 @@ export function analyzeContentSnapshot(snapshot) {
     warehouses: warehouseAnalysis,
     quests: questAnalysis,
     item_sources: itemSources,
+    reachable_item_ids: reachableItemIds,
     craft_cycles: craftCycles,
     issues,
     limitations: [
