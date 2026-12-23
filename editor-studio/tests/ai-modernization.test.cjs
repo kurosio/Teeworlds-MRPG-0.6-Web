@@ -465,6 +465,25 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(narrowBootstrap.json.task_profiles.content.resources.includes('items'));
     assert.equal(narrowBootstrap.json.task_profiles.map.workflow, null,
       'task profile must not suggest unavailable map tools');
+    assert.equal(narrowBootstrap.json.content_quality_framework.version, '1.0');
+    assert.equal(narrowBootstrap.json.content_quality_framework.available, true);
+    assert.ok(narrowBootstrap.json.operating_rules.content_quality_gate);
+    for (const stage of ['scope_and_baseline', 'resource_contract', 'dependency_graph', 'items_and_crafting', 'quest_integrity', 'scenario_integrity', 'world_placement', 'dialogue_and_text', 'final_gate']) {
+      assert.ok(narrowBootstrap.json.content_quality_framework.pipeline[stage],
+        `content quality pipeline must include ${stage}`);
+    }
+    for (const check of ['no_unintended_duplicates', 'references_and_reachability', 'purpose_and_consumers', 'quest_consistency', 'scenario_control_flow', 'world_positions', 'text_contract', 'runtime_and_preview']) {
+      assert.ok(narrowBootstrap.json.content_quality_framework.acceptance_checks[check],
+        `content quality framework must include ${check}`);
+    }
+    assert.deepEqual(narrowBootstrap.json.content_quality_framework.domains.world_placement, [],
+      'content quality must not advertise map access when maps are unavailable');
+    for (const resource of Object.values(narrowBootstrap.json.content_quality_framework.domains).flat()) {
+      assert.ok(narrowBootstrap.json.session.available_resources.includes(resource),
+        `content quality framework must not advertise inaccessible resource ${resource}`);
+    }
+    assert.ok(narrowBootstrap.json.workflows.scenario.quality.some((rule) => /call_step_id/i.test(rule)));
+
     assert.equal(narrowBootstrap.json.balance_framework.version, '1.0');
     assert.equal(narrowBootstrap.json.balance_framework.available, true);
     for (const required of ['scope', 'baseline', 'mechanics', 'dependencies', 'normalization', 'combat', 'propagation', 'sensitivity']) {
@@ -555,7 +574,30 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
       body: { jsonrpc: '2.0', id: 26, method: 'prompts/get', params: { name: 'create_mrpg_item', arguments: { concept: 'tiered equipment item' } } },
     });
     assert.equal(itemPrompt.status, 200, itemPrompt.text);
+    assert.match(itemPrompt.json.result.messages[0].content.text, /content_quality_framework/i);
     assert.match(itemPrompt.json.result.messages[0].content.text, /balance_mrpg_content checks/i);
+
+    const questPrompt = await execRoute(php, {
+      urlPath: '/mcp', method: 'POST', headers: authHeaders,
+      body: { jsonrpc: '2.0', id: 27, method: 'prompts/get', params: { name: 'create_mrpg_quest_scene', arguments: { world_id: 0, goal: 'Create a gathering quest with a guide NPC' } } },
+    });
+    assert.equal(questPrompt.status, 200, questPrompt.text);
+    const questPromptText = questPrompt.json.result.messages[0].content.text;
+    for (const phrase of ['action:true', 'obtainable before', 'completion text', 'placement_check']) {
+      assert.ok(questPromptText.toLowerCase().includes(phrase.toLowerCase()),
+        `quest authoring prompt must require ${phrase}`);
+    }
+
+    const scenarioPrompt = await execRoute(php, {
+      urlPath: '/mcp', method: 'POST', headers: authHeaders,
+      body: { jsonrpc: '2.0', id: 28, method: 'prompts/get', params: { name: 'design_mrpg_scenario', arguments: { goal: 'Create a boss encounter with phases', world_id: 0 } } },
+    });
+    assert.equal(scenarioPrompt.status, 200, scenarioPrompt.text);
+    const scenarioPromptText = scenarioPrompt.json.result.messages[0].content.text;
+    for (const phrase of ['ticks', 'seconds', 'call_step_id', 'mob tags', 'actor tags', 'success/failure']) {
+      assert.ok(scenarioPromptText.toLowerCase().includes(phrase.toLowerCase()),
+        `scenario authoring prompt must require ${phrase}`);
+    }
 
 
     }
