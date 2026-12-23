@@ -11,7 +11,8 @@
     "objective": {
       "owner_approved": false,
       "metrics": []
-    }
+    },
+    "sensitivity_cases": []
   },
   "cohorts": [
     {
