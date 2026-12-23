@@ -495,7 +495,7 @@ async function main() {
       ],
       player_telemetry_available: false,
       cohort_source: cli.cohorts ? 'user_supplied_file' : (cohorts.length ? 'config_file' : 'assumed_placeholder'),
-      kill_time_source: configDoc.kill_seconds_by_mob ? mobKillTimeEvidence : 'not_supplied',
+      kill_time_source: Object.keys(mobKillTimes).length > 0 ? mobKillTimeEvidence : 'not_supplied',
       node_timing_source: (configOverrides.action_seconds_per_hit_by_node || configOverrides.respawn_seconds_by_node || configDoc.action_seconds_per_hit_by_node || configDoc.respawn_seconds_by_node) ? 'operator_supplied' : 'not_supplied',
     },
     config,
