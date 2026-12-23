@@ -85,6 +85,61 @@ function parseRequiredItems(value) {
   return result;
 }
 
+function parseWarehouseTrades(value, itemsById) {
+  const trades = [];
+  const warnings = [];
+  const lines = String(value ?? '').split(/\r?\n/);
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex].trim();
+    if (!line || line.startsWith('#') || line.startsWith('*')) continue;
+    if (!line.startsWith('[') || !line.endsWith(']')) {
+      warnings.push({ line: lineIndex + 1, code: 'unrecognized_trade_line', text: line });
+      continue;
+    }
+    const body = line.slice(1, -1).trim();
+    const collection = body.match(/^COLLECTION\(\s*([^:]+)\s*:\s*(.+?)\s*\)$/i);
+    if (collection) {
+      const group = collection[1].trim();
+      const type = collection[2].trim();
+      for (const item of itemsById.values()) {
+        if (group && item.group !== group) continue;
+        if (type && item.type !== type) continue;
+        if (item.initial_price <= 0) continue;
+        trades.push({
+          item_id: item.id,
+          amount: 1,
+          price: item.initial_price,
+          products_cost: null,
+          source: 'verified_collection_expansion_from_item_group_type_and_initial_price',
+        });
+      }
+      continue;
+    }
+
+    const match = body.match(/^(\d+)\s*\/\s*(\d+)\s*\(\s*(\d+)(?:\s*\/\s*(\d+))?\s*\)$/);
+    if (!match) {
+      warnings.push({ line: lineIndex + 1, code: 'malformed_trade_entry', text: line });
+      continue;
+    }
+    const itemId = number(match[1], -1);
+    const amount = number(match[2], 0);
+    const price = number(match[3], 0);
+    const explicitProducts = match[4] === undefined ? null : number(match[4], -1);
+    if (itemId <= 0 || amount <= 0 || price <= 0 || !itemsById.has(itemId)) {
+      warnings.push({ line: lineIndex + 1, code: 'invalid_trade_entry', text: line });
+      continue;
+    }
+    trades.push({
+      item_id: itemId,
+      amount,
+      price,
+      products_cost: explicitProducts !== null && explicitProducts >= 0 ? explicitProducts : null,
+      products_cost_source: explicitProducts !== null ? 'explicit_trade_entry' : 'server_percent_products_by_price_or_no_storage_gate',
+    });
+  }
+  return { trades, warnings };
+}
+
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
   if (!value || typeof value !== 'object') return value;
@@ -324,6 +379,7 @@ async function main() {
     quest_gold_percent_per_level: 40,
     repeatable_reward_max_level: 30,
     guild_progression_percent_per_level: 5,
+    percent_products_by_price: 10,
     boss_downscale_divider: 30,
     scenario_min_power: 1,
     scenario_max_power: 10000,
@@ -335,6 +391,26 @@ async function main() {
     ? configDoc.config
     : {};
   const config = { ...defaults, ...configOverrides };
+
+  const warehouseRows = resourceData.warehouses || [];
+  const shops = warehouseRows.map(row => {
+    const typeFlags = flagsText(row.Type).split(',').map(value => value.trim()).filter(Boolean);
+    const parsed = parseWarehouseTrades(row.Trades, itemsById);
+    return {
+      id: number(row.ID),
+      name: String(row.Name || ''),
+      type_flags: typeFlags,
+      currency_item_id: number(row.Currency, 1),
+      world_id: number(row.WorldID, 0),
+      storage_enabled: typeFlags.includes('storage'),
+      // In the runtime WF_BUY shows BuyItem(): the player buys from the warehouse.
+      // WF_SELL shows SellItem(): the player sells to the warehouse.
+      sells_to_player: typeFlags.includes('buying'),
+      buys_from_player: typeFlags.includes('selling'),
+      trades: parsed.trades,
+      parser_warnings: parsed.warnings,
+    };
+  });
 
   const optionalExtras = {
     warehouses: resourceData.warehouses || [],
@@ -363,6 +439,8 @@ async function main() {
         worlds: optionalExtras.worlds.length,
         scenario_files: optionalExtras.scenario_files.length,
       },
+      normalized_warehouse_count: shops.length,
+      warehouse_parser_warning_count: shops.reduce((sum, shop) => sum + shop.parser_warnings.length, 0),
       player_telemetry_available: false,
       cohort_source: cli.cohorts ? 'user_supplied_file' : (cohorts.length ? 'config_file' : 'assumed_placeholder'),
       kill_time_source: configDoc.kill_seconds_by_mob ? mobKillTimeEvidence : 'not_supplied',
@@ -375,6 +453,7 @@ async function main() {
       repeatable_reward_max_level: 'src/game/variables.h default; verify against live server config if overridden',
       guild_progression_percent_per_level: 'src/game/server/core/components/guilds/guild_data.h',
       boss_downscale_divider: 'src/game/server/core/balance/balance.cpp default',
+      percent_products_by_price: 'src/game/variables.h default; verify against live server config if overridden',
     },
     cohorts: cohortList,
     attribute_definitions: attributeDefinitions,
@@ -383,7 +462,7 @@ async function main() {
     nodes,
     quests,
     recipes,
-    shops: [],
+    shops,
     scenario_power_cases: configDoc.scenario_power_cases || [],
     variants: configDoc.variants || [],
     ...(configDoc.objective ? { objective: configDoc.objective } : {}),
