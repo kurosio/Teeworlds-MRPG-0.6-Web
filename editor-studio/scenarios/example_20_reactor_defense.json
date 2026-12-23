@@ -4,11 +4,11 @@
     "variables": [
       {
         "name": "casualties",
-        "description": "Потери участников во время обороны."
+        "description": "Participant knockouts during the defense."
       },
       {
         "name": "pressure",
-        "description": "Суммарный урон от налётчиков по триггеру."
+        "description": "Total damage recorded from raiders by a trigger."
       }
     ]
   },
@@ -80,13 +80,13 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Реактор под атакой. Удерживайте площадку, пока не закончится цикл охлаждения."
+          "text": "The reactor is under attack. Hold the platform until the cooling cycle completes."
         }
       ]
     },
     {
       "id": "hold",
-      "msg_info": "Защищайте реактор от налётчиков.",
+      "msg_info": "Defend the reactor from the raiders.",
       "components": [
         {
           "type": "world_objective",
@@ -117,7 +117,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Реактор стабилизирован. Потери: ${casualties}. Полученный урон: ${pressure}."
+          "text": "Reactor stabilized. Knockouts: ${casualties}. Damage recorded: ${pressure}."
         },
         {
           "type": "scenario_complete",
@@ -132,7 +132,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Оборона прорвана. Потери: ${casualties}. Полученный урон: ${pressure}."
+          "text": "The defense line has fallen. Knockouts: ${casualties}. Damage recorded: ${pressure}."
         },
         {
           "type": "mob_control",
