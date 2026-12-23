@@ -446,12 +446,6 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
 
 /**
  * Compact, permission-aware initialization contract for an AI authoring session.
- * Large schemas are deliberately excluded by default; clients load only what the task needs.
- *
- * @return array<string, mixed>
- */
-/**
- * Compact, permission-aware initialization contract for an AI authoring session.
  * The bootstrap is deliberately deterministic and cheap: no full schemas, corpus scans,
  * map parsing or database reads are performed here.
  *
@@ -609,11 +603,11 @@ function ai_build_bootstrap(
                 'sensitivity' => 'Vary uncertain inputs over defensible ranges and report which conclusions remain stable and which depend on assumptions.',
             ],
             'domains' => [
-                'sources' => ['bots_mobs', 'nodes_collecting', 'items', 'scenarios', 'quests'],
-                'crafting' => ['crafts', 'items'],
-                'trade' => ['warehouses', 'items'],
-                'progression_and_rewards' => ['quests', 'quest_bots', 'quest_boards', 'quest_board_links', 'dungeons', 'aethers', 'scenarios'],
-                'combat' => ['bots_info', 'bots_mobs', 'items', 'dungeons', 'scenarios', 'worlds'],
+                'sources' => array_values(array_intersect($resourceKeys, ['bots_mobs', 'nodes_collecting', 'items', 'scenarios', 'quests'])),
+                'crafting' => array_values(array_intersect($resourceKeys, ['crafts', 'items'])),
+                'trade' => array_values(array_intersect($resourceKeys, ['warehouses', 'items'])),
+                'progression_and_rewards' => array_values(array_intersect($resourceKeys, ['quests', 'quest_bots', 'quest_boards', 'quest_board_links', 'dungeons', 'aethers', 'scenarios'])),
+                'combat' => array_values(array_intersect($resourceKeys, ['bots_info', 'bots_mobs', 'items', 'dungeons', 'scenarios', 'worlds'])),
             ],
             'convergence' => 'If a trusted executable balance model exists, run the complete affected module chain against one shared proposed state until a full pass produces no further field changes; verify a repeatable fixed point and detect cycles. If no executable model is available, perform an explicit dependency sweep and mark mathematical convergence as not verified. API validate/preview checks schema and server rules, not economic balance.',
             'evidence_labels' => ['verified_runtime', 'live_record', 'observed', 'modeled', 'assumed', 'unknown'],
