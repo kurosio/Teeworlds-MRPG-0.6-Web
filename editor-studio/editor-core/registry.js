@@ -710,17 +710,17 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       length: createField('number', 'Length', 0, { ui: {
         min: 0, max: 99999, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'line' }
       } }),
-      direction: createField('text', 'Attack direction', 'angle', { ui: {
+      direction: createField('text', 'Attack direction', 'target', { ui: {
         type: 'select', group: 'advanced', showWhen: attackShapeIs('rect', 'line', 'cone'),
         options: [
           { value: 'angle', label: 'Angle' },
           { value: 'target', label: 'Towards target' }
         ],
-        help: 'Angle uses the configured angle. Towards target points each attack area at the nearest participant.'
+        help: 'Towards target is the default: mob anchors face the nearest participant, player anchors face the nearest tagged mob. Use Angle only when explicitly required.'
       } }),
       angle: createField('number', 'Angle (degrees)', 0, { ui: {
         min: -360, max: 360, step: 1, group: 'advanced',
-        showWhen: data => attackIsDirectional(data) && (data.direction ?? 'angle') === 'angle',
+        showWhen: data => attackIsDirectional(data) && (data.direction ?? 'target') === 'angle',
         help: 'Rectangle and line rotation; cone direction. 0 — to the right.'
       } }),
       spread: createField('number', 'Cone spread (degrees)', 90, { ui: {
@@ -739,11 +739,11 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       ] } }),
       strikes: createField('number', 'Number of strikes', 1, { ui: {
         min: 0, max: 9999, step: 1, group: 'advanced',
-        help: 'How many times the area is struck. 0 — strike continuously until the component stops.'
+        help: 'How many times the area is struck. 0 — sustained repeat until the component stops; use only when explicitly intended.'
       } }),
-      interval: createField('number', 'Interval between strikes (seconds)', 0, { ui: {
-        min: 0, max: 600, step: 0.1, group: 'advanced',
-        help: 'Seconds between strikes (repeating) and between sequential areas.'
+      interval: createField('number', 'Interval between strikes (seconds)', 1, { ui: {
+        min: 0.5, max: 600, step: 0.1, group: 'advanced',
+        help: 'Seconds between repeated rounds and sequential areas. Repeats have a minimum 0.5 second cooldown.'
       } }),
       simultaneous: createField('boolean', 'Strike all areas at once', true, { ui: {
         group: 'advanced',
@@ -1254,12 +1254,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     if (trimActorTags(component)) changed = true;
 
     if (component.type === 'mob_attack' && attackIsDirectional(component)) {
+      // Directional attacks point at a real target by default. Freeze remains an
+      // independent, explicit movement option and must never be inferred from shape.
       if (!['angle', 'target'].includes(component.direction)) {
-        component.direction = 'angle';
-        changed = true;
-      }
-      if (component.freeze !== true) {
-        component.freeze = true;
+        component.direction = 'target';
         changed = true;
       }
     }
