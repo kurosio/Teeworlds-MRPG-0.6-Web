@@ -9,7 +9,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "Реликвия начинает светиться в инвентаре."
+            "text": "The relic begins to glow in your inventory."
           },
           {
             "type": "emote",
@@ -57,7 +57,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "Реликвия дала слабый импульс."
+            "text": "The relic releases a faint pulse."
           },
           {
             "type": "restore_resources",
@@ -78,7 +78,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "Реликвия восстановила часть сил."
+            "text": "The relic restores some of your strength."
           },
           {
             "type": "restore_resources",
@@ -99,7 +99,7 @@
           {
             "type": "message",
             "mode": "broadcast",
-            "text": "Реликвия раскрыла полный заряд!"
+            "text": "The relic releases its full charge!"
           },
           {
             "type": "restore_resources",
@@ -124,7 +124,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "Реликвия настроилась на владельца."
+            "text": "The relic attunes itself to its bearer."
           },
           {
             "type": "scenario_complete",
@@ -143,7 +143,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "Связь с реликвией прервана."
+            "text": "Your bond with the relic has been severed."
           },
           {
             "type": "scenario_complete",
@@ -162,7 +162,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "Реликвия покинула инвентарь."
+            "text": "The relic has left your inventory."
           },
           {
             "type": "scenario_complete",
