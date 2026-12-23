@@ -1424,6 +1424,43 @@ function compareMobDropRows(beforeRows, afterRows) {
   return changes;
 }
 
+function compareScenarioDropRows(beforeRows, afterRows) {
+  const flatten = (rows) => {
+    const output = new Map();
+    for (const mob of asArray(rows)) {
+      for (const drop of asArray(mob.rewards?.drops)) {
+        output.set(`${mob.id}:${drop.item_id}`, { scenario_mob_id: mob.id, ...drop });
+      }
+    }
+    return output;
+  };
+  const before = flatten(beforeRows);
+  const after = flatten(afterRows);
+  const changes = [];
+  for (const [id, newDrop] of after) {
+    const oldDrop = before.get(id);
+    if (!oldDrop) {
+      changes.push({ id, status: 'added', after: newDrop });
+      continue;
+    }
+    const deltas = {};
+    for (const field of ['final_chance_pct', 'quantity_after_mob_bonus', 'expected_quantity_per_kill', 'expected_quantity_per_spawn_wave']) {
+      if (oldDrop[field] !== newDrop[field]) {
+        deltas[field] = {
+          before: oldDrop[field],
+          after: newDrop[field],
+          delta: newDrop[field] - oldDrop[field],
+        };
+      }
+    }
+    if (Object.keys(deltas).length) changes.push({ id, status: 'changed', deltas });
+  }
+  for (const id of before.keys()) {
+    if (!after.has(id)) changes.push({ id, status: 'removed' });
+  }
+  return changes;
+}
+
 function compareModelRows(beforeRows, afterRows, key, fields) {
   const before = new Map(asArray(beforeRows).map((row) => [String(row[key]), row]));
   const after = new Map(asArray(afterRows).map((row) => [String(row[key]), row]));
@@ -1483,6 +1520,7 @@ export function compareReports(baseline, variant, label = 'variant') {
         material: (row) => row.rewards?.material?.after_bonus,
         spawn_count: (row) => row.spawn_count,
       }),
+      scenario_mob_drops: compareScenarioDropRows(baseline.simulation.scenario_mob_rewards, variant.simulation.scenario_mob_rewards),
       experience_targets: compareModelRows(baseline.simulation.experience_targets, variant.simulation.experience_targets, 'id', {
         total_kills: (row) => row.total_kills,
         estimated_hours: (row) => row.estimated_hours,
