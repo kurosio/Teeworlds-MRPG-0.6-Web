@@ -109,6 +109,8 @@ For any gameplay, economy, progression, reward or combat tuning task, read `boot
 
 Important: `validate_operations` and `preview_operations` verify API/server acceptance and the proposed diff; they do **not** prove that the resulting content is balanced. Do not claim a simulation, fixed point or test unless the corresponding executable check actually ran. Expand a focused task only as far as its real dependency graph requires.
 
+When a companion balance model or analyzer exists, prefer its shared deterministic read-only entrypoint over per-task scripts. Keep tunable parameters in one versioned configuration with units, provenance and explicit owner-controlled markers. Require dry-run/check support, stable repeated outputs, regression/invariant tests and no direct game-database writes; do not duplicate tuning constants in prompts or separate calculators.
+
 
 ### Live `manifest` (`api_version` `2.0`)
 
