@@ -932,6 +932,7 @@ echo json_encode($out);
 
 
 
+
   // Part B: concurrent requests complete independently; notifications stay silent.
   const started = [];
   const server = http.createServer((req, res) => {
@@ -947,11 +948,7 @@ echo json_encode($out);
         }, 180);
         return;
       }
-      if (msg.method === 'notify') {
-        res.writeHead(204);
-        res.end();
-        return;
-      }
+      if (msg.method === 'notify') { res.writeHead(204); res.end(); return; }
       started.push(String(msg.method));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: msg.method } }));
@@ -976,15 +973,14 @@ echo json_encode($out);
     assert.deepEqual(lines.map((line) => line.id), [2, 1]);
     assert.ok(started.includes('slow') && started.includes('fast'));
     assert.equal(lines.length, 2, 'JSON-RPC notifications must not emit a response');
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
+  } finally { await new Promise((resolve) => server.close(resolve)); }
 
 
-  // Part C: framing protection against malformed input and non-JSON HTTP 200.
-  const framingServer = http.createServer((req, res) => {
+
+  // Part B: tools/mcp-stdio.mjs framing safety against malformed inputs & HTML 200 responses
+  const server = http.createServer((req, res) => {
     let body = '';
-    req.on('data', (chunk) => { body += chunk; });
+    req.on('data', (c) => { body += c; });
     req.on('end', () => {
       const msg = JSON.parse(body);
       if (msg.method === 'trigger_html') {
@@ -996,32 +992,42 @@ echo json_encode($out);
       res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { ok: true } }));
     });
   });
-  await new Promise((resolve) => framingServer.listen(0, '127.0.0.1', resolve));
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
   try {
     const bridge = spawn(process.execPath, [
       path.join(ROOT, 'tools/mcp-stdio.mjs'),
-      '--url', \`http://127.0.0.1:\${framingServer.address().port}/api/mcp.php\`,
+      '--url', `http://127.0.0.1:${port}/api/mcp.php`,
     ], { stdio: ['pipe', 'pipe', 'pipe'] });
+
     let stdout = '';
     bridge.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+
+    // Send: 1) invalid JSON, 2) JSON primitive null, 3) request triggering HTML 200, 4) valid request
     bridge.stdin.write('{broken\n');
     bridge.stdin.write('null\n');
     bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'trigger_html' }) + '\n');
     bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'ping' }) + '\n');
     bridge.stdin.end();
+
     const code = await new Promise((resolve) => bridge.on('close', resolve));
     assert.equal(code, 0);
-    const lines = stdout.trim().split('\n').map((line) => JSON.parse(line));
-    assert.equal(lines.length, 4);
-    assert.deepEqual(lines.slice(0, 2).map((line) => line.error.code), [-32700, -32600]);
+
+    const lines = stdout.trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(lines.length, 4, 'every line on stdout must be valid JSON-RPC');
+    assert.equal(lines[0].error.code, -32700);
+    assert.equal(lines[1].error.code, -32600);
     assert.equal(lines[2].id, 10);
     assert.equal(lines[2].error.code, -32000);
     assert.match(lines[2].error.message, /non-JSON/i);
     assert.equal(lines[3].id, 11);
     assert.equal(lines[3].result.ok, true);
   } finally {
-    await new Promise((resolve) => framingServer.close(resolve));
+    await new Promise((resolve) => server.close(resolve));
   }
+});
 
 });
 
