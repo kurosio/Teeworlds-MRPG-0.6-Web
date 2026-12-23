@@ -18,7 +18,7 @@ test('pct evaluates integer percentage formulas', () => {
     ['pct(25, 1000)', 250, {}]
   ];
   for (const [source, expected, ctx] of tests) {
-    const parsed = E.parse(source);
+    const parsed = E.parse(source, { allowMobAttackDamage: source.includes('target_') });
     assert.equal(parsed.ok, true, parsed.error);
     assert.equal(parsed.eval(ctx), expected, source);
   }
@@ -58,6 +58,10 @@ foreach ($cases as $damage) {
   $errors = scenario_validate_content($make($damage))['errors'];
   $out[] = array_map(fn($e) => [$e['code'], $e['field']], $errors);
 }
+$outside = scenario_validate_content(['scenario_mode'=>'universal', 'steps'=>[['id'=>'a', 'components'=>[[
+  'type'=>'check', 'expr'=>'target_max_hp'
+]]]]])['errors'];
+$out[] = array_map(fn($e) => [$e['code'], $e['field']], $outside);
 echo json_encode($out);
 `;
   const result = spawnSync('php', ['-r', script], { cwd: studio, encoding: 'utf8' });
@@ -65,6 +69,9 @@ echo json_encode($out);
   assert.equal(result.status, 0, result.stderr);
   const cases = JSON.parse(result.stdout);
   assert.deepEqual(cases.slice(0, 7), [[], [], [], [], [], [], []]);
+  assert.ok(cases[10].some(([code, field]) =>
+    code === 'invalid_expression' && field.endsWith('.expr')
+  ), JSON.stringify(cases[10]));
   for (const index of [7, 8, 9]) {
     assert.ok(cases[index].some(([code, field]) =>
       code === 'invalid_integer' && field.endsWith('.damage')
