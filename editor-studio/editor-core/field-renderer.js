@@ -254,18 +254,6 @@
     })();
 
     if (!isFieldVisible) return '';
-    const isFieldDisabled = (() => {
-      const spec = ui?.disabledWhen ?? ui?.disabled;
-      const ctx = { path, field, value };
-      try {
-        if (typeof spec === 'function') return !!spec(data, ctx);
-        if (typeof spec === 'boolean') return spec;
-      } catch {
-        return false;
-      }
-      return false;
-    })();
-    const disabledAttr = isFieldDisabled ? 'disabled aria-disabled="true"' : '';
     const showLabel = ui.hideLabel !== true;
     const inputClass = options?.classes?.input || '';
     const baseLabelClass = options?.classes?.label || '';
@@ -311,7 +299,7 @@
         includeName,
         includeDataKey,
         includeDataPath,
-        extraAttrs: `${styleAttr} ${disabledAttr} ${extraAttrs}`.trim()
+        extraAttrs: `${styleAttr} ${extraAttrs}`.trim()
       });
       return `<input type="${type}" value="${escapeAttr(overrideValue ?? '')}" ${attrs}>`;
     };
@@ -323,13 +311,12 @@
         classes: '',
         includeName,
         includeDataKey,
-        includeDataPath,
-        extraAttrs: disabledAttr
+        includeDataPath
       });
       const checked = !!value;
       // data-checked is used for styling in CSS (no JS required)
       return `
-        <label class="editor-toggle${isFieldDisabled ? ' is-disabled' : ''}" data-checked="${checked ? '1' : '0'}" aria-disabled="${isFieldDisabled ? 'true' : 'false'}">
+        <label class="editor-toggle" data-checked="${checked ? '1' : '0'}">
           <input type="checkbox" ${checked ? 'checked' : ''} ${attrs}>
           <span class="editor-toggle-track"><span class="editor-toggle-knob"></span></span>
           <span class="editor-label">${label}</span>
@@ -345,7 +332,7 @@
         includeName,
         includeDataKey,
         includeDataPath,
-        extraAttrs: `${styleAttr} ${disabledAttr}`.trim()
+        extraAttrs: styleAttr
       });
       return `<textarea ${attrs}>${escapeHtml(value ?? '')}</textarea>`;
     };
@@ -420,7 +407,7 @@
         includeName,
         includeDataKey,
         includeDataPath,
-        extraAttrs: `${styleAttr} ${valueTypeAttr} ${multiple ? 'multiple' : ''} ${disabledAttr}`.trim()
+        extraAttrs: `${styleAttr} ${valueTypeAttr} ${multiple ? 'multiple' : ''}`.trim()
       });
       return `<select ${attrs}>${renderSelectOptions(selectOptions, value, multiple)}</select>`;
     };

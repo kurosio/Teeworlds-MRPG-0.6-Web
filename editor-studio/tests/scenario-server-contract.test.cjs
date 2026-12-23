@@ -32,14 +32,14 @@ test('directional mob attacks aim by angle or target and force warning freeze', 
     assert.equal(normalizeComponent(component), true);
     assert.equal(component.direction, 'angle');
     assert.equal(component.freeze, true);
-    assert.equal(schema.fields.freeze.ui.disabledWhen(component), true);
+    assert.equal(schema.fields.freeze.ui.showWhen(component), false);
     assert.equal(schema.fields.angle.ui.showWhen(component), true);
     assert.equal(schema.fields.angle.ui.showWhen({ ...component, direction: 'target' }), false);
   }
   const circle = { type: 'mob_attack', shape: 'circle', freeze: false };
   normalizeComponent(circle);
   assert.equal(circle.freeze, false);
-  assert.equal(schema.fields.freeze.ui.disabledWhen(circle), false);
+  assert.equal(schema.fields.freeze.ui.showWhen(circle), true);
 });
 
 test('omitted quest action and wait duration retain server defaults', () => {

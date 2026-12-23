@@ -660,7 +660,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   const attackIsDirectional = data => ['rect', 'line', 'cone'].includes(data?.shape);
   const attackFreezeField = createField('boolean', 'Freeze the mobs during warning', false, { ui: {
     group: 'advanced',
-    disabledWhen: attackIsDirectional,
+    showWhen: data => !attackIsDirectional(data),
     help: 'Rectangle, line and cone always freeze their tagged mobs during warning. Circles can optionally freeze them too.'
   } });
   const attackAnchorField = createField('text', 'Centered on', 'mob', { ui: { type: 'select', options: [
