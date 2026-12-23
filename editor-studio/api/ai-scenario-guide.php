@@ -627,6 +627,7 @@ function ai_scenario_guide_example_topics(): array
         'example_28_expedition_ranked_choice.json' => ['level' => 'medium', 'topic' => 'Story choice changes renown and branch dialogue; rank_ending evaluates the final score and selects one of three distinct endings.'],
         'example_29_relic_recovery.json' => ['level' => 'medium', 'topic' => 'Item pickup trigger maintains a collection counter; an inventory objective consumes fragments, an expression verifies progress, and a gate has success/failure exits.'],
         'example_30_beacon_relay_raid.json' => ['level' => 'hard', 'topic' => 'Non-linear dungeon relay raid: choose which beacon to secure first, face route-specific sentinels, unlock the boss gate after both relays, and track the chosen order.'],
+        'example_31_mob_distance_adaptive_boss.json' => ['level' => 'hard', 'topic' => 'Adaptive boss combat using live Mob Distance routing: close, medium and long-range patterns, separate no-target/out-of-range recovery, expression-driven target acquisition and dynamic re-evaluation after every attack.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];
