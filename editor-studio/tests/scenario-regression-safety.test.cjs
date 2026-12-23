@@ -1210,3 +1210,62 @@ test('mob objective forms expose automatic wave size and show the actual goal on
     assert.match(e.getComponentSummary({type:'mob_condition',tag:'guards',count_alive_below:3}), /Fewer than 3 mobs alive/);
   });
 });
+
+
+test('step ID preflight validates the in-memory model when the editor has no rendered inputs', () => {
+  const e = editor();
+  e.scenarioData.steps = [{id:'first',components:[]},{id:'second',components:[]}];
+  e.editorContainer = { querySelectorAll: () => [] };
+  assert.equal(e.validateAllStepIds(), true);
+  e.scenarioData.steps[1].id = 'first';
+  assert.equal(e.validateAllStepIds(), false, 'duplicate model IDs must fail without DOM inputs');
+  e.scenarioData.steps[1].id = 'contains-dash';
+  assert.equal(e.validateAllStepIds(), false, 'model IDs must follow the server-safe alphabet');
+  e.scenarioData.steps[1].id = '';
+  assert.equal(e.validateAllStepIds(), false, 'missing IDs must fail');
+});
+
+test('scenario preflight rejects duplicate and dangling group membership', () => {
+  const e = editor();
+  e.scenarioData.steps = [{id:'a',components:[]},{id:'b',components:[]}];
+  e.scenarioData.editor_data.groups = [
+    {id:'g1',name:'First',steps:['a']},
+    {id:'g2',name:'Second',steps:['b']}
+  ];
+  assert.equal(e.validateGroupMembership(), true);
+  e.scenarioData.editor_data.groups[1].steps.push('a');
+  assert.equal(e.validateGroupMembership(), false, 'a step cannot be assigned to two groups');
+  e.scenarioData.editor_data.groups[1].steps = ['missing'];
+  assert.equal(e.validateGroupMembership(), false, 'groups cannot retain removed step IDs');
+});
+
+test('scenario preflight rejects duplicate group IDs and duplicate step entries', () => {
+  const e = editor();
+  e.scenarioData.steps = [{id:'a',components:[]}];
+  e.scenarioData.editor_data.groups = [
+    {id:'same',name:'First',steps:['a']},
+    {id:'same',name:'Second',steps:[]}
+  ];
+  assert.equal(e.validateGroupMembership(), false, 'group IDs key graph frames and must be unique');
+  e.scenarioData.editor_data.groups = [{id:'g',name:'One',steps:['a','a']}];
+  assert.equal(e.validateGroupMembership(), false, 'duplicate membership within one group is invalid');
+});
+
+test('component and event links remain valid with disjoint group membership', () => {
+  const e = editor();
+  e.scenarioEvents = {general:'General', on_end:'End'};
+  e.scenarioData.steps = [
+    {id:'main',components:[{type:'message',next_step_id:'main_next'}]},
+    {id:'main_next',components:[]},
+    {id:'end',components:[{type:'message',next_step_id:'end_next'}]},
+    {id:'end_next',components:[]}
+  ];
+  e.scenarioData.editor_data.groups = [
+    {id:'base',name:'Base',steps:['main','main_next']},
+    {id:'event',name:'End event',event_key:'on_end',steps:['end','end_next']}
+  ];
+  assert.equal(e.validateGroupMembership(), true);
+  assert.equal(e.getStepEventKey('main'), '');
+  assert.equal(e.getStepEventKey('end'), 'on_end');
+  assert.equal(e.validateComponentsForSave(), true);
+});
