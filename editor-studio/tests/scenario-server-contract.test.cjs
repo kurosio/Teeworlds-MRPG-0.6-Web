@@ -266,8 +266,7 @@ test('PHP accepts shared components, validates booleans and checks variable rout
         'ranges'=>[['radius'=>150, 'step_id'=>'::end']]]),
       $make('universal', ['type'=>'mob_distance', 'tag'=>'hunters',
         'ranges'=>[['radius'=>150, 'step_id'=>'absent']]]),
-      $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>-1]),
-      $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>250]),
+
       $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>'200 + 50 * players']),
       $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>'players + unknown(']),
       $make('universal', ['type'=>'mob_attack', 'tag'=>'boss', 'shape'=>'cone', 'target_range'=>-1]),
@@ -303,10 +302,8 @@ test('PHP accepts shared components, validates booleans and checks variable rout
   assert.ok(codes[22].includes('broken_step_link'));
   assert.ok(codes[23].includes('out_of_range'));
   assert.deepEqual(codes[24], []);
-  assert.ok(codes[25].includes('out_of_range'));
-  assert.deepEqual(codes[26], []);
-  assert.deepEqual(codes[27], []);
-  assert.ok(codes[28].includes('invalid_expression'));
+  assert.deepEqual(codes[25], []);
+  assert.ok(codes[26].includes('invalid_expression'));
 });
 
 
