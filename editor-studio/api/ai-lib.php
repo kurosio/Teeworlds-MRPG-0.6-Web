@@ -414,6 +414,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
         'recommended_workflow' => [
             'bootstrap' => 'Initialize once per connection with GET action=bootstrap (REST), MCP bootstrap_editor, or resource mrpg://bootstrap. Returns live role, scopes, permitted resources, limits and compact task workflows without fetching every schema.',
             'orient' => 'Orient in 1 call via GET action=search&q=<term> (cross-resource search) and GET action=context&resource=worlds|quests|items|bots_info&id=<id> (complete related snapshot).',
+            'balance_analysis' => 'For gameplay/economy tuning, read bootstrap.balance_framework and use MCP prompt balance_mrpg_content. Verify current runtime mechanics and live baselines, trace the relevant acquisition/consumption graph, normalize effective time/value, model combat only when relevant, propagate downstream effects, assess sensitivity and report confidence. Never treat validate/preview as proof of balance.',
             'scenario_authoring' => 'Before writing a scenario read GET action=scenario_guide (semantics, component catalogue, patterns, pitfalls, annotated example files and live DB scenarios); analyze a DB scenario with GET action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
             'analyze' => 'Inspect scenarios (GET action=analyze&resource=scenarios[&id=file.json]) and world maps (GET action=analyze&resource=maps&world=<id> + GET action=map_screenshot&world=<id>&target=overview) before authoring.',
             'similar' => 'Before creating any object, find likely duplicates: GET api/ai.php?action=similar&resource=<resource>&name=<Name>. A create operation also returns warning similar_records_found when similar rows exist.',
@@ -444,12 +445,6 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
     return $manifest;
 }
 
-/**
- * Compact, permission-aware initialization contract for an AI authoring session.
- * Large schemas are deliberately excluded by default; clients load only what the task needs.
- *
- * @return array<string, mixed>
- */
 /**
  * Compact, permission-aware initialization contract for an AI authoring session.
  * The bootstrap is deliberately deterministic and cheap: no full schemas, corpus scans,
@@ -487,6 +482,14 @@ function ai_build_bootstrap(
     $hasQuests = isset($resourceSet['quests']);
     $hasBots = isset($resourceSet['bots_info']) || isset($resourceSet['bots_mobs']) || isset($resourceSet['bots_npc']);
     $hasEconomy = $hasItems || isset($resourceSet['crafts']) || isset($resourceSet['warehouses']) || isset($resourceSet['nodes_collecting']);
+    $balanceEnabled = $hasEconomy || $hasQuests || $hasBots
+        || isset($resourceSet['quest_bots']) || isset($resourceSet['dungeons']);
+    $balanceResources = array_values(array_intersect($resourceKeys, [
+        'items', 'bots_mobs', 'bots_info', 'bots_npc', 'quests', 'quest_bots',
+        'crafts', 'warehouses', 'nodes_collecting', 'dungeons', 'worlds',
+        'aethers', 'quest_boards', 'quest_board_links', 'scenarios',
+        'attributes', 'skills', 'maps',
+    ]));
 
     $workflows = [
         'general' => [
@@ -505,9 +508,32 @@ function ai_build_bootstrap(
             'quality' => ['Read the latest record before editing and preserve all unspecified fields.', 'Prefer RFC 7396 patch_json over replacing nested JSON documents.', 'Keep scenario sha256 as baseHash and DB expected_before values where applicable.', 'On a version/hash conflict, re-read and rebuild; never blindly retry.'],
         ],
         'balance' => [
-            'purpose' => 'Tune gameplay values from current progression and economy data.',
-            'steps' => ['get_schema(target resources)', 'list_records/search_editor for comparable samples', 'batch get_record or get_context for representative baselines', 'compare same tier, level, role and acquisition stage', 'trace crafts, shops, drops, nodes and quest rewards', 'draft measurable minimal deltas', 'validate_operations', 'preview_operations'],
-            'quality' => ['Never invent a baseline, drop rate, price, reward or progression curve.', 'Compare like-for-like records and state sample size, assumptions and outliers.', 'Evaluate indirect economy and progression effects before changing a value.', 'Do not submit a balance change until the user asked for the change.'],
+            'purpose' => 'Produce an evidence-backed balance diagnosis and minimal change set from live MRPG data and verified runtime mechanics.',
+            'steps' => [
+                'confirm target, progression band, player role/party size, desired outcome, approved constraints and data freshness',
+                'get_schema for relevant resources; read targets and a representative like-for-like cohort with list_records, get_record and get_context',
+                'verify exact server formulas, configuration, rounding, caps, stacking and special cases against the current runtime source/model; cite version and source locations',
+                'map the affected acquisition and reward graph: drops, gathering, fishing, boxes, scenarios, quests, crafts, vendors, conversions, sinks and unlock dependencies',
+                'normalize relevant costs and outputs into an explicit common unit (effective player time or verified currency value) at the correct source/player level',
+                'for combat, evaluate representative player builds/classes and neighboring levels, party sizes, kill time, incoming threat, sustain, crowd/AoE, spawn density and respawn',
+                'propagate each proposed change through every affected subsystem; recalculate until stable when a trusted model is available, otherwise report the dependency sweep as unverified',
+                'run bounded sensitivity checks for uncertain rates/assumptions; separate robust conclusions from threshold-sensitive ones',
+                'draft the smallest field-owned delta set with before/after metrics, side effects, confidence and unresolved evidence gaps',
+                'validate_operations and preview_operations; review warnings and exact diff (validation is not proof of balance)',
+            ],
+            'quality' => [
+                'Do not choose values by intuition or raw number similarity. Every proposed numeric value needs a baseline, unit, formula and evidence trail.',
+                'Separate verified runtime facts, live DB facts, observed measurements, model estimates, assumptions and unknowns. Never present an estimate as measured behavior.',
+                'Compare like-for-like records and cohorts by level, tier, role, source, party size and progression stage; state sample size and outliers.',
+                'Account for expected chance, quantity, cycle time, travel/respawn limits, competition, multipliers, output quantity, conversion and per-player reward rules as the actual implementation defines them.',
+                'Inspect both acquisition and consumption: recipe inputs/outputs/fees, alternate sources, shop buy/sell paths, rewards, boxes, sinks and repeatable loops. Avoid double-counting a shared source or reward.',
+                'For combat, model effective player builds and actual mob attributes/behavior; do not assume normal, boss, quest and scenario mobs share the same scaling rules.',
+                'Respect explicit owner-approved constraints and frozen decisions. Archived reports and workspace notes are context, not approval; unresolved conflicts require the owner rather than an invented compromise.',
+                'Do not assume chance fields are percentages, box weights are normalized, bonuses stack additively, or rounding is conventional; verify each behavior in current code.',
+                'Assign each proposed field to one change owner, coalesce duplicate operations and preserve all unrelated data.',
+                'Do not claim convergence, simulation or test coverage unless the corresponding executable model/check actually ran successfully.',
+                'Do not submit a balance change until the user asked for the change.',
+            ],
         ],
     ];
     if ($scenarioEnabled) {
@@ -526,7 +552,7 @@ function ai_build_bootstrap(
     }
     $profiles = [
         'content' => ['resources' => array_values(array_intersect($resourceKeys, ['items', 'quests', 'bots_info', 'bots_npc', 'bots_mobs', 'crafts', 'warehouses', 'nodes_collecting', 'aethers', 'dungeons', 'scenarios'])), 'workflow' => 'create'],
-        'balance' => ['resources' => array_values(array_intersect($resourceKeys, ['items', 'quests', 'bots_info', 'bots_mobs', 'crafts', 'warehouses', 'nodes_collecting'])), 'workflow' => 'balance'],
+        'balance' => ['resources' => $balanceResources, 'workflow' => $balanceEnabled ? 'balance' : null],
         'scenario' => ['resources' => array_values(array_intersect($resourceKeys, ['scenarios', 'items', 'quests', 'bots_info', 'bots_npc', 'bots_mobs', 'dungeons'])), 'workflow' => $scenarioEnabled ? 'scenario' : null],
         'map' => ['resources' => $mapEnabled ? ['maps'] : [], 'workflow' => $mapEnabled ? 'map_placement' : null],
     ];
@@ -557,11 +583,80 @@ function ai_build_bootstrap(
             'change_request_submission' => $writableResources !== [],
         ],
         'task_profiles' => $profiles,
+        'balance_framework' => [
+            'version' => '1.0',
+            'available' => $balanceEnabled,
+            'trigger' => 'Apply this framework to any create/edit that changes prices, power or stats, drop chances, quantities, rewards, respawn, unlock requirements or player time-to-obtain. Skip a full balance pass only for purely narrative/presentation edits with no gameplay or economy effect.',
+            'principle' => 'Balance effective player outcomes and time/cost across the full reachable dependency graph, not isolated field values.',
+            'authority' => [
+                'constraints' => 'Explicit owner-approved constraints and frozen decisions are hard boundaries until the owner changes them; a pending proposal or archived note is not approval.',
+                'mechanics' => 'Use the current executable server source and matching configuration/model for formulas, caps, rounding, stacking, tick timing and special cases. Record commit/version and file/function/line when available.',
+                'live_state' => 'Use current Editor Studio schemas and records as the content source of truth. Treat dumps, cached reports and workspace snapshots as stale unless freshness is verified.',
+                'measurements' => 'Keep observed player/production data distinct from calculated model output and from assumptions.',
+            ],
+            'mandatory_checks' => [
+                'scope' => 'Define the exact target set, progression band, player role/build, party size, target outcome, exclusions and approved constraints.',
+                'baseline' => 'Read current targets plus enough comparable records to establish a cohort; compare the same tier, level, role, source and acquisition stage. State sample size and outliers.',
+                'mechanics' => 'Verify every mechanic that materially changes the result: formulas, source level versus player level, chance semantics, quantity, independent/shared rolls, caps, minimums, rounding, multipliers, stacking, respawn and per-player distribution.',
+                'dependencies' => 'Trace only relevant paths, but trace them end-to-end: direct drops, nodes, fishing, boxes, scenarios, quests, crafts, vendors, conversions, sinks, unlocks and repeatable loops.',
+                'normalization' => 'Use a stated common unit such as effective acquisition hours at a named level or a currency conversion that the current game actually supports. Never compare unlike currencies or raw prices without conversion.',
+                'combat' => 'When combat is affected, compare representative class/build cohorts around the target level and relevant party sizes; account for gear, skills, sustain, effective HP, damage, kill time, incoming threat, mob behavior, crowd/AoE, spawn density and respawn.',
+                'propagation' => 'Recalculate every downstream subsystem affected by a change. Detect cycles, oscillation and duplicated field ownership; do not stop after the first local adjustment.',
+                'sensitivity' => 'Vary uncertain inputs over defensible ranges and report which conclusions remain stable and which depend on assumptions.',
+            ],
+            'domains' => [
+                'sources' => array_values(array_intersect($resourceKeys, ['bots_mobs', 'nodes_collecting', 'items', 'scenarios', 'quests'])),
+                'crafting' => array_values(array_intersect($resourceKeys, ['crafts', 'items'])),
+                'trade' => array_values(array_intersect($resourceKeys, ['warehouses', 'items'])),
+                'progression_and_rewards' => array_values(array_intersect($resourceKeys, ['quests', 'quest_bots', 'quest_boards', 'quest_board_links', 'dungeons', 'aethers', 'scenarios'])),
+                'combat' => array_values(array_intersect($resourceKeys, ['bots_info', 'bots_mobs', 'items', 'dungeons', 'scenarios', 'worlds'])),
+            ],
+            'analysis_pipeline' => [
+                'snapshot' => 'Capture one immutable live-data snapshot, ACL-visible resources, schema version, server-source revision and approved config revision; attach a timestamp/hash and reuse it across the analysis.',
+                'source_yield' => 'Model every relevant source independently using actual output, chance semantics, quantity, cycle time, travel, spawn/respawn, competition and player/source level.',
+                'value_and_prices' => 'Normalize obtainable outputs and costs into effective player time or verified currency value; derive comparable reference values from the same snapshot.',
+                'crafts' => 'Resolve recipe inputs recursively to reachable sources; account for craft level, fees, batches, output quantity, alternate routes, loops and missing sources.',
+                'trade_and_sinks' => 'Model vendor buy/sell paths, conversions, fees, currency sinks and repeatable buy-craft-sell loops; detect arbitrage and undercutting.',
+                'progression_and_rewards' => 'Check unlock order, item source levels, quest requirements/rewards, per-player distribution and whether rewards remain meaningful at the level where inputs are obtainable.',
+                'combat' => 'Use verified player builds and runtime mob behavior to calculate time-to-kill, threat, sustain, party/crowd effects, spawn capacity and reward value per participant.',
+                'global_checks' => 'Run the relevant regression_invariants against one shared proposed state after all affected modules have produced their changes.',
+                'converge_and_verify' => 'Recompute dependent modules in dependency order until no fields change; detect cycles/oscillation and run a separate deterministic final pass against the converged state.',
+            ],
+            'regression_invariants' => [
+                'source_coverage' => 'Every required/craft/quest/shop item must have a reachable source or an explicit owner-approved exception; sources with zero consumers and orphan items are reported.',
+                'recipe_integrity' => 'Ingredients must be obtainable at or below the craft level; reject self-recipes, cycles, missing sources, non-positive quantities and negative fees. Preserve intentionally retained recipes.',
+                'tier_progression' => 'Compare craft time, fee, stat value and source level across adjacent tiers/classes using current owner-approved curves and tolerances; never invent thresholds.',
+                'trade_arbitrage' => 'Check NPC buy/sell spreads, buy-parts -> craft -> sell paths, craft-vs-sell, conversion loops, auction floors and configured price relationships.',
+                'reward_coverage' => 'At the level where required items are obtainable, verify quest and scenario reward value/quantity, repeatability and per-player distribution against current approved targets.',
+                'stat_calibration' => 'Check attribute-to-value calibration, gear/module ordering, stat caps and whether stronger same-tier configurations are priced and acquired consistently.',
+                'combat_targets' => 'Check intended solo/party cohorts, target kill-time/threat bands, mob-power progression, survival, boss/scenario scaling, spawn/respawn and loot value per participant.',
+                'data_integrity' => 'Check duplicate recipes/names where relevant, broken references, unreachable or unused items, duplicate ownership of a field and malformed balance inputs.',
+                'fixed_point' => 'After applying the complete proposed plan to an isolated snapshot, a full recomputation must emit zero additional changes; a separate final pass must reproduce the same normalized state.',
+            ],
+            'convergence' => 'If a trusted executable balance model exists, run the complete affected module chain against one shared proposed state until a full pass produces no further field changes; verify a repeatable fixed point and detect cycles. If no executable model is available, perform an explicit dependency sweep and mark mathematical convergence as not verified. API validate/preview checks schema and server rules, not economic balance.',
+            'model_tooling' => 'Use one shared deterministic read-only entrypoint with modular source-yield, price/value, craft, trade, reward and combat analyzers instead of per-task scripts. Parse/cache each live snapshot once; batch independent reads and parallelize only independent modules over the same immutable snapshot. Keep all tunable parameters in one versioned configuration with units, provenance and owner-controlled markers. Require dry-run/check support, machine-readable outputs with snapshot/config/source hashes, stable repeated outputs, regression/invariant tests and no direct game-database writes.',
+            'evidence_labels' => ['verified_runtime', 'live_record', 'observed', 'modeled', 'assumed', 'unknown'],
+            'required_result' => [
+                'baseline_and_cohort' => 'Current values, selection rationale, sample size, progression/tier and data freshness.',
+                'mechanics_and_sources' => 'Verified formulas with source references, assumptions, units and relevant source records.',
+                'normalized_comparison' => 'Before/after effective time, throughput, cost/value or combat metrics in a stated common unit.',
+                'dependency_impact' => 'Affected sources, recipes, shops, rewards, unlocks, consumers and any untouched linked systems.',
+                'recommendation' => 'Minimal proposed field changes, rationale, expected effects, risks and alternatives.',
+                'confidence_and_gaps' => 'Confidence per material conclusion, sensitivity, missing evidence and what could invalidate the result.',
+                'verification' => 'Actual tools/models/checks run and their outcome; never imply an unrun simulation or convergence check.',
+            ],
+            'non_goals' => [
+                'Do not copy numeric constants, formulas, protected exceptions or database conclusions from an old workspace/report without verifying them against current code, config, live data and owner decisions.',
+                'Do not expand a focused request into an unrelated full-game audit; expand only where the dependency graph shows an effect.',
+                'Do not auto-submit or imply approval. Prepare a proposal only within the session permissions and explicit user intent.',
+            ],
+        ],
         'operating_rules' => [
             'source_of_truth' => 'Live manifest, target schema, current records and server validation take precedence over prompts, memory and guessed game rules.',
             'preserve_data' => 'Read before editing. Prefer minimal RFC 7396 patch_json and preserve unknown or unrelated fields.',
             'grounding' => 'Do not invent IDs, enum values, server behavior, map coordinates, progression baselines or economy values. Retrieve evidence or label assumptions.',
             'dependencies' => 'Inspect inbound and outbound references and dependent content before changing linked entities. Use ref/$alias for linked records in the same batch.',
+            'numeric_balance_gate' => 'Whenever a task changes numeric gameplay/economy values or player outcomes (price, power, stats, chance, quantity, reward, respawn, requirements), run the relevant mandatory checks from balance_framework before proposing. Narrative-only edits with no gameplay effect do not require a full balance pass.',
             'quality' => 'Prefer coherent batches, minimal diffs, schema-valid values, duplicate checks and server-side semantic analysis. Do not trade correctness for fewer tool calls.',
             'verification' => 'Validate and preview the final operations; fix all errors and inspect every warning, resolved reference and dangerous action.',
             'submission' => $writableResources !== []
@@ -573,6 +668,8 @@ function ai_build_bootstrap(
         'efficiency' => [
             'initialize_once' => 'Initialize once per new MCP connection or changed credential; do not bootstrap before every user task.',
             'task_selection' => 'Select the narrowest task_profile and workflow that matches the request; do not run unrelated map, scenario or economy analysis.',
+            'balance_depth' => 'Always perform the balance framework mandatory checks for affected domains; expand the graph only along real dependencies, and do not skip evidence checks to save tool calls.',
+            'balance_reads' => 'Use filtered resource lists and batch known IDs; load full JSON only where formula/dependency fields require it, and reuse unchanged baseline/context reads.',
             'schema_loading' => 'Keep include_schemas=false; fetch only get_schema for the target resources. Fetch a scenario-guide section only for scenario work.',
             'context_loading' => 'Search first, then use get_context for one entity or get_record(ids=[...]) for up to 50 known IDs. Avoid repeating reads whose source data has not changed.',
             'response_size' => 'Use field projection, filters, pagination and bounded max_bytes; request full records only when nested data is needed.',
@@ -4425,9 +4522,11 @@ function ai_build_llms_txt(string $baseUrl): string
         '- Deletions, clearing JSON fields, >10 operations, or modifying `worlds`/`dungeons` require explicit `confirm_dangerous: true` after reviewing `dangerous_actions`.',
         '',
         '## Recommended AI Workflow',
-        '0. **Initialize once**: GET /api/ai.php?action=bootstrap or MCP bootstrap_editor / mrpg://bootstrap. It returns authenticated role, scopes, permitted resources, limits and compact create/edit/balance workflows. Do not fetch every schema at startup.',
+        '0. **Initialize once**: GET /api/ai.php?action=bootstrap or MCP bootstrap_editor / mrpg://bootstrap. It returns authenticated role, scopes, exact readable/writable resources, task profiles and the evidence-first balance framework. Do not fetch every schema at startup.',
         '1. **Capabilities & Schema**: `GET /api/ai.php?action=manifest` (MCP: `get_manifest`, `get_schema`, resource `mrpg://cookbook`).',
         '2. **Fast Orientation**: `GET /api/ai.php?action=search&q=<term>` (MCP: `search_editor`) and `GET /api/ai.php?action=context&resource=worlds|quests|items|bots_info&id=<id>` (MCP: `get_context`).',
+        '2b. **Evidence-First Balance**: read `bootstrap.balance_framework` and use MCP prompt `balance_mrpg_content`. Run its shared pipeline on one immutable snapshot/config/source revision; verify current server mechanics and live records; compare matching cohorts; trace acquisition + consumption; normalize effective player time/value; model relevant combat; run source/recipe/tier/arbitrage/reward/stat/combat/data invariants; propagate changes to a fixed point and repeat a deterministic final pass when an executable model exists. Label evidence, sensitivity and unknowns; never claim an unrun convergence or simulation.',
+        '2c. **Numeric Change Gate**: for any create/edit that changes price, power/stats, chance, quantity, reward, respawn or progression requirements, apply the relevant balance framework checks even when the task was not explicitly described as balance.',
         '3. **Maps & Visual Verification**: `GET /api/ai.php?action=analyze&resource=maps&world=<id>` (MCP: `analyze_map`) + `GET /api/ai.php?action=map_screenshot&world=<id>&target=overview|guild_house:1|house:1` (MCP: `get_map_screenshot` returning native PNG).',
         '4. **Anti-Duplicates & Scenarios**: `GET /api/ai.php?action=similar&resource=<res>&name=<Name>` (MCP: `find_similar`) and `GET /api/ai.php?action=analyze&resource=scenarios` (MCP: `analyze_scenario`).',
         '4b. **Scenario Authoring**: read `GET /api/ai.php?action=scenario_guide[&section=...]` (MCP: `get_scenario_guide`, resource `mrpg://scenario-guide`, prompt `design_mrpg_scenario`) — hosts and on_* blocks, step logic, expressions, triggers, every component, patterns, pitfalls, example files and annotated DB scenarios. `analyze_scenario` returns `design_hints`; `action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>` reviews a scenario stored in the DB.',

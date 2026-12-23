@@ -441,6 +441,8 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.equal(man.json.manifest.api_version, '2.0');
     assert.equal(man.json.manifest.capabilities.auto_resource_discovery, true);
     assert.equal(man.json.manifest.capabilities.patch_json_merge, true);
+    assert.ok(man.json.manifest.recommended_workflow.balance_analysis,
+      'manifest must direct balance tasks to the evidence-first workflow');
     assert.ok(man.json.manifest.resources.items.examples.create);
     assert.ok(man.json.manifest.resources.items.examples.update_patch_json);
     assert.ok(man.json.manifest.resources.scenarios.examples.create);
@@ -463,6 +465,24 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(narrowBootstrap.json.task_profiles.content.resources.includes('items'));
     assert.equal(narrowBootstrap.json.task_profiles.map.workflow, null,
       'task profile must not suggest unavailable map tools');
+    assert.equal(narrowBootstrap.json.balance_framework.version, '1.0');
+    assert.equal(narrowBootstrap.json.balance_framework.available, true);
+    for (const required of ['scope', 'baseline', 'mechanics', 'dependencies', 'normalization', 'combat', 'propagation', 'sensitivity']) {
+      assert.ok(narrowBootstrap.json.balance_framework.mandatory_checks[required],
+        `balance framework must include mandatory ${required} analysis`);
+    }
+    assert.ok(narrowBootstrap.json.task_profiles.balance.resources.includes('items'));
+    assert.equal(narrowBootstrap.json.task_profiles.balance.workflow, 'balance');
+    assert.ok(narrowBootstrap.json.balance_framework.required_result.normalized_comparison);
+    assert.match(narrowBootstrap.json.balance_framework.model_tooling, /shared deterministic read-only entrypoint/i);
+    for (const resource of Object.values(narrowBootstrap.json.balance_framework.domains).flat()) {
+      assert.ok(narrowBootstrap.json.session.available_resources.includes(resource),
+        `balance framework must not advertise inaccessible resource ${resource}`);
+    }
+
+    assert.match(narrowBootstrap.json.balance_framework.convergence, /not verified/i);
+    assert.ok(narrowBootstrap.json.workflows.balance.quality.some((rule) => /verified runtime facts/i.test(rule)));
+
     const readOnlyBootstrap = await execRoute(php, {
       urlPath: '/api/ai.php', query: { action: 'bootstrap' },
       headers: { Authorization: `Bearer ${readOnlyToken}` },
@@ -473,6 +493,17 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.equal(readOnlyBootstrap.json.capabilities.change_request_submission, false);
 
     assert.ok(narrowBootstrap.json.operating_rules.tool_failures);
+    assert.ok(narrowBootstrap.json.operating_rules.numeric_balance_gate);
+    assert.match(narrowBootstrap.json.balance_framework.trigger, /price, power or stats/i);
+    for (const stage of ['snapshot', 'source_yield', 'value_and_prices', 'crafts', 'trade_and_sinks', 'progression_and_rewards', 'combat', 'global_checks', 'converge_and_verify']) {
+      assert.ok(narrowBootstrap.json.balance_framework.analysis_pipeline[stage],
+        `balance pipeline must include ${stage}`);
+    }
+    for (const invariant of ['source_coverage', 'recipe_integrity', 'tier_progression', 'trade_arbitrage', 'reward_coverage', 'stat_calibration', 'combat_targets', 'data_integrity', 'fixed_point']) {
+      assert.ok(narrowBootstrap.json.balance_framework.regression_invariants[invariant],
+        `balance regression suite must include ${invariant}`);
+    }
+
 
 
 
@@ -499,6 +530,34 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     const mcpToolNames = mcpTools.json.result.tools.map((t) => t.name);
     for (const tool of ['bootstrap_editor', 'search_editor', 'get_context', 'manage_change_request', 'analyze_scenario', 'analyze_map', 'get_map_screenshot', 'find_similar', 'apply_patch']) {
       assert.ok(mcpToolNames.includes(tool), `tools/list должен включать ${tool}`);
+    const balancePrompt = await execRoute(php, {
+      urlPath: '/mcp', method: 'POST', headers: authHeaders,
+      body: {
+        jsonrpc: '2.0', id: 25, method: 'prompts/get',
+        params: {
+          name: 'balance_mrpg_content',
+          arguments: { resource: 'items', target: 'representative equipment tier', goal: 'compare effective acquisition cost' },
+        },
+      },
+    });
+    assert.equal(balancePrompt.status, 200, balancePrompt.text);
+    const balancePromptText = balancePrompt.json.result.messages[0].content.text;
+    for (const phrase of ['server source/config', 'dependency graph', 'effective player time', 'sensitivity', 'convergence as unverified']) {
+      assert.ok(balancePromptText.toLowerCase().includes(phrase.toLowerCase()),
+        `balance_mrpg_content prompt must require ${phrase}`);
+    }
+    for (const phrase of ['one immutable snapshot/config/source revision', 'source coverage', 'recipe integrity', 'trade arbitrage', 'fixed-point', 'deterministic final pass']) {
+      assert.ok(balancePromptText.toLowerCase().includes(phrase.toLowerCase()),
+        `balance_mrpg_content prompt must require ${phrase}`);
+    }
+    const itemPrompt = await execRoute(php, {
+      urlPath: '/mcp', method: 'POST', headers: authHeaders,
+      body: { jsonrpc: '2.0', id: 26, method: 'prompts/get', params: { name: 'create_mrpg_item', arguments: { concept: 'tiered equipment item' } } },
+    });
+    assert.equal(itemPrompt.status, 200, itemPrompt.text);
+    assert.match(itemPrompt.json.result.messages[0].content.text, /balance_mrpg_content checks/i);
+
+
     }
 
     const mcpResList = await execRoute(php, {
