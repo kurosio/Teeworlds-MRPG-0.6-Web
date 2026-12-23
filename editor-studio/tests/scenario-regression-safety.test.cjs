@@ -465,6 +465,7 @@ test('preflight locates broken branches and accepts stop and same-event links', 
   const e = editor();
   const branch = {type:'branch_random', true_step_id:'b', false_step_id:'::end'};
   e.scenarioData.steps = [{id:'a', components:[branch]}, {id:'b', components:[]}];
+  e.scenarioData.editor_data.groups = [{id:'base', name:'Base', steps:['a','b']}];
   e.viewMode = 'graph';
   let focused, message;
   e.blueprint = {focusStep(id) { focused = id; }};
@@ -475,11 +476,13 @@ test('preflight locates broken branches and accepts stop and same-event links', 
   assert.equal(focused, 'a');
   assert.match(message, /missing/);
   branch.true_step_id = 'b';
-  e.isKnownScenarioEvent = key => key === 'on_start';
-  e.scenarioData.editor_data.groups.push({event_key:'on_start', steps:['b']});
+  e.scenarioEvents = {on_start:'Start'};
+  e.scenarioData.editor_data.groups.push({id:'event_on_start', event_key:'on_start', steps:['b']});
   assert.equal(e.validateComponentsForSave(), false);
-  e.scenarioData.editor_data.groups[0].steps.push('a');
-  assert.equal(e.validateComponentsForSave(), true);
+  e.scenarioData.editor_data.groups[1].steps.push('a');
+  assert.equal(e.validateComponentsForSave(), true, 'base and event execution groups may reuse step IDs');
+  e.scenarioData.editor_data.groups = [{event_key:'on_start', steps:['a']}];
+  assert.equal(e.validateGroupMembership(), true, 'legacy event blocks without a visual group ID remain supported');
 });
 
 test('preflight validates nested targets without rewriting the scenario', () => {
@@ -1209,4 +1212,83 @@ test('mob objective forms expose automatic wave size and show the actual goal on
     assert.match(e.getComponentSummary(survival), /Survive for 45 seconds/);
     assert.match(e.getComponentSummary({type:'mob_condition',tag:'guards',count_alive_below:3}), /Fewer than 3 mobs alive/);
   });
+});
+
+
+test('step ID preflight validates the in-memory model when the editor has no rendered inputs', () => {
+  const e = editor();
+  e.scenarioData.steps = [{id:'first',components:[]},{id:'second',components:[]}];
+  e.editorContainer = { querySelectorAll: () => [] };
+  assert.equal(e.validateAllStepIds(), true);
+  e.scenarioData.steps[1].id = 'first';
+  assert.equal(e.validateAllStepIds(), false, 'duplicate model IDs must fail without DOM inputs');
+  e.scenarioData.steps[1].id = 'contains-dash';
+  assert.equal(e.validateAllStepIds(), false, 'model IDs must follow the server-safe alphabet');
+  e.scenarioData.steps[1].id = ' second ';
+  assert.equal(e.validateAllStepIds(), false, 'whitespace must not be silently normalized on save');
+  e.scenarioData.steps[1].id = '';
+  assert.equal(e.validateAllStepIds(), false, 'missing IDs must fail');
+});
+
+test('scenario preflight rejects duplicate and dangling group membership', () => {
+  const e = editor();
+  e.scenarioEvents = {on_end:'End'};
+  e.scenarioData.steps = [{id:'a',components:[]},{id:'b',components:[]}];
+  e.scenarioData.editor_data.groups = [
+    {id:'g1',name:'First',steps:['a']},
+    {id:'g2',name:'Second',steps:['b']}
+  ];
+  assert.equal(e.validateGroupMembership(), true);
+  e.scenarioData.editor_data.groups[1].steps.push('a');
+  assert.equal(e.validateGroupMembership(), false, 'a step cannot be assigned to two groups');
+  e.scenarioData.editor_data.groups[1].steps = ['missing'];
+  assert.equal(e.validateGroupMembership(), false, 'groups cannot retain removed step IDs');
+  e.scenarioData.editor_data.groups = [
+    {id:'base',name:'Base',steps:['a']},
+    {id:'event',name:'Event',event_key:'on_end',steps:['a']}
+  ];
+  assert.equal(e.validateGroupMembership(), true, 'base and event executions may independently contain the same step ID');
+});
+
+test('scenario preflight rejects duplicate group IDs and duplicate step entries', () => {
+  const e = editor();
+  e.scenarioData.steps = [{id:'a',components:[]}];
+  e.scenarioData.editor_data.groups = [
+    {id:'same',name:'First',steps:['a']},
+    {id:'same',name:'Second',steps:[]}
+  ];
+  assert.equal(e.validateGroupMembership(), false, 'group IDs key graph frames and must be unique');
+  e.scenarioData.editor_data.groups = [{id:'g',name:'One',steps:['a','a']}];
+  assert.equal(e.validateGroupMembership(), false, 'duplicate membership within one group is invalid');
+  e.scenarioData.editor_data.groups = [
+    {id:'base1',name:'Base one',steps:['a']},
+    {id:'base2',name:'Base two',steps:['a']}
+  ];
+  assert.equal(e.validateGroupMembership(), false, 'a step cannot be in two groups within the base execution');
+  e.scenarioData.editor_data.groups = [
+    {id:'event1',name:'Event one',event_key:'on_end',steps:['a']},
+    {id:'event2',name:'Event two',event_key:'on_end',steps:['a']}
+  ];
+  assert.equal(e.validateGroupMembership(), false, 'a step cannot be in two groups within one event execution');
+  e.scenarioData.editor_data.groups = [{id:' g ',name:'One',steps:['a']}];
+  assert.equal(e.validateGroupMembership(), false, 'group IDs must not be normalized implicitly');
+});
+
+test('component and event links remain valid with disjoint group membership', () => {
+  const e = editor();
+  e.scenarioEvents = {general:'General', on_end:'End'};
+  e.scenarioData.steps = [
+    {id:'main',components:[{type:'message',next_step_id:'main_next'}]},
+    {id:'main_next',components:[]},
+    {id:'end',components:[{type:'message',next_step_id:'end_next'}]},
+    {id:'end_next',components:[]}
+  ];
+  e.scenarioData.editor_data.groups = [
+    {id:'base',name:'Base',steps:['main','main_next']},
+    {id:'event',name:'End event',event_key:'on_end',steps:['end','end_next']}
+  ];
+  assert.equal(e.validateGroupMembership(), true);
+  assert.equal(e.getStepEventKey('main'), '');
+  assert.equal(e.getStepEventKey('end'), 'on_end');
+  assert.equal(e.validateComponentsForSave(), true);
 });

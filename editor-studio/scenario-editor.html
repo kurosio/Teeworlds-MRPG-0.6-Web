@@ -1907,7 +1907,8 @@
 
 
             isKnownScenarioEvent(eventKey) {
-                return typeof eventKey === 'string' && eventKey !== 'general' && Object.prototype.hasOwnProperty.call(this.scenarioEvents, eventKey);
+                return typeof eventKey === 'string' && eventKey !== 'general' &&
+                    Object.prototype.hasOwnProperty.call(this.scenarioEvents || {}, eventKey);
             }
 
             normalizeGroup(group) {
@@ -3232,6 +3233,7 @@
                 const steps = this.scenarioData.steps;
                 const ids = new Set(steps.map(step => step.id));
                 this._stepEventKeyCache = null;
+                if (!this.validateGroupMembership()) return false;
                 const tagsByRun = this.collectMobTagsByRun();
                 const actorTagsByRun = this.collectActorTagsByRun();
                 const validTicks = (value, min) => value === undefined ||
@@ -7188,23 +7190,127 @@
                     .join('');
             }
             validateAllStepIds(report = false) {
+                // Validate the document model first: the DOM is only a projection and may
+                // contain no step inputs in graph/embedded/headless contexts.
                 const ids = new Map();
                 let allValid = true;
-                this.editorContainer.querySelectorAll('.step-id-input').forEach(input => {
+                const steps = Array.isArray(this.scenarioData?.steps) ? this.scenarioData.steps : [];
+                for (const step of steps) {
+                    const id = typeof step?.id === 'string' ? step.id.trim() : '';
+                    if (!id || id !== step.id || !/^[a-zA-Z0-9_]+$/.test(id) || ids.has(id)) {
+                        allValid = false;
+                        if (id && ids.has(id)) ids.get(id).invalid = true;
+                        else if (id) ids.set(id, { invalid: true });
+                    } else {
+                        ids.set(id, { invalid: false });
+                    }
+                }
+
+                // Preserve inline feedback for currently rendered inputs, including a value
+                // that has not yet been committed by the debounced editor handler.
+                const inputIds = new Map();
+                const inputs = this.editorContainer?.querySelectorAll?.('.step-id-input') || [];
+                inputs.forEach(input => {
                     const currentId = input.value.trim();
                     input.classList.remove('ring-2', 'ring-red-500');
-                    if (!currentId || !/^[a-zA-Z0-9_]+$/.test(currentId) || ids.has(currentId)) {
+                    if (!currentId || !/^[a-zA-Z0-9_]+$/.test(currentId) || inputIds.has(currentId)) {
                         input.classList.add('ring-2', 'ring-red-500');
                         allValid = false;
-                        if (ids.has(currentId)) ids.get(currentId).classList.add('ring-2', 'ring-red-500');
-                    } else ids.set(currentId, input);
+                        if (inputIds.has(currentId)) inputIds.get(currentId).classList.add('ring-2', 'ring-red-500');
+                    } else {
+                        inputIds.set(currentId, input);
+                    }
                 });
                 if (report && !allValid) {
                     this.showToast('Use unique step IDs containing Latin letters, digits and underscores.', 'error');
                     if (this.viewMode === 'graph') this.switchViewMode('list');
-                    this.editorContainer.querySelector('.step-id-input.ring-red-500')?.focus();
+                    this.editorContainer?.querySelector?.('.step-id-input.ring-red-500')?.focus();
                 }
                 return allValid;
+            }
+
+            validateGroupMembership() {
+                const steps = Array.isArray(this.scenarioData?.steps) ? this.scenarioData.steps : [];
+                const ids = new Set(steps.map(step => step?.id).filter(id => typeof id === 'string' && id));
+                const groups = Array.isArray(this.scenarioData?.editor_data?.groups)
+                    ? this.scenarioData.editor_data.groups : [];
+                const groupIds = new Set();
+                // Base steps and event-run steps are independent executions. A step ID may
+                // appear once in the base block and once in one event block, but not twice
+                // inside the same execution block.
+                const membershipByEvent = new Map();
+
+                for (const [groupIndex, group] of groups.entries()) {
+                    if (!group || typeof group !== 'object' || Array.isArray(group)) {
+                        this.showToast(EditorCore.I18n?.t?.('Group #{0} is invalid.', [groupIndex + 1]) || `Group #${groupIndex + 1} is invalid.`, 'error');
+                        return false;
+                    }
+
+                    // Legacy event-only blocks can be represented as {event_key, steps}.
+                    // They still participate in the event membership index, but don't need
+                    // a graph-frame ID. Each event execution owns its own disjoint step set.
+                    const hasVisualGroupIdentity = typeof group.id === 'string' && group.id.length > 0;
+                    const eventKey = this.isKnownScenarioEvent(group.event_key) ? group.event_key : '';
+                    const membership = membershipByEvent.get(eventKey) || new Map();
+                    membershipByEvent.set(eventKey, membership);
+                    const groupLabel = hasVisualGroupIdentity ? group.id.trim() : `#${groupIndex + 1}`;
+                    if (!hasVisualGroupIdentity) {
+                        if (Array.isArray(group.steps)) {
+                            const local = new Set();
+                            for (const stepId of group.steps) {
+                                if (typeof stepId !== 'string' || !ids.has(stepId) || local.has(stepId)) {
+                                    this.showToast(EditorCore.I18n?.t?.('Group #{0} contains an invalid or repeated step reference.', [groupIndex + 1]) || `Group #${groupIndex + 1} contains an invalid or repeated step reference.`, 'error');
+                                    return false;
+                                }
+                                local.add(stepId);
+                                const previous = membership.get(stepId);
+                                if (previous) {
+                                    this.showToast(EditorCore.I18n?.t?.('Step “{0}” appears in both group “{1}” and group “{2}” of the same event.', [stepId, previous, groupLabel]) || `Step “${stepId}” appears in both group “${previous}” and group “${groupLabel}” of the same event.`, 'error');
+                                    return false;
+                                }
+                                membership.set(stepId, groupLabel);
+                            }
+                        } else if (group.steps !== undefined) {
+                            this.showToast(EditorCore.I18n?.t?.('Group #{0} must contain a step list.', [groupIndex + 1]) || `Group #${groupIndex + 1} must contain a step list.`, 'error');
+                            return false;
+                        }
+                        continue;
+                    }
+
+                    const groupId = group.id.trim();
+                    if (groupIds.has(groupId)) {
+                        this.showToast(EditorCore.I18n?.t?.('Group #{0} has a missing or duplicate ID.', [groupIndex + 1]) || `Group #${groupIndex + 1} has a missing or duplicate ID.`, 'error');
+                        return false;
+                    }
+                    groupIds.add(groupId);
+                    if (groupId !== group.id) {
+                        this.showToast(EditorCore.I18n?.t?.('Group #{0} has surrounding whitespace in its ID; normalize it before saving.', [groupIndex + 1]) || `Group #${groupIndex + 1} has surrounding whitespace in its ID; normalize it before saving.`, 'error');
+                        return false;
+                    }
+                    if (!Array.isArray(group.steps)) {
+                        this.showToast(EditorCore.I18n?.t?.('Group “{0}” must contain a step list.', [groupId]) || `Group “${groupId}” must contain a step list.`, 'error');
+                        return false;
+                    }
+                    const local = new Set();
+                    for (const stepId of group.steps) {
+                        if (typeof stepId !== 'string' || !ids.has(stepId)) {
+                            this.showToast(EditorCore.I18n?.t?.('Group “{0}” references a missing step.', [groupId]) || `Group “${groupId}” references a missing step.`, 'error');
+                            return false;
+                        }
+                        if (local.has(stepId)) {
+                            this.showToast(EditorCore.I18n?.t?.('Step “{0}” appears more than once in group “{1}”.', [stepId, groupId]) || `Step “${stepId}” appears more than once in group “${groupId}”.`, 'error');
+                            return false;
+                        }
+                        local.add(stepId);
+                        const previous = membership.get(stepId);
+                        if (previous) {
+                            this.showToast(EditorCore.I18n?.t?.('Step “{0}” belongs to both “{1}” and “{2}”. A step can belong to only one group within the same event.', [stepId, previous, groupId]) || `Step “${stepId}” belongs to both “${previous}” and “${groupId}”. A step can belong to only one group within the same event.`, 'error');
+                            return false;
+                        }
+                        membership.set(stepId, groupId);
+                    }
+                }
+                return true;
             }
             collectAllDoorKeys() {
                 const keys = new Set();
