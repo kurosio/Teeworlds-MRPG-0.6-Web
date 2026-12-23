@@ -1,0 +1,116 @@
+{
+  "scenario_mode": "universal",
+  "on_recieve_objectives": {
+    "steps": [
+      {
+        "id": "accept",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "follow_camera",
+            "position": {
+              "x": 896,
+              "y": 576
+            },
+            "execution_time": 45,
+            "smooth": true
+          },
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "Архивариус просит найти три страницы журнала.",
+            "execution_time": 80
+          },
+          {
+            "type": "actor_create",
+            "tag": "archivist",
+            "bot_id": 1103,
+            "position": {
+              "x": 960,
+              "y": 576
+            },
+            "dialog": [
+              {
+                "speaker": "actor",
+                "text": "Не спеши. На каждой странице есть часть шифра."
+              }
+            ]
+          },
+          {
+            "type": "actor_action",
+            "tag": "archivist",
+            "action": "hammer_dialog",
+            "dialog": [
+              {
+                "speaker": "actor",
+                "text": "Вернись, когда соберёшь все страницы."
+              }
+            ]
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_complete_objectives": {
+    "steps": [
+      {
+        "id": "complete",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "broadcast",
+            "text": "Архивариус сверяет найденные страницы."
+          },
+          {
+            "type": "follow_camera",
+            "position": {
+              "x": 960,
+              "y": 576
+            },
+            "execution_time": 35,
+            "smooth": true
+          },
+          {
+            "type": "restore_resources",
+            "restore_hp": true,
+            "restore_mp": true,
+            "restore_ammo": false
+          },
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "Шифр восстановлен. Задание выполнено."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_end": {
+    "steps": [
+      {
+        "id": "end",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "История контракта завершена. Новые записи доступны в журнале."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  }
+}
