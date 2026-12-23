@@ -257,11 +257,14 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           }
         }),
         kill_target: createField('number', 'Kill goal (0 uses the number spawned)', 10, {
-          help: 'Static integer only (0-9999). The server does not evaluate formulas in this field. Use an expression in mob Quantity (mobs[].count) for party scaling.',
+          expr: true,
+          help: 'Accepts an integer or expression. The expression is evaluated once when the objective starts; for example, min(16, 10 + 2 * players).',
           ui: { min: 0, max: 9999, showWhen: { path: 'mode', equals: 'wave' } }
         }),
         duration: createField('number', 'Duration (seconds)', 60, {
-          ui: { min: 1, max: 99999, showWhen: { path: 'mode', equals: 'survival' } } 
+          expr: true,
+          help: 'Accepts an integer or expression evaluated once when the survival objective starts.',
+          ui: { min: 1, max: 99999, showWhen: { path: 'mode', equals: 'survival' } }
         }),
         mobs: createField('list', 'Mobs', [{ bot_id: 0, level: 1, power: 1, count: 5, boss: false, Behavior: [], Debuffs: [], drops: [] }], {
           // Поля сами укладываются в строки: число узкое, выбор моба шире,
