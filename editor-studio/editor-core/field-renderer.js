@@ -80,11 +80,11 @@
     return text;
   };
 
-  const expressionError = (value, { allowEmpty = false, eventExpr = false, textOnly = false } = {}) => {
+  const expressionError = (value, { allowEmpty = false, eventExpr = false, damageExpr = false, textOnly = false } = {}) => {
     if (value === undefined || (allowEmpty && value === '')) return '';
     if (!textOnly && Number.isInteger(value) && value >= -2147483648 && value <= 2147483647) return '';
     if (typeof value !== 'string' || !value.trim()) return t('Enter an expression.');
-    const parsed = window.EditorCore.ScenarioExpr?.parse(value, { allowEventValue: eventExpr });
+    const parsed = window.EditorCore.ScenarioExpr?.parse(value, { allowEventValue: eventExpr, allowMobAttackDamage: damageExpr });
     if (!parsed || parsed.ok) return '';
     return window.EditorCore.I18n?.t?.('{0} at {1}', [parsed.errorKey, parsed.pos]) || parsed.error;
   };
@@ -93,6 +93,7 @@
     const error = expressionError(getInputValue(input), {
       allowEmpty: input.dataset.exprOptional === 'true',
       eventExpr: input.dataset.eventExpr === 'true',
+      damageExpr: input.dataset.damageExpr === 'true',
       textOnly: input.dataset.scenarioExpr === 'text'
     });
     input.setAttribute('aria-invalid', String(!!error));
@@ -921,7 +922,7 @@
       const current = value ?? field.default ?? '';
       const error = expressionError(current, { ...field, textOnly: field.expr === 'text' });
       const id = 'sc-expr-error-' + path.replaceAll('.', '-');
-      const attrs = `data-scenario-expr="${field.expr}" data-expr-optional="${!!field.allowEmpty}" data-event-expr="${!!field.eventExpr}" aria-label="${escapeAttr(label)}" aria-describedby="${escapeAttr(id)}" aria-invalid="${!!error}" spellcheck="false"`;
+      const attrs = `data-scenario-expr="${field.expr}" data-expr-optional="${!!field.allowEmpty}" data-event-expr="${!!field.eventExpr}" data-damage-expr="${!!field.damageExpr}" aria-label="${escapeAttr(label)}" aria-describedby="${escapeAttr(id)}" aria-invalid="${!!error}" spellcheck="false"`;
       return `<div class="${fieldWrapperClass} sc-expression" data-field-path="${escapeAttr(path)}">${labelHtml}${renderInput('text', current, attrs)}<p data-expression-error id="${escapeAttr(id)}" aria-live="polite">${escapeHtml(error)}</p>${footerHtml}</div>`;
     }
     if (ui.datalist && ui.tagRole) {
