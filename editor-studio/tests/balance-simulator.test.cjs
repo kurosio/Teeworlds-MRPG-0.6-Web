@@ -236,6 +236,36 @@ test('applies nested RFC 7396 patches without mutating the source record', () =>
   assert.equal(source.Data.random_box[0].value, 1);
 });
 
+test('compares scenario mob drop chance and per-wave yield between balance variants', () => {
+  const snapshot = { resources: { items: [], bots_mobs: [], crafts: [], nodes_collecting: [], warehouses: [], quests: [] } };
+  const makeReport = (chance, perWave) => simulator.simulateSnapshot(snapshot, {
+    modelRunner: () => ({
+      ok: true,
+      model_version: 1,
+      server_source_revision: 'test',
+      mob_rewards: [],
+      scenario_mob_power: [],
+      experience_targets: [],
+      scenario_mob_rewards: [{
+        id: 'dungeons:4:mob:0@party',
+        base_power: 100,
+        scaled_power: 150,
+        spawn_count: 3,
+        rewards: { drops: [{
+          item_id: 902,
+          final_chance_pct: chance,
+          quantity_after_mob_bonus: 2,
+          expected_quantity_per_kill: 2 * chance / 100,
+          expected_quantity_per_spawn_wave: perWave,
+        }] },
+      }],
+    }),
+  });
+  const comparison = simulator.compareReports(makeReport(20, 1.2), makeReport(30, 1.8));
+  assert.equal(comparison.model_changes.scenario_mob_drops[0].deltas.final_chance_pct.delta, 10);
+  assert.equal(comparison.model_changes.scenario_mob_drops[0].deltas.expected_quantity_per_spawn_wave.delta, 0.6);
+});
+
 test('simulates with injected server-model runner and returns immutable source hash', () => {
   const snapshot = { resources: { items: [], bots_mobs: [], crafts: [], nodes_collecting: [], warehouses: [], quests: [] } };
   const report = simulator.simulateSnapshot(snapshot, {
