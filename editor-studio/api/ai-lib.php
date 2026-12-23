@@ -500,12 +500,26 @@ function ai_build_bootstrap(
         'create' => [
             'purpose' => 'Create compatible content without duplicating existing records.',
             'steps' => ['get_schema(target)', 'search_editor(target)', 'find_similar(target,name)', 'get_context when relationships matter', 'draft one dependency-aware batch using ref/$alias', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
-            'quality' => ['Use required fields, enums and examples from the live schema.', 'Reuse current naming, progression and relationship conventions.', 'Never invent persistent IDs; use symbolic refs for records created in the same batch.', 'Check similar-record candidates before creating; explain intentional variants.'],
+            'quality' => [
+                'Use content_quality_framework as the shared authoring gate and apply only domains touched by this change.',
+                'Use required fields, enums and examples from the live schema; verify runtime limits and semantics against current server code where relevant.',
+                'Reuse naming, progression and relationship conventions. Check duplicates by purpose and behavior, not name alone.',
+                'Trace the relevant producer -> record -> consumer or unlock path; avoid orphan records, unreachable ingredients and duplicate functionality.',
+                'Never invent persistent IDs; use symbolic refs for linked records created in the same atomic batch.',
+                'When coordinates or world placement matter, use analyze_map, screenshots and placement_check/check_points; never infer coordinates from a minimap alone.',
+                'Check dialogue, placeholders and numeric statements against actual objectives, rewards and runtime-supported tokens.',
+            ],
         ],
         'edit' => [
             'purpose' => 'Edit existing content while preserving unrelated data.',
             'steps' => ['get_record(include_references=true)', 'get_schema(target)', 'inspect dependent records', 'draft minimal patch_json', 'apply_patch', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
-            'quality' => ['Read the latest record before editing and preserve all unspecified fields.', 'Prefer RFC 7396 patch_json over replacing nested JSON documents.', 'Keep scenario sha256 as baseHash and DB expected_before values where applicable.', 'On a version/hash conflict, re-read and rebuild; never blindly retry.'],
+            'quality' => [
+                'Read the latest record and inbound/outbound references before editing; preserve unspecified fields and dependent behavior.',
+                'Prefer RFC 7396 patch_json over replacing nested JSON documents.',
+                'Apply only relevant content-quality and balance checks for affected domains; do not run unrelated full audits.',
+                'Keep scenario sha256 as baseHash and DB expected_before values where applicable.',
+                'On a version/hash conflict, re-read and rebuild; never blindly retry.',
+            ],
         ],
         'balance' => [
             'purpose' => 'Produce an evidence-backed balance diagnosis and minimal change set from live MRPG data and verified runtime mechanics.',
@@ -540,14 +554,27 @@ function ai_build_bootstrap(
         $workflows['scenario'] = [
             'purpose' => 'Create or revise a runtime-compatible scenario blueprint.',
             'steps' => ['get_scenario_guide(section=runtime|logic|components|patterns|pitfalls)', 'read target scenario or owning DB record', 'analyze_scenario', 'get_schema for linked DB resources', 'draft steps/events/links', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
-            'quality' => ['Use only components and fields from the live scenario schema and guide.', 'Treat every on_* event block as an independent execution host unless the guide explicitly says otherwise.', 'Give every loop a terminating condition and every required target a valid destination.', 'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent.', 'Resolve analyzer errors and explain any remaining warnings.'],
+            'quality' => [
+                'Use only components, fields, aliases and features exposed by the live scenario schema/guide and matching server runtime.',
+                'Treat every on_* event block as an independent run with its own steps, variables, tags, actors and triggers.',
+                'Design the step/link graph before filling components; every wait, loop, objective and branch needs a valid success/failure/timeout route.',
+                'Use call_step_id for reusable phase steps only when the current guide/runtime exposes it; verify its target and return path and avoid recursive cycles.',
+                'Keep mob tags and actor tags separate; create each tag in the same run before reading it; check tagged wave counts against spawned counts.',
+                'Use sequential + execution_time for ordered cutscenes; distinguish tick-based execution_time/delay from second-based wait durations and timeouts.',
+                'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent. Resolve analyzer errors and review every design_hint/warning.',
+            ],
         ];
     }
     if ($mapEnabled) {
         $workflows['map_placement'] = [
             'purpose' => 'Place objects using actual map geometry and server-aware checks.',
             'steps' => ['get_context(resource=worlds,id=...)', 'analyze_map(compact=true)', 'get_map_screenshot(target=overview or focused region)', 'placement_check or check_points', 'validate_operations', 'preview_operations'],
-            'quality' => ['Use world-pixel coordinates and schema-specific coordinate fields.', 'Do not infer coordinates from a minimap alone.', 'Check collision, standability, spacing and nearby entities before proposing positions.'],
+            'quality' => [
+                'Use world-pixel coordinates and schema-specific coordinate fields.',
+                'Inspect a focused screenshot as well as structural map analysis.',
+                'Run placement_check/check_points for each proposed point and audit_world_positions for a batch when available.',
+                'Check collision, standability, spacing, world ownership and nearby entities before proposing positions.',
+            ],
         ];
     }
     $profiles = [
