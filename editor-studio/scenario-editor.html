@@ -7234,7 +7234,10 @@
                 const groups = Array.isArray(this.scenarioData?.editor_data?.groups)
                     ? this.scenarioData.editor_data.groups : [];
                 const groupIds = new Set();
-                const membership = new Map();
+                // Base steps and event-run steps are independent executions. A step ID may
+                // appear once in the base block and once in one event block, but not twice
+                // inside the same execution block.
+                const membershipByEvent = new Map();
 
                 for (const [groupIndex, group] of groups.entries()) {
                     if (!group || typeof group !== 'object' || Array.isArray(group)) {
@@ -7256,6 +7259,9 @@
                         return false;
                     }
                     const local = new Set();
+                    const eventKey = this.isKnownScenarioEvent(group.event_key) ? group.event_key : '';
+                    const membership = membershipByEvent.get(eventKey) || new Map();
+                    membershipByEvent.set(eventKey, membership);
                     for (const stepId of group.steps) {
                         if (typeof stepId !== 'string' || !ids.has(stepId)) {
                             this.showToast(EditorCore.I18n?.t?.('Group “{0}” references a missing step.', [groupId]) || `Group “${groupId}” references a missing step.`, 'error');
@@ -7268,7 +7274,7 @@
                         local.add(stepId);
                         const previous = membership.get(stepId);
                         if (previous) {
-                            this.showToast(EditorCore.I18n?.t?.('Step “{0}” belongs to both “{1}” and “{2}”. A step can belong to only one group.', [stepId, previous, groupId]) || `Step “${stepId}” belongs to both “${previous}” and “${groupId}”. A step can belong to only one group.`, 'error');
+                            this.showToast(EditorCore.I18n?.t?.('Step “{0}” belongs to both “{1}” and “{2}”. A step can belong to only one group within the same event.', [stepId, previous, groupId]) || `Step “${stepId}” belongs to both “${previous}” and “${groupId}”. A step can belong to only one group within the same event.`, 'error');
                             return false;
                         }
                         membership.set(stepId, groupId);
