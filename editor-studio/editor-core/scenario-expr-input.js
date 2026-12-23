@@ -54,6 +54,7 @@
     max: ['max(a, b, …)', 'Largest of the values'],
     clamp: ['clamp(x, low, high)', 'Keeps x between low and high'],
     rand: ['rand(a, b)', 'Random whole number from a to b'],
+    pct: ['pct(percent, base)', 'Integer percentage of a base value'],
     hp: ['hp(@tag)', 'Lowest health % of a tagged mob group (100 until it spawns)', 'hp(@)']
   };
   const TAG_HINT = 'Tagged mobs alive (and still spawning) in this group';
