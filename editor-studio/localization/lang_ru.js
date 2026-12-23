@@ -4043,6 +4043,8 @@ window.EditorCoreLocalization.register({
     "Silent (send nothing)": "Без сообщения (ничего не отправлять)",
     "Circle or ring outer radius; the cone range.": "Внешний радиус круга или кольца; дальность конуса.",
 
+    "pct(percent, base)": "pct(процент, база)",
+    "Integer percentage of a base value": "Целочисленный процент от базового значения",
     "Group policy": "Правила группы",
     "Require only part of the group after the deadline": "После установленного срока достаточно части группы",
     "Until the deadline every \"whole group\" check needs all participants. Afterwards it needs the larger of the minimum participants and the percent of the current roster — never more than the roster itself, so a smaller group than planned still finishes when everyone present passes.": "До истечения срока для любой проверки «вся группа» требуются все участники. После срока требуется большее из минимального числа участников и заданного процента текущего состава, но не больше самого состава группы. Поэтому группа меньше запланированной всё равно сможет завершить проверку, когда её пройдут все присутствующие.",
