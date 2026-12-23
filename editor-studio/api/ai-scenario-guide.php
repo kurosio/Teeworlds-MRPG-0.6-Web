@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/scenario-files.php';
 
-const AI_SCENARIO_GUIDE_VERSION = '1.2';
+const AI_SCENARIO_GUIDE_VERSION = '1.3';
 
 /** Names of the guide sections (GET action=scenario_guide&section=<name>). */
 function ai_scenario_guide_sections(): array
@@ -94,7 +94,7 @@ function ai_scenario_guide_summary(): array
             'A step runs its components together (all_of, default), until the first wins (any_of) or one after another (sequential). Use sequential for cutscenes and ordered actions.',
             'Without a link the next step in array order follows; the last step ends the run; "::end" ends it explicitly.',
             'Timing: execution_time and step delay are ticks (50 per second); wait.duration, timeout, step timeout and activate_point.duration are seconds.',
-            'Expressions are supported only by documented fields such as mobs[].count/level/power, wait.duration, timeouts and set_variable.value. defeat_mobs.kill_target is a static JSON integer only; never put a formula or string there.',
+            'Expressions are supported by documented numeric fields, including mobs[].count/level/power, wait.duration, timeouts, set_variable.value, and defeat_mobs.kill_target/duration. defeat_mobs evaluates kill_target and survival duration once when that objective starts.',
             'Variables are per-run signed 32-bit counters, default 0: set_variable (set/add/sub/min/max), random_variable, trigger do. Show them in texts with ${var}.',
             'Triggers react to combat, spawning, inventory, quest and profession events. They support filters, an optional when-expression and one action: change a variable or goto a step.',
             'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
@@ -200,7 +200,7 @@ function ai_scenario_guide_logic(): array
 function ai_scenario_guide_expressions(): array
 {
     return [
-        'where' => 'mob count/level/power (mobs[].count/level/power), wait.duration, timeouts, set_variable.value, check.expr, trigger when and do.value, actor power/timeout; integers are saved as numbers, expressions as strings. defeat_mobs.kill_target is excluded: it must be a static JSON integer.',
+        'where' => 'mob count/level/power (mobs[].count/level/power), defeat_mobs.kill_target and survival duration, wait.duration, timeouts, set_variable.value, check.expr, trigger when and do.value, actor power/timeout; integers are saved as numbers and expressions as strings. Objective expressions are evaluated once when the objective starts.',
         'operators' => '|| && == != <= >= < > + - * / %, unary - !, parentheses; comparisons give 1/0; integer arithmetic saturates.',
         'names' => [
             'players' => 'participants in the run',
@@ -291,7 +291,7 @@ function ai_scenario_guide_components(): array
         'use_chat_code' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Wait for an exact chat code from one or all participants.', 'fields' => ['code', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id'], 'tips' => 'Several use_chat_code in an any_of step = a menu of answers, each with its own next_step_id.'],
         'wait' => ['category' => 'logic', 'kind' => 'timer', 'does' => 'Complete after duration seconds.', 'fields' => ['duration'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'duration accepts expressions; in an any_of step it is the timer that races an objective.'],
         // mobs
-        'defeat_mobs' => ['category' => 'mobs', 'kind' => 'objective', 'does' => 'Spawn mobs and wait: annihilation (all dead), wave (a static integer kill_target), survival (duration seconds).', 'fields' => ['mode', 'position', 'radius', 'activeradius', 'wanderradius', 'kill_target', 'duration', 'mobs', 'tag', 'keep', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'kill_target MUST be a JSON integer literal (0..9999), never an expression/string: the server reads it as int. mobs[].count/level/power accept expressions. Untagged wave mobs respawn; tagged mobs do not, so tagged kill_target must not exceed the initial spawned total. To scale the kill target by party size, branch on players/target to separate defeat_mobs steps with fixed integer kill_target values, or use annihilation with formula-scaled mobs[].count.'],
+        'defeat_mobs' => ['category' => 'mobs', 'kind' => 'objective', 'does' => 'Spawn mobs and wait: annihilation (all dead), wave (kill_target kills, supports an expression evaluated once on start), survival (duration seconds, also supports an expression).', 'fields' => ['mode', 'position', 'radius', 'activeradius', 'wanderradius', 'kill_target', 'duration', 'mobs', 'tag', 'keep', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'kill_target and survival duration accept integer literals or expressions and are evaluated once when the objective starts. mob count/level/power also accept expressions. Untagged wave mobs respawn; tagged mobs do not, so a tagged wave kill_target must not exceed the initial spawned total.'],
         'spawn_mobs' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Spawn a tagged group and continue immediately.', 'fields' => ['tag', 'keep', 'position', 'mobs', 'radius', 'activeradius', 'wanderradius'], 'outputs' => ['next_step_id'], 'tips' => 'Pair with mob_condition/check/triggers; keep=scenario for a boss that lives through several steps.'],
         'mob_condition' => ['category' => 'mobs', 'kind' => 'condition', 'does' => 'Wait until the tagged group satisfies exactly one condition: all_dead, any_alive, not_spawned, hp_below_percent, hp_above_percent (0..100) or count_alive_below (the group spawned and fewer than N mobs are alive).', 'fields' => ['tag', 'all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id']],
         'choice' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Ask the participants to pick one of 2–4 options in chat: store the picked option\'s value into a variable and jump to its step.', 'fields' => ['options', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['fail_step_id', 'next_step_id'], 'tips' => 'options: [{label, variable, value, step_id}]; the participant types the label or the option number. Optional option.when is an expression evaluated once per visit. Keep one unconditional option. Numbers stay fixed.'],
@@ -571,7 +571,6 @@ function ai_scenario_guide_pitfalls(): array
     return [
         'parallel_cutscene' => ['problem' => 'Several follow_camera/message lines in an all_of or any_of step run at the same time.', 'fix' => 'completion_logic "sequential" and an execution_time on each shot.'],
         'missing_fail_timeout' => ['problem' => 'An objective with fail_step_id and no timeout never fails; a condition with a fail link and no timeout decides immediately.', 'fix' => 'Give a positive timeout (seconds) when failure should come from time; omit it for an instant decision.'],
-        'invalid_kill_target' => ['problem' => 'defeat_mobs.kill_target is not a static JSON integer. The server reads this field as int; a string/expression makes the constructor fail, the component is dropped and the now-empty step completes immediately.', 'fix' => 'Use an integer literal from 0 to 9999. Put player-scaling expressions only in mobs[].count/level/power. If the required kill total must scale, branch to separate wave objectives with fixed integer kill_target values, or use annihilation with an expression-scaled spawn count.'],
         'tagged_wave_kill_target' => ['problem' => 'defeat_mobs wave with a tag: tagged mobs do not respawn, so kill_target above the spawned count never completes.', 'fix' => 'kill_target ≤ total count, or remove the tag (untagged mobs respawn).'],
         'unknown_mob_tag' => ['problem' => '@tag, hp(@tag), mob_condition/mob_control or a trigger filter reads a tag that no spawn in the same run creates.', 'fix' => 'spawn_mobs/defeat_mobs with that tag earlier in the same block.'],
         'actor_tag_in_formula' => ['problem' => '@tag never counts actors.', 'fix' => 'Use mob tags in formulas; track actors with variables.'],
@@ -759,11 +758,11 @@ function ai_scenario_guide_checklist(): array
         'Every link target exists in the same run or is "::end"; no orphan steps.',
         'Cutscenes are sequential with execution_time; character restrictions are cleared at the end of the cutscene.',
         'Every wait has an exit; every loop takes time; fail paths have timeouts.',
-        'defeat_mobs.kill_target is a static JSON integer (never an expression); dynamic formulas belong in mobs[].count/level/power. Tagged wave kill_target fits the initial tagged spawn count.',
+        'defeat_mobs.kill_target and survival duration accept expressions evaluated once on objective start. Tagged wave mobs do not respawn, so their evaluated kill_target must fit the initial tagged spawn count.',
         'Variables are initialised (set) before use and shown with ${var} where helpful.',
         'Success ends with scenario_complete (world rewards) or dungeon_complete; failure ends with scenario_complete successful:false or "::end".',
         'Positions verified on the right world; ids exist (analyze_scenario has no missing references).',
-        'Only fields documented as expression-capable scale with players; defeat_mobs.kill_target is a static integer, while mobs[].count may be an expression.',
+        'Use expressions in documented fields only. defeat_mobs.kill_target and survival duration support expressions and are evaluated once on objective start; mobs[].count/level/power also support expressions.',
         'The primary player verb and signature mechanic are explicit; the scenario does not simply reproduce the closest example.',
         'At least one meaningful gameplay beat changes the situation, player choice or objective; no component exists only to inflate complexity.',
     ];
@@ -914,7 +913,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                         $collectText(is_array($line) ? ($line['text'] ?? null) : $line, "{$cPath}.{$lf2}[{$k}]");
                     }
                 }
-                foreach (['expr', 'value', 'duration', 'timeout', 'power', 'minimum', 'maximum', 'chance_percent'] as $ef) {
+                foreach (['expr', 'value', 'duration', 'timeout', 'kill_target', 'power', 'minimum', 'maximum', 'chance_percent'] as $ef) {
                     $collectExpr($c[$ef] ?? null, "{$cPath}.{$ef}");
                 }
                 if ($type === 'defeat_mobs' && array_key_exists('kill_target', $c) &&
