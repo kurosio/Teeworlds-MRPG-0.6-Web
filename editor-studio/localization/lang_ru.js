@@ -3965,6 +3965,7 @@ window.EditorCoreLocalization.register({
     "Add between 1 and 8 distance branches.": "Добавьте от 1 до 8 веток расстояния.",
     "Distance radii must be whole numbers and strictly increase.": "Радиусы должны быть целыми числами и строго возрастать.",
     "Choose a target step for this distance branch.": "Выберите целевой шаг для этой ветки расстояния.",
+    "Range": "Диапазон",
     "Mob distance": "Дистанция до цели",
     "Route to a different step when the closest live tagged mob enters a configured distance band from a target.": "Переводит сценарий на другой шаг, когда ближайший живой моб с заданным тегом входит в указанный диапазон расстояния до цели.",
     "Measure distance to": "Измерять расстояние до",
