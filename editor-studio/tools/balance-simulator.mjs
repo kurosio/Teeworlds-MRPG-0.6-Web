@@ -244,6 +244,8 @@ function collectScenarioMobs(value, owner, output, issues = []) {
     return;
   }
   if (Array.isArray(value.mobs)) {
+    const scenarioTag = typeof value.tag === 'string' ? value.tag : '';
+    const keepMode = typeof value.keep === 'string' ? value.keep : 'step';
     for (let index = 0; index < value.mobs.length; index += 1) {
       const mob = value.mobs[index] ?? {};
       const rawPower = mob.power ?? 1;
@@ -297,6 +299,9 @@ function collectScenarioMobs(value, owner, output, issues = []) {
         mob_level: Number.isFinite(level) && level > 0 ? Math.round(level) : 1,
         spawn_count: Number.isFinite(count) && count > 0 ? Math.round(count) : 1,
         boss: Boolean(mob.boss),
+        tag: scenarioTag,
+        keep_mode: keepMode,
+        respawn_enabled: scenarioTag.length === 0,
         drops,
         formula_inputs_verified: Number.isFinite(power) && power > 0 && Number.isFinite(level) && level > 0 && Number.isFinite(count) && count > 0,
       });
@@ -1188,31 +1193,58 @@ export function buildServerModelInput(snapshot, analysis = analyzeContentSnapsho
     }
   }
 
-  const scenarioMobs = [];
-  for (const dungeon of asArray(resources.dungeons)) {
-    const scenario = parseJsonField(dungeon.Scenario);
-    if (scenario) collectScenarioMobs(scenario, `dungeons:${recordId(dungeon)}`, scenarioMobs);
-  }
-  for (const item of asArray(resources.items)) {
-    const scenario = parseJsonField(item.ScenarioData);
-    if (scenario) collectScenarioMobs(scenario, `items:${recordId(item)}`, scenarioMobs);
-  }
-  for (const questBot of asArray(resources.quest_bots)) {
-    const scenario = parseJsonField(questBot.ScenarioData);
-    if (scenario) collectScenarioMobs(scenario, `quest_bots:${recordId(questBot)}`, scenarioMobs);
-  }
-
+  const scenarioMobs = asArray(analysis.scenario_mobs);
   const scenarioPower = [];
+  const scenarioRewards = [];
+  const cohorts = profiles.length > 0 ? profiles : [{
+    id: 'same_level_no_bonus_baseline',
+    level: 1,
+    experience_bonus_pct: 0,
+    gold_bonus_pct: 0,
+    mob_drop_bonus_pct: 0,
+    lucky_drop_item_pct: 0,
+    guild_drop_chance_bonus_pct: 0,
+    is_group: false,
+    player_stat_budgets: [],
+  }];
+
   for (const scenarioMob of scenarioMobs) {
-    for (const profile of profiles) {
+    for (const profile of cohorts) {
       const budgets = asArray(profile.player_stat_budgets).map((value) => Math.trunc(numeric(value, 0)));
-      if (budgets.length === 0) continue;
-      scenarioPower.push({
-        id: `${scenarioMob.id}@${profile.id ?? 'profile'}`,
+      const cohortId = profile.id ?? 'profile';
+      const modelCase = {
+        id: `${scenarioMob.id}@${cohortId}`,
+        source_owner: scenarioMob.source_owner,
         base_power: scenarioMob.base_power,
+        mob_level: scenarioMob.mob_level,
+        spawn_count: scenarioMob.spawn_count,
+        player_level: numeric(profile.level, scenarioMob.mob_level || 1),
+        experience_bonus_pct: numeric(profile.experience_bonus_pct, 0),
+        gold_bonus_pct: numeric(profile.gold_bonus_pct, 0),
+        mob_drop_bonus_pct: numeric(profile.mob_drop_bonus_pct, 0),
+        lucky_drop_item_pct: numeric(profile.lucky_drop_item_pct, 0),
+        guild_drop_chance_bonus_pct: numeric(profile.guild_drop_chance_bonus_pct, 0),
         is_group: Boolean(profile.is_group),
         player_stat_budgets: budgets,
-      });
+        drops: scenarioMob.drops.map((drop) => ({
+          item_id: drop.item_id,
+          base_quantity: drop.base_quantity,
+          base_chance: drop.base_chance,
+        })),
+        formula_inputs_verified: scenarioMob.formula_inputs_verified,
+        tag: scenarioMob.tag,
+        keep_mode: scenarioMob.keep_mode,
+        respawn_enabled: scenarioMob.respawn_enabled,
+      };
+      scenarioRewards.push(modelCase);
+      if (budgets.length > 0) {
+        scenarioPower.push({
+          id: modelCase.id,
+          base_power: scenarioMob.base_power,
+          is_group: Boolean(profile.is_group),
+          player_stat_budgets: budgets,
+        });
+      }
     }
   }
 
@@ -1221,6 +1253,7 @@ export function buildServerModelInput(snapshot, analysis = analyzeContentSnapsho
     schema_version: 1,
     mobs,
     scenario_mob_power: scenarioPower,
+    scenario_mobs: scenarioRewards,
     experience_targets: progressionTargets,
   };
 }
