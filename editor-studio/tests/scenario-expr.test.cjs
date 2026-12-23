@@ -65,3 +65,14 @@ test('pct rejects missing or extra arguments and supports nested expressions', (
   assert.equal(nested.ok, true, nested.error);
   assert.equal(nested.eval({ names: { players: 10 } }), 100);
 });
+
+
+test('mob attack target health names are valid only in the damage context', () => {
+  for (const name of ['target_hp', 'target_max_hp', 'target_hp_pct']) {
+    assert.equal(ScenarioExpr.parse(name).ok, false, name);
+    const parsed = ScenarioExpr.parse(name, { allowMobAttackDamage: true });
+    assert.equal(parsed.ok, true, parsed.error);
+  }
+  const formula = ScenarioExpr.parse('pct(25, target_max_hp)', { allowMobAttackDamage: true });
+  assert.equal(formula.ok, true, formula.error);
+});
