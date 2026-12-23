@@ -1,0 +1,581 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "groups": [],
+    "ungrouped_steps": []
+  },
+  "steps": [],
+  "on_recieve_objectives": {
+    "scenario_mode": "universal",
+    "editor_data": {
+      "groups": [
+        {
+          "id": "group_01",
+          "name": "Quest Accepted: The Letter",
+          "steps": [
+            "letter_intro",
+            "find_letter",
+            "hint",
+            "give_up",
+            "found"
+          ],
+          "collapsed": false
+        }
+      ],
+      "ungrouped_steps": [
+        "letter_intro",
+        "find_letter",
+        "hint",
+        "give_up",
+        "found"
+      ]
+    },
+    "steps": [
+      {
+        "id": "letter_intro",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "actor_create",
+            "tag": "priest",
+            "bot_id": 1100,
+            "position": {
+              "x": 1216,
+              "y": 896
+            },
+            "dialog": [
+              {
+                "speaker": "actor",
+                "text": "The letter is near the old well. Bring it to me."
+              }
+            ]
+          },
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "look_at",
+            "target": "player"
+          },
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "dialog",
+            "dialog": [
+              {
+                "speaker": "actor",
+                "text": "Our courier never returned. His letter must be somewhere near the well."
+              },
+              {
+                "speaker": "player",
+                "text": "I will find it."
+              },
+              {
+                "speaker": "author",
+                "text": "The priest looks anxiously down the road."
+              }
+            ]
+          },
+          {
+            "type": "follow_camera",
+            "position": {
+              "x": 1600,
+              "y": 960
+            },
+            "execution_time": 150,
+            "smooth": true
+          },
+          {
+            "type": "set_variable",
+            "variable": "hints",
+            "operation": "set",
+            "value": 0,
+            "source_variable": ""
+          }
+        ]
+      },
+      {
+        "id": "find_letter",
+        "msg_info": "Find the letter near the well.",
+        "components": [
+          {
+            "type": "pick_item_task",
+            "position": {
+              "x": 1600,
+              "y": 960
+            },
+            "item": {
+              "id": 47,
+              "value": 1
+            },
+            "entire_group": false,
+            "timeout": 90,
+            "pass_step_id": "found",
+            "fail_step_id": "hint",
+            "chat": "",
+            "broadcast": ""
+          }
+        ]
+      },
+      {
+        "id": "hint",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "set_variable",
+            "variable": "hints",
+            "operation": "add",
+            "value": 1,
+            "source_variable": ""
+          },
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "say",
+            "text": "The well is east of the chapel. Hints used: ${hints} of 3."
+          },
+          {
+            "type": "follow_camera",
+            "position": {
+              "x": 1600,
+              "y": 960
+            },
+            "execution_time": 100,
+            "smooth": true
+          },
+          {
+            "type": "branch_variable",
+            "route_variable": "hints",
+            "route_value": 3,
+            "less_step_id": "find_letter",
+            "equal_step_id": "give_up",
+            "greater_step_id": "give_up"
+          }
+        ]
+      },
+      {
+        "id": "give_up",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "say",
+            "text": "Very well. The letter can wait. Return when you are ready."
+          },
+          {
+            "type": "actor_remove",
+            "tag": "priest"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": false
+          }
+        ]
+      },
+      {
+        "id": "found",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "text": "The letter has been found. Take it to the priest.",
+            "mode": "chat"
+          },
+          {
+            "type": "emote",
+            "emote_type": 2,
+            "emoticon_type": 5
+          },
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "say",
+            "text": "You found it? Bring it here, quickly!"
+          },
+          {
+            "type": "actor_remove",
+            "tag": "priest"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_complete_objectives": {
+    "scenario_mode": "universal",
+    "editor_data": {
+      "groups": [
+        {
+          "id": "group_02",
+          "name": "Quest Turn-in: A New Assignment",
+          "steps": [
+            "read_letter",
+            "confirm",
+            "blessing",
+            "quest_busy",
+            "no_letter"
+          ],
+          "collapsed": false
+        }
+      ],
+      "ungrouped_steps": [
+        "read_letter",
+        "confirm",
+        "blessing",
+        "quest_busy",
+        "no_letter"
+      ]
+    },
+    "steps": [
+      {
+        "id": "read_letter",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "actor_create",
+            "tag": "priest",
+            "bot_id": 1100,
+            "position": {
+              "x": 1216,
+              "y": 896
+            }
+          },
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "look_at",
+            "target": "player"
+          },
+          {
+            "type": "dynamic_condition",
+            "condition_type": "item_count",
+            "item_id": 47,
+            "item_scope": "any_player",
+            "compare": ">=",
+            "value": 1,
+            "check_once": true,
+            "fail_step_id": "no_letter",
+            "quest_id": 0,
+            "quest_state": "accepted",
+            "step": 0,
+            "entire_group": false,
+            "invert": false,
+            "show_progress": true
+          },
+          {
+            "type": "item_condition",
+            "item_id": 47,
+            "required": 1,
+            "remove": true,
+            "entire_group": true,
+            "show_progress": false
+          },
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "dialog",
+            "dialog": [
+              {
+                "speaker": "actor",
+                "text": "“The shadows are coming from the north.” So it is true…"
+              },
+              {
+                "speaker": "actor",
+                "text": "Follow them. Find out who is leading them."
+              },
+              {
+                "speaker": "player",
+                "text": "I will find out."
+              }
+            ]
+          },
+          {
+            "type": "quest_action",
+            "quest_id": 6,
+            "action": "accept"
+          }
+        ]
+      },
+      {
+        "id": "confirm",
+        "components": [
+          {
+            "type": "dynamic_condition",
+            "condition_type": "quest_state",
+            "quest_id": 6,
+            "quest_state": "accepted",
+            "check_once": true,
+            "pass_step_id": "blessing",
+            "fail_step_id": "quest_busy",
+            "compare": ">=",
+            "value": 1,
+            "item_id": 0,
+            "item_scope": "any_player",
+            "step": 0,
+            "entire_group": false,
+            "invert": false,
+            "show_progress": true
+          }
+        ]
+      },
+      {
+        "id": "blessing",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "emote",
+            "emote_type": 2,
+            "duration": 2
+          },
+          {
+            "type": "restore_resources",
+            "restore_hp": true,
+            "restore_mp": true,
+            "restore_ammo": true
+          },
+          {
+            "type": "message",
+            "text": "Quest “Chasing Shadows” has been accepted.",
+            "mode": "broadcast",
+            "execution_time": 100
+          },
+          {
+            "type": "actor_remove",
+            "tag": "priest"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      },
+      {
+        "id": "quest_busy",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "say",
+            "text": "Strange, the assignment was not recorded. Check your quest journal."
+          },
+          {
+            "type": "actor_remove",
+            "tag": "priest"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": false
+          }
+        ]
+      },
+      {
+        "id": "no_letter",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "say",
+            "text": "Where is the letter? I cannot help without it."
+          },
+          {
+            "type": "actor_remove",
+            "tag": "priest"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": false
+          }
+        ]
+      }
+    ]
+  },
+  "on_end": {
+    "scenario_mode": "universal",
+    "editor_data": {
+      "groups": [
+        {
+          "id": "group_03",
+          "name": "Quest Step End: Farewell",
+          "steps": [
+            "farewell"
+          ],
+          "collapsed": false
+        }
+      ],
+      "ungrouped_steps": [
+        "farewell"
+      ]
+    },
+    "steps": [
+      {
+        "id": "farewell",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "actor_create",
+            "tag": "priest",
+            "bot_id": 1100,
+            "position": {
+              "x": 1216,
+              "y": 896
+            },
+            "follow_camera": true,
+            "camera_smooth": true
+          },
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "say",
+            "text": "May the light protect you."
+          },
+          {
+            "type": "actor_action",
+            "tag": "priest",
+            "action": "move_to",
+            "target": "point",
+            "position": {
+              "x": 1056,
+              "y": 896
+            },
+            "timeout": 6,
+            "on_move_timeout": "teleport"
+          },
+          {
+            "type": "actor_remove",
+            "tag": "priest",
+            "follow_camera": true
+          },
+          {
+            "type": "follow_camera",
+            "position": {
+              "x": 2400,
+              "y": 640
+            },
+            "execution_time": 150,
+            "smooth": true
+          },
+          {
+            "type": "message",
+            "text": "The shadows’ trail leads north…",
+            "mode": "chat"
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "letter_intro": {
+        "x": 86,
+        "y": 122
+      },
+      "hint": {
+        "x": 496,
+        "y": 122
+      },
+      "find_letter": {
+        "x": 906,
+        "y": 122
+      },
+      "give_up": {
+        "x": 906,
+        "y": 307
+      },
+      "found": {
+        "x": 1316,
+        "y": 122
+      },
+      "read_letter": {
+        "x": 86,
+        "y": 660
+      },
+      "confirm": {
+        "x": 86,
+        "y": 1112
+      },
+      "blessing": {
+        "x": 496,
+        "y": 660
+      },
+      "quest_busy": {
+        "x": 496,
+        "y": 972
+      },
+      "no_letter": {
+        "x": 496,
+        "y": 1193
+      },
+      "farewell": {
+        "x": 86,
+        "y": 1546
+      }
+    },
+    "groupRects": {
+      "group_01": {
+        "x": 60,
+        "y": 60,
+        "w": 1542,
+        "h": 446
+      },
+      "group_02": {
+        "x": 60,
+        "y": 598,
+        "w": 722,
+        "h": 794
+      },
+      "group_03": {
+        "x": 60,
+        "y": 1484,
+        "w": 312,
+        "h": 443
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 1642,
+        "y": 60,
+        "w": 360,
+        "h": 112,
+        "text": "Quest-bot scenario: each event starts an independent run. Hints are counted in a variable and a branch_variable loop controls retries.",
+        "color": "#5ad1b4"
+      },
+      {
+        "id": "cmt_note_02",
+        "x": 822,
+        "y": 598,
+        "w": 360,
+        "h": 132,
+        "text": "item_condition with check_once makes an immediate decision: the letter is present or the turn-in is refused. quest_action grants quest 6; dynamic_condition checks its state.",
+        "color": "#ffcf5a"
+      },
+      {
+        "id": "cmt_note_03",
+        "x": 412,
+        "y": 1484,
+        "w": 360,
+        "h": 112,
+        "text": "The camera follows the actor from creation to removal (follow_camera on actor_create and actor_remove).",
+        "color": "#6fa8ff"
+      }
+    ]
+  }
+}

@@ -1,0 +1,507 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "group_01",
+        "name": "Setup",
+        "steps": [
+          "rules",
+          "roll",
+          "guess",
+          "too_slow"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_02",
+        "name": "Guess",
+        "steps": [
+          "pick_even",
+          "pick_odd",
+          "judge",
+          "win",
+          "lose",
+          "spend_try"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_03",
+        "name": "Bonus",
+        "steps": [
+          "bonus_roll",
+          "bonus"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_04",
+        "name": "Results",
+        "steps": [
+          "victory",
+          "game_over"
+        ],
+        "collapsed": false
+      }
+    ],
+    "ungrouped_steps": [
+      "rules",
+      "roll",
+      "guess",
+      "too_slow",
+      "pick_even",
+      "pick_odd",
+      "judge",
+      "win",
+      "lose",
+      "spend_try",
+      "bonus_roll",
+      "bonus",
+      "victory",
+      "game_over"
+    ],
+    "variables": [
+      {
+        "name": "dice",
+        "description": "Die roll from 1 to 6 (random_variable)."
+      },
+      {
+        "name": "choice",
+        "description": "Player guess: 0 — even, 1 — odd."
+      },
+      {
+        "name": "score",
+        "description": "Correct guesses; target is 3."
+      },
+      {
+        "name": "streak",
+        "description": "Consecutive correct guesses; resets after a miss."
+      },
+      {
+        "name": "best",
+        "description": "Best streak: max with source_variable = streak."
+      },
+      {
+        "name": "tries",
+        "description": "Attempts remaining, capped at 7 (operation min)."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "rules",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "score",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "streak",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "best",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "tries",
+          "operation": "set",
+          "value": 5,
+          "source_variable": ""
+        },
+        {
+          "type": "message",
+          "text": "Even or Odd: guess correctly three times to win. Attempts remaining: ${tries}.",
+          "mode": "full"
+        }
+      ]
+    },
+    {
+      "id": "roll",
+      "completion_logic": "sequential",
+      "msg_info": "Score ${score} of 3; attempts remaining: ${tries}.",
+      "components": [
+        {
+          "type": "random_variable",
+          "variable": "dice",
+          "minimum": 1,
+          "maximum": 6
+        },
+        {
+          "type": "wait",
+          "duration": "max(1, 4 - ${score})"
+        },
+        {
+          "type": "message",
+          "text": "The die is rolling…",
+          "mode": "chat"
+        }
+      ]
+    },
+    {
+      "id": "guess",
+      "completion_logic": "any_of",
+      "timeout": 30,
+      "timeout_step_id": "too_slow",
+      "msg_info": "Type “even” or “odd” in chat.",
+      "components": [
+        {
+          "type": "use_chat_code",
+          "code": "even",
+          "entire_group": false,
+          "hidden": false,
+          "pass_step_id": "pick_even"
+        },
+        {
+          "type": "use_chat_code",
+          "code": "odd",
+          "entire_group": false,
+          "hidden": false,
+          "pass_step_id": "pick_odd"
+        }
+      ]
+    },
+    {
+      "id": "too_slow",
+      "components": [
+        {
+          "type": "message",
+          "text": "Time is up. This attempt is lost.",
+          "mode": "chat",
+          "next_step_id": "spend_try"
+        }
+      ]
+    },
+    {
+      "id": "pick_even",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "choice",
+          "operation": "set",
+          "value": 0,
+          "next_step_id": "judge",
+          "source_variable": ""
+        }
+      ]
+    },
+    {
+      "id": "pick_odd",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "choice",
+          "operation": "set",
+          "value": 1,
+          "next_step_id": "judge",
+          "source_variable": ""
+        }
+      ]
+    },
+    {
+      "id": "judge",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "The die shows ${dice}.",
+          "mode": "chat"
+        },
+        {
+          "type": "check",
+          "expr": "${dice} % 2 == ${choice}",
+          "pass_step_id": "win",
+          "fail_step_id": "lose"
+        }
+      ]
+    },
+    {
+      "id": "win",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "score",
+          "operation": "add",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "streak",
+          "operation": "add",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "best",
+          "operation": "max",
+          "source_variable": "streak",
+          "value": 0
+        },
+        {
+          "type": "message",
+          "text": "Correct! Current streak: ${streak}.",
+          "mode": "chat"
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "score",
+          "route_value": 3,
+          "less_step_id": "bonus_roll",
+          "equal_step_id": "victory",
+          "greater_step_id": "victory"
+        }
+      ]
+    },
+    {
+      "id": "lose",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "streak",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "message",
+          "text": "Miss!",
+          "mode": "chat",
+          "next_step_id": "spend_try"
+        }
+      ]
+    },
+    {
+      "id": "spend_try",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "tries",
+          "operation": "sub",
+          "value": 1,
+          "route_variable": "tries",
+          "route_value": 0,
+          "less_step_id": "game_over",
+          "equal_step_id": "game_over",
+          "greater_step_id": "roll",
+          "source_variable": ""
+        }
+      ]
+    },
+    {
+      "id": "bonus_roll",
+      "components": [
+        {
+          "type": "branch_random",
+          "chance_percent": 25,
+          "true_step_id": "bonus",
+          "false_step_id": "roll"
+        }
+      ]
+    },
+    {
+      "id": "bonus",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "Lucky break! You earned a bonus attempt.",
+          "mode": "chat"
+        },
+        {
+          "type": "set_variable",
+          "variable": "tries",
+          "operation": "add",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "emote",
+          "emote_type": 2,
+          "emoticon_type": 2
+        },
+        {
+          "type": "set_variable",
+          "variable": "tries",
+          "operation": "min",
+          "value": 7,
+          "next_step_id": "roll",
+          "source_variable": ""
+        }
+      ]
+    },
+    {
+      "id": "victory",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "Victory! Best streak: ${best}; attempts remaining: ${tries}.",
+          "mode": "full"
+        },
+        {
+          "type": "restore_resources",
+          "restore_hp": true,
+          "restore_mp": true,
+          "restore_ammo": true
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "game_over",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "No attempts remain. Score: ${score}; best streak: ${best}.",
+          "mode": "full"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ],
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "rules": {
+        "x": 86,
+        "y": 122
+      },
+      "guess": {
+        "x": 86,
+        "y": 450
+      },
+      "too_slow": {
+        "x": 496,
+        "y": 122
+      },
+      "roll": {
+        "x": 2546,
+        "y": 122
+      },
+      "pick_even": {
+        "x": 86,
+        "y": 899
+      },
+      "pick_odd": {
+        "x": 86,
+        "y": 1045
+      },
+      "judge": {
+        "x": 496,
+        "y": 899
+      },
+      "win": {
+        "x": 906,
+        "y": 899
+      },
+      "lose": {
+        "x": 906,
+        "y": 1287
+      },
+      "spend_try": {
+        "x": 1316,
+        "y": 899
+      },
+      "bonus_roll": {
+        "x": 86,
+        "y": 1610
+      },
+      "bonus": {
+        "x": 496,
+        "y": 1610
+      },
+      "victory": {
+        "x": 86,
+        "y": 2009
+      },
+      "game_over": {
+        "x": 496,
+        "y": 2009
+      }
+    },
+    "groupRects": {
+      "group_01": {
+        "x": 60,
+        "y": 60,
+        "w": 2772,
+        "h": 685
+      },
+      "group_02": {
+        "x": 60,
+        "y": 837,
+        "w": 1542,
+        "h": 619
+      },
+      "group_03": {
+        "x": 60,
+        "y": 1548,
+        "w": 722,
+        "h": 307
+      },
+      "group_04": {
+        "x": 60,
+        "y": 1947,
+        "w": 722,
+        "h": 261
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 2872,
+        "y": 60,
+        "w": 360,
+        "h": 100,
+        "text": "A compact logic example. The guess step races two chat codes in any_of and has a step timeout.",
+        "color": "#9be37d"
+      },
+      {
+        "id": "cmt_note_02",
+        "x": 1642,
+        "y": 837,
+        "w": 360,
+        "h": 132,
+        "text": "check “${dice} % 2 == ${choice}” compares the modulo result. In spend_try, set_variable handles routing through route_variable; no separate branch is required.",
+        "color": "#ffcf5a"
+      },
+      {
+        "id": "cmt_note_03",
+        "x": 822,
+        "y": 1548,
+        "w": 360,
+        "h": 100,
+        "text": "branch_random uses a 25% chance to award a bonus attempt or start another roll.",
+        "color": "#c79bff"
+      }
+    ]
+  }
+}

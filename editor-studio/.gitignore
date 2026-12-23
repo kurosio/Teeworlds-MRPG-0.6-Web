@@ -1,0 +1,18 @@
+# Runtime state of Editor Studio (never commit):
+#   change requests of guests, login throttling, lock/temp files of the atomic config writes.
+data/change-requests/
+data/.sessions/
+data/auth-throttle.json
+data/auth-throttle.json.lock
+data/ssh-known-hosts
+data/*.lock
+data/*.tmp*
+ssh-keys/
+
+# Map appearance themes, pristine map baselines, backups and locks (runtime data).
+data/map-themes/
+data/map-backups/
+data/map-locks/
+data/map-optimizer/
+data/map-theme-state.json
+data/map-theme-state.json.lock

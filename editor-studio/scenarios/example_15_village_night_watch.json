@@ -1,0 +1,602 @@
+{
+  "scenario_mode": "world",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "group_01",
+        "name": "Dusk",
+        "steps": [
+          "dusk",
+          "gather",
+          "lamps",
+          "dark_night"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_02",
+        "name": "Night",
+        "steps": [
+          "nightfall",
+          "breach"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_03",
+        "name": "Morning",
+        "steps": [
+          "morning"
+        ],
+        "collapsed": false
+      }
+    ],
+    "ungrouped_steps": [
+      "dusk",
+      "gather",
+      "lamps",
+      "dark_night",
+      "nightfall",
+      "breach",
+      "morning"
+    ],
+    "variables": [
+      {
+        "name": "dark",
+        "description": "1 when the lanterns remain unlit: wolves are stronger and the defense window is shorter."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "dusk",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "create",
+          "key": "barn_gate",
+          "position": {
+            "x": 2112,
+            "y": 1024
+          }
+        },
+        {
+          "type": "group_set_flags",
+          "disable_group_damage": true,
+          "disable_group_collision": false,
+          "disable_group_hooking": true,
+          "disable_group_pvp": false
+        },
+        {
+          "type": "set_variable",
+          "variable": "dark",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "actor_create",
+          "tag": "watchman",
+          "bot_id": 1108,
+          "position": {
+            "x": 1408,
+            "y": 1024
+          },
+          "behavior": "patrol",
+          "loop": true,
+          "points": [
+            {
+              "position": {
+                "x": 1408,
+                "y": 1024
+              },
+              "wait": 2
+            },
+            {
+              "position": {
+                "x": 1792,
+                "y": 1024
+              },
+              "wait": 2
+            },
+            {
+              "position": {
+                "x": 1600,
+                "y": 960
+              },
+              "wait": 1
+            }
+          ],
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "I am patrolling the village. We must light the lanterns before dark."
+            }
+          ]
+        },
+        {
+          "type": "actor_create",
+          "tag": "villager",
+          "bot_id": 1102,
+          "position": {
+            "x": 1280,
+            "y": 1024
+          },
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Our pigs are friendly. Please do not hurt them."
+            }
+          ]
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "strays",
+          "keep": "scenario",
+          "position": {
+            "x": 1600,
+            "y": 1024
+          },
+          "radius": 192,
+          "mobs": [
+            {
+              "bot_id": 55,
+              "count": 3,
+              "level": 1,
+              "power": 1,
+              "boss": false,
+              "Behavior": [
+                "neutral",
+                "ambient_chat"
+              ]
+            }
+          ],
+          "wanderradius": 320
+        },
+        {
+          "type": "actor_action",
+          "tag": "villager",
+          "action": "talk",
+          "interval": 3,
+          "lines": [
+            {
+              "tag": "villager",
+              "text": "It is getting dark. The wolves are howling across the river again.",
+              "emoticon": 15
+            },
+            {
+              "tag": "watchman",
+              "text": "Collect the life crystals. We need them to light the lanterns."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gather",
+      "msg_info": "Collect three life crystals.",
+      "components": [
+        {
+          "type": "pick_item_task",
+          "position": {
+            "x": 1344,
+            "y": 960
+          },
+          "item": {
+            "id": 134,
+            "value": 1
+          },
+          "entire_group": false,
+          "timeout": 75,
+          "fail_step_id": "dark_night",
+          "chat": "",
+          "broadcast": ""
+        },
+        {
+          "type": "pick_item_task",
+          "position": {
+            "x": 1728,
+            "y": 896
+          },
+          "item": {
+            "id": 134,
+            "value": 1
+          },
+          "entire_group": false,
+          "timeout": 75,
+          "fail_step_id": "dark_night",
+          "chat": "",
+          "broadcast": ""
+        },
+        {
+          "type": "pick_item_task",
+          "position": {
+            "x": 1920,
+            "y": 1024
+          },
+          "item": {
+            "id": 134,
+            "value": 1
+          },
+          "entire_group": false,
+          "next_step_id": "lamps",
+          "timeout": 75,
+          "fail_step_id": "dark_night",
+          "chat": "",
+          "broadcast": ""
+        }
+      ]
+    },
+    {
+      "id": "lamps",
+      "completion_logic": "sequential",
+      "msg_info": "Light all three lanterns with shots.",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "say",
+          "text": "We have the crystals! Now light the lanterns with your weapons."
+        },
+        {
+          "type": "shootmarkers",
+          "markers": [
+            {
+              "position": {
+                "x": 1344,
+                "y": 896
+              },
+              "health": 1
+            },
+            {
+              "position": {
+                "x": 1600,
+                "y": 864
+              },
+              "health": 1
+            },
+            {
+              "position": {
+                "x": 1856,
+                "y": 896
+              },
+              "health": 1
+            }
+          ],
+          "timeout": 45,
+          "pass_step_id": "nightfall",
+          "fail_step_id": "dark_night"
+        }
+      ]
+    },
+    {
+      "id": "dark_night",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "dark",
+          "operation": "set",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "message",
+          "text": "The lanterns are dark. Tonight will be dangerous.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "actor_action",
+          "tag": "villager",
+          "action": "emote",
+          "emote_type": 1,
+          "duration": 3,
+          "next_step_id": "nightfall"
+        }
+      ]
+    },
+    {
+      "id": "nightfall",
+      "completion_logic": "sequential",
+      "msg_info": "Wolves remaining: ${@raiders}.",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "strays",
+          "behavior": [
+            "sleepy"
+          ]
+        },
+        {
+          "type": "message",
+          "text": "The pigs have fallen asleep. Wolves are coming out of the forest!",
+          "mode": "broadcast"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "raiders",
+          "keep": "scenario",
+          "position": {
+            "x": 2304,
+            "y": 1024
+          },
+          "radius": 160,
+          "mobs": [
+            {
+              "bot_id": 42,
+              "count": "2 + players",
+              "level": "max_level",
+              "power": "6 + 2 * players + 6 * ${dark}",
+              "boss": false
+            }
+          ],
+          "activeradius": 900,
+          "wanderradius": 700
+        },
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "behavior",
+          "behavior": "patrol",
+          "loop": true,
+          "run": true,
+          "points": [
+            {
+              "position": {
+                "x": 1600,
+                "y": 1024
+              },
+              "wait": 0
+            },
+            {
+              "position": {
+                "x": 2048,
+                "y": 1024
+              },
+              "wait": 0
+            }
+          ],
+          "fight": true,
+          "fight_tag": "raiders",
+          "radius": 500,
+          "power": "10 + 3 * players"
+        },
+        {
+          "type": "check",
+          "expr": "@raiders == 0",
+          "timeout": "70 - 20 * ${dark}",
+          "pass_step_id": "morning",
+          "fail_step_id": "breach"
+        }
+      ]
+    },
+    {
+      "id": "breach",
+      "completion_logic": "sequential",
+      "msg_info": "Hold the barn until dawn.",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "barn_gate",
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "type": "message",
+          "text": "The wolves have breached the barn! Everyone, fall back inside!",
+          "mode": "broadcast"
+        },
+        {
+          "type": "teleport",
+          "position": {
+            "x": 2240,
+            "y": 960
+          }
+        },
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "behavior",
+          "behavior": "follow",
+          "target": "group",
+          "distance": 96,
+          "catch_up": 600,
+          "fight": true,
+          "fight_tag": "raiders",
+          "radius": 500,
+          "power": "10 + 3 * players"
+        },
+        {
+          "type": "defeat_mobs",
+          "mode": "survival",
+          "position": {
+            "x": 2240,
+            "y": 1024
+          },
+          "radius": 200,
+          "mobs": [
+            {
+              "bot_id": 42,
+              "count": "players",
+              "level": "max_level",
+              "power": "6 + 2 * players",
+              "boss": false,
+              "drops": []
+            }
+          ],
+          "keep": "step",
+          "tag": "barn",
+          "duration": 30,
+          "kill_target": 0,
+          "activeradius": 0,
+          "wanderradius": 0
+        }
+      ]
+    },
+    {
+      "id": "morning",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "raiders",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "strays",
+          "despawn": true
+        },
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "behavior",
+          "behavior": "idle"
+        },
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "move_to",
+          "target": "group",
+          "distance": 96,
+          "timeout": 8,
+          "on_move_timeout": "teleport"
+        },
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "talk",
+          "interval": 3,
+          "lines": [
+            {
+              "tag": "watchman",
+              "text": "Dawn. The village is safe.",
+              "emoticon": 2
+            },
+            {
+              "tag": "villager",
+              "text": "Thank you! The pigs did not even wake up.",
+              "emoticon": 5
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "villager",
+          "action": "hammer_dialog",
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Come by for pie, heroes!"
+            }
+          ]
+        },
+        {
+          "type": "restore_resources",
+          "restore_hp": true,
+          "restore_mp": true,
+          "restore_ammo": true
+        },
+        {
+          "type": "wait",
+          "duration": 5
+        },
+        {
+          "type": "actor_remove",
+          "tag": "watchman"
+        },
+        {
+          "type": "actor_remove",
+          "tag": "villager"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    }
+  ],
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "dusk": {
+        "x": 86,
+        "y": 122
+      },
+      "gather": {
+        "x": 86,
+        "y": 525
+      },
+      "lamps": {
+        "x": 496,
+        "y": 122
+      },
+      "dark_night": {
+        "x": 906,
+        "y": 122
+      },
+      "nightfall": {
+        "x": 86,
+        "y": 1042
+      },
+      "breach": {
+        "x": 496,
+        "y": 1042
+      },
+      "morning": {
+        "x": 86,
+        "y": 1541
+      }
+    },
+    "groupRects": {
+      "group_01": {
+        "x": 60,
+        "y": 60,
+        "w": 1132,
+        "h": 828
+      },
+      "group_02": {
+        "x": 60,
+        "y": 980,
+        "w": 722,
+        "h": 407
+      },
+      "group_03": {
+        "x": 60,
+        "y": 1479,
+        "w": 312,
+        "h": 625
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 1232,
+        "y": 60,
+        "w": 360,
+        "h": 132,
+        "text": "Peaceful mobs use neutral, ambient_chat, and a wander radius. Three pick_item_task objectives run in one all_of step; failing any of them sends the village into a dark night.",
+        "color": "#ffcf5a"
+      },
+      {
+        "id": "cmt_note_02",
+        "x": 822,
+        "y": 980,
+        "w": 360,
+        "h": 132,
+        "text": "mob_control puts the pigs to sleep (sleepy). Wolf power and the check timeout depend on ${dark}. If the group is late, the barn door is removed, the group is teleported inside, and the defense begins.",
+        "color": "#6fa8ff"
+      }
+    ]
+  }
+}

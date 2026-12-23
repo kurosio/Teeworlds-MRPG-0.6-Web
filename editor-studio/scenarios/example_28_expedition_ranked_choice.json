@@ -1,0 +1,206 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "variables": [
+      {
+        "name": "renown",
+        "description": "Expedition renown; determines the final ending."
+      },
+      {
+        "name": "ending_rank",
+        "description": "Index of the selected ending rank."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "brief",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "renown",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The expedition is divided. Decide who should receive the map you found."
+        }
+      ]
+    },
+    {
+      "id": "choice",
+      "components": [
+        {
+          "type": "choice",
+          "timeout": 45,
+          "fail_step_id": "late",
+          "options": [
+            {
+              "label": "Give the map to the scholars",
+              "variable": "renown",
+              "value": 7,
+              "step_id": "scholars"
+            },
+            {
+              "label": "Share it with the settlement",
+              "variable": "renown",
+              "value": 4,
+              "step_id": "village"
+            },
+            {
+              "label": "Keep the map for yourself",
+              "variable": "renown",
+              "value": 1,
+              "step_id": "self"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scholars",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The scholars promise to preserve the discovery for everyone."
+        },
+        {
+          "type": "set_variable",
+          "variable": "renown",
+          "operation": "add",
+          "value": 2,
+          "next_step_id": "rank"
+        }
+      ]
+    },
+    {
+      "id": "village",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The settlement gains a safe route and shares its supplies."
+        },
+        {
+          "type": "set_variable",
+          "variable": "renown",
+          "operation": "add",
+          "value": 1,
+          "next_step_id": "rank"
+        }
+      ]
+    },
+    {
+      "id": "self",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "You keep the map, but the expedition loses trust."
+        },
+        {
+          "type": "set_variable",
+          "variable": "renown",
+          "operation": "add",
+          "value": 0,
+          "next_step_id": "rank"
+        }
+      ]
+    },
+    {
+      "id": "rank",
+      "components": [
+        {
+          "type": "rank_ending",
+          "score_variable": "renown",
+          "result_variable": "ending_rank",
+          "ranks": [
+            {
+              "min_score": 8,
+              "step_id": "famous",
+              "label": "Legend"
+            },
+            {
+              "min_score": 5,
+              "step_id": "respected",
+              "label": "Respected"
+            },
+            {
+              "min_score": 0,
+              "step_id": "unknown",
+              "label": "Unknown"
+            }
+          ],
+          "default_step_id": "unknown"
+        }
+      ]
+    },
+    {
+      "id": "famous",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The expedition becomes famous. Ending rank: ${ending_rank}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "respected",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The expedition earns respect. Ending rank: ${ending_rank}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "unknown",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The expedition leaves little trace. Ending rank: ${ending_rank}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "late",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "No decision was made in time. The map stays with the expedition."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,176 @@
+{
+  "scenario_mode": "universal",
+  "on_got": {
+    "steps": [
+      {
+        "id": "got",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The relic begins to glow in your inventory."
+          },
+          {
+            "type": "emote",
+            "emote_type": 2,
+            "emoticon_type": 2
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_use": {
+    "steps": [
+      {
+        "id": "roll",
+        "components": [
+          {
+            "type": "random_variable",
+            "variable": "charge",
+            "minimum": 1,
+            "maximum": 3
+          }
+        ]
+      },
+      {
+        "id": "route",
+        "components": [
+          {
+            "type": "branch_variable",
+            "route_variable": "charge",
+            "route_value": 2,
+            "less_step_id": "weak",
+            "equal_step_id": "steady",
+            "greater_step_id": "bright"
+          }
+        ]
+      },
+      {
+        "id": "weak",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The relic releases a faint pulse."
+          },
+          {
+            "type": "restore_resources",
+            "restore_hp": false,
+            "restore_mp": true,
+            "restore_ammo": false
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      },
+      {
+        "id": "steady",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The relic restores some of your strength."
+          },
+          {
+            "type": "restore_resources",
+            "restore_hp": true,
+            "restore_mp": true,
+            "restore_ammo": false
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      },
+      {
+        "id": "bright",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "broadcast",
+            "text": "The relic releases its full charge!"
+          },
+          {
+            "type": "restore_resources",
+            "restore_hp": true,
+            "restore_mp": true,
+            "restore_ammo": true
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_equip": {
+    "steps": [
+      {
+        "id": "equip",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The relic attunes itself to its bearer."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_unequip": {
+    "steps": [
+      {
+        "id": "unequip",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "Your bond with the relic has been severed."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_lost": {
+    "steps": [
+      {
+        "id": "lost",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The relic has left your inventory."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": []
+}

@@ -657,11 +657,6 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     { value: 'cone', label: 'Cone' }
   ] } });
   const attackShapeIs = (...shapes) => ({ path: 'shape', in: shapes });
-  const attackIsDirectional = data => ['rect', 'line', 'cone'].includes(data?.shape);
-  const attackFreezeField = createField('boolean', 'Freeze the mobs during warning', false, { ui: {
-    group: 'advanced', showWhen: data => !attackIsDirectional(data),
-    help: 'Rectangle, line and cone always freeze their tagged mobs during warning. Circles can optionally freeze them too.'
-  } });
   const attackAnchorField = createField('text', 'Centered on', 'mob', { ui: { type: 'select', options: [
     { value: 'mob', label: 'Each tagged mob' },
     { value: 'player', label: 'Each participant' },
@@ -740,15 +735,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         group: 'advanced',
         help: 'On: every area strikes together. Off: areas strike one after another, each interval apart.'
       } }),
-      direction: createField('text', 'Attack direction', 'angle', { ui: {
-        type: 'select', group: 'advanced', showWhen: attackShapeIs('rect', 'line', 'cone'),
-        options: [
-          { value: 'angle', label: 'Angle' },
-          { value: 'target', label: 'Towards target' }
-        ],
-        help: 'Angle uses the configured angle. Towards target points each attack area at its nearest participant.'
+      freeze: createField('boolean', 'Freeze the mobs during warning', false, { ui: {
+        group: 'advanced',
+        help: 'Blocks the tagged mobs‘ movement, gravity and incoming damage while the area is warned, including in the air. Restored when the attack ends.'
       } }),
-      freeze: attackFreezeField,
       invulnerable: createField('text', 'Mob invulnerability', '', { optional: true, ui: {
         type: 'select', options: [
           { value: '', label: 'Leave as is' },
@@ -1251,14 +1241,6 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       changed = true;
     }
     if (trimActorTags(component)) changed = true;
-
-    if (component.type === 'mob_attack') {
-      if (!['angle', 'target'].includes(component.direction)) component.direction = 'angle';
-      if (['rect', 'line', 'cone'].includes(component.shape) && component.freeze !== true) {
-        component.freeze = true;
-        changed = true;
-      }
-    }
 
     Object.entries(componentSchemas[component.type]?.preset?.forced || {}).forEach(([key, value]) => {
       if (component[key] === undefined) {

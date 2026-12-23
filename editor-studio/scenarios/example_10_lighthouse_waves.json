@@ -1,0 +1,587 @@
+{
+  "scenario_mode": "world",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "group_01",
+        "name": "The Lighthouse",
+        "steps": [
+          "prepare",
+          "ready"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_02",
+        "name": "Waves",
+        "steps": [
+          "next_wave",
+          "pick_mode",
+          "wave_horde",
+          "wave_hold",
+          "between"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_03",
+        "name": "Neptune",
+        "steps": [
+          "boss_wave",
+          "dawn",
+          "fallen"
+        ],
+        "collapsed": false
+      }
+    ],
+    "ungrouped_steps": [
+      "prepare",
+      "ready",
+      "next_wave",
+      "pick_mode",
+      "wave_horde",
+      "wave_hold",
+      "between",
+      "boss_wave",
+      "dawn",
+      "fallen"
+    ],
+    "variables": [
+      {
+        "name": "wave",
+        "description": "Wave number; mob count and power scale through formulas using ${wave}."
+      },
+      {
+        "name": "lost",
+        "description": "Participant knockouts during the night; the fifth knockout extinguishes the beacon."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "prepare",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "group_set_lives",
+          "action": "set",
+          "value": 3
+        },
+        {
+          "type": "group_set_spawn",
+          "enable_spawn": true,
+          "position": {
+            "x": 1600,
+            "y": 960
+          }
+        },
+        {
+          "type": "group_set_flags",
+          "disable_group_damage": true,
+          "disable_group_collision": false,
+          "disable_group_hooking": false,
+          "disable_group_pvp": false
+        },
+        {
+          "type": "set_variable",
+          "variable": "wave",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "actor_create",
+          "tag": "keeper",
+          "bot_id": 1104,
+          "position": {
+            "x": 1664,
+            "y": 960
+          },
+          "fight": true,
+          "radius": 700,
+          "power": "15 + 4 * players",
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "The lighthouse beam keeps the undead away. As long as it shines, we survive."
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "say",
+          "text": "At night, the sea releases the dead. Hold the lighthouse until dawn!"
+        }
+      ]
+    },
+    {
+      "id": "ready",
+      "msg_info": "Type “ready”, or the next wave begins automatically in 15 seconds.",
+      "components": [
+        {
+          "type": "use_chat_code",
+          "code": "ready",
+          "entire_group": false,
+          "hidden": false,
+          "timeout": 15,
+          "pass_step_id": "next_wave",
+          "fail_step_id": "next_wave"
+        }
+      ]
+    },
+    {
+      "id": "next_wave",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "wave",
+          "operation": "add",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "wave",
+          "route_value": 5,
+          "less_step_id": "pick_mode",
+          "equal_step_id": "boss_wave",
+          "greater_step_id": "boss_wave"
+        }
+      ]
+    },
+    {
+      "id": "pick_mode",
+      "components": [
+        {
+          "type": "check",
+          "expr": "${wave} % 2 == 0",
+          "pass_step_id": "wave_hold",
+          "fail_step_id": "wave_horde"
+        }
+      ]
+    },
+    {
+      "id": "wave_horde",
+      "msg_info": "Wave ${wave}: defeat them all (${@tide} remaining).",
+      "components": [
+        {
+          "type": "defeat_mobs",
+          "mode": "annihilation",
+          "position": {
+            "x": 2240,
+            "y": 960
+          },
+          "radius": 256,
+          "mobs": [
+            {
+              "bot_id": 1071,
+              "count": "2 + ${wave} + players",
+              "level": "max_level",
+              "power": "6 + 3 * ${wave}",
+              "boss": false,
+              "drops": []
+            },
+            {
+              "bot_id": 1078,
+              "count": "max(1, ${wave} / 2)",
+              "level": "max_level",
+              "power": "8 + 3 * ${wave}",
+              "boss": false,
+              "drops": []
+            }
+          ],
+          "keep": "step",
+          "tag": "tide",
+          "timeout": 120,
+          "pass_step_id": "between",
+          "fail_step_id": "fallen",
+          "kill_target": 0,
+          "duration": 0,
+          "activeradius": 0,
+          "wanderradius": 0
+        }
+      ]
+    },
+    {
+      "id": "wave_hold",
+      "msg_info": "Wave ${wave}: survive for 40 seconds.",
+      "components": [
+        {
+          "type": "defeat_mobs",
+          "mode": "survival",
+          "position": {
+            "x": 2240,
+            "y": 960
+          },
+          "radius": 320,
+          "mobs": [
+            {
+              "bot_id": 1079,
+              "count": "3 + players",
+              "level": "max_level",
+              "power": "8 + 3 * ${wave}",
+              "boss": false,
+              "drops": []
+            }
+          ],
+          "keep": "step",
+          "tag": "tide_hold",
+          "duration": 40,
+          "next_step_id": "between",
+          "kill_target": 0,
+          "activeradius": 0,
+          "wanderradius": 0
+        }
+      ]
+    },
+    {
+      "id": "between",
+      "completion_logic": "sequential",
+      "msg_info": "Breather after wave ${wave}.",
+      "components": [
+        {
+          "type": "dynamic_condition",
+          "condition_type": "alive_players_count",
+          "compare": ">=",
+          "value": 1,
+          "check_once": true,
+          "fail_step_id": "fallen",
+          "item_id": 0,
+          "item_scope": "any_player",
+          "quest_id": 0,
+          "quest_state": "accepted",
+          "step": 0,
+          "entire_group": false,
+          "invert": false,
+          "show_progress": true
+        },
+        {
+          "type": "restore_resources",
+          "restore_hp": true,
+          "restore_mp": true,
+          "restore_ammo": true
+        },
+        {
+          "type": "group_set_lives",
+          "action": "add",
+          "value": 1
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "say",
+          "text": "Wave ${wave} repelled! Take a breather."
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "emoticon",
+          "emoticon_type": 5
+        },
+        {
+          "type": "wait",
+          "duration": 5,
+          "next_step_id": "next_wave"
+        }
+      ]
+    },
+    {
+      "id": "boss_wave",
+      "completion_logic": "sequential",
+      "timeout": 240,
+      "timeout_step_id": "fallen",
+      "msg_info": "Neptune: ${hp(@neptune)}% HP.",
+      "components": [
+        {
+          "type": "message",
+          "text": "Neptune rises from the depths!",
+          "mode": "broadcast"
+        },
+        {
+          "type": "follow_camera",
+          "position": {
+            "x": 2304,
+            "y": 960
+          },
+          "execution_time": 120,
+          "smooth": true
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "behavior",
+          "behavior": "idle",
+          "fight": true,
+          "fight_tag": "neptune",
+          "radius": 900,
+          "power": "25 + 5 * players"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "neptune",
+          "keep": "scenario",
+          "position": {
+            "x": 2304,
+            "y": 960
+          },
+          "radius": 16,
+          "mobs": [
+            {
+              "bot_id": 1084,
+              "count": 1,
+              "level": "max_level + 3",
+              "power": "90 + 20 * players",
+              "boss": true,
+              "Behavior": [
+                "skills_tank"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "neptune",
+          "hp_below_percent": 50
+        },
+        {
+          "type": "message",
+          "text": "Neptune summons the tide guardians!",
+          "mode": "broadcast"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "tide_guard",
+          "keep": "scenario",
+          "position": {
+            "x": 2304,
+            "y": 1088
+          },
+          "radius": 192,
+          "mobs": [
+            {
+              "bot_id": 1080,
+              "count": "players",
+              "level": "max_level",
+              "power": "20 + 5 * players",
+              "boss": false
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "neptune",
+          "all_dead": true,
+          "pass_step_id": "dawn"
+        }
+      ]
+    },
+    {
+      "id": "dawn",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "tide_guard",
+          "despawn": true
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "behavior",
+          "behavior": "idle"
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "talk",
+          "interval": 3,
+          "lines": [
+            {
+              "tag": "keeper",
+              "text": "Dawn! The lighthouse still stands.",
+              "emoticon": 2
+            },
+            {
+              "tag": "keeper",
+              "text": "Five waves and Neptune himself. The sea will remember you."
+            }
+          ],
+          "follow_camera": true
+        },
+        {
+          "type": "follow_camera",
+          "position": {
+            "x": 1664,
+            "y": 896
+          },
+          "execution_time": 150,
+          "smooth": true
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "fallen",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "tide",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "tide_hold",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "neptune",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "tide_guard",
+          "despawn": true
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "say",
+          "text": "The lighthouse has gone dark…"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "lost",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "when": "${lost} >= 5",
+      "once": true,
+      "goto": "fallen"
+    }
+  ],
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "prepare": {
+        "x": 86,
+        "y": 122
+      },
+      "ready": {
+        "x": 86,
+        "y": 480
+      },
+      "pick_mode": {
+        "x": 86,
+        "y": 797
+      },
+      "wave_horde": {
+        "x": 496,
+        "y": 797
+      },
+      "wave_hold": {
+        "x": 496,
+        "y": 982
+      },
+      "between": {
+        "x": 906,
+        "y": 797
+      },
+      "next_wave": {
+        "x": 1316,
+        "y": 797
+      },
+      "boss_wave": {
+        "x": 86,
+        "y": 1342
+      },
+      "dawn": {
+        "x": 496,
+        "y": 1342
+      },
+      "fallen": {
+        "x": 496,
+        "y": 1654
+      }
+    },
+    "groupRects": {
+      "group_01": {
+        "x": 60,
+        "y": 60,
+        "w": 312,
+        "h": 583
+      },
+      "group_02": {
+        "x": 60,
+        "y": 735,
+        "w": 1542,
+        "h": 453
+      },
+      "group_03": {
+        "x": 60,
+        "y": 1280,
+        "w": 722,
+        "h": 710
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 1642,
+        "y": 735,
+        "w": 360,
+        "h": 132,
+        "text": "Loop: wave += 1 → branch_variable (below 5 means a regular wave) → check “${wave} % 2 == 0” selects an elimination or survival round → breather → next_wave.",
+        "color": "#6fa8ff"
+      },
+      {
+        "id": "cmt_note_02",
+        "x": 412,
+        "y": 60,
+        "w": 360,
+        "h": 100,
+        "text": "The “ready” code and the timeout share the same destination, so the party can start early.",
+        "color": "#ffcf5a"
+      },
+      {
+        "id": "cmt_note_03",
+        "x": 822,
+        "y": 1280,
+        "w": 360,
+        "h": 100,
+        "text": "Wave five is the boss encounter. The keeper actor switches fight_tag to neptune.",
+        "color": "#ff8fa3"
+      }
+    ]
+  }
+}

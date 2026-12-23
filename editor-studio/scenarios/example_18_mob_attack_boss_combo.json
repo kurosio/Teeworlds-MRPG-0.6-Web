@@ -1,0 +1,524 @@
+{
+  "scenario_mode": "dungeon",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "g_open",
+        "name": "Awakening",
+        "steps": [
+          "summon"
+        ]
+      },
+      {
+        "id": "g_phase1",
+        "name": "Adaptive Attack Loop",
+        "steps": [
+          "choose_pattern",
+          "route_1",
+          "route_2",
+          "route_3",
+          "circle",
+          "cone",
+          "line",
+          "scatter"
+        ]
+      },
+      {
+        "id": "g_phase2",
+        "name": "Enrage and Adds",
+        "steps": [
+          "phase_enrage",
+          "enrage_roll",
+          "enrage_route",
+          "enrage_circle",
+          "enrage_cone",
+          "enrage_line"
+        ]
+      },
+      {
+        "id": "g_end",
+        "name": "Outcomes",
+        "steps": [
+          "victory",
+          "defeat"
+        ]
+      }
+    ],
+    "variables": [
+      {
+        "name": "attack",
+        "description": "Random attack selection: 1 circle, 2 cone, 3 line, 4 scatter."
+      },
+      {
+        "name": "phase",
+        "description": "Boss phase: 1 adaptive patterns, 2 enrage after the HP threshold."
+      },
+      {
+        "name": "falls",
+        "description": "Participant knockouts; the party loses after players + 2 falls."
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "event": "CharacterDamage",
+      "filter": {
+        "tag": "boss"
+      },
+      "when": "hp(@boss) <= 55",
+      "once": true,
+      "goto": "phase_enrage"
+    },
+    {
+      "event": "BossDeath",
+      "filter": {
+        "tag": "boss"
+      },
+      "once": true,
+      "goto": "victory"
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "falls",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "when": "${falls} >= players + 2",
+      "once": true,
+      "goto": "defeat"
+    }
+  ],
+  "steps": [
+    {
+      "id": "summon",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "phase",
+          "operation": "set",
+          "value": 1
+        },
+        {
+          "type": "set_variable",
+          "variable": "falls",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "boss",
+          "keep": "scenario",
+          "position": {
+            "x": 500,
+            "y": 200
+          },
+          "radius": 80,
+          "mobs": [
+            {
+              "bot_id": 10,
+              "count": 1,
+              "boss": true,
+              "power": "90 + 15 * players"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Phase ${phase}: the boss adapts to the party. Its attack pattern changes after every warning; watch the marked area and keep moving."
+        },
+        {
+          "type": "wait",
+          "duration": 2,
+          "next_step_id": "choose_pattern"
+        }
+      ]
+    },
+    {
+      "id": "choose_pattern",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "random_variable",
+          "variable": "attack",
+          "minimum": 1,
+          "maximum": 4,
+          "next_step_id": "route_1"
+        }
+      ]
+    },
+    {
+      "id": "route_1",
+      "components": [
+        {
+          "type": "branch_variable",
+          "route_variable": "attack",
+          "route_value": 1,
+          "less_step_id": "circle",
+          "equal_step_id": "circle",
+          "greater_step_id": "route_2"
+        }
+      ]
+    },
+    {
+      "id": "route_2",
+      "components": [
+        {
+          "type": "branch_variable",
+          "route_variable": "attack",
+          "route_value": 2,
+          "less_step_id": "circle",
+          "equal_step_id": "cone",
+          "greater_step_id": "route_3"
+        }
+      ]
+    },
+    {
+      "id": "route_3",
+      "components": [
+        {
+          "type": "branch_variable",
+          "route_variable": "attack",
+          "route_value": 3,
+          "less_step_id": "cone",
+          "equal_step_id": "line",
+          "greater_step_id": "scatter"
+        }
+      ]
+    },
+    {
+      "id": "circle",
+      "msg_info": "Circular pulse: leave the boss perimeter before the warning ends.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "circle",
+          "anchor": "mob",
+          "radius": 180,
+          "prepare": 3,
+          "damage": 16,
+          "freeze": true,
+          "effect": "explosion"
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "choose_pattern"
+        }
+      ],
+      "completion_logic": "sequential"
+    },
+    {
+      "id": "cone",
+      "msg_info": "Directional sweep: move behind or beyond the cone.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "cone",
+          "anchor": "mob",
+          "radius": 240,
+          "angle": 90,
+          "spread": 80,
+          "strikes": 2,
+          "interval": 2,
+          "prepare": 2,
+          "damage": 14,
+          "freeze": false,
+          "effect": "hammer"
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "choose_pattern"
+        }
+      ],
+      "completion_logic": "sequential"
+    },
+    {
+      "id": "line",
+      "msg_info": "Lane strike: leave the marked line before impact.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "line",
+          "anchor": "mob",
+          "length": 360,
+          "width": 54,
+          "angle": 0,
+          "prepare": 2,
+          "damage": 18,
+          "strikes": 2,
+          "interval": 2,
+          "effect": "explosion"
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "choose_pattern"
+        }
+      ],
+      "completion_logic": "sequential"
+    },
+    {
+      "id": "scatter",
+      "msg_info": "Scatter: several random warning areas can overlap.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "circle",
+          "anchor": "random",
+          "position": {
+            "x": 500,
+            "y": 200
+          },
+          "count": 3,
+          "radius": 260,
+          "prepare": 3,
+          "damage": 14,
+          "simultaneous": true,
+          "effect": "explosion"
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "choose_pattern"
+        }
+      ],
+      "completion_logic": "sequential"
+    },
+    {
+      "id": "phase_enrage",
+      "completion_logic": "sequential",
+      "timeout": 90,
+      "timeout_step_id": "defeat",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "phase",
+          "operation": "set",
+          "value": 2
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Phase ${phase}: the boss is below 55% HP. It raises a shield and calls its wardens. Defeat the adds to reopen the damage window."
+        },
+        {
+          "type": "mob_control",
+          "tag": "boss",
+          "invulnerable": true
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "wardens",
+          "keep": "scenario",
+          "position": {
+            "x": 360,
+            "y": 240
+          },
+          "radius": 120,
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "1 + players"
+            }
+          ]
+        },
+        {
+          "type": "mob_attack",
+          "tag": "wardens",
+          "shape": "line",
+          "anchor": "mob",
+          "length": 260,
+          "width": 48,
+          "angle": 0,
+          "prepare": 2,
+          "damage": 12,
+          "effect": "hammer"
+        },
+        {
+          "type": "mob_condition",
+          "tag": "wardens",
+          "all_dead": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "boss",
+          "invulnerable": false
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Phase ${phase}: the boss is below 55% HP. It raises a shield and calls its wardens. Defeat the adds to reopen the damage window."
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "enrage_roll"
+        }
+      ]
+    },
+    {
+      "id": "enrage_roll",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "random_variable",
+          "variable": "attack",
+          "minimum": 1,
+          "maximum": 3,
+          "next_step_id": "enrage_route"
+        }
+      ]
+    },
+    {
+      "id": "enrage_route",
+      "components": [
+        {
+          "type": "branch_variable",
+          "route_variable": "attack",
+          "route_value": 2,
+          "less_step_id": "enrage_circle",
+          "equal_step_id": "enrage_cone",
+          "greater_step_id": "enrage_line"
+        }
+      ]
+    },
+    {
+      "id": "enrage_circle",
+      "msg_info": "Enraged pulse: larger radius, shorter warning.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "circle",
+          "anchor": "mob",
+          "radius": 230,
+          "prepare": 2,
+          "damage": 22,
+          "strikes": 2,
+          "interval": 1,
+          "effect": "explosion"
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "enrage_roll"
+        }
+      ],
+      "completion_logic": "sequential"
+    },
+    {
+      "id": "enrage_cone",
+      "msg_info": "Enraged cone: multiple fast sweeps.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "cone",
+          "anchor": "mob",
+          "radius": 280,
+          "angle": 90,
+          "spread": 100,
+          "prepare": 2,
+          "damage": 20,
+          "strikes": 3,
+          "interval": 1,
+          "effect": "hammer"
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "enrage_roll"
+        }
+      ],
+      "completion_logic": "sequential"
+    },
+    {
+      "id": "enrage_line",
+      "msg_info": "Enraged line: arena-wide lane pressure.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "boss",
+          "shape": "line",
+          "anchor": "mob",
+          "length": 420,
+          "width": 70,
+          "angle": 0,
+          "prepare": 2,
+          "damage": 24,
+          "strikes": 2,
+          "interval": 1,
+          "effect": "explosion"
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "next_step_id": "enrage_roll"
+        }
+      ],
+      "completion_logic": "sequential"
+    },
+    {
+      "id": "victory",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "wardens",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Boss defeated. Knockouts: ${falls}. The death trigger can end any attack loop."
+        },
+        {
+          "type": "dungeon_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "defeat",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "boss",
+          "despawn": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "wardens",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The party can no longer hold the arena. Knockouts: ${falls}."
+        },
+        {
+          "type": "dungeon_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}

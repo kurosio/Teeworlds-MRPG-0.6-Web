@@ -1,0 +1,229 @@
+{
+  "scenario_mode": "universal",
+  "steps": [
+    {
+      "id": "welcome",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_create",
+          "tag": "keeper",
+          "bot_id": 51,
+          "position": {
+            "x": 770,
+            "y": 482
+          },
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Welcome! Say “lantern”, and I will show you the way."
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "say",
+          "text": "Greetings, traveler. Hit me with your hammer to learn the password."
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The keeper has two ways to help: ask for a clue or try the password yourself."
+        }
+      ]
+    },
+    {
+      "id": "opening_choice",
+      "msg_info": "Choose how to approach the keeper.",
+      "components": [
+        {
+          "type": "choice",
+          "timeout": 35,
+          "fail_step_id": "no_password",
+          "options": [
+            {
+              "label": "Ask for a clue",
+              "variable": "hint_used",
+              "value": 1,
+              "step_id": "hint"
+            },
+            {
+              "label": "Try the password",
+              "variable": "hint_used",
+              "value": 0,
+              "step_id": "password"
+            },
+            {
+              "label": "Leave for now",
+              "variable": "hint_used",
+              "value": 0,
+              "step_id": "no_password"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hint",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "say",
+          "text": "The old sign shows a lantern above the bridge. That is all I can tell you."
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Clue recorded. The password is a single word."
+        },
+        {
+          "type": "set_variable",
+          "variable": "attempts",
+          "operation": "set",
+          "value": 0,
+          "next_step_id": "password"
+        }
+      ]
+    },
+    {
+      "id": "password",
+      "components": [
+        {
+          "type": "use_chat_code",
+          "code": "lantern",
+          "hidden": false,
+          "timeout": 30,
+          "pass_step_id": "show_way",
+          "fail_step_id": "wrong_code"
+        }
+      ]
+    },
+    {
+      "id": "wrong_code",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "attempts",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "That password is not correct. Attempts used: ${attempts}."
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "attempts",
+          "route_value": 2,
+          "less_step_id": "password",
+          "equal_step_id": "no_password",
+          "greater_step_id": "no_password"
+        }
+      ]
+    },
+    {
+      "id": "show_way",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Password accepted. Clue requested: ${hint_used}. Incorrect attempts: ${attempts}."
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "emote",
+          "emote_type": 2,
+          "duration": 2
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "hammer_dialog",
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Your next stop is the old bridge."
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "look_at",
+          "target": "point",
+          "position": {
+            "x": 930,
+            "y": 482
+          }
+        },
+        {
+          "type": "wait",
+          "duration": 3
+        },
+        {
+          "type": "actor_remove",
+          "tag": "keeper"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "no_password",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "The keeper has finished his shift. You can return later.",
+          "mode": "chat"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ],
+  "editor_data": {
+    "groups": [
+      {
+        "id": "g_intro",
+        "name": "Meet the Keeper",
+        "steps": [
+          "welcome",
+          "opening_choice",
+          "hint"
+        ]
+      },
+      {
+        "id": "g_password",
+        "name": "Password and Retry",
+        "steps": [
+          "password",
+          "wrong_code",
+          "show_way",
+          "no_password"
+        ]
+      }
+    ],
+    "variables": [
+      {
+        "name": "attempts",
+        "description": "Number of incorrect password attempts; a second failure ends the encounter."
+      },
+      {
+        "name": "hint_used",
+        "description": "1 when the player asked the keeper for a clue."
+      }
+    ]
+  }
+}

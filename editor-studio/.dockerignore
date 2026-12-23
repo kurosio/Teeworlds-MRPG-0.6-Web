@@ -1,0 +1,61 @@
+# Git files
+.git
+.gitignore
+.gitattributes
+
+# Docker files
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Documentation
+*.md
+README*
+
+# IDE and editor files
+.vscode
+.idea
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Host deploy keys (mounted read-only at runtime)
+ssh-keys/
+data/ssh-known-hosts
+
+# Runtime data of the studio: the SQLite database, the legacy JSON config with
+# the password of the game database, guest requests and dumps. It is mounted at
+# run time (web-tools/docker-compose.yml) and must never be baked into the image.
+data/*
+!data/.htaccess
+!data/.gitkeep
+!data/db-config.example.json
+!data/game-rules.json
+
+# Node modules and the tests of the studio: they are run in the checkout
+# (`npm test`, `npm run check`), never inside the image (DOCKER.md, "Tests"),
+# and together they are a third of the context. The tools stay: the image
+# serves editor-studio/tools/init-db.php (databases and the admin password).
+node_modules/
+tests/
+package.json
+package-lock.json
+tailwind.config.cjs
+
+# Build artifacts
+dist/
+build/
+
+# OS files
+Thumbs.db
+.DS_Store

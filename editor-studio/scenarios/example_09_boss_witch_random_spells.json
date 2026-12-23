@@ -1,0 +1,641 @@
+{
+  "scenario_mode": "dungeon",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "group_01",
+        "name": "The Lair",
+        "steps": [
+          "lair"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_02",
+        "name": "Spell Cycle",
+        "steps": [
+          "cast",
+          "cast_roll",
+          "spell_frogs",
+          "spell_ward",
+          "spell_storm",
+          "punish",
+          "cast_done",
+          "breather"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_03",
+        "name": "Phase Two and Exhaustion",
+        "steps": [
+          "phase_two",
+          "exhausted"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "group_04",
+        "name": "Finale",
+        "steps": [
+          "victory",
+          "wipe"
+        ],
+        "collapsed": false
+      }
+    ],
+    "ungrouped_steps": [
+      "lair",
+      "cast",
+      "cast_roll",
+      "spell_frogs",
+      "spell_ward",
+      "spell_storm",
+      "punish",
+      "cast_done",
+      "breather",
+      "phase_two",
+      "exhausted",
+      "victory",
+      "wipe"
+    ],
+    "variables": [
+      {
+        "name": "spell",
+        "description": "Random spell in the cycle: 1 — frogs, 2 — totems, 3 — storm."
+      },
+      {
+        "name": "casts",
+        "description": "Consecutive casts; the witch is exhausted after the sixth storm and the counter resets."
+      },
+      {
+        "name": "fury",
+        "description": "Fury from 0 to 3: failed spells increase it (add, then min 3) and shorten the cycle."
+      },
+      {
+        "name": "phase",
+        "description": "1 — before half health, 2 — after the reflections."
+      },
+      {
+        "name": "storm_ticks",
+        "description": "How many ticks the storm title remains visible (execution_time_variable)."
+      },
+      {
+        "name": "deaths",
+        "description": "Participant knockouts."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "lair",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "fury",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "casts",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "phase",
+          "operation": "set",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "storm_ticks",
+          "operation": "set",
+          "value": "100 + 25 * players",
+          "source_variable": ""
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "witch",
+          "keep": "scenario",
+          "position": {
+            "x": 2048,
+            "y": 1024
+          },
+          "radius": 16,
+          "mobs": [
+            {
+              "bot_id": 1076,
+              "count": 1,
+              "level": "max_level + 2",
+              "power": "80 + 15 * players",
+              "boss": true
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "text": "The swamp witch rises from the mire!",
+          "mode": "broadcast",
+          "execution_time": 100
+        }
+      ]
+    },
+    {
+      "id": "cast",
+      "msg_info": "Cast ${casts}; fury ${fury} of 3.",
+      "components": [
+        {
+          "type": "check",
+          "expr": "@witch == 0",
+          "pass_step_id": "victory",
+          "fail_step_id": "cast_roll"
+        }
+      ]
+    },
+    {
+      "id": "cast_roll",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "random_variable",
+          "variable": "spell",
+          "minimum": 1,
+          "maximum": 3
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "spell",
+          "route_value": 2,
+          "less_step_id": "spell_frogs",
+          "equal_step_id": "spell_ward",
+          "greater_step_id": "spell_storm"
+        }
+      ]
+    },
+    {
+      "id": "spell_frogs",
+      "completion_logic": "sequential",
+      "timeout": 35,
+      "timeout_step_id": "punish",
+      "msg_info": "Defeat the frogs within 35 seconds.",
+      "components": [
+        {
+          "type": "message",
+          "text": "The witch summons frogs!",
+          "mode": "chat"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "frogs",
+          "keep": "step",
+          "position": {
+            "x": 1920,
+            "y": 1088
+          },
+          "radius": 192,
+          "mobs": [
+            {
+              "bot_id": 1052,
+              "count": "1 + players + ${fury}",
+              "level": "max_level",
+              "power": "6 + 2 * players",
+              "boss": false
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "frogs",
+          "all_dead": true,
+          "pass_step_id": "cast_done"
+        }
+      ]
+    },
+    {
+      "id": "spell_ward",
+      "completion_logic": "sequential",
+      "msg_info": "Destroy the totems.",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": true
+        },
+        {
+          "type": "message",
+          "text": "The witch hides behind her totems. Destroy them!",
+          "mode": "broadcast"
+        },
+        {
+          "type": "shootmarkers",
+          "markers": [
+            {
+              "position": {
+                "x": 1888,
+                "y": 960
+              },
+              "health": 2
+            },
+            {
+              "position": {
+                "x": 2048,
+                "y": 896
+              },
+              "health": 2
+            },
+            {
+              "position": {
+                "x": 2208,
+                "y": 960
+              },
+              "health": 2
+            }
+          ],
+          "timeout": "max(10, 25 - 3 * ${fury})",
+          "pass_step_id": "cast_done",
+          "fail_step_id": "punish"
+        }
+      ]
+    },
+    {
+      "id": "spell_storm",
+      "completion_logic": "sequential",
+      "msg_info": "Survive the storm.",
+      "components": [
+        {
+          "type": "message",
+          "text": "A toxic storm! Find shelter.",
+          "mode": "broadcast",
+          "execution_time_variable": "storm_ticks"
+        },
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "behavior": [
+            "poisonous"
+          ]
+        },
+        {
+          "type": "wait",
+          "duration": "6 + ${fury}",
+          "next_step_id": "cast_done",
+          "route_variable": "casts",
+          "route_value": 6,
+          "greater_step_id": "exhausted"
+        }
+      ]
+    },
+    {
+      "id": "punish",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "fury",
+          "operation": "add",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "set_variable",
+          "variable": "fury",
+          "operation": "min",
+          "value": 3,
+          "source_variable": ""
+        },
+        {
+          "type": "message",
+          "text": "The witch’s fury rises: ${fury} of 3.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "check",
+          "expr": "alive > 0",
+          "pass_step_id": "cast_done",
+          "fail_step_id": "wipe"
+        }
+      ]
+    },
+    {
+      "id": "cast_done",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": false
+        },
+        {
+          "type": "set_variable",
+          "variable": "casts",
+          "operation": "add",
+          "value": 1,
+          "source_variable": ""
+        },
+        {
+          "type": "check",
+          "expr": "${phase} == 1 && hp(@witch) <= 50",
+          "pass_step_id": "phase_two",
+          "fail_step_id": "breather"
+        }
+      ]
+    },
+    {
+      "id": "breather",
+      "msg_info": "Breather",
+      "components": [
+        {
+          "type": "wait",
+          "duration": "max(3, 8 - 2 * ${fury})",
+          "next_step_id": "cast"
+        }
+      ]
+    },
+    {
+      "id": "phase_two",
+      "completion_logic": "sequential",
+      "msg_info": "Reflections remaining: ${@mirrors}.",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "phase",
+          "operation": "set",
+          "value": 2,
+          "source_variable": ""
+        },
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": true
+        },
+        {
+          "type": "message",
+          "text": "The witch splits into reflections! Destroy them first.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "mirrors",
+          "keep": "step",
+          "position": {
+            "x": 2176,
+            "y": 1024
+          },
+          "radius": 128,
+          "mobs": [
+            {
+              "bot_id": 1047,
+              "count": 2,
+              "level": "max_level",
+              "power": "20 + 5 * players",
+              "boss": false,
+              "Behavior": [
+                "skills_dps"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "mob_condition",
+          "tag": "mirrors",
+          "all_dead": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": false
+        },
+        {
+          "type": "set_variable",
+          "variable": "fury",
+          "operation": "max",
+          "value": 1,
+          "next_step_id": "cast",
+          "source_variable": ""
+        }
+      ]
+    },
+    {
+      "id": "exhausted",
+      "completion_logic": "sequential",
+      "msg_info": "The witch is exhausted.",
+      "components": [
+        {
+          "type": "message",
+          "text": "The witch is exhausted! Attack while she is vulnerable.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "invulnerable": false,
+          "behavior": [
+            "slower",
+            "sleepy"
+          ]
+        },
+        {
+          "type": "set_variable",
+          "variable": "casts",
+          "operation": "set",
+          "value": 0,
+          "source_variable": ""
+        },
+        {
+          "type": "wait",
+          "duration": 12,
+          "next_step_id": "cast"
+        }
+      ]
+    },
+    {
+      "id": "victory",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "The witch is defeated! Final fury: ${fury}. Knockouts: ${deaths}.",
+          "mode": "chat"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "wipe",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "witch",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "text": "The swamp has consumed the squad.",
+          "mode": "broadcast"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "deaths",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "BossDeath",
+      "filter": {
+        "tag": "witch"
+      },
+      "once": true,
+      "goto": "victory"
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "when": "${deaths} >= 3 + players",
+      "once": true,
+      "goto": "wipe"
+    }
+  ],
+  "blueprint": {
+    "version": 1,
+    "positions": {
+      "lair": {
+        "x": 86,
+        "y": 122
+      },
+      "cast_roll": {
+        "x": 86,
+        "y": 627
+      },
+      "spell_frogs": {
+        "x": 496,
+        "y": 627
+      },
+      "spell_ward": {
+        "x": 496,
+        "y": 935
+      },
+      "spell_storm": {
+        "x": 496,
+        "y": 1211
+      },
+      "punish": {
+        "x": 906,
+        "y": 627
+      },
+      "cast_done": {
+        "x": 1316,
+        "y": 627
+      },
+      "breather": {
+        "x": 1726,
+        "y": 627
+      },
+      "cast": {
+        "x": 2136,
+        "y": 627
+      },
+      "exhausted": {
+        "x": 86,
+        "y": 1661
+      },
+      "phase_two": {
+        "x": 906,
+        "y": 1661
+      },
+      "wipe": {
+        "x": 86,
+        "y": 2251
+      },
+      "victory": {
+        "x": 1316,
+        "y": 2251
+      }
+    },
+    "groupRects": {
+      "group_01": {
+        "x": 60,
+        "y": 60,
+        "w": 312,
+        "h": 413
+      },
+      "group_02": {
+        "x": 60,
+        "y": 565,
+        "w": 2362,
+        "h": 942
+      },
+      "group_03": {
+        "x": 60,
+        "y": 1599,
+        "w": 1132,
+        "h": 498
+      },
+      "group_04": {
+        "x": 60,
+        "y": 2189,
+        "w": 1542,
+        "h": 261
+      }
+    },
+    "frames": {
+      "triggers": {
+        "x": -310,
+        "y": 60
+      }
+    },
+    "comments": [
+      {
+        "id": "cmt_note_01",
+        "x": 2462,
+        "y": 565,
+        "w": 360,
+        "h": 152,
+        "text": "random_variable → branch_variable selects a spell. Any failed spell enters punish: fury += 1, capped at 3 with operation min. Formulas using ${fury} add frogs, speed up totems, and shorten the breather.",
+        "color": "#c79bff"
+      },
+      {
+        "id": "cmt_note_02",
+        "x": 1232,
+        "y": 1599,
+        "w": 360,
+        "h": 132,
+        "text": "After the storm, wait routes by comparing casts with 6 (route_variable). Exceeding the threshold exhausts the witch. The comparison is attached to an ordinary component, not a separate branch node.",
+        "color": "#5ad1b4"
+      },
+      {
+        "id": "cmt_note_03",
+        "x": 1642,
+        "y": 2189,
+        "w": 360,
+        "h": 112,
+        "text": "A BossDeath trigger filtered by witch routes to victory from any point in the cycle. The cast step also checks @witch == 0 as a fallback.",
+        "color": "#9be37d"
+      }
+    ]
+  }
+}

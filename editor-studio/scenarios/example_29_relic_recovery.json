@@ -1,0 +1,120 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "variables": [
+      {
+        "name": "recovered",
+        "description": "Number of relic fragments collected."
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "event": "PlayerGotItem",
+      "filter": {
+        "item_id": 136
+      },
+      "do": {
+        "variable": "recovered",
+        "operation": "add",
+        "value": "event_value"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "search",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "recovered",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "door_control",
+          "action": "create",
+          "key": "relic_gate",
+          "position": {
+            "x": 1536,
+            "y": 640
+          }
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Collect three relic fragments. Recovered: ${recovered}."
+        }
+      ]
+    },
+    {
+      "id": "collect",
+      "msg_info": "Find and bring back the relic fragments.",
+      "components": [
+        {
+          "type": "item_condition",
+          "item_id": 136,
+          "required": 3,
+          "entire_group": true,
+          "remove": true,
+          "show_progress": true,
+          "timeout": 120,
+          "pass_step_id": "verify",
+          "fail_step_id": "missing"
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "components": [
+        {
+          "type": "check",
+          "expr": "${recovered} >= 3",
+          "pass_step_id": "open",
+          "fail_step_id": "missing"
+        }
+      ]
+    },
+    {
+      "id": "open",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "relic_gate"
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The relic is restored. Fragments recovered: ${recovered}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "missing",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "relic_gate"
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Not enough fragments were recovered. Recorded total: ${recovered}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}

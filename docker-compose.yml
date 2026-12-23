@@ -1,0 +1,273 @@
+# Every utility of the repository in one Docker Compose stack behind Zoraxy.
+#
+#   Linux:    sudo ./tools.sh install      (systemd autostart + build + start)
+#   Windows:  run_docker_stack.bat        (build + start)
+#
+# The wrappers keep the clean code checkout separate from persistent data.
+# Settings and bind data live in TOOLS_DATA_DIR; tools.sh supplies it.
+# Documentation: DOCKER.md.
+#
+# Only Zoraxy publishes host ports. Everything else talks over the private
+# Compose network, and Zoraxy forwards the public paths to the services.
+name: teeworlds-tools
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  # ── Zoraxy: the only published service ─────────────────────────────────────
+  # Routes live in TOOLS_DATA_DIR/zoraxy/config/conf/proxy/web-tools.local.config. The
+  # entrypoint creates it once, and only updates an untouched stack-generated
+  # file; Zoraxy UI edits and user-owned route files are preserved.
+  # Zoraxy then serves http://<bind>:<port>/ and https://<bind>:<https-port>/
+  # and forwards:
+  #   /studio/       -> editor-studio:80
+  #   /translations/ -> web-translate-editor:3001
+  #   /skins-api/    -> skins-api:8000
+  zoraxy:
+    image: '${ZORAXY_IMAGE:-zoraxydocker/zoraxy:v3.3.5}'
+    init: true
+    restart: unless-stopped
+    ports:
+      - '${BIND_ADDRESS:-0.0.0.0}:${ZORAXY_HTTP_PORT:-80}:80'
+      # The primary listener of the image: TLS on 443 inside the container.
+      - '${BIND_ADDRESS:-0.0.0.0}:${ZORAXY_HTTPS_PORT:-443}:443'
+      # The management UI stays on loopback: reach it through an SSH tunnel.
+      - '127.0.0.1:${ZORAXY_ADMIN_PORT:-8000}:8000'
+    volumes:
+      # Accounts, certificates, logs and the route file (persist across updates).
+      - '${TOOLS_DATA_DIR:-.}/zoraxy/config:/opt/zoraxy/config'
+      - '${TOOLS_DATA_DIR:-.}/zoraxy/plugin:/opt/zoraxy/plugin'
+      # The landing page (the image's native static server reads www/html).
+      - '${ZORAXY_WWW_DIR:-./zoraxy/www}:/opt/zoraxy/www:ro'
+      # The entrypoint writes the route file before Zoraxy starts.
+      - '${WEB_TOOLS_DIR:-.}/zoraxy/entrypoint.sh:/opt/zoraxy/entrypoint.sh:ro'
+      - '${WEB_TOOLS_DIR:-.}/zoraxy/provision.py:/opt/zoraxy/provision.py:ro'
+    entrypoint: ['sh', '/opt/zoraxy/entrypoint.sh']
+    environment:
+      TZ: '${TZ:-Etc/UTC}'
+      # Management UI port inside the container. The host publishes it on
+      # 127.0.0.1:ZORAXY_ADMIN_PORT, so the two numbers may differ.
+      PORT: '8000'
+      NOAUTH: 'false'
+      FASTGEOIP: 'false'
+      MDNS: 'false'
+      ENABLELOG: 'true'
+      DB: 'auto'
+      # The entrypoint writes the route file before Zoraxy reads it, and
+      # provision.py records conf/version, so no config migration is needed.
+      CFGUPGRADE: 'false'
+      WEBROOT: '/opt/zoraxy/www'
+      STUDIO_UPSTREAM: '${STUDIO_UPSTREAM:-editor-studio:80}'
+      TRANSLATIONS_UPSTREAM: '${TRANSLATIONS_UPSTREAM:-web-translate-editor:3001}'
+      SKINS_UPSTREAM: '${SKINS_UPSTREAM:-skins-api:8000}'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    depends_on:
+      skins-api:
+        condition: service_healthy
+      editor-studio:
+        condition: service_healthy
+      web-translate-editor:
+        condition: service_healthy
+    networks:
+      - tools-net
+    # Keep the image's own healthcheck: it verifies that Zoraxy's management
+    # listener is ready. Public HTTP/HTTPS routes are checked separately by
+    # `tools.sh doctor`; requiring / to return 200 on both 80 and 443 here
+    # would make Compose wait on redirects, TLS setup or user-edited routes.
+    logging: *logging
+
+  # ── skins_api: renders the skins used as avatars ───────────────────────────
+  skins-api:
+    build:
+      context: '${WEB_TOOLS_DIR:-.}/tools/skins_api'
+      dockerfile: Dockerfile
+    image: teeworlds-tools/skins-api:latest
+    init: true
+    restart: unless-stopped
+    expose:
+      - '8000'
+    networks:
+      - tools-net
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+
+  # ── Editor Studio: PHP + Apache ────────────────────────────────────────────
+  # data/ and scenarios/ belong to the host; maps and mapres are read-write / read-only.
+  # SQLite is prepared on each start, while saved settings are preserved unless
+  # EDITOR_STUDIO_SYNC_CONFIG=1 is explicitly requested.
+  editor-studio:
+    build:
+      context: '${WEB_TOOLS_DIR:-.}/editor-studio'
+      dockerfile: Dockerfile
+    image: teeworlds-tools/editor-studio:latest
+    restart: 'on-failure:3'
+    depends_on:
+      skins-api:
+        condition: service_healthy
+    expose:
+      - '80'
+    volumes:
+      - type: bind
+        source: '${TOOLS_DATA_DIR:-.}/editor-studio/data'
+        target: /var/www/html/data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: '${TOOLS_DATA_DIR:-.}/editor-studio/scenarios'
+        target: /var/www/html/scenarios
+        bind:
+          create_host_path: false
+      - type: bind
+        source: '${MAPS_DIR:-./maps}'
+        target: /var/www/html/maps
+        bind:
+          create_host_path: false
+      - type: bind
+        source: '${MAPRES_DIR:-./data/mapres}'
+        target: /var/www/html/mapres
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      # uid/gid of the Apache worker (tools.sh derives defaults from the data
+      # directory on Linux; 33:33 = www-data otherwise).
+      EDITOR_STUDIO_UID: '${EDITOR_STUDIO_UID:-}'
+      EDITOR_STUDIO_GID: '${EDITOR_STUDIO_GID:-}'
+      # The browser path of the studio behind Zoraxy (cookies, links).
+      # Use `-` (not `:-`) so explicit empty EDITOR_BASE_PATH= serves at `/`.
+      EDITOR_BASE_PATH: '${EDITOR_BASE_PATH-/studio}'
+      EDITOR_SKINS_API: '${EDITOR_SKINS_API:-/skins-api/render?}'
+      # Game database used by the studio (host.docker.internal = this host).
+      EDITOR_DB_HOST: '${EDITOR_DB_HOST:-host.docker.internal}'
+      EDITOR_DB_PORT: '${EDITOR_DB_PORT:-3306}'
+      EDITOR_DB_NAME: '${EDITOR_DB_NAME:-mrpg_shared}'
+      EDITOR_DB_USER: '${EDITOR_DB_USER:-mrpg_user}'
+      EDITOR_DB_PASSWORD: '${EDITOR_DB_PASSWORD:-}'
+      EDITOR_ADMIN_USER: '${EDITOR_ADMIN_USER:-admin}'
+      EDITOR_STUDIO_INIT: '${EDITOR_STUDIO_INIT:-1}'
+      # Existing SQLite settings are preserved unless an explicit env sync is requested.
+      EDITOR_STUDIO_SYNC_CONFIG: '${EDITOR_STUDIO_SYNC_CONFIG:-0}'
+      # Requests arrive from the Zoraxy container, not from loopback.
+      EDITOR_ALLOW_REMOTE: '${EDITOR_ALLOW_REMOTE:-1}'
+      EDITOR_ALLOWED_IPS: '${EDITOR_ALLOWED_IPS:-127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16}'
+      PHP_MEMORY_LIMIT: '${PHP_MEMORY_LIMIT:-}'
+      PHP_UPLOAD_MAX_FILESIZE: '${PHP_UPLOAD_MAX_FILESIZE:-}'
+      PHP_POST_MAX_SIZE: '${PHP_POST_MAX_SIZE:-}'
+      PHP_MAX_EXECUTION_TIME: '${PHP_MAX_EXECUTION_TIME:-}'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    networks:
+      - tools-net
+    healthcheck:
+      # A public endpoint that needs neither the game database nor a login.
+      test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://127.0.0.1/api/ai.php?action=openapi']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *logging
+
+  # ── Web translation editor: Vite frontend + Node API ───────────────────────
+  web-translate-editor:
+    build:
+      context: '${WEB_TOOLS_DIR:-.}/tools/web-translate-editor'
+      dockerfile: Dockerfile
+      args:
+        VITE_ADMIN_USERNAME: '${VITE_ADMIN_USERNAME:-admin}'
+        VITE_ADMIN_PASSWORD_HASH: '${VITE_ADMIN_PASSWORD_HASH:-8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918}'
+    image: teeworlds-tools/web-translate-editor:latest
+    init: true
+    restart: unless-stopped
+    user: '${HOST_UID:-1000}:${HOST_GID:-1000}'
+    expose:
+      - '3001'
+    volumes:
+      - type: bind
+        source: '${TRANSLATION_ROOT:-./server_lang}'
+        target: /data/server_lang
+        bind:
+          create_host_path: false
+    environment:
+      HOST: 0.0.0.0
+      PORT: '3001'
+      TRANSLATION_ROOT: /data/server_lang
+    networks:
+      - tools-net
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:3001/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    logging: *logging
+
+  # ── phpMyAdmin (opt-in via COMPOSE_PROFILES=phpmyadmin) ─────────────────────
+  phpmyadmin:
+    image: phpmyadmin:5-apache
+    profiles: ['phpmyadmin']
+    restart: unless-stopped
+    expose:
+      - '80'
+    environment:
+      PMA_HOST: '${PMA_HOST:-host.docker.internal}'
+      PMA_PORT: '${PMA_PORT:-3306}'
+      UPLOAD_LIMIT: '${PMA_UPLOAD_LIMIT:-64M}'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    networks:
+      - tools-net
+    logging: *logging
+
+  # ── Discord bridge: outbound Discord and game-server connections only ──────
+  # Without a bot token the container stays idle (no restart loop). The bridge
+  # has no web page: its state is only in its log (./tools.sh logs discord-bridge,
+  # ./tools.sh doctor).
+  # The image runs as uid 10001 and mounts bridge.cfg read-only. tools.sh uses
+  # private group-readable mode 0640 and passes the file's group to the container,
+  # so its token and per-server Econ passwords are not world-readable.
+  discord-bridge:
+    build:
+      context: '${WEB_TOOLS_DIR:-.}/tools/discord'
+      dockerfile: Dockerfile
+    image: teeworlds-tools/discord-bridge:latest
+    init: true
+    restart: 'on-failure:3'
+    volumes:
+      - type: bind
+        source: '${BRIDGE_CFG_PATH:-./tools/discord/bridge.cfg}'
+        target: /app/bridge.cfg
+        read_only: true
+        bind:
+          create_host_path: false
+      - discord-state:/app/state
+    # tools.sh adds the host file's group when it is group-readable, so a
+    # private 0640 bridge.cfg stays private without running the bridge as root.
+    group_add:
+      - '${DISCORD_BRIDGE_GID:-10001}'
+    environment:
+      DISCORD_BRIDGE_CONFIG: /app/bridge.cfg
+      DISCORD_BRIDGE_STATE_DIR: /app/state
+      DISCORD_BOT_TOKEN: '${DISCORD_BOT_TOKEN:-}'
+      DISCORD_SKIN_API_URL: '${SKINS_PUBLIC_URL:-}'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    networks:
+      - tools-net
+    logging: *logging
+
+networks:
+  tools-net:
+    driver: bridge
+
+volumes:
+  discord-state:

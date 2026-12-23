@@ -1,0 +1,13 @@
+# Python caches and local environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Logs and runtime files of the host
+*.log
+*.pid
+
+# The cache is ephemeral; keep only the fallback sheet in the image.
+skins/*
+!skins/default.png
