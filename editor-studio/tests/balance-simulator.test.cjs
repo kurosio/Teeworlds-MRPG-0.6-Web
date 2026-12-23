@@ -60,6 +60,7 @@ test('builds sources and finds craft cycles without inventing missing sources', 
       ],
       warehouses: [
         { ID: 501, Name: 'Vendor', Type: 'selling;storage', Currency: 101, Trades: '[103/1(20/4)]' },
+        { ID: 502, Name: 'Buyer', Type: 'buying', Currency: 101, Trades: '[103/2(10)]' },
       ],
       quests: [{ ID: 601, Name: 'First', NextQuestID: 0, Money: 10, Exp: 20 }],
     },
@@ -72,6 +73,8 @@ test('builds sources and finds craft cycles without inventing missing sources', 
   assert.equal(report.item_sources['103'].some((source) => source.type === 'deterministic_box'), true);
   assert.equal(report.item_sources['103'].some((source) => source.type === 'item_scenario_reward'), true);
   assert.equal(report.item_sources['103'].some((source) => source.type === 'warehouse_trade'), true);
+  assert.equal(report.item_sinks.some((sink) => sink.type === 'craft_ingredient' && sink.item_id === 101), true);
+  assert.equal(report.item_sinks.some((sink) => sink.type === 'warehouse_npc_purchase' && sink.item_id === 103), true);
   assert.equal(report.issues.some((issue) => issue.code === 'craft_dependency_cycle'), true);
 });
 
