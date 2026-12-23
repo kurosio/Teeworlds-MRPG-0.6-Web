@@ -495,6 +495,15 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(narrowBootstrap.json.operating_rules.tool_failures);
     assert.ok(narrowBootstrap.json.operating_rules.numeric_balance_gate);
     assert.match(narrowBootstrap.json.balance_framework.trigger, /price, power or stats/i);
+    for (const stage of ['snapshot', 'source_yield', 'value_and_prices', 'crafts', 'trade_and_sinks', 'progression_and_rewards', 'combat', 'global_checks', 'converge_and_verify']) {
+      assert.ok(narrowBootstrap.json.balance_framework.analysis_pipeline[stage],
+        `balance pipeline must include ${stage}`);
+    }
+    for (const invariant of ['source_coverage', 'recipe_integrity', 'tier_progression', 'trade_arbitrage', 'reward_coverage', 'stat_calibration', 'combat_targets', 'data_integrity', 'fixed_point']) {
+      assert.ok(narrowBootstrap.json.balance_framework.regression_invariants[invariant],
+        `balance regression suite must include ${invariant}`);
+    }
+
 
 
 
@@ -534,6 +543,10 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.equal(balancePrompt.status, 200, balancePrompt.text);
     const balancePromptText = balancePrompt.json.result.messages[0].content.text;
     for (const phrase of ['server source/config', 'dependency graph', 'effective player time', 'sensitivity', 'convergence as unverified']) {
+      assert.ok(balancePromptText.toLowerCase().includes(phrase.toLowerCase()),
+        `balance_mrpg_content prompt must require ${phrase}`);
+    }
+    for (const phrase of ['one immutable snapshot/config/source revision', 'source coverage', 'recipe integrity', 'trade arbitrage', 'fixed-point', 'deterministic final pass']) {
       assert.ok(balancePromptText.toLowerCase().includes(phrase.toLowerCase()),
         `balance_mrpg_content prompt must require ${phrase}`);
     }
