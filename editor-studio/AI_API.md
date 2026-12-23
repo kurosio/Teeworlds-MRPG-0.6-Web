@@ -160,7 +160,7 @@ After login (with a Bearer token or a guest session) it returns the current stat
   `global_search`, `entity_context`, `batch_get`, `rich_filter_operators`, `sorting`,
   `symbolic_refs`, `self_healing_validation`, `change_request_lifecycle`, `bearer_tokens`,
   `scoped_rbac`, `patch_json_merge`, `copy_records`, `dangerous_confirmation_gate`,
-  `optimistic_concurrency`, `idempotent_propose`, `scenario_analysis`,
+  `optimistic_concurrency`, `idempotent_propose`, `scenario_analysis`, `scenario_design_quality`,
   `scenario_corpus_dependency_check`, `similar_records_search`,
   `similar_records_create_warning`, `verify_before_propose`, `map_intelligence`,
   `map_screenshot_render`). The `recommended_workflow` field inside the manifest fixes the
