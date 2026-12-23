@@ -916,11 +916,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                 foreach (['expr', 'value', 'duration', 'timeout', 'kill_target', 'power', 'minimum', 'maximum', 'chance_percent'] as $ef) {
                     $collectExpr($c[$ef] ?? null, "{$cPath}.{$ef}");
                 }
-                if ($type === 'defeat_mobs' && array_key_exists('kill_target', $c) &&
-                    (!is_int($c['kill_target']) || $c['kill_target'] < 0 || $c['kill_target'] > 9999)) {
-                    $push('invalid_kill_target', 'warning', "{$cPath}.kill_target",
-                        'defeat_mobs.kill_target must be a static JSON integer from 0 to 9999; expressions are not evaluated by the server and cause this objective component to be skipped. Branch to separate objectives with fixed integer targets, or use annihilation with expression-scaled mobs[].count.');
-                }
+
                 if (is_array($c['mobs'] ?? null)) {
                     $walkExprs($c['mobs'], "{$cPath}.mobs");
                 }
