@@ -102,6 +102,72 @@ test('tracks quest entry chains, quest step rewards and consumed versus shown it
   assert.equal(report.item_sinks.some((sink) => sink.type === 'quest_action_consumption' && sink.consumes), true);
 });
 
+test('collects scenario mob stats and drops, and passes a profile to the server-backed scenario reward model', () => {
+  const snapshot = {
+    resources: {
+      items: [
+        { ID: 301, Name: 'Summoning token', ScenarioData: {
+          steps: [{ components: [{ type: 'mob_spawn', mobs: [{
+            bot_id: 44,
+            level: 18,
+            power: 160,
+            count: 3,
+            boss: true,
+            drops: [{ item_id: 302, count: 2, chance: 35 }],
+          }] }] }],
+        } },
+        { ID: 302, Name: 'Scenario shard' },
+      ],
+      bots_mobs: [
+        { ID: 401, Level: 18, Power: 80, Number: 1, it_drop_0: 301, it_drop_1: 0, it_drop_2: 0, it_drop_3: 0, it_drop_4: 0,
+          it_drop_count: '|1|0|0|0|0|', it_drop_chance: '|100|0|0|0|0|' },
+      ],
+    },
+    player_profiles: [{
+      id: 'scenario-party',
+      level: 18,
+      is_group: true,
+      player_stat_budgets: [900, 850, 760],
+      experience_bonus_pct: 10,
+      gold_bonus_pct: 5,
+      mob_drop_bonus_pct: 8,
+      lucky_drop_item_pct: 4,
+      guild_drop_chance_bonus_pct: 2,
+    }],
+  };
+  const report = simulator.analyzeContentSnapshot(snapshot);
+  assert.equal(report.scenario_mobs.length, 1);
+  assert.equal(report.scenario_mobs[0].base_power, 160);
+  assert.equal(report.scenario_mobs[0].mob_level, 18);
+  assert.equal(report.scenario_mobs[0].spawn_count, 3);
+  assert.equal(report.scenario_mobs[0].drops[0].item_id, 302);
+  assert.equal(report.item_sources['302'].some((source) => source.type === 'scenario_mob_drop'), true);
+  assert.equal(report.reachable_item_ids.includes('302'), true);
+
+  const modelInput = simulator.buildServerModelInput(snapshot, report);
+  assert.equal(modelInput.scenario_mobs.length, 1);
+  assert.equal(modelInput.scenario_mobs[0].base_power, 160);
+  assert.equal(modelInput.scenario_mobs[0].is_group, true);
+  assert.deepEqual(modelInput.scenario_mobs[0].player_stat_budgets, [900, 850, 760]);
+  assert.equal(modelInput.scenario_mobs[0].drops[0].base_chance, 35);
+  assert.equal(modelInput.scenario_mobs[0].experience_bonus_pct, 10);
+});
+
+test('flags scenario expression fields rather than pretending they were evaluated', () => {
+  const snapshot = {
+    resources: {
+      items: [{ ID: 501, Name: 'Expression scenario', ScenarioData: {
+        steps: [{ components: [{ type: 'mob_spawn', mobs: [{ bot_id: 22, level: '${player_level}', power: '10 + players * 2', count: 2 }] }] }],
+      } }],
+    },
+  };
+  const report = simulator.analyzeContentSnapshot(snapshot);
+  assert.equal(report.scenario_mobs.length, 1);
+  assert.equal(report.scenario_mobs[0].formula_inputs_verified, false);
+  assert.equal(report.issues.some((issue) => issue.code === 'scenario_mob_dynamic_power_not_simulated'), true);
+  assert.equal(report.issues.some((issue) => issue.code === 'scenario_mob_dynamic_level_not_simulated'), true);
+});
+
 test('sends live mob records and explicit cohorts to the server model', () => {
   const snapshot = {
     resources: {
