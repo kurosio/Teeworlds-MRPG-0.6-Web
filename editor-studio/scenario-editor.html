@@ -992,7 +992,7 @@
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
                         <label class="text-xs">Resolve after (seconds)<input id="group-policy-resolve-after" type="number" min="1" max="86400" step="1" value="120" class="form-input w-full mt-1"></label>
                         <label class="text-xs">Minimum players<input id="group-policy-min-participants" type="number" min="1" max="64" step="1" value="1" class="form-input w-full mt-1"></label>
-                        <label class="text-xs">Minimum group ratio<input id="group-policy-min-ratio" type="number" min="0" max="1" step="0.05" value="0" class="form-input w-full mt-1"></label>
+                        <label class="text-xs">Minimum group ratio<input id="group-policy-min-ratio" type="number" min="0" max="1" step="0.05" value="0.5" class="form-input w-full mt-1"></label>
                     </div>
                     <p id="group-policy-hint" class="text-xs editor-muted-text mt-2">After the deadline, an entire_group condition requires the configured minimum or ratio, whichever is higher. Death and respawn do not count as refusal.</p>
                 </details>
@@ -3226,7 +3226,9 @@
                     }
                     if (!validTicks(step.delay, -2147483648)) return fail('Enter a delay in whole ticks.');
                     if (step.msg_info !== undefined && typeof step.msg_info !== 'string') return fail('The message must be text.');
-                    if (step.completion_logic !== undefined && typeof step.completion_logic !== 'string') return fail('Choose a completion rule.');
+                    if (step.completion_logic !== undefined &&
+                        !['all_of', 'any_of', 'sequential'].includes(step.completion_logic))
+                        return fail('Choose all_of, any_of, or sequential as the completion rule.');
                     if (step.completion_logic === 'any_of' && !step.components?.length)
                         return fail('Add a component or change the completion rule so the step can finish.');
                     if (step.call_step_id !== undefined) {
@@ -3236,8 +3238,12 @@
                             return fail(this.translateText('The called step must be an existing step of the same run.'));
                         }
                     }
+                    const branchComponents = [];
                     for (const [index, component] of (step.components || []).entries()) {
                         const name = `№${index + 1} (${component?.type})`;
+                        const branchLinks = this.getComponentLinks(component, this.getStepLinkFields(component));
+                        if (branchLinks.some(link => typeof link.targetId === 'string' && link.targetId.trim()))
+                            branchComponents.push(name);
                         if (!this.componentAllowedInMode(component?.type)) return fail(`${name} is unavailable. Replace it or change the scenario type.`);
                         const issue = this.componentFieldError(component, step, tagsByRun, actorTagsByRun);
                         if (issue) {
@@ -3265,6 +3271,9 @@
                             if (!ids.has(target)) return fail(`${name}. Step “${target}” was not found. Fix the ${ref.path} link.`);
                             if (!this.stepsShareEvent(step.id, target)) return fail(`${name}. Choose a step in the same event instead of “${target}”.`);
                         }
+                    }
+                    if ((step.completion_logic || 'all_of') !== 'sequential' && branchComponents.length > 1) {
+                        return fail(this.translateText('This parallel step has multiple components with branch targets ({0}). Use sequential completion or split the branches into separate steps.', [branchComponents.join(', ')]));
                     }
                 }
                 for (const scope of ['', ...Object.keys(this.scenarioData.eventTriggers || {})]) {
@@ -3313,29 +3322,51 @@
 
             updateGroupPolicyUI() {
                 const groupMode = ['dungeon', 'world'].includes(this.currentMode);
-                if (this.groupPolicyCard) this.groupPolicyCard.classList.toggle('hidden', !groupMode);
+                const hasPolicy = Object.prototype.hasOwnProperty.call(this.scenarioData, 'group_policy') &&
+                    this.scenarioData.group_policy !== undefined;
                 const policy = this.scenarioData.group_policy;
-                const enabled = !!(policy && typeof policy === 'object' && !Array.isArray(policy));
-                if (this.groupPolicyEnable) this.groupPolicyEnable.checked = enabled;
-                if (this.groupPolicyResolveAfter) this.groupPolicyResolveAfter.value = enabled ? policy.resolve_after : 120;
-                if (this.groupPolicyMinParticipants) this.groupPolicyMinParticipants.value = enabled ? policy.min_participants : 1;
-                if (this.groupPolicyMinRatio) this.groupPolicyMinRatio.value = enabled ? policy.min_ratio : 0;
-                const active = groupMode && enabled;
+                const validShape = !!(policy && typeof policy === 'object' && !Array.isArray(policy));
+                const enabled = hasPolicy;
+                if (this.groupPolicyCard) this.groupPolicyCard.classList.toggle('hidden', !groupMode && !hasPolicy);
+                if (this.groupPolicyEnable) {
+                    this.groupPolicyEnable.checked = enabled;
+                    // Keep invalid imported settings visible so the user can explicitly remove them.
+                    this.groupPolicyEnable.disabled = !groupMode && !hasPolicy;
+                }
+                if (this.groupPolicyResolveAfter) this.groupPolicyResolveAfter.value = validShape ? (policy.resolve_after ?? '') : 120;
+                if (this.groupPolicyMinParticipants) this.groupPolicyMinParticipants.value = validShape ? (policy.min_participants ?? '') : 1;
+                if (this.groupPolicyMinRatio) this.groupPolicyMinRatio.value = validShape ? (policy.min_ratio ?? '') : 0.5;
+                const active = groupMode && validShape;
                 [this.groupPolicyResolveAfter,this.groupPolicyMinParticipants,this.groupPolicyMinRatio]
                     .forEach(input => { if(input) input.disabled = !active; });
-                if (this.groupPolicyHint) this.groupPolicyHint.textContent = active
-                    ? 'Before the deadline all participants are required. Afterwards, a minimum quorum is sufficient; nobody is automatically removed.'
-                    : 'Disabled by default. Existing scenarios retain strict entire_group behavior.';
+                if (this.groupPolicyHint) {
+                    if (!groupMode && hasPolicy) {
+                        this.groupPolicyHint.textContent = 'This scenario mode does not support group policy. Uncheck the option to remove this unsupported setting before saving.';
+                    } else if (active) {
+                        this.groupPolicyHint.textContent = 'Before the deadline all participants are required. Afterwards, a minimum quorum is sufficient; nobody is automatically removed.';
+                    } else {
+                        this.groupPolicyHint.textContent = 'Disabled by default. Existing scenarios retain strict entire_group behavior.';
+                    }
+                }
             }
 
             updateGroupPolicyFromUI() {
-                if (!['dungeon','world'].includes(this.currentMode) || !this.groupPolicyEnable?.checked) {
+                const groupMode = ['dungeon','world'].includes(this.currentMode);
+                const hasPolicy = Object.prototype.hasOwnProperty.call(this.scenarioData, 'group_policy') &&
+                    this.scenarioData.group_policy !== undefined;
+                if (!groupMode) {
+                    if (hasPolicy && this.groupPolicyEnable?.checked) {
+                        this.updateGroupPolicyUI();
+                        return;
+                    }
+                    delete this.scenarioData.group_policy;
+                } else if (!this.groupPolicyEnable?.checked) {
                     delete this.scenarioData.group_policy;
                 } else {
                     this.scenarioData.group_policy = {
                         resolve_after: Number(this.groupPolicyResolveAfter?.value ?? 120),
                         min_participants: Number(this.groupPolicyMinParticipants?.value ?? 1),
-                        min_ratio: Number(this.groupPolicyMinRatio?.value ?? 0)
+                        min_ratio: Number(this.groupPolicyMinRatio?.value ?? 0.5)
                     };
                 }
                 this.dirty.markDirty();
@@ -3344,13 +3375,19 @@
 
             applyMode(mode, { markDirty = false } = {}) {
                 const normalizedMode = this.scenarioModes[mode] ? mode : 'default';
+                const groupMode = ['dungeon', 'world'].includes(normalizedMode);
+                const removedGroupPolicy = markDirty && !groupMode && this.scenarioData.group_policy !== undefined;
                 this.currentMode = normalizedMode;
+                if (removedGroupPolicy) delete this.scenarioData.group_policy;
                 if (this.scenarioModeSelect) this.scenarioModeSelect.value = normalizedMode;
                 this.updateGroupPolicyUI();
                 this.componentTypes = this.getComponentTypesByMode(normalizedMode);
                 this.scenarioData.scenario_mode = normalizedMode;
                 if (markDirty) {
                     this.dirty.markDirty();
+                    if (removedGroupPolicy) {
+                        this.showToast('Group policy was removed because it is not supported by this scenario mode.', 'warning');
+                    }
                 }
             }
 
@@ -6047,6 +6084,11 @@
                         .filter((key) => key !== 'general' && Array.isArray(raw?.[key]?.steps))
                         .map((eventKey) => [eventKey, raw[eventKey]])
                     : [];
+                const misplacedPolicy = eventEntries.find(([, eventPayload]) =>
+                    Object.prototype.hasOwnProperty.call(eventPayload || {}, 'group_policy'));
+                if (misplacedPolicy) {
+                    throw new Error('Invalid scenario: group_policy belongs to the whole scenario and cannot be stored inside an event block.');
+                }
 
                 let payload = raw;
                 const eventStepIdMaps = new Map();

@@ -27,6 +27,85 @@ function editor() {
   return e;
 }
 
+
+test('unsupported group policy remains editable in a single-player file and can be removed explicitly', () => {
+  const e = editor();
+  e.currentMode = 'universal';
+  e.scenarioData.group_policy = {resolve_after:120,min_participants:1,min_ratio:0};
+  let hidden = true;
+  e.groupPolicyCard = {classList:{toggle(name, value) { if (name === 'hidden') hidden = value; }}};
+  e.groupPolicyEnable = {checked:false,disabled:false};
+  e.groupPolicyResolveAfter = {value:0,disabled:false};
+  e.groupPolicyMinParticipants = {value:0,disabled:false};
+  e.groupPolicyMinRatio = {value:0,disabled:false};
+  e.groupPolicyHint = {textContent:''};
+
+  e.updateGroupPolicyUI();
+  assert.equal(hidden, false);
+  assert.equal(e.groupPolicyEnable.checked, true);
+  assert.equal(e.groupPolicyEnable.disabled, false);
+  assert.equal(e.groupPolicyResolveAfter.disabled, true);
+  assert.match(e.groupPolicyHint.textContent, /does not support group policy/i);
+
+  e.groupPolicyEnable.checked = false;
+  e.updateGroupPolicyFromUI();
+  assert.equal(e.scenarioData.group_policy, undefined);
+  assert.equal(hidden, true);
+  assert.equal(e.changed, true);
+});
+
+test('switching from a group to a single-player mode removes group policy with a warning', () => {
+  const e = editor();
+  e.currentMode = 'dungeon';
+  e.scenarioData.group_policy = {resolve_after:120,min_participants:1,min_ratio:0};
+  let warning = '';
+  e.showToast = (message, type) => { warning = type + ':' + message; };
+
+  e.applyMode('universal', {markDirty:true});
+
+  assert.equal(e.currentMode, 'universal');
+  assert.equal(e.scenarioData.group_policy, undefined);
+  assert.match(warning, /^warning:/);
+  assert.equal(e.changed, true);
+});
+
+test('event blocks cannot carry group_policy because it is a scenario-wide setting', () => {
+  const e = editor();
+  e.scenarioEvents = {general:'General',on_end:'End'};
+  const previous = e.scenarioData;
+  assert.throws(() => e.loadScenarioData({
+    scenario_mode:'world',
+    steps:[{id:'base',components:[]}],
+    on_end:{
+      group_policy:{resolve_after:120,min_participants:1,min_ratio:0},
+      steps:[{id:'event',components:[]}]
+    }
+  }, 'invalid.json'), /group_policy belongs to the whole scenario/i);
+  assert.strictEqual(e.scenarioData, previous);
+});
+
+
+test('parallel branch components are rejected; sequential routing remains available', () => {
+  const e = editor();
+  e.scenarioData.steps = [{
+    id:'race',
+    completion_logic:'all_of',
+    components:[
+      {type:'message', next_step_id:'a'},
+      {type:'message', next_step_id:'b'}
+    ]
+  },{id:'a',components:[]},{id:'b',components:[]}];
+  assert.equal(e.validateComponentsForSave(), false);
+  e.scenarioData.steps[0].completion_logic = 'sequential';
+  assert.equal(e.validateComponentsForSave(), true);
+});
+
+test('unknown completion logic is rejected in the editor', () => {
+  const e = editor();
+  e.scenarioData.steps = [{id:'bad',completion_logic:'random',components:[]}];
+  assert.equal(e.validateComponentsForSave(), false);
+});
+
 test('unknown types cannot be added or saved, even when called directly', () => {
   const e = editor();
   const step = {id: 'a', components: []};
