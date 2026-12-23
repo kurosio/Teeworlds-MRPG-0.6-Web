@@ -517,7 +517,7 @@ function mcp_prompts_catalog(): array
         ],
         [
             'name' => 'balance_mrpg_content',
-            'description' => 'Balance MRPG content against live comparable records, progression and economy dependencies. Never invent baselines or arbitrary absolute values.',
+            'description' => 'Run an evidence-first MRPG balance analysis: verify current server mechanics, compare like-for-like progression cohorts, trace acquisition/crafting/trade/reward dependencies, normalize effective time and value, model combat when relevant, propagate downstream effects, assess sensitivity and report confidence. Never invent formulas or claim an unrun simulation.',
             'arguments' => [
                 ['name' => 'resource', 'description' => 'Resource to balance (items, bots_mobs, quests, crafts, warehouses, etc.)', 'required' => true],
                 ['name' => 'target', 'description' => 'Record ID, name or set of records to compare', 'required' => true],
@@ -588,12 +588,18 @@ function mcp_prompt_message(string $name, array $args): string
             . "3. Keep the scenario sha256 as baseHash; use expected_before for important DB fields where useful.\n"
             . "4. Verify with apply_patch, then validate_operations and preview_operations; inspect the exact diff and dependent records.\n"
             . "5. On a conflict, re-read and rebuild instead of retrying stale data. Submit via propose_changes only with the right scope.",
-        'balance_mrpg_content' => "MRPG Data-Driven Balance Workflow: " . $argTxt . "\n"
-            . "1. Initialize once with bootstrap_editor if needed; read get_schema(resource=...) and identify target tier/role/progression stage.\n"
-            . "2. Gather a representative baseline with search_editor, list_records and get_record; compare like-for-like records, not arbitrary outliers.\n"
-            . "3. Inspect the economy/dependency graph: get_context, get_references, crafts, shops, mob drops, quest rewards and world availability as relevant.\n"
-            . "4. Propose measurable relative adjustments and explain the evidence/assumptions. Never fabricate missing baselines or invent absolute balance formulas.\n"
-            . "5. Apply only requested deltas via minimal patch_json; run validate_operations and preview_operations; review side effects before proposing.",
+        'balance_mrpg_content' => "MRPG Evidence-First Balance Analysis Workflow: " . $argTxt . "\n"
+            . "1. Initialize once with bootstrap_editor if needed. Read balance_framework and task_profiles.balance; use only its available resources. Fetch target schemas on demand.\n"
+            . "2. Define scope before calculating: targets, progression band, class/role/build, party size, intended outcome, excluded systems, approved owner constraints and freshness of live data.\n"
+            . "3. Establish a real baseline: read targets and a representative cohort with search_editor/list_records/get_record/get_context. Compare same tier, level, role, source and stage; record sample size, outliers and data timestamp.\n"
+            . "4. Verify current runtime mechanics before using numbers. Inspect the matching server source/config/model for exact formulas, levels used, rounding, integer floors, caps, chance semantics, stacking, respawn, roll ownership and per-player reward distribution. Record commit/version and file/function/line. If unavailable, mark the mechanic unverified and do not guess.\n"
+            . "5. Build the target's reachable dependency graph, expanding only along real links: mob/node/fishing drops, random boxes, scenarios, quests, recipes, vendor buy/sell paths, currency conversions, sinks, unlock gates and repeatable loops. Inspect both acquisition and consumption; avoid double counting shared sources/rewards.\n"
+            . "6. Normalize the comparison. Calculate expected yield/throughput from actual chance, quantity, cycle time, travel, spawn/respawn, competition and modifiers. Express item acquisition and recipe cost as effective player time at a named level, or use a verified in-game conversion. Never compare unlike currencies or raw prices without conversion; determine the best legal/accessible route as well as important alternatives.\n"
+            . "7. If combat is relevant, model representative player builds/classes at the target and neighboring levels, and the intended party sizes. Include gear/skills, effective HP, damage, sustain, kill time, incoming threat, mob behavior, boss/quest/scenario scaling, crowd/AoE, spawn density and respawn as implemented. Do not reuse one mob formula for a different runtime host.\n"
+            . "8. Propagate proposed changes through every affected subsystem, not just the edited row. Recalculate the dependency chain against one shared proposed state until a full pass is stable when a trusted executable model exists; detect cycles/oscillation and duplicate field ownership. If no model is available, mark convergence as unverified and show the completed dependency sweep.\n"
+            . "9. Run sensitivity checks over defensible ranges for uncertain inputs. Separate verified runtime facts, live DB facts, observations, modeled estimates, assumptions and unknowns; state confidence and show which conclusions are threshold-sensitive.\n"
+            . "10. Return a compact report: baseline/cohort, source references and formulas, normalized before/after metrics, impacted and unaffected dependencies, smallest proposed field deltas, side effects, confidence, unresolved gaps and checks actually run. Validation/preview prove API acceptance, not that the content is balanced.\n"
+            . "11. Only apply the user's requested deltas via minimal patch_json/data; run apply_patch where relevant, validate_operations and preview_operations. Do not propose or submit unless explicitly requested and permitted; never claim an unrun simulation, fixed point or test.",
         'design_mrpg_scenario' => "MRPG Scenario Design Workflow ({$argTxt}):\n"
             . "1. Call `get_scenario_guide()` (or sections runtime, logic, components, patterns, pitfalls) and decide the host: scenario file, dungeon (base steps), item (on_* blocks; Data.use_scenario makes on_use a world event) or quest-bot step (on_recieve_objectives / on_complete_objectives / on_end).\n"
             . "2. Study the closest models: `get_scenario_guide(section='examples')` then `get_record(resource='scenarios', id='example_…json')`; `get_scenario_guide(section='db_examples')` then read the live DB scenario (e.g. `get_record(resource='dungeons', id=1, fields=['Scenario'])`). If improving an existing one, run `analyze_scenario` (with `source` for DB scenarios) first.\n"
