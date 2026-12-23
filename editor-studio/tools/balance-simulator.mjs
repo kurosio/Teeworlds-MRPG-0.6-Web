@@ -1157,6 +1157,8 @@ export function analyzeContentSnapshot(snapshot) {
       'Gathering throughput is respawn-limited upper bound only; house-based respawn, harvest time, travel and competition are not modeled without inputs.',
       'Warehouse COLLECTION(...) expansion and implicit product cost require server-side item metadata/configuration and are not guessed.',
       'Quest values are reported as configured base rewards; current level/guild scaling depends on server config and player state.',
+      'Scenario mobs with expression-based level, power or count are reported with warnings; this offline model does not execute the scenario expression evaluator.',
+      'Scenario mob drops are linked to their owner content; dungeon-origin drops are not marked reachable until dungeon entry/access is verified.',
       'Scenario geometry, telegraph fairness, player fun and encounter time require map/runtime/playtest evidence outside this static data model.',
     ],
   };
@@ -1434,6 +1436,14 @@ export function compareReports(baseline, variant, label = 'variant') {
       scenario_power: compareModelRows(baseline.simulation.scenario_mob_power, variant.simulation.scenario_mob_power, 'id', {
         scaled_power: (row) => row.scaled_power,
       }),
+      scenario_mob_rewards: compareModelRows(baseline.simulation.scenario_mob_rewards, variant.simulation.scenario_mob_rewards, 'id', {
+        base_power: (row) => row.base_power,
+        scaled_power: (row) => row.scaled_power,
+        experience: (row) => row.rewards?.experience?.after_bonus,
+        gold: (row) => row.rewards?.gold?.after_bonus,
+        material: (row) => row.rewards?.material?.after_bonus,
+        spawn_count: (row) => row.spawn_count,
+      }),
       experience_targets: compareModelRows(baseline.simulation.experience_targets, variant.simulation.experience_targets, 'id', {
         total_kills: (row) => row.total_kills,
         estimated_hours: (row) => row.estimated_hours,
@@ -1464,6 +1474,7 @@ export function renderTextReport(report) {
     `  model version: ${report.simulation.model_version}`,
     `  mob reward cohorts: ${asArray(report.simulation.mob_rewards).length}`,
     `  scenario mob power cases: ${asArray(report.simulation.scenario_mob_power).length}`,
+    `  scenario mob reward cases: ${asArray(report.simulation.scenario_mob_rewards).length}`,
     `  experience targets: ${asArray(report.simulation.experience_targets).length}`,
     '',
     'Issues:',
