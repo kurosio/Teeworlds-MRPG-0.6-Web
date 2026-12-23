@@ -7244,8 +7244,30 @@
                         this.showToast(EditorCore.I18n?.t?.('Group #{0} is invalid.', [groupIndex + 1]) || `Group #${groupIndex + 1} is invalid.`, 'error');
                         return false;
                     }
-                    const groupId = typeof group.id === 'string' ? group.id.trim() : '';
-                    if (!groupId || groupIds.has(groupId)) {
+
+                    // Legacy event blocks may contain only {event_key, steps}. They are
+                    // execution scopes, not graph groups: keep accepting them and validate
+                    // their step references locally without requiring a visual group ID.
+                    const hasVisualGroupIdentity = typeof group.id === 'string' && group.id.length > 0;
+                    if (!hasVisualGroupIdentity) {
+                        if (Array.isArray(group.steps)) {
+                            const local = new Set();
+                            for (const stepId of group.steps) {
+                                if (typeof stepId !== 'string' || !ids.has(stepId) || local.has(stepId)) {
+                                    this.showToast(EditorCore.I18n?.t?.('Group #{0} contains an invalid or repeated step reference.', [groupIndex + 1]) || `Group #${groupIndex + 1} contains an invalid or repeated step reference.`, 'error');
+                                    return false;
+                                }
+                                local.add(stepId);
+                            }
+                        } else if (group.steps !== undefined) {
+                            this.showToast(EditorCore.I18n?.t?.('Group #{0} must contain a step list.', [groupIndex + 1]) || `Group #${groupIndex + 1} must contain a step list.`, 'error');
+                            return false;
+                        }
+                        continue;
+                    }
+
+                    const groupId = group.id.trim();
+                    if (groupIds.has(groupId)) {
                         this.showToast(EditorCore.I18n?.t?.('Group #{0} has a missing or duplicate ID.', [groupIndex + 1]) || `Group #${groupIndex + 1} has a missing or duplicate ID.`, 'error');
                         return false;
                     }
@@ -7259,7 +7281,9 @@
                         return false;
                     }
                     const local = new Set();
-                    const eventKey = this.isKnownScenarioEvent(group.event_key) ? group.event_key : '';
+                    const eventKey = typeof group.event_key === 'string' && group.event_key !== 'general' &&
+                        Object.prototype.hasOwnProperty.call(this.scenarioEvents || {}, group.event_key)
+                        ? group.event_key : '';
                     const membership = membershipByEvent.get(eventKey) || new Map();
                     membershipByEvent.set(eventKey, membership);
                     for (const stepId of group.steps) {
