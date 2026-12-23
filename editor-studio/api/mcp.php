@@ -20,7 +20,7 @@ require_once __DIR__ . '/db-history-lib.php';
 const MCP_PROTOCOL_VERSION = '2024-11-05';
 const MCP_SUPPORTED_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
 const MCP_SERVER_NAME = 'mrpg-editor-studio-mcp';
-const MCP_SERVER_VERSION = '2.2.0';
+const MCP_SERVER_VERSION = '2.3.0';
 
 function mcp_respond_rpc(mixed $id, mixed $result = null, ?array $error = null, int $status = 200): never
 {
@@ -31,6 +31,38 @@ function mcp_respond_rpc(mixed $id, mixed $result = null, ?array $error = null, 
         $payload['result'] = $result ?? new stdClass();
     }
     respond($payload, $status);
+}
+
+/**
+ * Lightweight runtime diagnostic. This endpoint confirms that the MCP entrypoint
+ * and its required PHP modules are available without opening a game DB connection
+ * or exposing credentials, filesystem paths, or database content.
+ */
+function mcp_runtime_status(): array
+{
+    $requiredExtensions = ['mysqli', 'pdo_sqlite', 'json'];
+    $missingExtensions = [];
+    foreach ($requiredExtensions as $extension) {
+        if (!extension_loaded($extension)) {
+            $missingExtensions[] = $extension;
+        }
+    }
+
+    return [
+        'ok' => $missingExtensions === [],
+        'service' => MCP_SERVER_NAME,
+        'version' => MCP_SERVER_VERSION,
+        'protocol_version' => MCP_PROTOCOL_VERSION,
+        'transport' => 'http_json_rpc_2_0',
+        'required_extensions' => $requiredExtensions,
+        'missing_extensions' => $missingExtensions,
+        'checks' => [
+            'entrypoint_loaded' => true,
+            'php_runtime' => PHP_VERSION,
+            'game_database_checked' => false,
+            'authentication_checked' => false,
+        ],
+    ];
 }
 
 function mcp_tool_catalog(): array
@@ -679,7 +711,8 @@ $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 
 if ($method === 'GET') {
     apply_security_headers();
-    respond([
+    $status = mcp_runtime_status();
+    respond(array_merge($status, [
         'ok' => true,
         'protocol' => 'mcp',
         'protocolVersion' => MCP_PROTOCOL_VERSION,
@@ -693,7 +726,7 @@ if ($method === 'GET') {
             'header' => 'Authorization: Bearer esai_<token>',
         ],
         'tools' => array_map(static fn(array $t): string => $t['name'], mcp_tool_catalog()),
-    ]);
+    ]));
 }
 
 if ($method !== 'POST') {
