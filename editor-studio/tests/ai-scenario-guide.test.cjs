@@ -220,7 +220,7 @@ test('defeat_mobs kill_target and survival duration accept expressions', t => {
   assert.ok(!data.hints.some(h => h.code === 'invalid_kill_target'));
   assert.match(data.guide, /kill_target and survival duration accept integer literals or expressions/i);
   assert.match(data.guide, /evaluated once/i);
-  assert.ok(data.summary.some(rule => /kill_target and survival duration accept expressions/i.test(rule)));
+  assert.ok(data.summary.some(rule => /defeat_mobs\.kill_target\/duration/i.test(rule)));
   assert.equal(schemas.componentSchemas.defeat_mobs.fields.kill_target.expr, true);
   assert.equal(schemas.componentSchemas.defeat_mobs.fields.duration.expr, true);
 });
@@ -278,7 +278,7 @@ test('REST, MCP and OpenAPI publish the guide with the same sections', t => {
     "'mrpg://scenario-guide'", "'source' => ['type' => 'string', 'enum' => ['dungeons', 'items', 'quest_bots']"]) {
     assert.ok(mcp.includes(needle), `mcp.php: ${needle}`);
   }
-  assert.ok(mcp.includes('CRITICAL TYPE RULE: defeat_mobs.kill_target is a static JSON integer literal'));
+  assert.ok(mcp.includes('EXPRESSION SUPPORT RULE: defeat_mobs.kill_target and survival duration accept integer literals or scenario expressions'));
   const ai = read('api/ai.php');
   assert.ok(ai.includes("$action === 'scenario_guide'") && ai.includes('ai_analyze_embedded_scenario('));
   assert.ok(read('ai/index.php').includes("'get_scenario_guide'"));
