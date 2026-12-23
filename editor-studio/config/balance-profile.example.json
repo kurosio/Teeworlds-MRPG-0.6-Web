@@ -1,0 +1,47 @@
+{
+  "revision": "illustrative-only",
+  "config": {
+    "kill_seconds_by_mob": {},
+    "kill_seconds_evidence": "unknown",
+    "respawn_seconds_by_node": {},
+    "action_seconds_per_hit_by_node": {},
+    "random_box_rolls_per_use": 1,
+    "scenario_power_cases": [],
+    "variants": [],
+    "objective": {
+      "owner_approved": false,
+      "metrics": []
+    }
+  },
+  "cohorts": [
+    {
+      "id": "placeholder-level-1",
+      "level": 1,
+      "assumed": true,
+      "bonuses": {
+        "experience_pct": 0,
+        "gold_pct": 0,
+        "mob_drop_pct": 0,
+        "mining_drop_pct": 0,
+        "farming_drop_pct": 0,
+        "fishing_drop_pct": 0,
+        "lucky_drop_item_chance_pct": 0,
+        "guild_mob_drop_chance_level": 0,
+        "guild_quest_experience_level": 0,
+        "guild_quest_gold_level": 0
+      },
+      "profession_levels": {
+        "miner": 1,
+        "farmer": 1,
+        "fisherman": 1
+      },
+      "attributes": {
+        "Efficiency": 1,
+        "Extraction": 1,
+        "Patience": 1
+      },
+      "fishing_auto_mode": false,
+      "double_line_equipped": false
+    }
+  ]
+}
