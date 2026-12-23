@@ -301,7 +301,7 @@ function deriveReachableItems(itemSources, crafts) {
 function detectCraftCycles(crafts) {
   const graph = new Map();
   for (const craft of crafts) {
-    const output = String(craft.item_id);
+    const output = String(craft.output_item_id);
     if (!graph.has(output)) graph.set(output, new Set());
     for (const ingredient of craft.required_items) {
       graph.get(output).add(String(ingredient.item_id));
