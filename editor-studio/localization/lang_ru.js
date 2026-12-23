@@ -4054,6 +4054,7 @@ window.EditorCoreLocalization.register({
     "Group #{0} has surrounding whitespace in its ID; normalize it before saving.": "ID группы №{0} содержит пробелы по краям; исправьте его перед сохранением.",
     "Group #{0} must contain a step list.": "Группа №{0} должна содержать список шагов.",
     "Group #{0} contains an invalid or repeated step reference.": "Группа №{0} содержит некорректную или повторную ссылку на шаг.",
+    "Step “{0}” appears in both group “{1}” and group “{2}” of the same event.": "Шаг “{0}” находится одновременно в группах “{1}” и “{2}” одного события.",
     "Group “{0}” references a missing step.": "Группа “{0}” ссылается на отсутствующий шаг.",
     "Step “{0}” appears more than once in group “{1}”.": "Шаг “{0}” повторяется в группе “{1}”.",
     "Step “{0}” belongs to both “{1}” and “{2}”. A step can belong to only one group within the same event.": "Шаг “{0}” находится одновременно в группах “{1}” и “{2}”. В рамках одного события шаг может принадлежать только одной группе.",
