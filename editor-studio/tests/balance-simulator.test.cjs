@@ -68,6 +68,40 @@ test('builds sources and finds craft cycles without inventing missing sources', 
   assert.equal(report.issues.some((issue) => issue.code === 'craft_dependency_cycle'), true);
 });
 
+test('tracks quest entry chains, quest step rewards and consumed versus shown item requirements', () => {
+  const snapshot = {
+    resources: {
+      items: [
+        { ID: 201, Name: 'Hand-in token' },
+        { ID: 202, Name: 'Show token' },
+        { ID: 203, Name: 'Action reward' },
+        { ID: 204, Name: 'Quest reward' },
+      ],
+      quests: [
+        { ID: 701, Name: 'First quest', NextQuestID: 702, Money: 0, Exp: 10 },
+        { ID: 702, Name: 'Second quest', NextQuestID: 0, Money: 0, Exp: 20 },
+      ],
+      bots_npc: [{ ID: 801, GiveQuestID: 701 }],
+      quest_board_links: [],
+      quest_boards: [],
+      quest_bots: [
+        { ID: 901, QuestID: 701, Step: 1, TasksData: {
+          reward_items: [{ id: 204, value: 2 }],
+          required_items: [{ id: 201, value: 1, type: 'default' }, { id: 202, value: 1, type: 'show' }],
+          move_to: [{ pick_up_item: { id: 203, value: 3 }, required_item: { id: 201, value: 2 } }],
+        } },
+      ],
+    },
+  };
+  const report = simulator.analyzeContentSnapshot(snapshot);
+  assert.deepEqual(report.analysis?.quest_progression?.reachable_quest_ids ?? report.quest_progression.reachable_quest_ids, ['701', '702']);
+  assert.equal(report.item_sources['204'].some((source) => source.type === 'quest_step_reward'), true);
+  assert.equal(report.item_sources['203'].some((source) => source.type === 'quest_action_pickup'), true);
+  assert.equal(report.item_sinks.some((sink) => sink.type === 'quest_item_handin' && sink.consumes), true);
+  assert.equal(report.item_sinks.some((sink) => sink.type === 'quest_show_requirement' && !sink.consumes), true);
+  assert.equal(report.item_sinks.some((sink) => sink.type === 'quest_action_consumption' && sink.consumes), true);
+});
+
 test('sends live mob records and explicit cohorts to the server model', () => {
   const snapshot = {
     resources: {
