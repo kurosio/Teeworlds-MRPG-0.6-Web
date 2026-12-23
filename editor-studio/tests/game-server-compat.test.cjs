@@ -273,6 +273,13 @@ mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadc
   const exprCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_expr.cpp'), 'utf8');
   assert.match(exprCpp, /Name == "pct"/);
   assert.match(fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_target_expr.h'), 'utf8'), /target_max_hp/);
+  const exprHeader = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_expr.h'), 'utf8');
+  const componentHeader = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/component.h'), 'utf8');
+  assert.match(exprHeader, /AllowMobAttackDamage = false/);
+  assert.match(componentHeader, /AllowMobAttackDamage = false/);
+  assert.match(attacksH, /m_Damage = ParseNumberField\(j, "damage", 10, true\)/);
+  assert.match(exprCpp, /m_AllowMobAttackDamage && std::ranges::find\(DAMAGE_NAMES, Name\) != DAMAGE_NAMES.end\(\)/);
+  assert.match(fs.readFileSync(path.join(repo, 'src/test/scenario_expr.cpp'), 'utf8'), /ScenarioExpr, MobAttackDamageNames/);
   assert.match(fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/entities/scenario_visuals.h'), 'utf8'), /MinSegments = 8, int MaxSegments = 12/);
   const areaFillH = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/entities/attack_area_fill.h'), 'utf8');
   assert.match(areaFillH, /SnapProjectile\(SnappingClient, ID, pFill->m_Sampler\(\)/);
