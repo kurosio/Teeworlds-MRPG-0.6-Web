@@ -333,8 +333,11 @@ async function main() {
   const itemsById = new Map(items.map(item => [item.id, item]));
   const botsInfoById = new Map((resourceData.bots_info || []).map(row => [number(row.ID), row]));
 
-  const mobKillTimes = configDoc.kill_seconds_by_mob || {};
-  const mobKillTimeEvidence = String(configDoc.kill_seconds_evidence || 'operator_supplied_model');
+  const profileConfig = configDoc.config && typeof configDoc.config === 'object'
+    ? configDoc.config
+    : {};
+  const mobKillTimes = profileConfig.kill_seconds_by_mob || configDoc.kill_seconds_by_mob || {};
+  const mobKillTimeEvidence = String(profileConfig.kill_seconds_evidence || configDoc.kill_seconds_evidence || 'operator_supplied_model');
   const mobs = (resourceData.bots_mobs || []).map(row => {
     const botInfo = botsInfoById.get(number(row.BotID));
     const equipment = aggregateEquipment(botInfo, itemsById);
@@ -378,11 +381,11 @@ async function main() {
     world_id: number(row.WorldID, 0),
     switch_id: number(row.SwitchID, 0),
     items: parseNodeProperties(row.Properties),
-    respawn_seconds: Number.isFinite(Number(configDoc.respawn_seconds_by_node?.[String(number(row.ID))]))
-      ? Number(configDoc.respawn_seconds_by_node[String(number(row.ID))])
+    respawn_seconds: Number.isFinite(Number((profileConfig.respawn_seconds_by_node || configDoc.respawn_seconds_by_node)?.[String(number(row.ID))]))
+      ? Number((profileConfig.respawn_seconds_by_node || configDoc.respawn_seconds_by_node)[String(number(row.ID))])
       : null,
-    action_seconds_per_hit: Number.isFinite(Number(configDoc.action_seconds_per_hit_by_node?.[String(number(row.ID))]))
-      ? Number(configDoc.action_seconds_per_hit_by_node[String(number(row.ID))])
+    action_seconds_per_hit: Number.isFinite(Number((profileConfig.action_seconds_per_hit_by_node || configDoc.action_seconds_per_hit_by_node)?.[String(number(row.ID))]))
+      ? Number((profileConfig.action_seconds_per_hit_by_node || configDoc.action_seconds_per_hit_by_node)[String(number(row.ID))])
       : null,
   }));
 
@@ -418,9 +421,7 @@ async function main() {
     scenario_group_stat_base_weight: 0.25,
     scenario_diminishing_knee: 1500,
   };
-  const configOverrides = configDoc.config && typeof configDoc.config === 'object'
-    ? configDoc.config
-    : {};
+  const configOverrides = profileConfig;
   const config = { ...defaults, ...configOverrides };
 
   const warehouseRows = resourceData.warehouses || [];
@@ -495,7 +496,7 @@ async function main() {
       player_telemetry_available: false,
       cohort_source: cli.cohorts ? 'user_supplied_file' : (cohorts.length ? 'config_file' : 'assumed_placeholder'),
       kill_time_source: configDoc.kill_seconds_by_mob ? mobKillTimeEvidence : 'not_supplied',
-      node_timing_source: (configDoc.action_seconds_per_hit_by_node || configDoc.respawn_seconds_by_node) ? 'operator_supplied' : 'not_supplied',
+      node_timing_source: (configOverrides.action_seconds_per_hit_by_node || configOverrides.respawn_seconds_by_node || configDoc.action_seconds_per_hit_by_node || configDoc.respawn_seconds_by_node) ? 'operator_supplied' : 'not_supplied',
     },
     config,
     config_provenance: {
@@ -515,9 +516,9 @@ async function main() {
     quest_bot_rewards: questBotRewardData.rewards,
     recipes,
     shops,
-    scenario_power_cases: configDoc.scenario_power_cases || [],
-    variants: configDoc.variants || [],
-    ...(configDoc.objective ? { objective: configDoc.objective } : {}),
+    scenario_power_cases: configOverrides.scenario_power_cases || configDoc.scenario_power_cases || [],
+    variants: configOverrides.variants || configDoc.variants || [],
+    ...((configOverrides.objective || configDoc.objective) ? { objective: (configOverrides.objective || configDoc.objective) } : {}),
   };
 
   // Hash all data except volatile generation time and the hash itself.
