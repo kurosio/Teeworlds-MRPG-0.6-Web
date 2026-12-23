@@ -1,0 +1,178 @@
+{
+  "scenario_mode": "dungeon",
+  "editor_data": {
+    "variables": [
+      {
+        "name": "wave",
+        "description": "Текущий номер волны; цикл заканчивается после четырёх волн."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "prepare",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "wave",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Тренировочная арена. Каждая волна сильнее предыдущей."
+        }
+      ]
+    },
+    {
+      "id": "advance",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "wave",
+          "operation": "add",
+          "value": 1,
+          "next_step_id": "wave_gate"
+        }
+      ]
+    },
+    {
+      "id": "wave_gate",
+      "components": [
+        {
+          "type": "branch_variable",
+          "route_variable": "wave",
+          "route_value": 4,
+          "less_step_id": "spawn_wave",
+          "equal_step_id": "spawn_wave",
+          "greater_step_id": "boss"
+        }
+      ]
+    },
+    {
+      "id": "spawn_wave",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "spawn_mobs",
+          "tag": "training_wave",
+          "keep": "scenario",
+          "position": {
+            "x": 1280,
+            "y": 640
+          },
+          "radius": 140,
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "players + ${wave}",
+              "power": "15 + 5 * ${wave}"
+            }
+          ]
+        },
+        {
+          "type": "mob_attack",
+          "tag": "training_wave",
+          "shape": "circle",
+          "anchor": "mob",
+          "radius": 120,
+          "prepare": 2,
+          "damage": 12,
+          "strikes": 2,
+          "interval": 2,
+          "effect": "explosion"
+        }
+      ]
+    },
+    {
+      "id": "clear_wave",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_condition",
+          "tag": "training_wave",
+          "all_dead": true
+        },
+        {
+          "type": "mob_control",
+          "tag": "training_wave",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Волна ${wave} пройдена."
+        },
+        {
+          "type": "wait",
+          "duration": 4,
+          "next_step_id": "advance"
+        }
+      ]
+    },
+    {
+      "id": "boss",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "training_wave",
+          "despawn": true
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "trainer_boss",
+          "keep": "scenario",
+          "position": {
+            "x": 1536,
+            "y": 640
+          },
+          "mobs": [
+            {
+              "bot_id": 51,
+              "count": 1,
+              "boss": true,
+              "power": "80 + 20 * players"
+            }
+          ]
+        },
+        {
+          "type": "mob_attack",
+          "tag": "trainer_boss",
+          "shape": "cone",
+          "anchor": "mob",
+          "radius": 220,
+          "angle": 0,
+          "spread": 70,
+          "prepare": 3,
+          "damage": 22,
+          "strikes": 3,
+          "interval": 2,
+          "effect": "explosion"
+        },
+        {
+          "type": "mob_condition",
+          "tag": "trainer_boss",
+          "all_dead": true
+        }
+      ]
+    },
+    {
+      "id": "victory",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Арена завершена. Последняя волна: ${wave}."
+        },
+        {
+          "type": "dungeon_complete",
+          "successful": true
+        }
+      ]
+    }
+  ]
+}
