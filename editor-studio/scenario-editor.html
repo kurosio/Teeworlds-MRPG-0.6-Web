@@ -7252,23 +7252,23 @@
                         return false;
                     }
                     if (!Array.isArray(group.steps)) {
-                        this.showToast(`Group “${groupId}” must contain a step list.`, 'error');
+                        this.showToast(EditorCore.I18n?.t?.('Group “{0}” must contain a step list.', [groupId]) || `Group “${groupId}” must contain a step list.`, 'error');
                         return false;
                     }
                     const local = new Set();
                     for (const stepId of group.steps) {
                         if (typeof stepId !== 'string' || !ids.has(stepId)) {
-                            this.showToast(`Group “${groupId}” references a missing step.`, 'error');
+                            this.showToast(EditorCore.I18n?.t?.('Group “{0}” references a missing step.', [groupId]) || `Group “${groupId}” references a missing step.`, 'error');
                             return false;
                         }
                         if (local.has(stepId)) {
-                            this.showToast(`Step “${stepId}” appears more than once in group “${groupId}”.`, 'error');
+                            this.showToast(EditorCore.I18n?.t?.('Step “{0}” appears more than once in group “{1}”.', [stepId, groupId]) || `Step “${stepId}” appears more than once in group “${groupId}”.`, 'error');
                             return false;
                         }
                         local.add(stepId);
                         const previous = membership.get(stepId);
                         if (previous) {
-                            this.showToast(`Step “${stepId}” belongs to both “${previous}” and “${groupId}”. A step can belong to only one group.`, 'error');
+                            this.showToast(EditorCore.I18n?.t?.('Step “{0}” belongs to both “{1}” and “{2}”. A step can belong to only one group.', [stepId, previous, groupId]) || `Step “${stepId}” belongs to both “${previous}” and “${groupId}”. A step can belong to only one group.`, 'error');
                             return false;
                         }
                         membership.set(stepId, groupId);
