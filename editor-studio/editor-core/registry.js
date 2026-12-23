@@ -660,7 +660,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   const attackIsDirectional = data => ['rect', 'line', 'cone'].includes(data?.shape);
   const attackFreezeField = createField('boolean', 'Freeze the mobs during attack', false, { ui: {
     group: 'advanced',
-    help: 'Temporarily holds tagged mobs at their starting position and blocks movement/gravity while this component is active. Does not grant invulnerability.'
+    showWhen: data => !attackIsDirectional(data),
+    help: 'Directional shapes automatically hold tagged mobs in place for the active component. Other shapes can opt in. This only disables movement; incoming damage remains enabled.'
   } });
   const attackAnchorField = createField('text', 'Centered on', 'mob', { ui: { type: 'select', options: [
     { value: 'mob', label: 'Each tagged mob' },
@@ -1254,10 +1255,14 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     if (trimActorTags(component)) changed = true;
 
     if (component.type === 'mob_attack' && attackIsDirectional(component)) {
-      // Directional attacks point at a real target by default. Freeze remains an
-      // independent, explicit movement option and must never be inferred from shape.
+      // Directional attacks face a live target by default and pin the attacking mobs
+      // for their full active window. Freeze is movement-only; incoming damage stays enabled.
       if (!['angle', 'target'].includes(component.direction)) {
         component.direction = 'target';
+        changed = true;
+      }
+      if (component.freeze !== true) {
+        component.freeze = true;
         changed = true;
       }
     }
