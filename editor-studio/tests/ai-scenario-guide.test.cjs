@@ -67,6 +67,33 @@ test('trigger, expression and host facts match the editor and the validator', t 
   assert.ok(data.schema.authoring.read_full_guide.includes('scenario_guide'));
 });
 
+test('experience design framework covers distinct archetypes using only registered components', t => {
+  const data = php(t, 'echo json_encode(["guide" => ai_scenario_guide(), "design" => ai_scenario_guide_experience_design(), "patterns" => ai_scenario_guide_patterns(), "section" => ai_scenario_guide_section("experience_design")]);');
+  if (!data) return;
+  const design = data.design;
+  assert.equal(data.guide.version, '1.1');
+  assert.ok(design.principle && design.design_brief && design.variety_dimensions);
+  for (const archetype of [
+    'social_investigation', 'exploration_and_discovery', 'logic_and_route_puzzle',
+    'escort_and_delivery', 'defend_and_capture', 'precision_and_skill_challenge',
+    'survival_and_resource_pressure', 'dynamic_encounter', 'boss_with_counterplay',
+    'choice_and_ranked_outcome', 'world_event',
+  ]) assert.ok(design.archetypes[archetype], `missing archetype ${archetype}`);
+  const known = new Set(Object.keys(schemas.componentSchemas));
+  for (const [archetype, entry] of Object.entries(design.archetypes)) {
+    assert.ok(entry.experience && entry.variation, `${archetype} explains its experience and variation`);
+    for (const component of entry.components) {
+      assert.ok(known.has(component), `${archetype} recommends registered component ${component}`);
+    }
+    assert.ok(!entry.components.includes('triggers'), 'triggers are run-level features, not step components');
+  }
+  assert.ok(data.patterns.ranked_ending);
+  assert.ok(data.patterns.objective_control);
+  assert.ok(data.patterns.telegraphed_area_attacks);
+  assert.match(data.patterns.choice_menu.recipe.join(' '), /choice/);
+  assert.deepEqual(data.section, design, 'REST section and full guide use the same design contract');
+});
+
 test('the example index lists every example file and the patterns point at real files', t => {
   const data = php(t, 'echo json_encode(["examples" => ai_scenario_guide_examples(), "patterns" => ai_scenario_guide_patterns(), "actors" => ai_scenario_guide_actors()]);');
   if (!data) return;
