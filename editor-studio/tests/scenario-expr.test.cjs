@@ -48,7 +48,7 @@ test('pct computes integer percentages and is a supported formula function', () 
     ['pct(10, ${power})', 70],
     ['pct(50, 100) + 5', 55]
   ]) {
-    const parsed = ScenarioExpr.parse(expr);
+    const parsed = ScenarioExpr.parse(expr, { allowMobAttackDamage: expr.includes('target_') });
     assert.equal(parsed.ok, true, parsed.error);
     assert.equal(parsed.eval({ names: { target_max_hp: 10000 }, vars: { power: 700 } }), expected, expr);
   }
@@ -63,7 +63,7 @@ test('pct rejects missing or extra arguments and supports nested expressions', (
   }
   const nested = ScenarioExpr.parse('pct(25, max(100, 4 * 10))');
   assert.equal(nested.ok, true, nested.error);
-  assert.equal(nested.eval({ names: { players: 10 } }), 100);
+  assert.equal(nested.eval({}), 25);
 });
 
 
