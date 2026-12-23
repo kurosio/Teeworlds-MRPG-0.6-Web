@@ -359,49 +359,42 @@ unknown mob or actor tag, a loop without a wait, a world run without completion)
 `source=dungeons|items|quest_bots` reviews a scenario stored in the database. Source:
 `api/ai-scenario-guide.php`, checked by `tests/ai-scenario-guide.test.cjs`.
 
-## Примеры для редактора
+## Editor examples
 
-Откройте JSON в списке файлов редактора сценариев. Координаты рассчитаны на
-условную карту. Перед запуском расставьте точки на своей карте и проверьте
-шаблоны ботов и предметы в базе своего сервера: в примерах 01–04 это боты 51
-и 52 и предмет 412, в остальных — боты и предметы из общей базы (`bots_info`,
-`items`). Примеры 05–15 сохранены редактором: у них есть группы, описания
-переменных и заметки на графе, которые объясняют приёмы. Начать с логики
-проще всего с примера 11, больше всего приёмов в 08, 09 и 12. Файлы
-проверяет `tests/scenario-examples.test.cjs`.
+Open an example JSON file from the scenario editor. The coordinates are illustrative world-pixel positions, not guaranteed placements for your map. Before using an example in a live world, verify its positions with the map tools and confirm every bot, item, and quest ID against your own database. The library is designed as a set of mechanic studies: each file demonstrates a different player verb, control-flow pattern, host event, or combination of supported components. Several examples include loops and alternate routes intentionally; they are not meant to be copied as fixed quest scripts.
 
-| Пример | Что можно изучить |
+| Example | What it demonstrates |
 | --- | --- |
-| [Смотритель на заставе](scenarios/example_01_waystation.json) | Одиночная сцена, неподвижный NPC, диалог по удару молотком, пароль в чате и переход по тайм-ауту. |
-| [Два пути в хранилище](scenarios/example_02_two_routes.json) | Дверь, плита или код, правило `any_of`, условный маршрут и стрельба по мишеням. |
-| [Сопровождение через мост](scenarios/example_03_bridge_escort.json) | Патруль, параллельные фоновые перемещения, ожидание актёров, разговор с камерой, сопровождение группы и бой с засадой. |
-| [Сигнальная башня](scenarios/example_04_signal_tower.json) | Групповой сбор и захват, точка возрождения, две фазы боя, неуязвимость, счётчики потерь и переходы по событиям. |
-| [Спор у костра](scenarios/example_05_campfire_dispute.json) | Два актёра смотрят друг на друга и спорят: `talk` с эмоциями, окно `dialog` с репликами актёров, рассказчика и игрока. Выбор кодом чата в шаге `any_of` с тайм-аутом шага, четыре исхода через две `branch_variable`, `hammer_dialog`, уход актёров в фоне и `wait_move`. |
-| [Засада на перевале](scenarios/example_06_pass_ambush_cutscene.json) | Катсцена: заморозка, титр и камера одновременно, камера идёт за актёром (`follow_camera`), резкий переход камеры. Затем бой актёров с волками (`fight`, `fight_tag`, сила по формуле), вожак с подкреплением на 50 %, тайм-аут шага и отступление по триггеру падений. |
-| [Наёмный отряд](scenarios/example_07_mercenary_squad.json) | Подземелье с четырьмя ролями актёров: следует за группой, патрулирует по кругу, следует за другим актёром, стоит. Флаги группы, жизни, точка возрождения, дверь. Волна, захват точки, выживание, огр со сменой поведения. |
-| [Призматический Титан](scenarios/example_08_boss_prism_titan_phases.json) | Босс с тремя фазами по здоровью: щит через `mob_control`, кристаллы-мишени, перегрузка с возвратом в фазу и лимитом попыток. `check` с `hp(@titan)` и тайм-аутом, ярость с подкреплением, последний щит до гибели ядер. Урон по боссу считает триггер `CharacterDamage`. |
-| [Болотная ведьма](scenarios/example_09_boss_witch_random_spells.json) | Цикл шагов: случайное заклинание (`random_variable` → `branch_variable`), ярость с потолком (`set_variable` min/max), формулы с `${fury}`. Маршрут по переменной у обычного `wait`, время титра из переменной (`execution_time_variable`), вторая фаза с отражениями, победа по `BossDeath` из любого шага. |
-| [Маяк до рассвета](scenarios/example_10_lighthouse_waves.json) | Счётчик волн и цикл: нечётные волны на уничтожение, чётные на выживание (`${wave} % 2`), число и сила мобов растут по формулам. Передышка с `dynamic_condition`, пятая волна — Нептун, смотритель-актёр сражается рядом. |
-| [Чёт или нечет](scenarios/example_11_odd_even_logic.json) | Простая логика без боя: кубик, выбор в чате, `check` с остатком от деления, счёт, серия и рекорд (`max` с `source_variable`). Бонус через `branch_random`, маршрут у `set_variable`, цикл до трёх побед или конца попыток. |
-| [Арена Эха](scenarios/example_12_echo_arena_triggers.json) | Все пять событий триггеров и все фильтры: `tag`, `bot_id`, `item_id`, `participant`. Подсчёт урона через `event_value`, подбор кристаллов из дропа, фаза ярости по `when` с `once` и `goto`, `item_condition` с изъятием предметов. |
-| [Квестовый бот: письмо](scenarios/example_13_quest_bot_events.json) | Три независимых запуска квестового бота: получение задания, выполнение и конец шага. Поиск письма с подсказками в цикле, `dynamic_condition` с `check_once`, `quest_action` выдаёт квест 6, камера следует за актёром от создания до удаления. |
-| [Кристалл эфира](scenarios/example_14_item_aether_events.json) | Сценарий предмета: отдельные запуски при получении, использовании, надевании, снятии и потере. Случайный эффект при использовании, видение с заморозкой и камерой, загадка скрытым кодом чата. |
-| [Ночной дозор](scenarios/example_15_village_night_watch.json) | Мирные мобы (`neutral`, `ambient_chat`, радиус блуждания), патруль стражника, три сбора предметов в одном шаге, мишени-фонари. Сложность ночи зависит от переменной, мобы засыпают (`sleepy`), дверь, телепорт и оборона амбара. |
-| [Выбор и итог](scenarios/example_16_choice_rank.json) | Выбор в чате записывает очки, `rank_ending` направляет к концовке, тайм-аут ведёт к отдельному исходу. |
-| [Атаки мобов](scenarios/example_17_mob_attack_basics.json) | Базовые формы атаки: круг, конус, прямоугольник и линия; привязка к мобу и фиксированной точке, несколько случайных областей, предупреждение перед ударом. |
-| [Комбинация атак босса](scenarios/example_18_mob_attack_boss_combo.json) | Атаки босса с заморозкой на время предупреждения, одновременными и последовательными областями, повторяющимися и непрерывными ударами. |
-| [Пульт храма](scenarios/example_19_temple_switchboard.json) | Выбор с записью переменной, три маршрута, NPC, плита, мишени и развилка по сохранённому значению. |
-| [Оборона реактора](scenarios/example_20_reactor_defense.json) | Мировая цель `defend`, группа противников с тегом, триггеры смертей и урона, групповые флаги, победа и прорыв обороны. |
-| [Сопровождение каравана](scenarios/example_21_convoy_escort.json) | Актёр-проводник, засада, предупреждаемая линейная атака, цель `escort`, тайм-аут и два исхода. |
-| [Тихое проникновение](scenarios/example_22_shadow_infiltration.json) | Катсцена с камерой и ограничениями персонажа, выбор игрока, скрытый маршрут или бой со стражей, переменная тревоги. |
-| [Тренировочная арена](scenarios/example_23_endless_training_arena.json) | Цикл волн с переменной, формулами силы и количества, маршрутным условием, атаками, очисткой группы и финальным боссом. |
-| [Последний рубеж](scenarios/example_24_last_stand_checkpoint.json) | Общие жизни, точка возрождения, флаги группы, триггеры смерти и появления игроков, сводка результатов. |
-| [Реликвия: события предмета](scenarios/example_25_relic_item_event_blocks.json) | Пять независимых блоков `on_*`, случайный заряд, ветвления и восстановление ресурсов. |
-| [Контракт архивариуса](scenarios/example_26_quest_contract_cutscenes.json) | Три независимых события квестового NPC: получение, сдача и завершение; камера, диалоги и восстановление ресурсов. |
-| [Колосс: контригра](scenarios/example_27_colossus_counterplay.json) | Фазы босса, накопление урона и смертей, триггер победы, щит, подкрепления и атаки разных форм. |
-| [Экспедиция и репутация](scenarios/example_28_expedition_ranked_choice.json) | Последствия выбора, накопление очков, `rank_ending` и три разных финала. |
-| [Возвращение реликвии](scenarios/example_29_relic_recovery.json) | Учёт подобранных предметов триггером, `item_condition` с изъятием, проверка выражения, дверь и тайм-аут. |
-| [Рейд на маяки](scenarios/example_30_beacon_relay_raid.json) | Подземелье с общими жизнями и точкой возрождения, двумя точками активации, защитниками, воротами и боссом. |
+| [Waystation: the Keeper](scenarios/example_01_waystation.json) | Branching NPC introduction, clue or direct password route, bounded retry loop, and alternate completion. |
+| [Two Routes to the Vault](scenarios/example_02_two_routes.json) | any_of race between pressure plate and chat code; alarm state changes the route and target challenge. |
+| [Bridge Escort](scenarios/example_03_bridge_escort.json) | Actor staging, background movement, patrol/follow roles, camera-led dialogue, escort pressure, and retreat outcome. |
+| [Signal Tower](scenarios/example_04_signal_tower.json) | Item recovery, group capture, respawn rules, tagged combat phases, event counters, and trigger-driven retreat. |
+| [Campfire Dispute](scenarios/example_05_campfire_dispute.json) | Multi-actor dialogue, emotes, chat choices, four variable-driven outcomes, distinct rewards, and background movement. |
+| [Windpass Ambush](scenarios/example_06_pass_ambush_cutscene.json) | Camera cutscene, player restrictions, companion AI roles, tagged boss combat, reinforcement trigger, and retreat. |
+| [Mercenary Squad](scenarios/example_07_mercenary_squad.json) | Four actor roles, shared lives/checkpoint, wave/capture/survival objectives, regrouping, boss behavior, and wipe trigger. |
+| [Prism Titan](scenarios/example_08_boss_prism_titan_phases.json) | Crystal counter-objective, overload retry loop, HP expressions, shield control, add waves, damage telemetry, and failure thresholds. |
+| [Swamp Witch](scenarios/example_09_boss_witch_random_spells.json) | Random spell loop, capped fury, expression-scaled hazards, timed recovery, reflections, and global BossDeath trigger. |
+| [Lighthouse Until Dawn](scenarios/example_10_lighthouse_waves.json) | Modulo-selected elimination/survival waves, expression scaling, early start, shared lives, and final boss. |
+| [Even or Odd](scenarios/example_11_odd_even_logic.json) | Random values, chat choice, modulo checks, score/streak/record, bounded retries, and probabilistic bonus. |
+| [Echo Arena](scenarios/example_12_echo_arena_triggers.json) | Trigger events and filters, event_value damage/loot counters, trigger-driven enrage, and boss-death victory. |
+| [Quest Bot: The Letter](scenarios/example_13_quest_bot_events.json) | Isolated quest event runs, hint/retry loop, item/state checks, next-quest grant, camera, and refusal path. |
+| [Aether Crystal](scenarios/example_14_item_aether_events.json) | Independent item lifecycle blocks, random-use branch, resource outcomes, camera/restriction sequence, and hidden riddle. |
+| [Village Night Watch](scenarios/example_15_village_night_watch.json) | Parallel pickups and lantern skill challenge change night state; peaceful mobs, sleep control, difficulty scaling, and barn defense. |
+| [Choice and Rank](scenarios/example_16_choice_rank.json) | Consequential chat choice writes score; rank_ending selects distinct outcomes with timeout fallback. |
+| [Attack Pattern Lab](scenarios/example_17_mob_attack_basics.json) | Player-selected circle/cone/rectangle/random patterns, three-run menu loop, varied anchors, and warning windows. |
+| [Adaptive Boss Attack Patterns](scenarios/example_18_mob_attack_boss_combo.json) | Random attack state machine, HP-triggered shield/add phase, enrage patterns, and death/knockout triggers. |
+| [Temple Switchboard](scenarios/example_19_temple_switchboard.json) | Three-way decision; archive puzzle or keeper interaction opens the same vault, with route state and a separate leave ending. |
+| [Reactor Defense](scenarios/example_20_reactor_defense.json) | World defend objective, tagged raiders, death/damage triggers, group rules, telemetry, and stable/breach outcomes. |
+| [Convoy: Choose the Road](scenarios/example_21_convoy_escort.json) | Bridge or forest route, distinct mob attack and escort geometry, shared delivery and loss outcomes. |
+| [Shadow Infiltration](scenarios/example_22_shadow_infiltration.json) | Camera cutscene, character restrictions, stealth/loud choice, guard combat, alarm state, and detection failure. |
+| [Training Arena](scenarios/example_23_endless_training_arena.json) | Bounded wave loop, formula-scaled mobs and attacks, counter exit, cleanup, and final boss. |
+| [Last Stand Checkpoint](scenarios/example_24_last_stand_checkpoint.json) | Shared lives/spawn, death/respawn telemetry, immediate breach trigger, and clean versus costly victory. |
+| [Relic Item Events](scenarios/example_25_relic_item_event_blocks.json) | Five isolated item lifecycle events; use runs a random charge roll into three resource outcomes. |
+| [Archivist Contract Events](scenarios/example_26_quest_contract_cutscenes.json) | Separate receive/complete/end quest-bot runs, actor dialog, camera staging, and event-scope isolation. |
+| [Colossus Counterplay](scenarios/example_27_colossus_counterplay.json) | Boss phases, shield control, add waves, area attacks, HP gates, damage/death triggers, and trigger-driven victory. |
+| [Expedition Renown](scenarios/example_28_expedition_ranked_choice.json) | Story choice changes score; rank_ending selects one of three distinct endings. |
+| [Relic Recovery](scenarios/example_29_relic_recovery.json) | Pickup trigger counter, inventory objective with item removal, expression verification, gate, and failure route. |
+| [Beacon Relay Raid](scenarios/example_30_beacon_relay_raid.json) | Choose the first beacon, solve route-specific sentinel fights, unlock the boss gate after both relays, and report route order. |
 
 ### world_objective
 
