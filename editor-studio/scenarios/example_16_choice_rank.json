@@ -7,9 +7,25 @@
         {
           "type": "choice",
           "options": [
-            { "label": "Осторожно", "variable": "score", "value": 1, "step_id": "judge" },
-            { "label": "Помочь", "variable": "score", "value": 5, "step_id": "judge" },
-            { "label": "Помочь вместе", "when": "players >= 2", "variable": "score", "value": 8, "step_id": "judge" }
+            {
+              "label": "Play it safe",
+              "variable": "score",
+              "value": 1,
+              "step_id": "judge"
+            },
+            {
+              "label": "Help the villagers",
+              "variable": "score",
+              "value": 5,
+              "step_id": "judge"
+            },
+            {
+              "label": "Bring everyone together",
+              "when": "players >= 2",
+              "variable": "score",
+              "value": 8,
+              "step_id": "judge"
+            }
           ],
           "timeout": 60,
           "fail_step_id": "timeout"
@@ -24,8 +40,16 @@
           "score_variable": "score",
           "result_variable": "rank",
           "ranks": [
-            { "min_score": 0, "step_id": "cautious", "label": "Осторожный" },
-            { "min_score": 5, "step_id": "helper", "label": "Помощник" }
+            {
+              "min_score": 0,
+              "step_id": "cautious",
+              "label": "Cautious"
+            },
+            {
+              "min_score": 5,
+              "step_id": "helper",
+              "label": "Helper"
+            }
           ],
           "default_step_id": "timeout"
         }
@@ -35,24 +59,45 @@
       "id": "cautious",
       "completion_logic": "sequential",
       "components": [
-        { "type": "message", "mode": "chat", "text": "Вы выбрали осторожный путь. Очки: ${score}." },
-        { "type": "scenario_complete", "successful": true }
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "You chose the cautious route. Score: ${score}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
       ]
     },
     {
       "id": "helper",
       "completion_logic": "sequential",
       "components": [
-        { "type": "message", "mode": "chat", "text": "Вы помогли жителям. Очки: ${score}." },
-        { "type": "scenario_complete", "successful": true }
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "You helped the villagers. Score: ${score}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
       ]
     },
     {
       "id": "timeout",
       "completion_logic": "sequential",
       "components": [
-        { "type": "message", "mode": "chat", "text": "Время выбора истекло." },
-        { "type": "scenario_complete", "successful": false }
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The choice timer expired."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
       ]
     }
   ]
