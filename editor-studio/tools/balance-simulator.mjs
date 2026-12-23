@@ -86,7 +86,7 @@ export function parseNodeProperties(raw) {
   return parsed.map((entry) => ({
     ...entry,
     probability: entry.weight / totalWeight,
-    expected_quantity: entry.amount === null ? 2 : entry.amount + 0.5,
+    expected_quantity: entry.amount === null ? 1.5 : entry.amount,
   }));
 }
 
@@ -472,7 +472,7 @@ export function analyzeContentSnapshot(snapshot) {
         message: 'Properties contains no valid positive weighted item entries.',
       });
     }
-    const explicitRespawn = numeric(node.Respawn, 0);
+    const runtimeRespawnSeconds = 20;
     nodeAnalysis.push({
       id: recordId(node),
       name: String(node.Name ?? ''),
@@ -484,9 +484,9 @@ export function analyzeContentSnapshot(snapshot) {
         normalized_chance_pct: entry.probability * 100,
         expected_quantity_per_harvest: entry.expected_quantity,
       })),
-      runtime_respawn_seconds: explicitRespawn > 0 ? explicitRespawn : 20,
-      respawn_basis: explicitRespawn > 0 ? 'editor_record_override' : 'server_default_20s',
-      theoretical_respawn_limited_harvests_per_hour: 3600 / (explicitRespawn > 0 ? explicitRespawn : 20),
+      runtime_respawn_seconds: runtimeRespawnSeconds,
+      respawn_basis: 'server_default_20s; house_farm_override_not_in_snapshot',
+      theoretical_respawn_limited_harvests_per_hour: 3600 / runtimeRespawnSeconds,
       limitations: ['Does not include tool hit count, gathering action time, travel, competition, house-farm respawn override or active player bonuses.'],
       total_configured_weight: totalWeight,
     });
