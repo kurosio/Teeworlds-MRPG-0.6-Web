@@ -6610,7 +6610,8 @@
 
             getNestedStepLinks(component) {
                 const listName = component?.type === 'choice' ? 'options'
-                    : component?.type === 'rank_ending' ? 'ranks' : null;
+                    : component?.type === 'rank_ending' ? 'ranks'
+                    : component?.type === 'mob_distance' ? 'ranges' : null;
                 const rows = listName && component[listName];
                 if (!Array.isArray(rows)) return [];
                 return rows.flatMap((owner, index) => owner && typeof owner === 'object' && !Array.isArray(owner)
