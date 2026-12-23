@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "group_01",
-        "name": "Логово",
+        "name": "The Lair",
         "steps": [
           "lair"
         ],
@@ -12,7 +12,7 @@
       },
       {
         "id": "group_02",
-        "name": "Цикл заклинаний",
+        "name": "Spell Cycle",
         "steps": [
           "cast",
           "cast_roll",
@@ -27,7 +27,7 @@
       },
       {
         "id": "group_03",
-        "name": "Вторая фаза и усталость",
+        "name": "Phase Two and Exhaustion",
         "steps": [
           "phase_two",
           "exhausted"
@@ -36,7 +36,7 @@
       },
       {
         "id": "group_04",
-        "name": "Финал",
+        "name": "Finale",
         "steps": [
           "victory",
           "wipe"
@@ -62,27 +62,27 @@
     "variables": [
       {
         "name": "spell",
-        "description": "Случайное заклинание цикла: 1 — жабы, 2 — тотемы, 3 — буря"
+        "description": "Random spell in the cycle: 1 — frogs, 2 — totems, 3 — storm."
       },
       {
         "name": "casts",
-        "description": "Заклинаний подряд; буря после шестого выматывает ведьму, и счётчик сбрасывается"
+        "description": "Consecutive casts; the witch is exhausted after the sixth storm and the counter resets."
       },
       {
         "name": "fury",
-        "description": "Ярость 0…3: растёт за проваленные заклинания (add, затем min 3), ускоряет цикл"
+        "description": "Fury from 0 to 3: failed spells increase it (add, then min 3) and shorten the cycle."
       },
       {
         "name": "phase",
-        "description": "1 — до половины здоровья, 2 — после отражений"
+        "description": "1 — before half health, 2 — after the reflections."
       },
       {
         "name": "storm_ticks",
-        "description": "Сколько тиков держится титр бури (execution_time_variable)"
+        "description": "How many ticks the storm title remains visible (execution_time_variable)."
       },
       {
         "name": "deaths",
-        "description": "Падения участников"
+        "description": "Participant knockouts."
       }
     ]
   },
@@ -140,7 +140,7 @@
         },
         {
           "type": "message",
-          "text": "Болотная ведьма поднимается из трясины!",
+          "text": "The swamp witch rises from the mire!",
           "mode": "broadcast",
           "execution_time": 100
         }
@@ -148,7 +148,7 @@
     },
     {
       "id": "cast",
-      "msg_info": "Заклинание ${casts}, ярость ${fury} из 3",
+      "msg_info": "Cast ${casts}; fury ${fury} of 3.",
       "components": [
         {
           "type": "check",
@@ -183,11 +183,11 @@
       "completion_logic": "sequential",
       "timeout": 35,
       "timeout_step_id": "punish",
-      "msg_info": "Перебейте жаб за 35 секунд",
+      "msg_info": "Defeat the frogs within 35 seconds.",
       "components": [
         {
           "type": "message",
-          "text": "Ведьма зовёт жаб!",
+          "text": "The witch summons frogs!",
           "mode": "chat"
         },
         {
@@ -220,7 +220,7 @@
     {
       "id": "spell_ward",
       "completion_logic": "sequential",
-      "msg_info": "Разбейте тотемы",
+      "msg_info": "Destroy the totems.",
       "components": [
         {
           "type": "mob_control",
@@ -229,7 +229,7 @@
         },
         {
           "type": "message",
-          "text": "Ведьма укрылась за тотемами — разбейте их!",
+          "text": "The witch hides behind her totems. Destroy them!",
           "mode": "broadcast"
         },
         {
@@ -266,11 +266,11 @@
     {
       "id": "spell_storm",
       "completion_logic": "sequential",
-      "msg_info": "Переждите бурю",
+      "msg_info": "Survive the storm.",
       "components": [
         {
           "type": "message",
-          "text": "Ядовитая буря! Ищите укрытие.",
+          "text": "A toxic storm! Find shelter.",
           "mode": "broadcast",
           "execution_time_variable": "storm_ticks"
         },
@@ -311,7 +311,7 @@
         },
         {
           "type": "message",
-          "text": "Ярость ведьмы растёт: ${fury} из 3.",
+          "text": "The witch’s fury rises: ${fury} of 3.",
           "mode": "broadcast"
         },
         {
@@ -348,7 +348,7 @@
     },
     {
       "id": "breather",
-      "msg_info": "Передышка",
+      "msg_info": "Breather",
       "components": [
         {
           "type": "wait",
@@ -360,7 +360,7 @@
     {
       "id": "phase_two",
       "completion_logic": "sequential",
-      "msg_info": "Отражений осталось: ${@mirrors}",
+      "msg_info": "Reflections remaining: ${@mirrors}.",
       "components": [
         {
           "type": "set_variable",
@@ -376,7 +376,7 @@
         },
         {
           "type": "message",
-          "text": "Ведьма раздваивается! Сначала убейте отражения.",
+          "text": "The witch splits into reflections! Destroy them first.",
           "mode": "broadcast"
         },
         {
@@ -424,11 +424,11 @@
     {
       "id": "exhausted",
       "completion_logic": "sequential",
-      "msg_info": "Ведьма обессилела",
+      "msg_info": "The witch is exhausted.",
       "components": [
         {
           "type": "message",
-          "text": "Ведьма выдохлась! Бейте, пока она слаба.",
+          "text": "The witch is exhausted! Attack while she is vulnerable.",
           "mode": "broadcast"
         },
         {
@@ -460,7 +460,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Ведьма повержена! Ярость под конец: ${fury}. Падений: ${deaths}.",
+          "text": "The witch is defeated! Final fury: ${fury}. Knockouts: ${deaths}.",
           "mode": "chat"
         },
         {
@@ -480,7 +480,7 @@
         },
         {
           "type": "message",
-          "text": "Болото поглотило отряд.",
+          "text": "The swamp has consumed the squad.",
           "mode": "broadcast"
         },
         {
@@ -615,7 +615,7 @@
         "y": 565,
         "w": 360,
         "h": 152,
-        "text": "random_variable → branch_variable выбирает заклинание. Провал любого ведёт в punish: fury += 1 с потолком 3 (operation min). Формулы с ${fury} делают жаб больше, тотемы быстрее, передышку короче.",
+        "text": "random_variable → branch_variable selects a spell. Any failed spell enters punish: fury += 1, capped at 3 with operation min. Formulas using ${fury} add frogs, speed up totems, and shorten the breather.",
         "color": "#c79bff"
       },
       {
@@ -624,7 +624,7 @@
         "y": 1599,
         "w": 360,
         "h": 132,
-        "text": "После бури wait сравнивает casts с 6 (route_variable): больше — ведьма выдыхается. Это сравнение у обычного компонента, без отдельной развилки.",
+        "text": "After the storm, wait routes by comparing casts with 6 (route_variable). Exceeding the threshold exhausts the witch. The comparison is attached to an ordinary component, not a separate branch node.",
         "color": "#5ad1b4"
       },
       {
@@ -633,7 +633,7 @@
         "y": 2189,
         "w": 360,
         "h": 112,
-        "text": "Триггер BossDeath с тегом witch переводит в победу из любого шага цикла. Шаг cast проверяет @witch == 0 — запасной путь.",
+        "text": "A BossDeath trigger filtered by witch routes to victory from any point in the cycle. The cast step also checks @witch == 0 as a fallback.",
         "color": "#9be37d"
       }
     ]
