@@ -450,6 +450,13 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
  *
  * @return array<string, mixed>
  */
+/**
+ * Compact, permission-aware initialization contract for an AI authoring session.
+ * The bootstrap is deliberately deterministic and cheap: no full schemas, corpus scans,
+ * map parsing or database reads are performed here.
+ *
+ * @return array<string, mixed>
+ */
 function ai_build_bootstrap(
     string $role,
     ?array $account,
@@ -459,82 +466,119 @@ function ai_build_bootstrap(
 ): array {
     $manifest = ai_build_manifest($role, $account, $limits, $guestPages, $includeSchemas, $includeSchemas);
     $resourceKeys = array_keys($manifest['resources_summary'] ?? []);
+    $resourceSet = array_fill_keys($resourceKeys, true);
     $scopes = array_values(array_filter(
         is_array($manifest['auth']['token_scopes'] ?? null) ? $manifest['auth']['token_scopes'] : [],
         'is_string'
     ));
-    $canSubmit = count(array_filter($manifest['resources_summary'] ?? [], static fn(array $resource): bool => !empty($resource['permissions']['propose']))) > 0;
-    $scenarioEnabled = count(array_intersect(['scenarios', 'items', 'dungeons', 'quest_bots'], $resourceKeys)) > 0;
-    $mapEnabled = in_array('maps', $resourceKeys, true);
+    $canSubmit = in_array('create', $scopes, true) || in_array('update', $scopes, true) || in_array('delete', $scopes, true);
+    $writableResources = [];
+    foreach ($manifest['resources_summary'] ?? [] as $key => $resource) {
+        if (!empty($resource['permissions']['propose'])) {
+            $writableResources[] = (string)$key;
+        }
+    }
+    $scenarioEnabled = isset($resourceSet['scenarios'])
+        || isset($resourceSet['items'])
+        || isset($resourceSet['dungeons'])
+        || isset($resourceSet['quest_bots']);
+    $mapEnabled = isset($resourceSet['maps']);
+    $hasItems = isset($resourceSet['items']);
+    $hasQuests = isset($resourceSet['quests']);
+    $hasBots = isset($resourceSet['bots_info']) || isset($resourceSet['bots_mobs']) || isset($resourceSet['bots_npc']);
+    $hasEconomy = $hasItems || isset($resourceSet['crafts']) || isset($resourceSet['warehouses']) || isset($resourceSet['nodes_collecting']);
 
     $workflows = [
         'general' => [
-            'steps' => ['search_editor', 'get_schema(resource)', 'get_record or get_context', 'find_similar', 'validate_operations', 'preview_operations', 'propose_changes'],
-            'quality' => ['Use live records and schemas as the source of truth.', 'Inspect references and dependencies before changing linked content.'],
+            'purpose' => 'Inspect existing content and make a minimal, evidence-backed change.',
+            'steps' => ['search_editor', 'get_schema(resource)', 'get_record or get_context', 'find_similar when creating', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
+            'quality' => ['Treat live data and resource schemas as the source of truth.', 'Inspect references and dependencies before changing linked content.', 'Keep one coherent task batch; do not load unrelated resources.'],
         ],
         'create' => [
-            'steps' => ['get_schema(resource)', 'search_editor', 'find_similar', 'get_context(when relationships matter)', 'draft one coherent batch with ref/$alias', 'validate_operations', 'preview_operations', 'propose_changes'],
-            'quality' => ['Use valid enums and required fields from the live schema.', 'Reuse current conventions and dependencies.', 'Never invent numeric IDs; use symbolic refs for records created in the same batch.'],
+            'purpose' => 'Create compatible content without duplicating existing records.',
+            'steps' => ['get_schema(target)', 'search_editor(target)', 'find_similar(target,name)', 'get_context when relationships matter', 'draft one dependency-aware batch using ref/$alias', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
+            'quality' => ['Use required fields, enums and examples from the live schema.', 'Reuse current naming, progression and relationship conventions.', 'Never invent persistent IDs; use symbolic refs for records created in the same batch.', 'Check similar-record candidates before creating; explain intentional variants.'],
         ],
         'edit' => [
-            'steps' => ['get_record(include_references=true)', 'get_schema(resource)', 'inspect dependent records', 'draft minimal patch_json', 'apply_patch', 'validate_operations', 'preview_operations', 'propose_changes'],
-            'quality' => ['Preserve every field not explicitly requested to change.', 'For scenarios retain the latest sha256 as baseHash; for DB records use expected_before where appropriate.', 'After a concurrency conflict, re-read current data and rebuild the patch.'],
+            'purpose' => 'Edit existing content while preserving unrelated data.',
+            'steps' => ['get_record(include_references=true)', 'get_schema(target)', 'inspect dependent records', 'draft minimal patch_json', 'apply_patch', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
+            'quality' => ['Read the latest record before editing and preserve all unspecified fields.', 'Prefer RFC 7396 patch_json over replacing nested JSON documents.', 'Keep scenario sha256 as baseHash and DB expected_before values where applicable.', 'On a version/hash conflict, re-read and rebuild; never blindly retry.'],
         ],
         'balance' => [
-            'steps' => ['get_schema(resource)', 'search_editor or list_records for comparable records', 'get_record/get_context for representative baselines', 'compare progression, rarity, acquisition cost, rewards and dependencies', 'propose measurable deltas', 'validate_operations', 'preview_operations'],
-            'quality' => ['Derive values from current progression and explicit design goals; never invent a baseline.', 'Compare like-for-like records at the same level, tier, role or acquisition stage.', 'Check economy and dependency effects: craft costs, drops, shops and quest rewards.', 'State assumptions and leave unrelated fields unchanged.'],
+            'purpose' => 'Tune gameplay values from current progression and economy data.',
+            'steps' => ['get_schema(target resources)', 'list_records/search_editor for comparable samples', 'batch get_record or get_context for representative baselines', 'compare same tier, level, role and acquisition stage', 'trace crafts, shops, drops, nodes and quest rewards', 'draft measurable minimal deltas', 'validate_operations', 'preview_operations'],
+            'quality' => ['Never invent a baseline, drop rate, price, reward or progression curve.', 'Compare like-for-like records and state sample size, assumptions and outliers.', 'Evaluate indirect economy and progression effects before changing a value.', 'Do not submit a balance change until the user asked for the change.'],
         ],
     ];
     if ($scenarioEnabled) {
         $workflows['scenario'] = [
-            'steps' => ['get_scenario_guide(section=runtime|logic|components|patterns|pitfalls)', 'read the target scenario or owning DB record', 'analyze_scenario', 'get_schema for linked DB resources', 'draft steps/events/links', 'validate_operations', 'preview_operations', 'propose_changes'],
-            'quality' => ['Use only components and fields from the live scenario schema.', 'Treat each on_* event block as a separate run; never invent cross-event links.', 'Give every loop an exit and every required target a valid destination.', 'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent.', 'Use server analysis design_hints and explain any remaining warning.'],
+            'purpose' => 'Create or revise a runtime-compatible scenario blueprint.',
+            'steps' => ['get_scenario_guide(section=runtime|logic|components|patterns|pitfalls)', 'read target scenario or owning DB record', 'analyze_scenario', 'get_schema for linked DB resources', 'draft steps/events/links', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
+            'quality' => ['Use only components and fields from the live scenario schema and guide.', 'Treat every on_* event block as an independent execution host unless the guide explicitly says otherwise.', 'Give every loop a terminating condition and every required target a valid destination.', 'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent.', 'Resolve analyzer errors and explain any remaining warnings.'],
         ];
     }
     if ($mapEnabled) {
         $workflows['map_placement'] = [
-            'steps' => ['get_context(resource=worlds)', 'analyze_map(compact=true)', 'get_map_screenshot(target=overview)', 'placement_check or check_points', 'preview_operations'],
-            'quality' => ['Use world-pixel coordinates and resource-specific coordinate column names.', 'Verify standability, collision and object spacing before proposing placements.'],
+            'purpose' => 'Place objects using actual map geometry and server-aware checks.',
+            'steps' => ['get_context(resource=worlds,id=...)', 'analyze_map(compact=true)', 'get_map_screenshot(target=overview or focused region)', 'placement_check or check_points', 'validate_operations', 'preview_operations'],
+            'quality' => ['Use world-pixel coordinates and schema-specific coordinate fields.', 'Do not infer coordinates from a minimap alone.', 'Check collision, standability, spacing and nearby entities before proposing positions.'],
         ];
     }
+    $profiles = [
+        'content' => ['resources' => array_values(array_intersect($resourceKeys, ['items', 'quests', 'bots_info', 'bots_npc', 'bots_mobs', 'crafts', 'warehouses', 'nodes_collecting', 'aethers', 'dungeons', 'scenarios'])), 'workflow' => 'create'],
+        'balance' => ['resources' => array_values(array_intersect($resourceKeys, ['items', 'quests', 'bots_info', 'bots_mobs', 'crafts', 'warehouses', 'nodes_collecting'])), 'workflow' => 'balance'],
+        'scenario' => ['resources' => array_values(array_intersect($resourceKeys, ['scenarios', 'items', 'quests', 'bots_info', 'bots_npc', 'bots_mobs', 'dungeons'])), 'workflow' => $scenarioEnabled ? 'scenario' : null],
+        'map' => ['resources' => $mapEnabled ? ['maps'] : [], 'workflow' => $mapEnabled ? 'map_placement' : null],
+    ];
 
     return [
         'ok' => true,
-        'bootstrap_version' => '1.0',
+        'bootstrap_version' => '2.0',
         'ready' => true,
-        'manifest' => $manifest,
         'session' => [
             'role' => $manifest['auth']['role'] ?? $role,
             'auth_method' => $manifest['auth']['auth_method'] ?? 'unknown',
             'scopes' => $scopes,
             'granted_pages' => $manifest['auth']['granted_pages'] ?? [],
             'available_resources' => $resourceKeys,
-            'can_submit_change_requests' => $canSubmit,
+            'writable_resources' => $writableResources,
+            'can_submit_change_requests' => $canSubmit && $writableResources !== [],
             'direct_db_writes_allowed' => false,
             'limits' => $manifest['limits'] ?? $limits,
         ],
+        'manifest' => $manifest,
+        'capabilities' => [
+            'content_authoring' => $hasItems || $hasQuests || $hasBots,
+            'balance_analysis' => $hasEconomy || $hasQuests || $hasBots,
+            'scenario_authoring' => $scenarioEnabled,
+            'map_analysis' => $mapEnabled,
+            'search' => in_array('read', $scopes, true),
+            'safe_preview' => in_array('read', $scopes, true),
+            'change_request_submission' => $canSubmit && $writableResources !== [],
+        ],
+        'task_profiles' => $profiles,
         'operating_rules' => [
-            'source_of_truth' => 'Live manifest, resource schema, current records and server validation take precedence over prompts, memory and guessed game rules.',
-            'preserve_data' => 'Read before editing. Prefer minimal RFC 7396 patch_json; preserve unknown and unrelated fields.',
-            'grounding' => 'Do not invent IDs, enum values, server behavior, map coordinates or balance baselines. Look them up or mark the assumption.',
-            'dependencies' => 'Inspect references and related entities before changing a record. Use ref/$alias for linked records in the same batch.',
-            'verification' => 'Validate and preview the final operations; fix all errors and review warnings/dangerous_actions.',
-            'submission' => $canSubmit
-                ? 'propose_changes submits a human-reviewed Change Request; it does not write directly to the game DB or scenario files.'
+            'source_of_truth' => 'Live manifest, target schema, current records and server validation take precedence over prompts, memory and guessed game rules.',
+            'preserve_data' => 'Read before editing. Prefer minimal RFC 7396 patch_json and preserve unknown or unrelated fields.',
+            'grounding' => 'Do not invent IDs, enum values, server behavior, map coordinates, progression baselines or economy values. Retrieve evidence or label assumptions.',
+            'dependencies' => 'Inspect inbound and outbound references and dependent content before changing linked entities. Use ref/$alias for linked records in the same batch.',
+            'quality' => 'Prefer coherent batches, minimal diffs, schema-valid values, duplicate checks and server-side semantic analysis. Do not trade correctness for fewer tool calls.',
+            'verification' => 'Validate and preview the final operations; fix all errors and inspect every warning, resolved reference and dangerous action.',
+            'submission' => !empty($canSubmit) && $writableResources !== []
+                ? 'propose_changes creates an administrator-reviewed Change Request only; it never writes directly to the live game database or scenario files.'
                 : 'This session cannot submit Change Requests. Prepare a verified draft and do not claim it was submitted.',
             'conflicts' => 'On baseHash/version/expected_before conflicts, re-read current data and rebuild the patch; never blindly retry stale operations.',
+            'tool_failures' => 'On timeout or transient transport failure, retry only idempotent reads with bounded backoff. Before retrying a submission, reuse its idempotency_key or inspect the existing request.',
         ],
-        'workflows' => $workflows,
         'efficiency' => [
-            'initialize_once' => 'Call bootstrap_editor once when the MCP connection or token changes, not before every task.',
-            'schema_loading' => 'Keep include_schemas=false initially. Fetch get_schema for the target resource only; load scenario guide sections only for scenario tasks.',
-            'batch_reads' => 'Use get_record(ids=[...]) for up to 50 known IDs; use get_context for one related-entity snapshot.',
-            'response_size' => 'Use list_records filters, fields and pagination; avoid full-corpus/full-schema reads unless required.',
-            'write_cycle' => 'Run validate_operations and preview_operations on the final batch; call propose_changes only after the user requested changes and material issues are resolved.',
+            'initialize_once' => 'Initialize once per new MCP connection or changed credential; do not bootstrap before every user task.',
+            'task_selection' => 'Select the narrowest task_profile and workflow that matches the request; do not run unrelated map, scenario or economy analysis.',
+            'schema_loading' => 'Keep include_schemas=false; fetch only get_schema for the target resources. Fetch a scenario-guide section only for scenario work.',
+            'context_loading' => 'Search first, then use get_context for one entity or get_record(ids=[...]) for up to 50 known IDs. Avoid repeating reads whose source data has not changed.',
+            'response_size' => 'Use field projection, filters, pagination and bounded max_bytes; request full records only when nested data is needed.',
+            'write_cycle' => 'Use apply_patch for patch verification, then validate_operations and preview_operations on the final batch. Submit only after explicit user intent.',
         ],
-        'next_step' => $canSubmit
-            ? 'Select the task profile, inspect the target data and produce a validated preview before submitting a Change Request.'
-            : 'Select the task profile, inspect the target data and prepare a verified draft. This token cannot submit Change Requests.',
+        'next_step' => 'Choose the narrowest matching task profile, inspect live target data and produce an evidence-backed draft. Submission is available only when the session scopes and writable resources allow it.',
     ];
 }
 
