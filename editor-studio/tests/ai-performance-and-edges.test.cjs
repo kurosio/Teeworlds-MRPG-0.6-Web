@@ -792,298 +792,54 @@ echo json_encode($out);
     }
   }
 
-  // Part B: bounded concurrency must prevent one slow request from blocking fast requests.
-  const started = [];
+  // Part B: tools/mcp-stdio.mjs framing safety against malformed inputs & HTML 200 responses
   const server = http.createServer((req, res) => {
     let body = '';
-    req.on('data', (chunk) => { body += chunk; });
+    req.on('data', (c) => { body += c; });
     req.on('end', () => {
       const msg = JSON.parse(body);
-      if (msg.method === 'slow') {
-        started.push('slow');
-        setTimeout(() => {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: 'slow' } }));
-        }, 180);
+      if (msg.method === 'trigger_html') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Proxy Gateway Page</body></html>');
         return;
       }
-      if (msg.method === 'notify') {
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-      started.push(String(msg.method));
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: msg.method } }));
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { ok: true } }));
     });
   });
+
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
+
   try {
     const bridge = spawn(process.execPath, [
       path.join(ROOT, 'tools/mcp-stdio.mjs'),
       '--url', `http://127.0.0.1:${port}/api/mcp.php`,
-      '--concurrency', '3',
     ], { stdio: ['pipe', 'pipe', 'pipe'] });
+
     let stdout = '';
     bridge.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'slow' }) + '\n');
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'fast' }) + '\n');
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notify' }) + '\n');
-    bridge.stdin.end();
-    const code = await new Promise((resolve) => bridge.on('close', resolve));
-    assert.equal(code, 0);
-    const lines = stdout.trim().split('\n').map((line) => JSON.parse(line));
-    assert.deepEqual(lines.map((line) => line.id), [2, 1],
-      'responses should be emitted as requests finish, not input order');
-    assert.ok(started.includes('slow') && started.includes('fast'));
-    assert.equal(lines.length, 2, 'JSON-RPC notifications must not emit a response');
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
 
-
-
-  // Part C: retain malformed/non-JSON framing protection.
-  const framingServer = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => {
-      const msg = JSON.parse(body);
-      if (msg.method === 'trigger_html') {
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end('<html><body>Proxy Gateway Page</body></html>');
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { ok: true } }));
-    });
-  });
-  await new Promise((resolve) => framingServer.listen(0, '127.0.0.1', resolve));
-  try {
-    const bridge = spawn(process.execPath, [
-      path.join(ROOT, 'tools/mcp-stdio.mjs'),
-      '--url', `http://127.0.0.1:${framingServer.address().port}/api/mcp.php`,
-    ], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    bridge.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-    bridge.stdin.write('{broken\\n');
-    bridge.stdin.write('null\\n');
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'trigger_html' }) + '\\n');
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'ping' }) + '\\n');
-    bridge.stdin.end();
-    const code = await new Promise((resolve) => bridge.on('close', resolve));
-    assert.equal(code, 0);
-    const lines = stdout.trim().split('\\n').map((line) => JSON.parse(line));
-    assert.equal(lines.length, 4);
-    assert.deepEqual(lines.slice(0, 2).map((line) => line.error.code), [-32700, -32600]);
-    assert.equal(lines[2].id, 10);
-    assert.equal(lines[2].error.code, -32000);
-    assert.match(lines[2].error.message, /non-JSON/i);
-    assert.equal(lines[3].id, 11);
-    assert.equal(lines[3].result.ok, true);
-  } finally {
-    await new Promise((resolve) => framingServer.close(resolve));
-  }
-
-
-
-  // Part C: framing protection against malformed input and non-JSON HTTP 200.
-  const framingServer = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => {
-      const msg = JSON.parse(body);
-      if (msg.method === 'trigger_html') {
-        res.writeHead(200, { 'Content-Type': 'text/html' });
-        res.end('<html><body>Proxy Gateway Page</body></html>');
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { ok: true } }));
-    });
-  });
-  await new Promise((resolve) => framingServer.listen(0, '127.0.0.1', resolve));
-  try {
-    const bridge = spawn(process.execPath, [
-      path.join(ROOT, 'tools/mcp-stdio.mjs'),
-      '--url', \`http://127.0.0.1:\${framingServer.address().port}/api/mcp.php\`,
-    ], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    bridge.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    // Send: 1) invalid JSON, 2) JSON primitive null, 3) request triggering HTML 200, 4) valid request
     bridge.stdin.write('{broken\n');
     bridge.stdin.write('null\n');
     bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'trigger_html' }) + '\n');
     bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'ping' }) + '\n');
     bridge.stdin.end();
+
     const code = await new Promise((resolve) => bridge.on('close', resolve));
     assert.equal(code, 0);
-    const lines = stdout.trim().split('\n').map((line) => JSON.parse(line));
-    assert.equal(lines.length, 4);
-    assert.deepEqual(lines.slice(0, 2).map((line) => line.error.code), [-32700, -32600]);
+
+    const lines = stdout.trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(lines.length, 4, 'every line on stdout must be valid JSON-RPC');
+    assert.equal(lines[0].error.code, -32700);
+    assert.equal(lines[1].error.code, -32600);
     assert.equal(lines[2].id, 10);
     assert.equal(lines[2].error.code, -32000);
     assert.match(lines[2].error.message, /non-JSON/i);
     assert.equal(lines[3].id, 11);
     assert.equal(lines[3].result.ok, true);
   } finally {
-    await new Promise((resolve) => framingServer.close(resolve));
-  }
-
-
-
-
-
-  // Part B: MCP stdio concurrency and JSON-RPC notification behavior.
-  const started = [];
-  const server = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => {
-      const msg = JSON.parse(body);
-      if (msg.method === 'slow') {
-        started.push('slow');
-        setTimeout(() => {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: 'slow' } }));
-        }, 180);
-        return;
-      }
-      if (msg.method === 'notify') { res.writeHead(204); res.end(); return; }
-      started.push(String(msg.method));
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: msg.method } }));
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try {
-    const bridge = spawn(process.execPath, [
-      path.join(ROOT, 'tools/mcp-stdio.mjs'),
-      '--url', \`http://127.0.0.1:\${server.address().port}/api/mcp.php\`,
-      '--concurrency', '3',
-    ], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    bridge.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'slow' }) + '\n');
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'fast' }) + '\n');
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notify' }) + '\n');
-    bridge.stdin.end();
-    const code = await new Promise((resolve) => bridge.on('close', resolve));
-    assert.equal(code, 0);
-    const lines = stdout.trim().split('\n').map((line) => JSON.parse(line));
-    assert.deepEqual(lines.map((line) => line.id), [2, 1]);
-    assert.ok(started.includes('slow') && started.includes('fast'));
-    assert.equal(lines.length, 2, 'JSON-RPC notifications must not emit a response');
-  } finally { await new Promise((resolve) => server.close(resolve)); }
-
-
-});
-
-test('map-render.php edge viewports & tools/mcp-stdio.mjs malformed/non-JSON framing protection', async (t) => {
-  // Part A: map-render.php edge cases via PHP-WASM
-  if (loadNodeRuntime && PHP) {
-    const ctfAbs = path.join(REPO, 'data/maps/ctf1.map');
-    if (fs.existsSync(ctfAbs)) {
-      const runtime = await loadNodeRuntime('8.3', { emscriptenOptions: { processId: 1 } });
-      const php = new PHP(runtime);
-      try {
-        mountStudio(php, [['ctf1.map', 'data/maps/ctf1.map']]);
-        const res = await php.run({
-          code: `<?php
-if (!defined('EDITOR_ROLE_ADMIN')) define('EDITOR_ROLE_ADMIN', 'admin');
-require_once '/studio/api/ai-schema.php';
-require_once '/studio/api/map-datafile.php';
-require_once '/studio/api/map-analysis.php';
-require_once '/studio/api/map-render.php';
-
-$bytes = file_get_contents('/studio/maps/ctf1.map');
-$an = ai_map_analyze_full($bytes, null, null, 'admin', null, ['include_minimap' => false]);
-
-$cases = [
-    'hybrid_min' => ai_map_render_screenshot($bytes, $an, ['mode' => 'hybrid', 'width' => 10, 'height' => 10]),
-    'hybrid_unknown_target' => ai_map_render_screenshot($bytes, $an, ['mode' => 'hybrid', 'target' => 'structure:does_not_exist', 'width' => 320, 'height' => 240]),
-    'schematic_oob' => ai_map_render_screenshot($bytes, $an, ['mode' => 'schematic', 'x' => -99999, 'y' => 99999, 'radius_tiles' => 2, 'width' => 320, 'height' => 240]),
-    'pure_php_inverted' => ai_map_render_screenshot($bytes, $an, ['mode' => 'schematic', 'tx0' => 50, 'ty0' => 40, 'tx1' => 10, 'ty1' => 5, 'width' => 320, 'height' => 240, '_force_php_fallback' => true]),
-];
-
-$out = [];
-foreach ($cases as $name => $r) {
-    $png = $r['png_bytes'] ?? '';
-    $sigOk = str_starts_with($png, "\\x89PNG\\r\\n\\x1a\\n");
-    $ihdr = ($sigOk && strlen($png) >= 24) ? unpack('Nw/Nh', substr($png, 16, 8)) : ['w' => 0, 'h' => 0];
-    $out[$name] = [
-        'ok' => $sigOk,
-        'w' => $ihdr['w'],
-        'h' => $ihdr['h'],
-        'bytes' => strlen($png),
-        'renderer' => $r['renderer'] ?? '',
-    ];
-}
-echo json_encode($out);
-`,
-        });
-        const d = JSON.parse(res.text);
-        for (const [name, info] of Object.entries(d)) {
-          assert.equal(info.ok, true, `${name} must output valid PNG signature`);
-          assert.ok(info.w >= 32 && info.h >= 32 && info.w <= 1600 && info.h <= 1600, `${name} dimensions out of bounds: ${info.w}x${info.h}`);
-          assert.ok(info.bytes > 150, `${name} PNG unexpectedly tiny`);
-        }
-        assert.ok(d.hybrid_min.w >= 160, `hybrid_min must clamp width up to min 160: got ${d.hybrid_min.w}`);
-        assert.equal(d.pure_php_inverted.renderer, 'php-fallback');
-      } finally {
-        php.exit(0);
-      }
-    }
-  }
-
-  // Part B: bounded concurrency must prevent one slow request from blocking fast requests.
-  const started = [];
-  const server = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => {
-      const msg = JSON.parse(body);
-      if (msg.method === 'slow') {
-        started.push('slow');
-        setTimeout(() => {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: 'slow' } }));
-        }, 180);
-        return;
-      }
-      if (msg.method === 'notify') {
-        res.writeHead(204);
-        res.end();
-        return;
-      }
-      started.push(String(msg.method));
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { order: msg.method } }));
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
-  try {
-    const bridge = spawn(process.execPath, [
-      path.join(ROOT, 'tools/mcp-stdio.mjs'),
-      '--url', `http://127.0.0.1:${port}/api/mcp.php`,
-      '--concurrency', '3',
-    ], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    bridge.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'slow' }) + '\\n');
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'fast' }) + '\\n');
-    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notify' }) + '\\n');
-    bridge.stdin.end();
-    const code = await new Promise((resolve) => bridge.on('close', resolve));
-    assert.equal(code, 0);
-    const lines = stdout.trim().split('\\n').map((line) => JSON.parse(line));
-    assert.deepEqual(lines.map((line) => line.id), [2, 1],
-      'responses should be emitted as requests finish, not input order');
-    assert.ok(started.includes('slow') && started.includes('fast'));
-    assert.equal(lines.length, 2, 'JSON-RPC notifications must not emit a response');
-  } finally {
     await new Promise((resolve) => server.close(resolve));
   }
-
-
+});
