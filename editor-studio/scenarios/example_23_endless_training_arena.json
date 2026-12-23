@@ -4,7 +4,7 @@
     "variables": [
       {
         "name": "wave",
-        "description": "Текущий номер волны; цикл заканчивается после четырёх волн."
+        "description": "Current wave number; the loop ends after four waves."
       }
     ]
   },
@@ -22,7 +22,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Тренировочная арена. Каждая волна сильнее предыдущей."
+          "text": "Training arena. Each wave is more demanding than the last."
         }
       ]
     },
@@ -103,7 +103,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Волна ${wave} пройдена."
+          "text": "Wave ${wave} cleared."
         },
         {
           "type": "wait",
@@ -166,7 +166,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Арена завершена. Последняя волна: ${wave}."
+          "text": "Arena complete. Final wave: ${wave}."
         },
         {
           "type": "dungeon_complete",
