@@ -455,6 +455,16 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(!narrowBootstrap.json.session.available_resources.includes('maps'));
     assert.ok(narrowBootstrap.json.workflows.scenario, 'scenario host capabilities remain available through items');
     assert.equal(narrowBootstrap.json.workflows.map_placement, undefined, 'map workflow is hidden without map access');
+    assert.equal(narrowBootstrap.json.bootstrap_version, '2.0');
+    assert.equal(narrowBootstrap.json.session.can_submit_change_requests, false,
+      'read-only token must not be told it can submit');
+    assert.deepEqual(narrowBootstrap.json.session.writable_resources, []);
+    assert.equal(narrowBootstrap.json.capabilities.map_analysis, false);
+    assert.ok(narrowBootstrap.json.task_profiles.content.resources.includes('items'));
+    assert.equal(narrowBootstrap.json.task_profiles.map.workflow, null,
+      'task profile must not suggest unavailable map tools');
+    assert.ok(narrowBootstrap.json.operating_rules.tool_failures);
+
 
 
     // ── SCENARIO 4: MCP HTTP JSON-RPC 2.0 + Real Child Process tools/mcp-stdio.mjs ──
