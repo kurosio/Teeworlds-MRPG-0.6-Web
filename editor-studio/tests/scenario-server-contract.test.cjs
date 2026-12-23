@@ -26,7 +26,9 @@ test('legacy dynamic condition fields survive form defaults', () => {
 
 test('directional mob attacks default to target and never infer freeze from shape', () => {
   const schema = componentSchemas.mob_attack;
-  assert.deepEqual(schema.fields.direction.ui.options.map(option => option.value), ['angle', 'target']);
+  assert.equal(schema.fields.direction.ui.options.length, 2);
+  assert.equal(schema.fields.direction.ui.options[0].value, 'angle');
+  assert.equal(schema.fields.direction.ui.options[1].value, 'target');
   assert.equal(schema.fields.direction.default, 'target');
   assert.equal(schema.fields.freeze.default, false);
   assert.equal(schema.fields.freeze.ui.showWhen, undefined);
