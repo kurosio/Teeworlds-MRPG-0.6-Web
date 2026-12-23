@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "group_01",
-        "name": "Вход в зал",
+        "name": "Chamber Entrance",
         "steps": [
           "seal",
           "awakening"
@@ -13,7 +13,7 @@
       },
       {
         "id": "group_02",
-        "name": "Фаза 1: броня",
+        "name": "Phase 1: Armor",
         "steps": [
           "phase1"
         ],
@@ -21,7 +21,7 @@
       },
       {
         "id": "group_03",
-        "name": "Фаза 2: щит и кристаллы",
+        "name": "Phase 2: Shield and Crystals",
         "steps": [
           "phase2",
           "surge",
@@ -31,7 +31,7 @@
       },
       {
         "id": "group_04",
-        "name": "Фаза 3: ярость",
+        "name": "Phase 3: Enrage",
         "steps": [
           "phase3",
           "enrage",
@@ -41,7 +41,7 @@
       },
       {
         "id": "group_05",
-        "name": "Итог",
+        "name": "Results",
         "steps": [
           "victory",
           "wipe"
@@ -65,19 +65,19 @@
     "variables": [
       {
         "name": "phase",
-        "description": "Текущая фаза босса, видна в подсказке шага"
+        "description": "Current boss phase, displayed in the step objective."
       },
       {
         "name": "surges",
-        "description": "Сколько раз кристаллы перегрузились; на второй раз — поражение"
+        "description": "Crystal overload count; the second overload causes defeat."
       },
       {
         "name": "damage",
-        "description": "Весь урон по титану (CharacterDamage, value = event_value)"
+        "description": "Total damage dealt to the titan (CharacterDamage, event_value)."
       },
       {
         "name": "deaths",
-        "description": "Падения участников"
+        "description": "Participant knockouts."
       }
     ]
   },
@@ -123,7 +123,7 @@
         },
         {
           "type": "message",
-          "text": "Двери за вами захлопнулись.",
+          "text": "The doors slam shut behind you.",
           "mode": "chat"
         }
       ]
@@ -146,7 +146,7 @@
         },
         {
           "type": "message",
-          "text": "Призматический Титан пробуждается",
+          "text": "The Prism Titan awakens.",
           "mode": "broadcast",
           "execution_time": 200
         },
@@ -177,7 +177,7 @@
     {
       "id": "phase1",
       "completion_logic": "sequential",
-      "msg_info": "Фаза ${phase}: титан ${hp(@titan)}%",
+      "msg_info": "Phase ${phase}: Titan at ${hp(@titan)}% HP.",
       "components": [
         {
           "type": "character_restrictions",
@@ -192,7 +192,7 @@
         },
         {
           "type": "message",
-          "text": "Фаза 1: титан закован в броню — бейте, пока не треснет.",
+          "text": "Phase 1: the titan is armored. Keep attacking until the plating breaks.",
           "mode": "chat"
         },
         {
@@ -205,7 +205,7 @@
     {
       "id": "phase2",
       "completion_logic": "sequential",
-      "msg_info": "Фаза 2: разбейте три кристалла",
+      "msg_info": "Phase 2: destroy the three crystals.",
       "components": [
         {
           "type": "set_variable",
@@ -221,7 +221,7 @@
         },
         {
           "type": "message",
-          "text": "Титан закрылся призматическим щитом! Разбейте кристаллы.",
+          "text": "The titan raises a prismatic shield. Destroy the crystals to break it.",
           "mode": "broadcast"
         },
         {
@@ -283,7 +283,7 @@
     {
       "id": "surge",
       "completion_logic": "sequential",
-      "msg_info": "Перегрузка: добейте осколки",
+      "msg_info": "Overload: destroy the remaining shards.",
       "components": [
         {
           "type": "set_variable",
@@ -294,7 +294,7 @@
         },
         {
           "type": "message",
-          "text": "Кристаллы перегрузились! Перегрузка ${surges} из 2.",
+          "text": "The crystals overloaded! Overload ${surges} of 2.",
           "mode": "broadcast"
         },
         {
@@ -334,7 +334,7 @@
     {
       "id": "shield_down",
       "completion_logic": "sequential",
-      "msg_info": "Фаза 2: титан ${hp(@titan)}%",
+      "msg_info": "Phase 2: Titan at ${hp(@titan)}% HP.",
       "components": [
         {
           "type": "mob_control",
@@ -343,7 +343,7 @@
         },
         {
           "type": "message",
-          "text": "Щит разбит! Атакуйте!",
+          "text": "The shield is down! Attack!",
           "mode": "broadcast"
         },
         {
@@ -356,7 +356,7 @@
     {
       "id": "phase3",
       "completion_logic": "sequential",
-      "msg_info": "Фаза 3: снизьте здоровье титана до 15 %",
+      "msg_info": "Phase 3: reduce the titan to 15% HP.",
       "components": [
         {
           "type": "set_variable",
@@ -386,7 +386,7 @@
         },
         {
           "type": "message",
-          "text": "Титан в ярости — яд расползается по арене!",
+          "text": "The titan is enraged. Poison is spreading across the arena!",
           "mode": "broadcast"
         },
         {
@@ -401,11 +401,11 @@
     {
       "id": "enrage",
       "completion_logic": "sequential",
-      "msg_info": "Ярость: титан ${hp(@titan)}%, стражей ${@guardians}",
+      "msg_info": "Enrage: titan ${hp(@titan)}% HP, guardians ${@guardians}.",
       "components": [
         {
           "type": "message",
-          "text": "Время на исходе: титан призывает стражей!",
+          "text": "Time is running out. The titan summons guardians!",
           "mode": "broadcast"
         },
         {
@@ -439,11 +439,11 @@
     {
       "id": "last_stand",
       "completion_logic": "sequential",
-      "msg_info": "Последний рывок: ядер осталось ${@cores}",
+      "msg_info": "Final push: ${@cores} cores remain.",
       "components": [
         {
           "type": "message",
-          "text": "Титан трескается! Уничтожьте ядра, чтобы снять последний щит.",
+          "text": "The titan is cracking! Destroy the cores to remove its final shield.",
           "mode": "broadcast"
         },
         {
@@ -508,7 +508,7 @@
         },
         {
           "type": "message",
-          "text": "Титан повержен! Урон по титану: ${damage}. Падений: ${deaths}.",
+          "text": "The titan is defeated! Damage dealt: ${damage}. Knockouts: ${deaths}.",
           "mode": "chat"
         },
         {
@@ -529,7 +529,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Отряд пал. Титан восстанавливает силы.",
+          "text": "The squad has fallen. The titan restores its strength.",
           "mode": "broadcast"
         },
         {
@@ -684,7 +684,7 @@
         "y": 1390,
         "w": 360,
         "h": 132,
-        "text": "Щит снимается стрельбой по кристаллам. Не успели — перегрузка: осколки, счётчик surges и возврат в фазу 2 через branch_variable. Вторая перегрузка — поражение.",
+        "text": "The shield is removed by shooting the crystals. Failure triggers an overload: destroy shards, increment surges, then branch back to phase 2. A second overload causes defeat.",
         "color": "#6fa8ff"
       },
       {
@@ -693,7 +693,7 @@
         "y": 1950,
         "w": 360,
         "h": 112,
-        "text": "check с таймаутом ждёт hp(@titan) <= 15. Не успели — стражи и вторая попытка. Финал: щит, пока живы ядра (@cores в подсказке).",
+        "text": "A timed check waits for hp(@titan) <= 15. If time expires, guardians arrive and the party gets another attempt. The final shield remains while any core is alive (@cores in the objective).",
         "color": "#ff8fa3"
       },
       {
@@ -702,7 +702,7 @@
         "y": 2534,
         "w": 360,
         "h": 112,
-        "text": "Триггер CharacterDamage с фильтром tag считает урон по титану; ${damage} в сообщении победы.",
+        "text": "A CharacterDamage trigger filtered by tag tracks titan damage; ${damage} is shown in the victory report.",
         "color": "#9be37d"
       }
     ]
