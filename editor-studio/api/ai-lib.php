@@ -326,6 +326,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'model_agnostic' => true,
             'session_bootstrap' => true,
             'content_authoring_workflows' => true,
+            'content_quality_framework' => true,
             'data_driven_balance_workflow' => true,
             'auto_resource_discovery' => true,
             'openapi_3_1' => true,
@@ -414,6 +415,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
         'recommended_workflow' => [
             'bootstrap' => 'Initialize once per connection with GET action=bootstrap (REST), MCP bootstrap_editor, or resource mrpg://bootstrap. Returns live role, scopes, permitted resources, limits and compact task workflows without fetching every schema.',
             'orient' => 'Orient in 1 call via GET action=search&q=<term> (cross-resource search) and GET action=context&resource=worlds|quests|items|bots_info&id=<id> (complete related snapshot).',
+            'content_quality' => 'For every create/edit, read bootstrap.content_quality_framework and apply only relevant checks for the changed domains: purpose, duplicates, dependencies/reachability, quest semantics, scenario control flow, map placement and runtime text. Use current guide/server semantics; validate/preview alone does not prove content quality.',
             'balance_analysis' => 'For gameplay/economy tuning, read bootstrap.balance_framework and use MCP prompt balance_mrpg_content. Verify current runtime mechanics and live baselines, trace the relevant acquisition/consumption graph, normalize effective time/value, model combat only when relevant, propagate downstream effects, assess sensitivity and report confidence. Never treat validate/preview as proof of balance.',
             'scenario_authoring' => 'Before writing a scenario read GET action=scenario_guide (semantics, component catalogue, patterns, pitfalls, annotated example files and live DB scenarios); analyze a DB scenario with GET action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
             'analyze' => 'Inspect scenarios (GET action=analyze&resource=scenarios[&id=file.json]) and world maps (GET action=analyze&resource=maps&world=<id> + GET action=map_screenshot&world=<id>&target=overview) before authoring.',
