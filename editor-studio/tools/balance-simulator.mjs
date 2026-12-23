@@ -262,7 +262,7 @@ function collectScenarioMobs(value, owner, output) {
   }
 }
 
-function deriveReachableItems(itemSources, crafts) {
+function deriveReachableItems(itemSources, crafts, reachableQuestIds = new Set()) {
   const reachable = new Set();
   const conditional = [];
   for (const [itemId, sources] of Object.entries(itemSources)) {
@@ -273,6 +273,8 @@ function deriveReachableItems(itemSources, crafts) {
         }
       } else if (['random_box', 'deterministic_box', 'item_scenario_reward'].includes(source.type)) {
         conditional.push({ item_id: String(itemId), source_item_id: String(source.source_item_id) });
+      } else if (['quest_step_reward', 'quest_action_pickup'].includes(source.type)) {
+        conditional.push({ item_id: String(itemId), quest_id: String(source.quest_id), requires_quest_access: true });
       }
     }
   }
@@ -281,7 +283,10 @@ function deriveReachableItems(itemSources, crafts) {
   while (changed) {
     changed = false;
     for (const source of conditional) {
-      if (reachable.has(source.source_item_id) && !reachable.has(source.item_id)) {
+      const sourceIsReachable = source.requires_quest_access
+        ? reachableQuestIds.has(source.quest_id)
+        : reachable.has(source.source_item_id);
+      if (sourceIsReachable && !reachable.has(source.item_id)) {
         reachable.add(source.item_id);
         changed = true;
       }
@@ -328,6 +333,271 @@ function detectCraftCycles(crafts) {
   };
   for (const node of graph.keys()) visit(node);
   return cycles;
+}
+
+function parseQuestItemSpec(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const itemId = numeric(value.id ?? value.ID, 0);
+  const quantity = numeric(value.value ?? value.Value, 0);
+  if (!Number.isInteger(itemId) || itemId <= 0 || !Number.isInteger(quantity) || quantity <= 0) return null;
+  return { item_id: itemId, quantity };
+}
+
+function analyzeQuestProgression(resources, itemSources, itemById) {
+  const quests = asArray(resources.quests);
+  const questBots = asArray(resources.quest_bots);
+  const npcs = asArray(resources.bots_npc);
+  const boardLinks = asArray(resources.quest_board_links);
+  const questBoards = new Set(asArray(resources.quest_boards).map((row) => recordId(row)));
+  const questById = new Map(quests.map((quest) => [String(quest.ID), quest]));
+  const entryQuestIds = new Set();
+  const issues = [];
+  const itemSinks = [];
+  const steps = [];
+  const questBotById = new Map(questBots.map((row) => [recordId(row), row]));
+
+  for (const npc of npcs) {
+    const questId = numeric(npc.GiveQuestID, 0);
+    if (questId <= 0) continue;
+    if (!questById.has(String(questId))) {
+      issues.push({
+        severity: 'error',
+        code: 'npc_quest_giver_reference_missing',
+        resource: 'bots_npc',
+        id: recordId(npc),
+        message: `NPC GiveQuestID references missing quest ${questId}.`,
+      });
+      continue;
+    }
+    entryQuestIds.add(String(questId));
+  }
+
+  for (const link of boardLinks) {
+    const questId = numeric(link.QuestID, 0);
+    const boardId = numeric(link.DailyBoardID, 0);
+    if (!questById.has(String(questId))) {
+      issues.push({
+        severity: 'error',
+        code: 'quest_board_quest_reference_missing',
+        resource: 'quest_board_links',
+        id: recordId(link),
+        message: `Quest board link references missing quest ${questId}.`,
+      });
+      continue;
+    }
+    if (!questBoards.has(String(boardId))) {
+      issues.push({
+        severity: 'error',
+        code: 'quest_board_reference_missing',
+        resource: 'quest_board_links',
+        id: recordId(link),
+        message: `Quest board link references missing board ${boardId}.`,
+      });
+      continue;
+    }
+    entryQuestIds.add(String(questId));
+  }
+
+  // A quest reached through a known NPC/board entry also unlocks its NextQuest chain.
+  const reachableQuestIds = new Set();
+  const pending = [...entryQuestIds];
+  while (pending.length > 0) {
+    const id = pending.shift();
+    if (reachableQuestIds.has(id)) continue;
+    reachableQuestIds.add(id);
+    const quest = questById.get(id);
+    const nextId = numeric(quest?.NextQuestID, 0);
+    if (nextId > 0 && questById.has(String(nextId)) && !reachableQuestIds.has(String(nextId))) {
+      pending.push(String(nextId));
+    }
+  }
+
+  for (const bot of questBots) {
+    const questId = numeric(bot.QuestID, 0);
+    const stepNumber = numeric(bot.Step, 0);
+    const owner = recordId(bot);
+    if (!questById.has(String(questId))) {
+      issues.push({
+        severity: 'error',
+        code: 'quest_step_parent_missing',
+        resource: 'quest_bots',
+        id: owner,
+        message: `Quest bot step references missing quest ${questId}.`,
+      });
+      continue;
+    }
+
+    const tasks = parseJsonField(bot.TasksData) ?? {};
+    if (typeof tasks !== 'object' || Array.isArray(tasks)) {
+      issues.push({
+        severity: 'warning',
+        code: 'quest_tasks_data_invalid',
+        resource: 'quest_bots',
+        id: owner,
+        message: 'TasksData is not a JSON object; quest task economy data was not analyzed.',
+      });
+      continue;
+    }
+
+    let rewardItemCount = 0;
+    let consumedItemCount = 0;
+    const requiredItems = asArray(tasks.required_items);
+    for (const required of requiredItems) {
+      const parsed = parseQuestItemSpec(required);
+      if (!parsed) {
+        issues.push({
+          severity: 'warning',
+          code: 'quest_required_item_invalid',
+          resource: 'quest_bots',
+          id: owner,
+          message: 'A required_items entry has an invalid item id or quantity.',
+        });
+        continue;
+      }
+      const type = String(required.type ?? 'default').toLowerCase();
+      const consumes = type !== 'show' && type !== 'pickup';
+      itemSinks.push({
+        type: type === 'show' ? 'quest_show_requirement' : (type === 'pickup' ? 'quest_instance_pickup' : 'quest_item_handin'),
+        quest_id: questId,
+        quest_step_id: owner,
+        item_id: parsed.item_id,
+        quantity: parsed.quantity,
+        consumes,
+      });
+      if (consumes) consumedItemCount += 1;
+      if (!itemById.has(String(parsed.item_id))) {
+        issues.push({
+          severity: 'error',
+          code: 'quest_required_item_missing',
+          resource: 'quest_bots',
+          id: owner,
+          message: `Quest requirement references missing item ${parsed.item_id}.`,
+        });
+      }
+    }
+
+    const rewards = asArray(tasks.reward_items);
+    for (const reward of rewards) {
+      const parsed = parseQuestItemSpec(reward);
+      if (!parsed) {
+        issues.push({
+          severity: 'warning',
+          code: 'quest_reward_item_invalid',
+          resource: 'quest_bots',
+          id: owner,
+          message: 'A reward_items entry has an invalid item id or quantity.',
+        });
+        continue;
+      }
+      addSource(itemSources, parsed.item_id, {
+        type: 'quest_step_reward',
+        source_id: owner,
+        quest_id: questId,
+        quest_step: stepNumber,
+        quantity: parsed.quantity,
+      });
+      rewardItemCount += 1;
+      if (!itemById.has(String(parsed.item_id))) {
+        issues.push({
+          severity: 'error',
+          code: 'quest_reward_item_missing',
+          resource: 'quest_bots',
+          id: owner,
+          message: `Quest reward references missing item ${parsed.item_id}.`,
+        });
+      }
+    }
+
+    const moveTo = asArray(tasks.move_to);
+    let movePickupCount = 0;
+    let moveRequiredCount = 0;
+    for (let index = 0; index < moveTo.length; index += 1) {
+      const action = moveTo[index];
+      const picked = parseQuestItemSpec(action?.pick_up_item);
+      if (picked) {
+        addSource(itemSources, picked.item_id, {
+          type: 'quest_action_pickup',
+          source_id: owner,
+          quest_id: questId,
+          quest_step: stepNumber,
+          action_index: index,
+          quantity: picked.quantity,
+        });
+        movePickupCount += 1;
+        if (!itemById.has(String(picked.item_id))) {
+          issues.push({
+            severity: 'error',
+            code: 'quest_action_pickup_item_missing',
+            resource: 'quest_bots',
+            id: owner,
+            message: `Quest action pickup references missing item ${picked.item_id}.`,
+          });
+        }
+      }
+      const required = parseQuestItemSpec(action?.required_item);
+      if (required) {
+        itemSinks.push({
+          type: 'quest_action_consumption',
+          quest_id: questId,
+          quest_step_id: owner,
+          action_index: index,
+          item_id: required.item_id,
+          quantity: required.quantity,
+          consumes: true,
+        });
+        moveRequiredCount += 1;
+        if (!itemById.has(String(required.item_id))) {
+          issues.push({
+            severity: 'error',
+            code: 'quest_action_required_item_missing',
+            resource: 'quest_bots',
+            id: owner,
+            message: `Quest action requires missing item ${required.item_id}.`,
+          });
+        }
+      }
+    }
+
+    steps.push({
+      id: owner,
+      quest_id: questId,
+      step: stepNumber,
+      known_entry_path: reachableQuestIds.has(String(questId)),
+      reward_item_count: rewardItemCount,
+      consumed_item_count: consumedItemCount + moveRequiredCount,
+      show_only_requirement_count: itemSinks.filter((sink) => sink.quest_step_id === owner && sink.type === 'quest_show_requirement').length,
+      action_pickup_count: movePickupCount,
+      defeat_bots: asArray(tasks.defeat_bots).map((entry) => ({
+        bot_id: numeric(entry?.id, 0),
+        required_count: numeric(entry?.value, 0),
+      })),
+    });
+  }
+
+  const questsWithoutKnownEntry = quests
+    .filter((quest) => !reachableQuestIds.has(String(quest.ID)))
+    .map((quest) => String(quest.ID));
+
+  for (const questId of questsWithoutKnownEntry) {
+    const hasSteps = questBots.some((bot) => String(numeric(bot.QuestID, 0)) === questId);
+    if (hasSteps) {
+      issues.push({
+        severity: 'warning',
+        code: 'quest_has_no_known_entry_path',
+        resource: 'quests',
+        id: questId,
+        message: 'No NPC GiveQuestID, quest-board link or reachable NextQuest chain was found in the loaded snapshot. Scenario or other runtime entry paths may still exist.',
+      });
+    }
+  }
+
+  return {
+    entry_quest_ids: [...entryQuestIds].sort((a, b) => Number(a) - Number(b)),
+    reachable_quest_ids: [...reachableQuestIds].sort((a, b) => Number(a) - Number(b)),
+    steps,
+    item_sinks: itemSinks,
+    issues,
+  };
 }
 
 function analyzeQuestChains(quests) {
@@ -633,6 +903,9 @@ export function analyzeContentSnapshot(snapshot) {
     });
   }
 
+  const questProgression = analyzeQuestProgression(resources, itemSources, itemById);
+  issues.push(...questProgression.issues);
+
   const craftCycles = detectCraftCycles(craftAnalysis);
   for (const cycle of craftCycles) {
     issues.push({
@@ -707,7 +980,8 @@ export function analyzeContentSnapshot(snapshot) {
     });
   }
 
-  const reachableItemIds = deriveReachableItems(itemSources, craftAnalysis);
+  const reachableQuestSet = new Set(questProgression.reachable_quest_ids);
+  const reachableItemIds = deriveReachableItems(itemSources, craftAnalysis, reachableQuestSet);
   const reachableItemSet = new Set(reachableItemIds);
 
   const questIssues = analyzeQuestChains(quests);
@@ -742,6 +1016,9 @@ export function analyzeContentSnapshot(snapshot) {
     crafts: craftAnalysis.length,
     warehouses: warehouseAnalysis.length,
     quests: questAnalysis.length,
+    quest_bot_steps: questProgression.steps.length,
+    reachable_quests: questProgression.reachable_quest_ids.length,
+    quest_item_sinks: questProgression.item_sinks.length,
     item_ids_with_known_sources: Object.keys(itemSources).length,
     reachable_item_count: reachableItemIds.length,
     craft_cycles: craftCycles.length,
@@ -755,7 +1032,13 @@ export function analyzeContentSnapshot(snapshot) {
     gathering_nodes: nodeAnalysis,
     crafts: craftAnalysis,
     warehouses: warehouseAnalysis,
-    quests: questAnalysis,
+    quests: questAnalysis.map((quest) => ({
+      ...quest,
+      known_entry_path: reachableQuestSet.has(String(quest.id)),
+      entry_status: reachableQuestSet.has(String(quest.id)) ? 'known_npc_board_or_chain' : 'no_known_entry_path',
+    })),
+    quest_progression: questProgression,
+    item_sinks: questProgression.item_sinks,
     item_sources: itemSources,
     reachable_item_ids: reachableItemIds,
     craft_cycles: craftCycles,
