@@ -95,7 +95,7 @@ Full resource schemas are excluded by default. Keep `include_schemas=false` for 
 
 ### Deep balance analysis contract (`balance_framework`)
 
-For any gameplay, economy, progression, reward or combat tuning task, read `bootstrap.balance_framework` and use the MCP prompt `balance_mrpg_content`. The framework is methodological; it intentionally does not ship fixed prices, drop rates, player curves or owner-specific exceptions.
+For any gameplay, economy, progression, reward or combat tuning task, read `bootstrap.balance_framework` and use the MCP prompt `balance_mrpg_content`. The framework is methodological; it intentionally does not ship fixed prices, drop rates, player curves or owner-specific exceptions. It is also a shared quality gate for ordinary create/edit tasks: when a change affects numeric gameplay outcomes (price, stats, power, chance, quantity, reward, respawn or progression requirements), apply the relevant balance checks even if the request was not named “balance”. Purely narrative/presentation changes with no gameplay effect do not require a full pass.
 
 1. **Scope and authority.** Define the exact targets, level/tier band, player role/build, party size, intended outcome and exclusions. Treat explicit owner-approved constraints as hard boundaries. A pending suggestion or archived workspace/report is not approval.
 2. **Fresh baseline.** Read current schemas and live records. Build a representative cohort with the same tier, level, role, source and progression stage; state sample size, outliers and data freshness. Do not silently substitute stale dumps or cached reports.
