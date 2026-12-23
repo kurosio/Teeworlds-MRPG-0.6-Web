@@ -465,6 +465,7 @@ test('preflight locates broken branches and accepts stop and same-event links', 
   const e = editor();
   const branch = {type:'branch_random', true_step_id:'b', false_step_id:'::end'};
   e.scenarioData.steps = [{id:'a', components:[branch]}, {id:'b', components:[]}];
+  e.scenarioData.editor_data.groups = [{id:'base', name:'Base', steps:['a','b']}];
   e.viewMode = 'graph';
   let focused, message;
   e.blueprint = {focusStep(id) { focused = id; }};
