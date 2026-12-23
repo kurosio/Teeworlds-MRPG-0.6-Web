@@ -1239,6 +1239,11 @@ test('scenario preflight rejects duplicate and dangling group membership', () =>
   assert.equal(e.validateGroupMembership(), false, 'a step cannot be assigned to two groups');
   e.scenarioData.editor_data.groups[1].steps = ['missing'];
   assert.equal(e.validateGroupMembership(), false, 'groups cannot retain removed step IDs');
+  e.scenarioData.editor_data.groups = [
+    {id:'base',name:'Base',steps:['a']},
+    {id:'event',name:'Event',event_key:'on_end',steps:['a']}
+  ];
+  assert.equal(e.validateGroupMembership(), true, 'base and event executions may independently contain the same step ID');
 });
 
 test('scenario preflight rejects duplicate group IDs and duplicate step entries', () => {
@@ -1251,6 +1256,16 @@ test('scenario preflight rejects duplicate group IDs and duplicate step entries'
   assert.equal(e.validateGroupMembership(), false, 'group IDs key graph frames and must be unique');
   e.scenarioData.editor_data.groups = [{id:'g',name:'One',steps:['a','a']}];
   assert.equal(e.validateGroupMembership(), false, 'duplicate membership within one group is invalid');
+  e.scenarioData.editor_data.groups = [
+    {id:'base1',name:'Base one',steps:['a']},
+    {id:'base2',name:'Base two',steps:['a']}
+  ];
+  assert.equal(e.validateGroupMembership(), false, 'a step cannot be in two groups within the base execution');
+  e.scenarioData.editor_data.groups = [
+    {id:'event1',name:'Event one',event_key:'on_end',steps:['a']},
+    {id:'event2',name:'Event two',event_key:'on_end',steps:['a']}
+  ];
+  assert.equal(e.validateGroupMembership(), false, 'a step cannot be in two groups within one event execution');
   e.scenarioData.editor_data.groups = [{id:' g ',name:'One',steps:['a']}];
   assert.equal(e.validateGroupMembership(), false, 'group IDs must not be normalized implicitly');
 });
