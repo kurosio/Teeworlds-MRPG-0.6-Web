@@ -109,6 +109,18 @@ test('the example index lists every example file and the patterns point at real 
   }
   const mentioned = [...Object.values(data.patterns).flatMap(p => p.seen_in), ...data.actors.see]
     .flatMap(ref => [...String(ref).matchAll(/([a-z0-9_]+\.json)/g)].map(m => m[1]));
+  assert.ok(files.length >= 30, `the curated library contains at least 30 runnable examples (found ${files.length})`);
+  for (const file of [
+    'example_19_temple_switchboard.json', 'example_20_reactor_defense.json',
+    'example_21_convoy_escort.json', 'example_22_shadow_infiltration.json',
+    'example_23_endless_training_arena.json', 'example_24_last_stand_checkpoint.json',
+    'example_25_relic_item_event_blocks.json', 'example_26_quest_contract_cutscenes.json',
+    'example_27_colossus_counterplay.json', 'example_28_expedition_ranked_choice.json',
+    'example_29_relic_recovery.json', 'example_30_beacon_relay_raid.json',
+  ]) {
+    assert.ok(data.examples[file]?.topic, `${file} is discoverable in the AI guide`);
+    assert.ok(data.examples[file]?.steps > 0, `${file} exposes runnable steps`);
+  }
   for (const file of mentioned) assert.ok(fs.existsSync(path.join(root, 'scenarios', file)), `pattern reference ${file}`);
 });
 
