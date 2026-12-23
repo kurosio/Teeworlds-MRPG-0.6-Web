@@ -347,6 +347,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'idempotent_propose' => true,
             'change_request_lifecycle' => true,
             'scenario_analysis' => true,
+            'scenario_design_quality' => true,
             'scenario_corpus_dependency_check' => true,
             'similar_records_search' => true,
             'similar_records_create_warning' => true,
