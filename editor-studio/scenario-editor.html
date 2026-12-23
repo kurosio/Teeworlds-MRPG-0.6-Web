@@ -5402,7 +5402,7 @@
                 const signal = this.modal.dynamicRefreshAbort.signal;
                 
                 // Список полей, изменение которых должно приводить к полной перерисовке формы (для работы showWhen)
-                const triggerFieldNames = new Set(['condition_type', 'quest_state', 'condition', 'action', 'mode', '_condition', 'despawn']);
+                const triggerFieldNames = new Set(['condition_type', 'quest_state', 'condition', 'action', 'mode', '_condition', 'despawn', 'shape', 'direction']);
                 
                 const refresh = (event) => {
                     if (!this.modal.context) return;
@@ -5420,6 +5420,7 @@
                     if (!target?.name || (!triggerFieldNames.has(target.name) && !actorTrigger)) return;
 
                     const currentData = this.collectModalFormData();
+                    if (currentData.type === 'mob_attack') EditorCore.schemas.normalizeComponent(currentData);
                     // fields an actor form reveals now (a talk interval, a follower's distance) start at their defaults
                     if (currentData.type === 'world_objective' || String(currentData.type || '').startsWith('actor_')) EditorCore.schemas.applyDefaults(currentData, this.allComponentTypes[currentData.type]?.fields || {});
                     // «Talk in chat» starts with the actor and somebody of the run to answer
