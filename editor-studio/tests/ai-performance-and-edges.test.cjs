@@ -843,6 +843,49 @@ echo json_encode($out);
   }
 
 
+
+  // Part C: retain malformed/non-JSON framing protection.
+  const framingServer = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      const msg = JSON.parse(body);
+      if (msg.method === 'trigger_html') {
+        res.writeHead(200, { 'Content-Type': 'text/html' });
+        res.end('<html><body>Proxy Gateway Page</body></html>');
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { ok: true } }));
+    });
+  });
+  await new Promise((resolve) => framingServer.listen(0, '127.0.0.1', resolve));
+  try {
+    const bridge = spawn(process.execPath, [
+      path.join(ROOT, 'tools/mcp-stdio.mjs'),
+      '--url', `http://127.0.0.1:${framingServer.address().port}/api/mcp.php`,
+    ], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    bridge.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    bridge.stdin.write('{broken\\n');
+    bridge.stdin.write('null\\n');
+    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'trigger_html' }) + '\\n');
+    bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'ping' }) + '\\n');
+    bridge.stdin.end();
+    const code = await new Promise((resolve) => bridge.on('close', resolve));
+    assert.equal(code, 0);
+    const lines = stdout.trim().split('\\n').map((line) => JSON.parse(line));
+    assert.equal(lines.length, 4);
+    assert.deepEqual(lines.slice(0, 2).map((line) => line.error.code), [-32700, -32600]);
+    assert.equal(lines[2].id, 10);
+    assert.equal(lines[2].error.code, -32000);
+    assert.match(lines[2].error.message, /non-JSON/i);
+    assert.equal(lines[3].id, 11);
+    assert.equal(lines[3].result.ok, true);
+  } finally {
+    await new Promise((resolve) => framingServer.close(resolve));
+  }
+
 });
 
 test('map-render.php edge viewports & tools/mcp-stdio.mjs malformed/non-JSON framing protection', async (t) => {
