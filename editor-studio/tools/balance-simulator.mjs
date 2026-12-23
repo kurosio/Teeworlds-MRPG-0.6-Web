@@ -455,9 +455,9 @@ function analyzeQuestProgression(resources, itemSources, itemById) {
         continue;
       }
       const type = String(required.type ?? 'default').toLowerCase();
-      const consumes = type !== 'show' && type !== 'pickup';
+      const consumes = type !== 'show';
       itemSinks.push({
-        type: type === 'show' ? 'quest_show_requirement' : (type === 'pickup' ? 'quest_instance_pickup' : 'quest_item_handin'),
+        type: type === 'show' ? 'quest_show_requirement' : (type === 'pickup' ? 'quest_instance_pickup_consumed' : 'quest_item_handin'),
         quest_id: questId,
         quest_step_id: owner,
         item_id: parsed.item_id,
