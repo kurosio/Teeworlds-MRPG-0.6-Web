@@ -138,6 +138,11 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Standalone balance simulator; the host directory may be empty until the binary is installed.
+      - type: bind
+        source: '${BALANCE_SIMULATOR_DIR:-./balance-bin}'
+        target: /opt/mrpg/bin
+        read_only: true
     environment:
       # uid/gid of the Apache worker (tools.sh derives defaults from the data
       # directory on Linux; 33:33 = www-data otherwise).
@@ -164,6 +169,7 @@ services:
       PHP_UPLOAD_MAX_FILESIZE: '${PHP_UPLOAD_MAX_FILESIZE:-}'
       PHP_POST_MAX_SIZE: '${PHP_POST_MAX_SIZE:-}'
       PHP_MAX_EXECUTION_TIME: '${PHP_MAX_EXECUTION_TIME:-}'
+      MRPG_BALANCE_SIMULATOR_BIN: '${MRPG_BALANCE_SIMULATOR_BIN:-/opt/mrpg/bin/mrpg_balance_simulator}'
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     networks:
