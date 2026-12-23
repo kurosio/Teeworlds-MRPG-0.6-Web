@@ -1907,7 +1907,8 @@
 
 
             isKnownScenarioEvent(eventKey) {
-                return typeof eventKey === 'string' && eventKey !== 'general' && Object.prototype.hasOwnProperty.call(this.scenarioEvents, eventKey);
+                return typeof eventKey === 'string' && eventKey !== 'general' &&
+                    Object.prototype.hasOwnProperty.call(this.scenarioEvents || {}, eventKey);
             }
 
             normalizeGroup(group) {
@@ -7249,9 +7250,7 @@
                     // They still participate in the event membership index, but don't need
                     // a graph-frame ID. Each event execution owns its own disjoint step set.
                     const hasVisualGroupIdentity = typeof group.id === 'string' && group.id.length > 0;
-                    const eventKey = typeof group.event_key === 'string' && group.event_key !== 'general' &&
-                        Object.prototype.hasOwnProperty.call(this.scenarioEvents || {}, group.event_key)
-                        ? group.event_key : '';
+                    const eventKey = this.isKnownScenarioEvent(group.event_key) ? group.event_key : '';
                     const membership = membershipByEvent.get(eventKey) || new Map();
                     membershipByEvent.set(eventKey, membership);
                     const groupLabel = hasVisualGroupIdentity ? group.id.trim() : `#${groupIndex + 1}`;
