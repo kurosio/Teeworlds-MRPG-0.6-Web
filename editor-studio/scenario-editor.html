@@ -7196,7 +7196,7 @@
                 const steps = Array.isArray(this.scenarioData?.steps) ? this.scenarioData.steps : [];
                 for (const step of steps) {
                     const id = typeof step?.id === 'string' ? step.id.trim() : '';
-                    if (!id || !/^[a-zA-Z0-9_]+$/.test(id) || ids.has(id)) {
+                    if (!id || id !== step.id || !/^[a-zA-Z0-9_]+$/.test(id) || ids.has(id)) {
                         allValid = false;
                         if (id && ids.has(id)) ids.get(id).invalid = true;
                         else if (id) ids.set(id, { invalid: true });
@@ -7247,6 +7247,10 @@
                         return false;
                     }
                     groupIds.add(groupId);
+                    if (groupId !== group.id) {
+                        this.showToast(`Group #${groupIndex + 1} has surrounding whitespace in its ID; normalize it before saving.`, 'error');
+                        return false;
+                    }
                     if (!Array.isArray(group.steps)) {
                         this.showToast(`Group “${groupId}” must contain a step list.`, 'error');
                         return false;
