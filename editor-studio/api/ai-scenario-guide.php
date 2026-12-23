@@ -746,7 +746,7 @@ function ai_scenario_guide_workflow(): array
         '5. Gather ids and places: get_context(worlds,id), current records, find_similar, analyze_map/placement_check for every position; verify bot_id/item_id/quest_id.',
         '6. Draft the step/link graph first (unique ids, completion_logic, branch outcomes, timeouts, trigger scopes), then fill components from the live catalogue; keep each on_* block self-contained.',
         '7. Implement only documented mechanics. Make choices consequential, random branches bounded/fair, boss phases ask for different counterplay, and loops timed with exits. Scale to players only in fields that explicitly support expressions. defeat_mobs.kill_target is a static JSON integer (0..9999), never a formula/string; use mobs[].count for dynamic party scaling.',
-        '8. Run analyze_scenario; fix all errors and design_hints, including invalid_kill_target, re-run after changes, then validate_operations and preview_operations. Do not claim zero errors unless the final analyzer returned zero.',
+        '8. Run analyze_scenario; fix all errors and design_hints, re-run after changes, then validate_operations and preview_operations. Do not claim zero errors unless the final analyzer returned zero.',
         '9. Propose: scenarios create/update/patch_json with baseHash, or DB patch_json on ScenarioData/Scenario/Data; preview → propose with a short design brief and the verification results.',
     ];
 }
