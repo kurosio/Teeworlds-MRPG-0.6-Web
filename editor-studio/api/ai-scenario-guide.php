@@ -595,36 +595,36 @@ function ai_scenario_guide_pitfalls(): array
 function ai_scenario_guide_example_topics(): array
 {
     return [
-        'example_01_waystation.json' => ['level' => 'easy', 'topic' => 'Single scene: static NPC actor, hammer dialog, chat password, timeout transition.'],
-        'example_02_two_routes.json' => ['level' => 'easy', 'topic' => 'Door, plate or code: any_of choice, conditional route, shooting markers.'],
-        'example_03_bridge_escort.json' => ['level' => 'medium', 'topic' => 'Patrol, parallel background walks, waiting for actors, talk with camera, escort and ambush.'],
-        'example_04_signal_tower.json' => ['level' => 'medium', 'topic' => 'Group gather and capture, respawn point, two fight phases, invulnerability, loss counters, trigger transitions.'],
-        'example_05_campfire_dispute.json' => ['level' => 'medium', 'topic' => 'Two actors argue: talk with emotes, dialog window, chat-code menu in any_of with step timeout, four outcomes via variables.'],
-        'example_06_pass_ambush_cutscene.json' => ['level' => 'medium', 'topic' => 'Cutscene: freeze, title and camera, camera follows actor, hard cut; actors fight wolves (fight_tag, power formula), pack leader at 50 %.'],
-        'example_07_mercenary_squad.json' => ['level' => 'medium', 'topic' => 'Dungeon with four actor roles (follow group, patrol loop, follow actor, idle); flags, lives, spawn, door; wave, capture, survival, ogre.'],
-        'example_08_boss_prism_titan_phases.json' => ['level' => 'hard', 'topic' => 'Three health phases: shield via mob_control, crystal markers, overload loop with retry limit, check hp(@titan) with timeout, enrage reinforcements.'],
-        'example_09_boss_witch_random_spells.json' => ['level' => 'hard', 'topic' => 'Spell loop: random_variable → branch_variable, fury cap with min/max, formulas with ${fury}, route on wait, execution_time_variable, BossDeath goto.'],
-        'example_10_lighthouse_waves.json' => ['level' => 'hard', 'topic' => 'Wave counter loop: odd waves annihilation, even survival (${wave} % 2), growing count/power, breather with dynamic_condition, fifth wave boss.'],
-        'example_11_odd_even_logic.json' => ['level' => 'easy', 'topic' => 'Pure logic: dice, chat choice, check with modulo, score/streak/record (max with source_variable), branch_random bonus, loop to 3 wins.'],
-        'example_12_echo_arena_triggers.json' => ['level' => 'hard', 'topic' => 'All five trigger events and all filters; damage meter via event_value, loot counter, rage phase by when+once+goto, item_condition with removal.'],
-        'example_13_quest_bot_events.json' => ['level' => 'medium', 'topic' => 'Quest bot: three independent runs (receive, complete, end); search loop with hints, dynamic_condition check_once, quest_action gives quest 6, camera.'],
-        'example_14_item_aether_events.json' => ['level' => 'medium', 'topic' => 'Item: separate runs on got/use/equip/unequip/lost; random effect on use, vision with freeze and camera, riddle by chat code.'],
-        'example_15_village_night_watch.json' => ['level' => 'medium', 'topic' => 'Peaceful mobs (neutral, ambient_chat, wander), guard patrol, three pickups in one step, lantern markers, difficulty from a variable, sleepy mobs, door.'],
-        'example_16_choice_rank.json' => ['level' => 'easy', 'topic' => 'Chat choice sets a score, ranked endings select the outcome, and a timeout handles no choice.'],
-        'example_17_mob_attack_basics.json' => ['level' => 'medium', 'topic' => 'Mob attacks: circle, cone, rectangle and line shapes; mob or point anchors; multiple random areas and warning time.'],
-        'example_18_mob_attack_boss_combo.json' => ['level' => 'hard', 'topic' => 'Boss attack patterns: freeze during warning, simultaneous and sequential areas, repeating strikes and continuous attacks.'],
-        'example_19_temple_switchboard.json' => ['level' => 'medium', 'topic' => 'Temple route puzzle: actor dialog, a consequential choice, variable routing, timed activation and precision targets.'],
-        'example_20_reactor_defense.json' => ['level' => 'hard', 'topic' => 'World defense objective with tagged raiders, participant-death and combat-damage triggers, group rules, success and breach outcomes.'],
-        'example_21_convoy_escort.json' => ['level' => 'medium', 'topic' => 'Convoy escort: scripted quartermaster, road ambush, telegraphed line attack, escort progress, timeout and recovery endings.'],
-        'example_22_shadow_infiltration.json' => ['level' => 'hard', 'topic' => 'Stealth cutscene: camera and character restrictions, actor staging, player choice, silent route versus guard combat and alarm variable.'],
-        'example_23_endless_training_arena.json' => ['level' => 'hard', 'topic' => 'Timed wave loop with expression-scaled mob groups, counter routing, repeated attack patterns, cleanup and a final boss.'],
-        'example_24_last_stand_checkpoint.json' => ['level' => 'medium', 'topic' => 'Co-op checkpoint: shared lives and spawn, group combat flags, participant death/spawn triggers and a recovery report.'],
-        'example_25_relic_item_event_blocks.json' => ['level' => 'medium', 'topic' => 'Item host coverage: independent on_got/on_use/on_equip/on_unequip/on_lost runs, random charge, branch routing and resource effects.'],
-        'example_26_quest_contract_cutscenes.json' => ['level' => 'medium', 'topic' => 'Quest-bot host coverage: independent receive/complete/end cutscenes with camera, actor dialog, resources and explicit completion.'],
-        'example_27_colossus_counterplay.json' => ['level' => 'hard', 'topic' => 'Phased boss encounter: damage/death triggers, boss-death goto, shields, add waves, circle/line/cone attacks and phase health gates.'],
-        'example_28_expedition_ranked_choice.json' => ['level' => 'medium', 'topic' => 'Consequential chat choice writes a score, routes distinct story beats, then rank_ending selects one of three outcomes.'],
-        'example_29_relic_recovery.json' => ['level' => 'medium', 'topic' => 'Collection scenario: PlayerGotItem trigger counter, item_condition with removal, expression verification, gate control and timeout failure.'],
-        'example_30_beacon_relay_raid.json' => ['level' => 'hard', 'topic' => 'Dungeon relay raid: shared lives/checkpoint/group flags, chained activation objectives, sentinel attack, door gating and boss finale.'],
+        'example_01_waystation.json' => ['level' => 'easy', 'topic' => 'Branching NPC introduction: choose a clue or direct password attempt, then use a bounded retry loop and alternate completion path.'],
+        'example_02_two_routes.json' => ['level' => 'easy', 'topic' => 'any_of races a pressure plate against a chat code; a stored alarm state changes the route, target challenge, and ending.'],
+        'example_03_bridge_escort.json' => ['level' => 'medium', 'topic' => 'Staged actor scene with background movement, patrol/follow roles, camera-led dialogue, group escort, ambush pressure, and a retreat outcome.'],
+        'example_04_signal_tower.json' => ['level' => 'medium', 'topic' => 'Dungeon objective chain: item recovery, group capture, respawn rules, tagged combat phases, event-driven loss counter, and trigger-based retreat.'],
+        'example_05_campfire_dispute.json' => ['level' => 'medium', 'topic' => 'Social choice graph: multi-actor dialogue and emotes, three chat responses, four variable-driven outcomes, distinct rewards, and background actor movement.'],
+        'example_06_pass_ambush_cutscene.json' => ['level' => 'medium', 'topic' => 'World cutscene with restrictions and camera choreography, companion roles, tagged combat, boss-health reinforcement, participant-loss trigger, and retreat.'],
+        'example_07_mercenary_squad.json' => ['level' => 'hard', 'topic' => 'Companion squad state machine: four actor roles, shared lives and checkpoint, wave/capture/survival objectives, timed regrouping, boss behavior changes, and wipe trigger.'],
+        'example_08_boss_prism_titan_phases.json' => ['level' => 'hard', 'topic' => 'Multi-phase boss with crystal counter-objective, overload retry loop, HP expressions, shield control, add waves, damage telemetry, and failure thresholds.'],
+        'example_09_boss_witch_random_spells.json' => ['level' => 'hard', 'topic' => 'Random spell selection and loops, variable-capped fury, formula-scaled hazards, timed recovery, reflection phase, and BossDeath trigger from any cycle state.'],
+        'example_10_lighthouse_waves.json' => ['level' => 'hard', 'topic' => 'Wave director alternates elimination and survival by modulo, scales mobs with expressions, offers early start, manages shared lives, and introduces a final boss.'],
+        'example_11_odd_even_logic.json' => ['level' => 'easy', 'topic' => 'Reusable logic mini-game: random values, chat choice, modulo checks, score/streak/best record, bounded retries, and probabilistic bonus.'],
+        'example_12_echo_arena_triggers.json' => ['level' => 'hard', 'topic' => 'Trigger reference: combat, death, spawn, loot, and boss events with tag/ID/participant filters; event_value counters and trigger-driven enrage/victory.'],
+        'example_13_quest_bot_events.json' => ['level' => 'medium', 'topic' => 'Three isolated quest-bot event runs with a hint/retry loop, item check, quest-state branch, next-quest grant, actor camera, and graceful refusal.'],
+        'example_14_item_aether_events.json' => ['level' => 'medium', 'topic' => 'Independent item lifecycle blocks plus a random-use decision tree, resource outcomes, a camera/restriction sequence, and a hidden riddle.'],
+        'example_15_village_night_watch.json' => ['level' => 'medium', 'topic' => 'Parallel pickup objectives and lantern skill challenge alter the night state; peaceful mobs, sleep control, difficulty formulas, and a timed barn defense create alternate pressure.'],
+        'example_16_choice_rank.json' => ['level' => 'easy', 'topic' => 'A consequential 2–4 option choice writes a score; rank_ending maps the settled score to different outcomes with a timeout fallback.'],
+        'example_17_mob_attack_basics.json' => ['level' => 'medium', 'topic' => 'Interactive attack-pattern lab: select circle, cone, rectangle, or randomized zones; test three patterns and loop back to the menu. Demonstrates mob/position/random anchors and warnings.'],
+        'example_18_mob_attack_boss_combo.json' => ['level' => 'hard', 'topic' => 'Adaptive boss state machine: random attacks loop across shapes, an HP trigger starts an invulnerable add phase, enrage uses faster patterns, and death/knockout triggers can interrupt any loop.'],
+        'example_19_temple_switchboard.json' => ['level' => 'medium', 'topic' => 'Three-way temple decision: archive puzzle or keeper interaction can open the same vault by different mechanics; route variable preserves the consequence and timeout/leave has its own ending.'],
+        'example_20_reactor_defense.json' => ['level' => 'hard', 'topic' => 'World defense objective with tagged raiders, participant-death and damage triggers, group combat rules, live telemetry, and stable/breach outcomes.'],
+        'example_21_convoy_escort.json' => ['level' => 'medium', 'topic' => 'Choose an exposed bridge or forest switchback; each route has a different mob attack and escort geometry, then both converge on delivery or cargo-loss outcomes.'],
+        'example_22_shadow_infiltration.json' => ['level' => 'hard', 'topic' => 'Stealth cutscene with camera and character restrictions; a player choice leads to silent infiltration, loud combat, or a detection failure with alarm state.'],
+        'example_23_endless_training_arena.json' => ['level' => 'hard', 'topic' => 'Bounded wave loop with expression-scaled mob count/power and attacks, a counter-based exit, cleanup, and a distinct final boss encounter.'],
+        'example_24_last_stand_checkpoint.json' => ['level' => 'medium', 'topic' => 'Co-op checkpoint with shared lives/spawn, death and respawn telemetry, immediate breach trigger, and clean-victory versus costly-victory branches.'],
+        'example_25_relic_item_event_blocks.json' => ['level' => 'medium', 'topic' => 'Five independent item lifecycle events; use runs a random charge roll into three different resource outcomes.'],
+        'example_26_quest_contract_cutscenes.json' => ['level' => 'medium', 'topic' => 'Separate receive/complete/end quest-bot runs demonstrate camera staging, actor dialog, turn-in feedback, resource restoration, and event-scope isolation.'],
+        'example_27_colossus_counterplay.json' => ['level' => 'hard', 'topic' => 'Boss counterplay phases combine damage/death triggers, shield control, add waves, circle/line/cone attacks, HP gates, and a trigger-driven victory route.'],
+        'example_28_expedition_ranked_choice.json' => ['level' => 'medium', 'topic' => 'Story choice changes renown and branch dialogue; rank_ending evaluates the final score and selects one of three distinct endings.'],
+        'example_29_relic_recovery.json' => ['level' => 'medium', 'topic' => 'Item pickup trigger maintains a collection counter; an inventory objective consumes fragments, an expression verifies progress, and a gate has success/failure exits.'],
+        'example_30_beacon_relay_raid.json' => ['level' => 'hard', 'topic' => 'Non-linear dungeon relay raid: choose which beacon to secure first, face route-specific sentinels, unlock the boss gate after both relays, and track the chosen order.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];
@@ -998,113 +998,3 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                         }
                         $total += $cnt;
                     }
-                    if ($known && $c['kill_target'] > $total) {
-                        $push('tagged_wave_kill_target', 'warning', "{$cPath}.kill_target", "Tagged wave mobs do not respawn: kill_target {$c['kill_target']} > spawned {$total}; the wave can never finish.");
-                    }
-                }
-                $et = $c['execution_time'] ?? 0;
-                $timed = (is_int($et) && $et > 0) || is_string($c['execution_time_variable'] ?? null);
-                $waits = ($type === 'check' && ($c['timeout'] ?? 0) !== 0 && ($c['timeout'] ?? 0) !== null && ($c['timeout'] ?? 0) !== '');
-                $quickActor = $action !== null && (in_array($action, $instantActorActions, true) ||
-                    ($action === 'move_to' && ($c['wait'] ?? true) === false));
-                if ((!isset($instantTypes[$type]) && !$quickActor) || $timed || $waits) {
-                    $instant = false;
-                }
-            }
-            if ($cameras >= 2 && $logic !== 'sequential') {
-                $push('parallel_cutscene', 'warning', "{$sPath}.completion_logic", "Step «{$sid}» has {$cameras} camera shots in {$logic}: they start at once. Use completion_logic \"sequential\".");
-            }
-            if (!$hasOrdinaryLink && isset($steps[$i + 1]['id'])) {
-                $edges[$sid][] = (string)$steps[$i + 1]['id'];
-            }
-            $stepInstant[$sid] = $instant && $components !== [];
-        }
-
-        foreach ($run['triggers'] as $k => $trigger) {
-            if (!is_array($trigger)) {
-                continue;
-            }
-            $tPath = "{$prefix}.triggers[{$k}]";
-            if (is_array($trigger['filter'] ?? null) && is_string($trigger['filter']['tag'] ?? null) && $trigger['filter']['tag'] !== '') {
-                $tagReads[$trigger['filter']['tag']] ??= "{$tPath}.filter.tag";
-            }
-            $collectExpr($trigger['when'] ?? null, "{$tPath}.when");
-            if (is_array($trigger['do'] ?? null)) {
-                if (is_string($trigger['do']['variable'] ?? null)) {
-                    $written[$trigger['do']['variable']] = true;
-                }
-                $collectExpr($trigger['do']['value'] ?? null, "{$tPath}.do.value");
-            }
-        }
-
-        foreach ($tagReads as $tag => $path) {
-            if (!isset($spawned[$tag])) {
-                $push('unknown_mob_tag', 'warning', $path, "Mob tag «{$tag}» is read but no spawn_mobs/defeat_mobs in this run creates it (actor tags do not count).");
-            }
-        }
-        foreach ($actorReads as $tag => $path) {
-            if (!isset($actors[$tag])) {
-                $push('unknown_actor_tag', 'warning', $path, "Actor tag «{$tag}» is used but no actor_create in this run creates it: the server skips the action (a target falls back to its position).");
-            }
-        }
-        foreach ($read as $var => $path) {
-            // in a text "${players}" falls back to the built-in name when no variable has it
-            if (!isset($written[$var]) && !in_array($var, $builtins, true)) {
-                $push('variable_never_written', 'hint', $path, "Variable «{$var}» is read but never set in this run (it stays 0).");
-            }
-        }
-        foreach (array_keys($written) as $var) {
-            if (!isset($read[$var])) {
-                $push('variable_never_read', 'hint', $prefix, "Variable «{$var}» is written but never read, shown or compared in this run.");
-            }
-        }
-
-        // a cycle of steps that take no time
-        $color = [];
-        $loopReported = false;
-        $dfs = static function (string $id, array $stack) use (&$dfs, &$color, $edges, $stepInstant, &$loopReported, $push, $prefix): void {
-            if ($loopReported || !($stepInstant[$id] ?? false)) {
-                return;
-            }
-            $color[$id] = 1;
-            $stack[] = $id;
-            foreach ($edges[$id] ?? [] as $next) {
-                if (!($stepInstant[$next] ?? false)) {
-                    continue;
-                }
-                if (($color[$next] ?? 0) === 1) {
-                    $cycle = array_slice($stack, (int)array_search($next, $stack, true));
-                    $push('instant_loop', 'warning', $prefix, 'Steps ' . implode(' → ', $cycle) . " → {$next} loop without anything that takes time (wait, objective, execution_time).");
-                    $loopReported = true;
-                    return;
-                }
-                if (($color[$next] ?? 0) === 0) {
-                    $dfs($next, $stack);
-                }
-            }
-            $color[$id] = 2;
-        };
-        foreach (array_keys($stepInstant) as $sid) {
-            if (($color[$sid] ?? 0) === 0) {
-                $dfs((string)$sid, []);
-            }
-        }
-
-        if ($scope === '' && in_array($mode, ['world', 'dungeon'], true) && !$hasCompletion) {
-            $push('no_completion', 'hint', $prefix, $mode === 'world'
-                ? 'World run has no scenario_complete: completion rewards (items.Data.use_scenario.rewards) are never granted.'
-                : 'Dungeon run has no dungeon_complete/scenario_complete: the dungeon never completes.');
-        }
-    }
-
-    $hasBlocks = false;
-    foreach (array_keys($runs) as $scope) {
-        if ($scope !== '') {
-            $hasBlocks = true;
-        }
-    }
-    if ($hasBlocks && isset($runs[''])) {
-        $push('base_steps_on_items', 'hint', 'content.steps', 'The file has both base steps and on_* blocks: items and quest bots run only the on_* blocks, dungeons only the base steps.');
-    }
-    return $hints;
-}
