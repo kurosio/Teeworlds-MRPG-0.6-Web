@@ -11,7 +11,7 @@
       "groups": [
         {
           "id": "group_01",
-          "name": "Получено задание: письмо",
+          "name": "Quest Accepted: The Letter",
           "steps": [
             "letter_intro",
             "find_letter",
@@ -46,7 +46,7 @@
             "dialog": [
               {
                 "speaker": "actor",
-                "text": "Письмо лежит у старого колодца. Принеси его."
+                "text": "The letter is near the old well. Bring it to me."
               }
             ]
           },
@@ -63,15 +63,15 @@
             "dialog": [
               {
                 "speaker": "actor",
-                "text": "Наш гонец не вернулся. Его письмо где-то у колодца."
+                "text": "Our courier never returned. His letter must be somewhere near the well."
               },
               {
                 "speaker": "player",
-                "text": "Я найду его."
+                "text": "I will find it."
               },
               {
                 "speaker": "author",
-                "text": "Священник с тревогой смотрит на дорогу."
+                "text": "The priest looks anxiously down the road."
               }
             ]
           },
@@ -95,7 +95,7 @@
       },
       {
         "id": "find_letter",
-        "msg_info": "Найди письмо у колодца",
+        "msg_info": "Find the letter near the well.",
         "components": [
           {
             "type": "pick_item_task",
@@ -131,7 +131,7 @@
             "type": "actor_action",
             "tag": "priest",
             "action": "say",
-            "text": "Колодец к востоку от часовни. Подсказка ${hints} из 3."
+            "text": "The well is east of the chapel. Hints used: ${hints} of 3."
           },
           {
             "type": "follow_camera",
@@ -160,7 +160,7 @@
             "type": "actor_action",
             "tag": "priest",
             "action": "say",
-            "text": "Ничего, письмо подождёт. Вернись, когда будешь готов."
+            "text": "Very well. The letter can wait. Return when you are ready."
           },
           {
             "type": "actor_remove",
@@ -178,7 +178,7 @@
         "components": [
           {
             "type": "message",
-            "text": "Письмо найдено. Отнеси его священнику.",
+            "text": "The letter has been found. Take it to the priest.",
             "mode": "chat"
           },
           {
@@ -190,7 +190,7 @@
             "type": "actor_action",
             "tag": "priest",
             "action": "say",
-            "text": "Нашёл? Неси скорее!"
+            "text": "You found it? Bring it here, quickly!"
           },
           {
             "type": "actor_remove",
@@ -210,7 +210,7 @@
       "groups": [
         {
           "id": "group_02",
-          "name": "Задание выполнено: новое поручение",
+          "name": "Quest Turn-in: A New Assignment",
           "steps": [
             "read_letter",
             "confirm",
@@ -280,15 +280,15 @@
             "dialog": [
               {
                 "speaker": "actor",
-                "text": "«Тени идут с севера». Значит, это правда…"
+                "text": "“The shadows are coming from the north.” So it is true…"
               },
               {
                 "speaker": "actor",
-                "text": "Ступай за ними. Узнай, кто их ведёт."
+                "text": "Follow them. Find out who is leading them."
               },
               {
                 "speaker": "player",
-                "text": "Я выясню."
+                "text": "I will find out."
               }
             ]
           },
@@ -340,7 +340,7 @@
           },
           {
             "type": "message",
-            "text": "Задание «Chasing Shadows» получено.",
+            "text": "Quest “Chasing Shadows” has been accepted.",
             "mode": "broadcast",
             "execution_time": 100
           },
@@ -362,7 +362,7 @@
             "type": "actor_action",
             "tag": "priest",
             "action": "say",
-            "text": "Странно, поручение не записалось. Загляни в журнал заданий."
+            "text": "Strange, the assignment was not recorded. Check your quest journal."
           },
           {
             "type": "actor_remove",
@@ -382,7 +382,7 @@
             "type": "actor_action",
             "tag": "priest",
             "action": "say",
-            "text": "А где же письмо? Без него я ничего не скажу."
+            "text": "Where is the letter? I cannot help without it."
           },
           {
             "type": "actor_remove",
@@ -402,7 +402,7 @@
       "groups": [
         {
           "id": "group_03",
-          "name": "Конец шага: прощание",
+          "name": "Quest Step End: Farewell",
           "steps": [
             "farewell"
           ],
@@ -433,7 +433,7 @@
             "type": "actor_action",
             "tag": "priest",
             "action": "say",
-            "text": "Да хранит тебя свет."
+            "text": "May the light protect you."
           },
           {
             "type": "actor_action",
@@ -463,7 +463,7 @@
           },
           {
             "type": "message",
-            "text": "Следы теней ведут на север…",
+            "text": "The shadows’ trail leads north…",
             "mode": "chat"
           },
           {
@@ -555,7 +555,7 @@
         "y": 60,
         "w": 360,
         "h": 112,
-        "text": "Сценарий квестового бота: у каждого события свой независимый запуск. Подсказки — счётчик hints и цикл через branch_variable.",
+        "text": "Quest-bot scenario: each event starts an independent run. Hints are counted in a variable and a branch_variable loop controls retries.",
         "color": "#5ad1b4"
       },
       {
@@ -564,7 +564,7 @@
         "y": 598,
         "w": 360,
         "h": 132,
-        "text": "item_condition с check_once решает сразу: письмо забирается или идёт отказ. quest_action выдаёт квест 6, dynamic_condition проверяет его состояние.",
+        "text": "item_condition with check_once makes an immediate decision: the letter is present or the turn-in is refused. quest_action grants quest 6; dynamic_condition checks its state.",
         "color": "#ffcf5a"
       },
       {
@@ -573,7 +573,7 @@
         "y": 1484,
         "w": 360,
         "h": 112,
-        "text": "Камера следует за актёром с его создания до удаления (follow_camera у actor_create и actor_remove).",
+        "text": "The camera follows the actor from creation to removal (follow_camera on actor_create and actor_remove).",
         "color": "#6fa8ff"
       }
     ]
