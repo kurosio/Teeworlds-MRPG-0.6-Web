@@ -6641,8 +6641,13 @@
                     : component?.type === 'mob_distance' ? 'ranges' : null;
                 const rows = listName && component[listName];
                 if (!Array.isArray(rows)) return [];
-                return rows.flatMap((owner, index) => owner && typeof owner === 'object' && !Array.isArray(owner)
-                    ? [{ owner, field: 'step_id', path: `${listName}.${index}.step_id` }] : []);
+                return rows.flatMap((owner, index) => {
+                    if (!owner || typeof owner !== 'object' || Array.isArray(owner)) return [];
+                    const label = typeof owner.label === 'string' && owner.label.trim()
+                        ? owner.label.trim()
+                        : `${listName === 'ranges' ? 'Range' : listName} ${index + 1}`;
+                    return [{ owner, field: 'step_id', path: `${listName}.${index}.step_id`, label }];
+                });
             }
 
             getGraphComponentFields(component) {
@@ -6650,9 +6655,7 @@
             }
 
             getGraphComponentLinks(component) {
-                return [...this.getComponentLinks(component), ...this.getNestedStepLinks(component)
-                    .filter(ref => typeof ref.owner[ref.field] === 'string' && ref.owner[ref.field].trim())
-                    .map(ref => ({ field: ref.path, targetId: ref.owner[ref.field].trim() }))];
+                return this.getComponentLinks(component);
             }
 
             setGraphComponentLink(component, field, target) {
@@ -6913,13 +6916,21 @@
                 return knownFields;
             }
             getComponentLinks(component, fields = this.getComponentLinkFields(component)) {
-                return fields
+                const direct = fields
                     .map((field) => ({
                         field,
                         label: field === 'next_step_id' ? '' : field.replace('_step_id', '').replaceAll('_', ' '),
                         targetId: String(component?.[field] || '').trim()
                     }))
                     .filter((link) => !!link.targetId);
+                const nested = this.getNestedStepLinks(component)
+                    .filter(ref => typeof ref.owner[ref.field] === 'string' && ref.owner[ref.field].trim())
+                    .map(ref => ({
+                        field: ref.path,
+                        label: ref.label,
+                        targetId: ref.owner[ref.field].trim()
+                    }));
+                return [...direct, ...nested];
             }
             // Placeholder-aware translation for messages built in code (the
             // confirm dialog and toasts only translate whole ready strings).
