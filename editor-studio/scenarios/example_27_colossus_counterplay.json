@@ -4,11 +4,11 @@
     "variables": [
       {
         "name": "boss_damage",
-        "description": "Урон, нанесённый колоссу."
+        "description": "Damage dealt to the colossus."
       },
       {
         "name": "falls",
-        "description": "Падения участников во время боя."
+        "description": "Participant knockouts during the encounter."
       }
     ]
   },
@@ -82,7 +82,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Колосс пробуждён. Следите за областями перед каждым ударом."
+          "text": "The colossus has awakened. Watch each marked danger area before it strikes."
         }
       ]
     },
@@ -168,7 +168,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Щит разрушен. Колосс переходит в ярость!"
+          "text": "The shield is broken. The colossus enters its enrage phase!"
         },
         {
           "type": "mob_attack",
@@ -200,7 +200,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Колосс повержен. Урон группы: ${boss_damage}. Падений: ${falls}."
+          "text": "Colossus defeated. Group damage: ${boss_damage}. Knockouts: ${falls}."
         },
         {
           "type": "dungeon_complete",
