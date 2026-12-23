@@ -6,7 +6,7 @@
     "variables": [
       {
         "name": "effect",
-        "description": "Случайный эффект: 1 — лечение, 2 — мана, 3 — видение, 4 — загадка"
+        "description": "Random effect: 1 — healing, 2 — mana, 3 — vision, 4 — riddle."
       }
     ]
   },
@@ -17,7 +17,7 @@
       "groups": [
         {
           "id": "group_03",
-          "name": "Надет",
+          "name": "Equipped",
           "steps": [
             "equip"
           ],
@@ -35,7 +35,7 @@
         "components": [
           {
             "type": "message",
-            "text": "Кристалл эфира засветился: ты чувствуешь прилив сил.",
+            "text": "The aether crystal glows. You feel a surge of energy.",
             "mode": "chat"
           },
           {
@@ -54,7 +54,7 @@
       "groups": [
         {
           "id": "group_01",
-          "name": "Получен",
+          "name": "Acquired",
           "steps": [
             "got"
           ],
@@ -72,7 +72,7 @@
         "components": [
           {
             "type": "message",
-            "text": "Кристалл эфира тихо гудит в сумке.",
+            "text": "The aether crystal hums softly in your bag.",
             "mode": "chat"
           },
           {
@@ -90,7 +90,7 @@
       "groups": [
         {
           "id": "group_05",
-          "name": "Потерян",
+          "name": "Lost",
           "steps": [
             "lost"
           ],
@@ -108,7 +108,7 @@
         "components": [
           {
             "type": "message",
-            "text": "Ты потерял кристалл эфира. Он исчезает в облаке искр.",
+            "text": "You lost the aether crystal. It vanishes in a shower of sparks.",
             "mode": "chat"
           },
           {
@@ -126,7 +126,7 @@
       "groups": [
         {
           "id": "group_02",
-          "name": "Использован",
+          "name": "Used",
           "steps": [
             "use_roll",
             "use_rare",
@@ -196,7 +196,7 @@
           },
           {
             "type": "message",
-            "text": "Тёплый свет залечивает раны.",
+            "text": "Warm light mends your wounds.",
             "mode": "chat"
           },
           {
@@ -217,7 +217,7 @@
           },
           {
             "type": "message",
-            "text": "Эфир наполняет тебя силой.",
+            "text": "Aether restores your strength.",
             "mode": "chat"
           },
           {
@@ -245,7 +245,7 @@
           },
           {
             "type": "message",
-            "text": "Кристалл показывает тебе далёкое место…",
+            "text": "The crystal shows you a distant place…",
             "mode": "full"
           },
           {
@@ -265,16 +265,16 @@
       {
         "id": "swarm",
         "completion_logic": "sequential",
-        "msg_info": "Загадка кристалла",
+        "msg_info": "The Crystal’s Riddle",
         "components": [
           {
             "type": "message",
-            "text": "Кристалл шепчет: «Назови меня — и получишь всё». Напиши в чат его имя.",
+            "text": "The crystal whispers: “Name me and claim your reward.” Type its name in chat.",
             "mode": "chat"
           },
           {
             "type": "use_chat_code",
-            "code": "эфир",
+            "code": "aether",
             "entire_group": false,
             "hidden": true,
             "timeout": 20,
@@ -295,7 +295,7 @@
           },
           {
             "type": "message",
-            "text": "Кристалл доволен: силы полностью восстановлены.",
+            "text": "The crystal is pleased. Your strength is fully restored.",
             "mode": "chat"
           },
           {
@@ -310,7 +310,7 @@
         "components": [
           {
             "type": "message",
-            "text": "Кристалл обиженно погас.",
+            "text": "The crystal dims in disappointment.",
             "mode": "chat"
           },
           {
@@ -327,7 +327,7 @@
       "groups": [
         {
           "id": "group_04",
-          "name": "Снят",
+          "name": "Unequipped",
           "steps": [
             "unequip"
           ],
@@ -344,7 +344,7 @@
         "components": [
           {
             "type": "message",
-            "text": "Свечение кристалла угасло.",
+            "text": "The crystal’s glow fades.",
             "mode": "chat"
           }
         ]
@@ -448,7 +448,7 @@
         "y": 999,
         "w": 360,
         "h": 152,
-        "text": "Четыре исхода одной случайной величины: первая branch_variable сравнивает с 2, вторая (use_rare) — с 3. Загадка — скрытый код чата (hidden). Координаты видения задайте под свою карту.",
+        "text": "Four outcomes from one random value: the first branch_variable compares with 2, the second (use_rare) with 3. The riddle uses a hidden chat code. Set the vision coordinates for your map.",
         "color": "#c79bff"
       }
     ]

@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "group_01",
-        "name": "Катсцена: перевал",
+        "name": "Cutscene: The Pass",
         "steps": [
           "freeze",
           "arrival",
@@ -15,7 +15,7 @@
       },
       {
         "id": "group_02",
-        "name": "Бой с актёрами",
+        "name": "Companion Combat",
         "steps": [
           "battle",
           "alpha"
@@ -24,7 +24,7 @@
       },
       {
         "id": "group_03",
-        "name": "Катсцена: финал",
+        "name": "Cutscene: Aftermath",
         "steps": [
           "aftermath"
         ],
@@ -32,7 +32,7 @@
       },
       {
         "id": "group_04",
-        "name": "Отступление",
+        "name": "Retreat",
         "steps": [
           "overrun"
         ],
@@ -52,11 +52,11 @@
     "variables": [
       {
         "name": "kills",
-        "description": "Волков и вожаков повержено (триггер CharacterDeath по тегу)"
+        "description": "Wolves and pack leaders defeated (CharacterDeath filtered by tag)."
       },
       {
         "name": "falls",
-        "description": "Сколько раз падали участники; при 2 + players — отступление"
+        "description": "Participant knockouts; retreat when the count reaches 2 + players."
       }
     ]
   },
@@ -70,7 +70,7 @@
         },
         {
           "type": "message",
-          "text": "Перевал Ветров",
+          "text": "Windpass Ridge",
           "mode": "broadcast",
           "execution_time": 150
         },
@@ -179,20 +179,20 @@
           "lines": [
             {
               "tag": "captain",
-              "text": "Стоять. Дальше перевал, и он слишком тихий."
+              "text": "Hold. The pass ahead is far too quiet."
             },
             {
               "tag": "scout",
-              "text": "Следы волков. Свежие.",
+              "text": "Wolf tracks. Fresh ones.",
               "emoticon": 14
             },
             {
               "tag": "guard",
-              "text": "Волки так не прячутся. Их кто-то ведёт."
+              "text": "Wolves do not hide like this. Something is driving them."
             },
             {
               "tag": "captain",
-              "text": "Нас ${players} и трое. Держитесь рядом, не геройствуйте."
+              "text": "There are ${players} of you and three of us. Stay close; do not play the hero."
             }
           ],
           "follow_camera": true
@@ -245,11 +245,11 @@
           "type": "actor_action",
           "tag": "captain",
           "action": "say",
-          "text": "К оружию! Засада!"
+          "text": "Weapons up! Ambush!"
         },
         {
           "type": "message",
-          "text": "Засада!",
+          "text": "Ambush!",
           "mode": "broadcast",
           "execution_time": 100
         }
@@ -259,7 +259,7 @@
       "id": "battle",
       "timeout": "90 + 15 * players",
       "timeout_step_id": "overrun",
-      "msg_info": "Отбейтесь от волков. Повержено: ${kills}",
+      "msg_info": "Repel the wolves. Defeated: ${kills}",
       "components": [
         {
           "type": "character_restrictions",
@@ -328,7 +328,7 @@
       "completion_logic": "sequential",
       "timeout": 150,
       "timeout_step_id": "overrun",
-      "msg_info": "Вожак: ${hp(@alpha)}% здоровья",
+      "msg_info": "Pack leader: ${hp(@alpha)}% HP",
       "components": [
         {
           "type": "spawn_mobs",
@@ -365,7 +365,7 @@
           "type": "actor_action",
           "tag": "captain",
           "action": "say",
-          "text": "Вожак! Все на него!"
+          "text": "The pack leader! Focus your attacks!"
         },
         {
           "type": "actor_action",
@@ -428,7 +428,7 @@
         },
         {
           "type": "message",
-          "text": "Вожак воет — стая возвращается!",
+          "text": "The leader howls. The pack is coming back!",
           "mode": "broadcast"
         },
         {
@@ -487,16 +487,16 @@
           "lines": [
             {
               "tag": "captain",
-              "text": "Чисто. Волков положили: ${kills}."
+              "text": "Area clear. Wolves defeated: ${kills}."
             },
             {
               "tag": "guard",
-              "text": "Ни царапины… почти.",
+              "text": "Not a scratch… almost.",
               "emoticon": 5
             },
             {
               "tag": "scout",
-              "text": "Пойду разведаю тропу дальше."
+              "text": "I will scout the trail ahead."
             }
           ],
           "follow_camera": true
@@ -531,7 +531,7 @@
           "type": "actor_action",
           "tag": "captain",
           "action": "say",
-          "text": "Перевал свободен. Спасибо за помощь."
+          "text": "The pass is clear. Thank you for your help."
         },
         {
           "type": "actor_remove",
@@ -569,7 +569,7 @@
           "type": "actor_action",
           "tag": "captain",
           "action": "say",
-          "text": "Отходим! Перевал не удержать."
+          "text": "Fall back! We cannot hold the pass."
         },
         {
           "type": "wait",
@@ -589,7 +589,7 @@
         },
         {
           "type": "message",
-          "text": "Отряд отступил с перевала.",
+          "text": "The squad has retreated from the pass.",
           "mode": "full"
         },
         {
@@ -718,7 +718,7 @@
         "y": 60,
         "w": 360,
         "h": 172,
-        "text": "freeze: шаг all_of — заморозка, титр и камера стартуют одновременно. arrival: капитан идёт с камерой (follow_camera), бойцы догоняют его в фоне (wait: false) и ждутся через wait_move. reveal: резкий переход камеры (smooth: false) и эмоция участников.",
+        "text": "freeze: an all_of step starts player restrictions, title, and camera together. In arrival, the captain moves while the camera follows; fighters move in the background (wait: false) and are synchronized with wait_move. reveal uses a hard camera cut (smooth: false) and a player emote.",
         "color": "#6fa8ff"
       },
       {
@@ -727,7 +727,7 @@
         "y": 1531,
         "w": 360,
         "h": 132,
-        "text": "Роли с fight: капитан стоит, разведчик патрулирует, страж следует за группой. На 50 % вожака приходит вторая стая. Таймаут шага уводит в отступление.",
+        "text": "Fighting roles: the captain holds position, the scout patrols, and the guard follows the group. A second pack joins at 50% leader HP. The step timeout routes to retreat.",
         "color": "#ff8fa3"
       },
       {
@@ -736,7 +736,7 @@
         "y": 3641,
         "w": 360,
         "h": 100,
-        "text": "Сюда же ведёт триггер: участники пали 2 + players раз.",
+        "text": "A participant-death trigger also routes here after 2 + players knockouts.",
         "color": "#ff9d5c"
       }
     ]

@@ -1,0 +1,236 @@
+{
+  "scenario_mode": "world",
+  "editor_data": {
+    "variables": [
+      {
+        "name": "deaths",
+        "description": "Number of participant deaths."
+      },
+      {
+        "name": "returns",
+        "description": "Number of participant respawns."
+      }
+    ],
+    "groups": [
+      {
+        "id": "g_checkpoint",
+        "name": "Checkpoint Setup",
+        "steps": [
+          "checkpoint"
+        ]
+      },
+      {
+        "id": "g_assault",
+        "name": "Hold the Line",
+        "steps": [
+          "assault",
+          "debrief"
+        ]
+      },
+      {
+        "id": "g_outcomes",
+        "name": "Outcome Branches",
+        "steps": [
+          "flawless",
+          "worn",
+          "breach"
+        ]
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "deaths",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterSpawn",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "returns",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "when": "${deaths} >= 3",
+      "once": true,
+      "goto": "breach"
+    }
+  ],
+  "steps": [
+    {
+      "id": "checkpoint",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "deaths",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "set_variable",
+          "variable": "returns",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "group_set_lives",
+          "action": "set",
+          "value": 3
+        },
+        {
+          "type": "group_set_spawn",
+          "enable_spawn": true,
+          "position": {
+            "x": 768,
+            "y": 704
+          }
+        },
+        {
+          "type": "group_set_flags",
+          "disable_group_damage": true,
+          "disable_group_collision": false,
+          "disable_group_hooking": false,
+          "disable_group_pvp": true
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Last stand. The party shares three lives. The checkpoint is active."
+        }
+      ]
+    },
+    {
+      "id": "assault",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "spawn_mobs",
+          "tag": "assault",
+          "keep": "scenario",
+          "position": {
+            "x": 1216,
+            "y": 704
+          },
+          "radius": 160,
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "2 + players"
+            }
+          ]
+        },
+        {
+          "type": "mob_attack",
+          "tag": "assault",
+          "shape": "rect",
+          "anchor": "position",
+          "position": {
+            "x": 1024,
+            "y": 704
+          },
+          "width": 220,
+          "height": 110,
+          "angle": 0,
+          "prepare": 3,
+          "damage": 16,
+          "effect": "hammer"
+        },
+        {
+          "type": "mob_condition",
+          "tag": "assault",
+          "all_dead": true
+        }
+      ],
+      "timeout": 120,
+      "timeout_step_id": "breach"
+    },
+    {
+      "id": "debrief",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "assault",
+          "despawn": true
+        },
+        {
+          "type": "check",
+          "expr": "${deaths} == 0",
+          "pass_step_id": "flawless",
+          "fail_step_id": "worn"
+        }
+      ]
+    },
+    {
+      "id": "flawless",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Perfect defense. No one fell. The team held the line without using a life."
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Deaths: ${deaths}. Respawns: ${returns}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "worn",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The checkpoint held, but the victory came at a cost. Deaths: ${deaths}; respawns: ${returns}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "breach",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "assault",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The checkpoint has been overrun. Deaths: ${deaths}; respawns: ${returns}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}

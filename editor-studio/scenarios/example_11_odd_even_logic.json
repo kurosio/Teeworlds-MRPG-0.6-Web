@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "group_01",
-        "name": "Подготовка",
+        "name": "Setup",
         "steps": [
           "rules",
           "roll",
@@ -15,7 +15,7 @@
       },
       {
         "id": "group_02",
-        "name": "Проверка",
+        "name": "Guess",
         "steps": [
           "pick_even",
           "pick_odd",
@@ -28,7 +28,7 @@
       },
       {
         "id": "group_03",
-        "name": "Бонус",
+        "name": "Bonus",
         "steps": [
           "bonus_roll",
           "bonus"
@@ -37,7 +37,7 @@
       },
       {
         "id": "group_04",
-        "name": "Итог",
+        "name": "Results",
         "steps": [
           "victory",
           "game_over"
@@ -64,27 +64,27 @@
     "variables": [
       {
         "name": "dice",
-        "description": "Бросок кубика 1…6 (random_variable)"
+        "description": "Die roll from 1 to 6 (random_variable)."
       },
       {
         "name": "choice",
-        "description": "Выбор игрока: 0 — чёт, 1 — нечет"
+        "description": "Player guess: 0 — even, 1 — odd."
       },
       {
         "name": "score",
-        "description": "Угаданные броски, цель — 3"
+        "description": "Correct guesses; target is 3."
       },
       {
         "name": "streak",
-        "description": "Угаданные подряд; сбрасывается при промахе"
+        "description": "Consecutive correct guesses; resets after a miss."
       },
       {
         "name": "best",
-        "description": "Лучшая серия: max с source_variable = streak"
+        "description": "Best streak: max with source_variable = streak."
       },
       {
         "name": "tries",
-        "description": "Оставшиеся попытки, не больше 7 (operation min)"
+        "description": "Attempts remaining, capped at 7 (operation min)."
       }
     ]
   },
@@ -123,7 +123,7 @@
         },
         {
           "type": "message",
-          "text": "Игра «Чёт или нечет». Угадай 3 раза — и победа твоя. Попыток: ${tries}.",
+          "text": "Even or Odd: guess correctly three times to win. Attempts remaining: ${tries}.",
           "mode": "full"
         }
       ]
@@ -131,7 +131,7 @@
     {
       "id": "roll",
       "completion_logic": "sequential",
-      "msg_info": "Счёт ${score} из 3, попыток ${tries}",
+      "msg_info": "Score ${score} of 3; attempts remaining: ${tries}.",
       "components": [
         {
           "type": "random_variable",
@@ -145,7 +145,7 @@
         },
         {
           "type": "message",
-          "text": "Кубик брошен…",
+          "text": "The die is rolling…",
           "mode": "chat"
         }
       ]
@@ -155,18 +155,18 @@
       "completion_logic": "any_of",
       "timeout": 30,
       "timeout_step_id": "too_slow",
-      "msg_info": "Напиши в чат: чёт или нечет",
+      "msg_info": "Type “even” or “odd” in chat.",
       "components": [
         {
           "type": "use_chat_code",
-          "code": "чёт",
+          "code": "even",
           "entire_group": false,
           "hidden": false,
           "pass_step_id": "pick_even"
         },
         {
           "type": "use_chat_code",
-          "code": "нечет",
+          "code": "odd",
           "entire_group": false,
           "hidden": false,
           "pass_step_id": "pick_odd"
@@ -178,7 +178,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Время вышло — попытка сгорает.",
+          "text": "Time is up. This attempt is lost.",
           "mode": "chat",
           "next_step_id": "spend_try"
         }
@@ -216,7 +216,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Выпало ${dice}.",
+          "text": "The die shows ${dice}.",
           "mode": "chat"
         },
         {
@@ -254,7 +254,7 @@
         },
         {
           "type": "message",
-          "text": "Угадал! Серия: ${streak}.",
+          "text": "Correct! Current streak: ${streak}.",
           "mode": "chat"
         },
         {
@@ -280,7 +280,7 @@
         },
         {
           "type": "message",
-          "text": "Мимо!",
+          "text": "Miss!",
           "mode": "chat",
           "next_step_id": "spend_try"
         }
@@ -320,7 +320,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Удача! Бонусная попытка.",
+          "text": "Lucky break! You earned a bonus attempt.",
           "mode": "chat"
         },
         {
@@ -351,7 +351,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Победа! Лучшая серия: ${best}, осталось попыток: ${tries}.",
+          "text": "Victory! Best streak: ${best}; attempts remaining: ${tries}.",
           "mode": "full"
         },
         {
@@ -372,7 +372,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Попытки закончились. Счёт ${score}, лучшая серия ${best}.",
+          "text": "No attempts remain. Score: ${score}; best streak: ${best}.",
           "mode": "full"
         },
         {
@@ -481,7 +481,7 @@
         "y": 60,
         "w": 360,
         "h": 100,
-        "text": "Лёгкий пример логики. Шаг guess — any_of из двух кодов чата и тайм-аут шага.",
+        "text": "A compact logic example. The guess step races two chat codes in any_of and has a step timeout.",
         "color": "#9be37d"
       },
       {
@@ -490,7 +490,7 @@
         "y": 837,
         "w": 360,
         "h": 132,
-        "text": "check «${dice} % 2 == ${choice}» сравнивает остаток от деления. spend_try: у set_variable есть свой маршрут (route_variable) — отдельная развилка не нужна.",
+        "text": "check “${dice} % 2 == ${choice}” compares the modulo result. In spend_try, set_variable handles routing through route_variable; no separate branch is required.",
         "color": "#ffcf5a"
       },
       {
@@ -499,7 +499,7 @@
         "y": 1548,
         "w": 360,
         "h": 100,
-        "text": "branch_random 25 %: бонусная попытка или новый бросок.",
+        "text": "branch_random uses a 25% chance to award a bonus attempt or start another roll.",
         "color": "#c79bff"
       }
     ]

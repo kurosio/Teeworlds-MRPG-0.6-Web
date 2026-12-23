@@ -1,0 +1,117 @@
+{
+  "scenario_mode": "universal",
+  "on_recieve_objectives": {
+    "steps": [
+      {
+        "id": "accept",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "follow_camera",
+            "position": {
+              "x": 896,
+              "y": 576
+            },
+            "execution_time": 45,
+            "smooth": true
+          },
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The archivist asks you to recover three pages from the expedition log.",
+            "execution_time": 80
+          },
+          {
+            "type": "actor_create",
+            "tag": "archivist",
+            "bot_id": 1103,
+            "position": {
+              "x": 960,
+              "y": 576
+            },
+            "dialog": [
+              {
+                "speaker": "actor",
+                "text": "Take your time. Each page contains part of the cipher."
+              }
+            ]
+          },
+          {
+            "type": "actor_action",
+            "tag": "archivist",
+            "action": "hammer_dialog",
+            "dialog": [
+              {
+                "speaker": "actor",
+                "text": "Return when you have recovered all the pages."
+              }
+            ]
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_complete_objectives": {
+    "steps": [
+      {
+        "id": "complete",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "broadcast",
+            "text": "The archivist checks the recovered pages."
+          },
+          {
+            "type": "follow_camera",
+            "position": {
+              "x": 960,
+              "y": 576
+            },
+            "execution_time": 35,
+            "smooth": true
+          },
+          {
+            "type": "restore_resources",
+            "restore_hp": true,
+            "restore_mp": true,
+            "restore_ammo": false
+          },
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The cipher is restored. The contract is complete."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "on_end": {
+    "steps": [
+      {
+        "id": "end",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The contract story is closed. New notes are available in your journal."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": []
+}

@@ -20,7 +20,7 @@
         },
         {
           "type": "message",
-          "text": "Найди плиту или введи код «звезда».",
+          "text": "Find the pressure plate or enter the code “star”.",
           "mode": "chat"
         }
       ]
@@ -38,12 +38,12 @@
             "y": 608
           },
           "duration": 3,
-          "action_text": "Удерживай плиту",
+          "action_text": "Hold the pressure plate",
           "pass_step_id": "quiet"
         },
         {
           "type": "use_chat_code",
-          "code": "звезда",
+          "code": "star",
           "hidden": false,
           "pass_step_id": "alarm"
         }
@@ -136,7 +136,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Хранилище пройдено. Тревога: ${alarm}.",
+          "text": "Vault cleared. Alarm level: ${alarm}.",
           "mode": "chat"
         },
         {
@@ -151,7 +151,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Хранилище закрыто. Время вышло.",
+          "text": "The vault remains sealed. Time has run out.",
           "mode": "chat"
         },
         {

@@ -1,53 +1,309 @@
 {
   "scenario_mode": "universal",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "g_setup",
+        "name": "Setup",
+        "steps": [
+          "spawn"
+        ]
+      },
+      {
+        "id": "g_lab",
+        "name": "Choose and Test a Pattern",
+        "steps": [
+          "menu",
+          "route_1",
+          "route_2",
+          "route_3",
+          "circle",
+          "cone",
+          "rectangle",
+          "scatter",
+          "finish"
+        ]
+      }
+    ],
+    "variables": [
+      {
+        "name": "pattern",
+        "description": "Selected attack pattern: 1 circle, 2 cone, 3 rectangle, 4 random scatter."
+      },
+      {
+        "name": "runs",
+        "description": "Number of patterns demonstrated; the lab ends after three runs."
+      }
+    ]
+  },
   "steps": [
     {
       "id": "spawn",
-      "msg_info": "Вызвать группу мобов для атак.",
+      "completion_logic": "sequential",
       "components": [
-        { "type": "spawn_mobs", "tag": "goblins", "keep": "step", "position": { "x": 320, "y": 200 }, "radius": 120, "mobs": [ { "bot_id": 1, "count": 3 } ] }
+        {
+          "type": "set_variable",
+          "variable": "runs",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "goblins",
+          "keep": "scenario",
+          "position": {
+            "x": 320,
+            "y": 200
+          },
+          "radius": 120,
+          "mobs": [
+            {
+              "bot_id": 1,
+              "count": 3
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Attack Pattern Lab: choose a warning pattern. You can test three patterns before the demonstration ends."
+        }
       ]
     },
     {
-      "id": "circle_around_mob",
-      "msg_info": "Круг вокруг каждого мобa: предупреждение, потом удар.",
+      "id": "menu",
+      "msg_info": "Choose the next attack to inspect.",
       "components": [
-        { "type": "mob_attack", "tag": "goblins", "shape": "circle", "anchor": "mob", "radius": 150, "prepare": 2, "damage": 12, "effect": "explosion" }
+        {
+          "type": "choice",
+          "timeout": 45,
+          "fail_step_id": "finish",
+          "options": [
+            {
+              "label": "Circular warning around each mob",
+              "variable": "pattern",
+              "value": 1,
+              "step_id": "route_1"
+            },
+            {
+              "label": "Directional cone sweep",
+              "variable": "pattern",
+              "value": 2,
+              "step_id": "route_1"
+            },
+            {
+              "label": "Fixed rectangular hazard",
+              "variable": "pattern",
+              "value": 3,
+              "step_id": "route_1"
+            },
+            {
+              "label": "Randomized danger zones",
+              "variable": "pattern",
+              "value": 4,
+              "step_id": "route_1"
+            }
+          ]
+        }
       ]
     },
     {
-      "id": "cone_around_mob",
-      "msg_info": "Конус перед каждым мобом по направлению.",
+      "id": "route_1",
       "components": [
-        { "type": "mob_attack", "tag": "goblins", "shape": "cone", "anchor": "mob", "radius": 220, "angle": 0, "spread": 70, "prepare": 2, "damage": 14, "effect": "hammer" }
+        {
+          "type": "branch_variable",
+          "route_variable": "pattern",
+          "route_value": 1,
+          "less_step_id": "circle",
+          "equal_step_id": "circle",
+          "greater_step_id": "route_2"
+        }
       ]
     },
     {
-      "id": "rect_at_point",
-      "msg_info": "Прямоугольник на фиксированной точке карты.",
+      "id": "route_2",
       "components": [
-        { "type": "mob_attack", "tag": "goblins", "shape": "rect", "anchor": "position", "position": { "x": 640, "y": 320 }, "width": 260, "height": 140, "angle": 30, "prepare": 2, "damage": 16 }
+        {
+          "type": "branch_variable",
+          "route_variable": "pattern",
+          "route_value": 2,
+          "less_step_id": "circle",
+          "equal_step_id": "cone",
+          "greater_step_id": "route_3"
+        }
       ]
     },
     {
-      "id": "line_at_point",
-      "msg_info": "Линия-слой вдоль оси X на фиксированной точке.",
+      "id": "route_3",
       "components": [
-        { "type": "mob_attack", "tag": "goblins", "shape": "line", "anchor": "position", "position": { "x": 480, "y": 480 }, "length": 360, "width": 50, "angle": 0, "prepare": 2, "damage": 14 }
+        {
+          "type": "branch_variable",
+          "route_variable": "pattern",
+          "route_value": 3,
+          "less_step_id": "cone",
+          "equal_step_id": "rectangle",
+          "greater_step_id": "scatter"
+        }
       ]
     },
     {
-      "id": "random_points",
-      "msg_info": "Случайные точки вокруг ориентира: несколько областей сразу.",
+      "id": "circle",
+      "completion_logic": "sequential",
+      "msg_info": "Mob-anchored circle: the warning follows each living attacker.",
       "components": [
-        { "type": "mob_attack", "tag": "goblins", "shape": "circle", "anchor": "random", "position": { "x": 640, "y": 320 }, "count": 4, "radius": 260, "offset": { "x": 0, "y": 0 }, "prepare": 2, "damage": 12, "simultaneous": true }
+        {
+          "type": "mob_attack",
+          "tag": "goblins",
+          "shape": "circle",
+          "anchor": "mob",
+          "radius": 150,
+          "prepare": 2,
+          "damage": 12,
+          "effect": "explosion"
+        },
+        {
+          "type": "set_variable",
+          "variable": "runs",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "runs",
+          "route_value": 3,
+          "less_step_id": "menu",
+          "equal_step_id": "finish",
+          "greater_step_id": "finish"
+        }
       ]
     },
     {
-      "id": "done",
+      "id": "cone",
+      "completion_logic": "sequential",
+      "msg_info": "Mob-anchored cone: direction and spread define the danger arc.",
       "components": [
-        { "type": "message", "mode": "chat", "text": "Готово: все формы области и способы позиционирования." },
-        { "type": "scenario_complete", "successful": true }
+        {
+          "type": "mob_attack",
+          "tag": "goblins",
+          "shape": "cone",
+          "anchor": "mob",
+          "radius": 220,
+          "angle": 0,
+          "spread": 70,
+          "prepare": 2,
+          "damage": 14,
+          "effect": "hammer"
+        },
+        {
+          "type": "set_variable",
+          "variable": "runs",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "runs",
+          "route_value": 3,
+          "less_step_id": "menu",
+          "equal_step_id": "finish",
+          "greater_step_id": "finish"
+        }
+      ]
+    },
+    {
+      "id": "rectangle",
+      "completion_logic": "sequential",
+      "msg_info": "Position-anchored rectangle: the hazard is independent of mob position.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "goblins",
+          "shape": "rect",
+          "anchor": "position",
+          "position": {
+            "x": 640,
+            "y": 320
+          },
+          "width": 260,
+          "height": 140,
+          "angle": 30,
+          "prepare": 2,
+          "damage": 16
+        },
+        {
+          "type": "set_variable",
+          "variable": "runs",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "runs",
+          "route_value": 3,
+          "less_step_id": "menu",
+          "equal_step_id": "finish",
+          "greater_step_id": "finish"
+        }
+      ]
+    },
+    {
+      "id": "scatter",
+      "completion_logic": "sequential",
+      "msg_info": "Random anchor: several circles can appear at once within the selected radius.",
+      "components": [
+        {
+          "type": "mob_attack",
+          "tag": "goblins",
+          "shape": "circle",
+          "anchor": "random",
+          "position": {
+            "x": 640,
+            "y": 320
+          },
+          "count": 4,
+          "radius": 260,
+          "offset": {
+            "x": 0,
+            "y": 0
+          },
+          "prepare": 2,
+          "damage": 12,
+          "simultaneous": true
+        },
+        {
+          "type": "set_variable",
+          "variable": "runs",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "runs",
+          "route_value": 3,
+          "less_step_id": "menu",
+          "equal_step_id": "finish",
+          "greater_step_id": "finish"
+        }
+      ]
+    },
+    {
+      "id": "finish",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "goblins",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Pattern lab complete. Patterns tested: ${runs}. The examples above cover shape, anchor, warning, repetition, and simultaneous placement."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
       ]
     }
   ]

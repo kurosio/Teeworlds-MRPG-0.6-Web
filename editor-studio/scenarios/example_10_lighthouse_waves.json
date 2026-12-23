@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "group_01",
-        "name": "Маяк",
+        "name": "The Lighthouse",
         "steps": [
           "prepare",
           "ready"
@@ -13,7 +13,7 @@
       },
       {
         "id": "group_02",
-        "name": "Волны",
+        "name": "Waves",
         "steps": [
           "next_wave",
           "pick_mode",
@@ -25,7 +25,7 @@
       },
       {
         "id": "group_03",
-        "name": "Нептун",
+        "name": "Neptune",
         "steps": [
           "boss_wave",
           "dawn",
@@ -49,11 +49,11 @@
     "variables": [
       {
         "name": "wave",
-        "description": "Номер волны: число мобов и их сила растут по формулам с ${wave}"
+        "description": "Wave number; mob count and power scale through formulas using ${wave}."
       },
       {
         "name": "lost",
-        "description": "Падения участников за всю ночь; пятое — маяк гаснет"
+        "description": "Participant knockouts during the night; the fifth knockout extinguishes the beacon."
       }
     ]
   },
@@ -103,7 +103,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Свет маяка отпугивает мертвецов. Пока он горит — мы живы."
+              "text": "The lighthouse beam keeps the undead away. As long as it shines, we survive."
             }
           ]
         },
@@ -111,17 +111,17 @@
           "type": "actor_action",
           "tag": "keeper",
           "action": "say",
-          "text": "Ночью море выпускает мертвецов. Держим маяк до рассвета!"
+          "text": "At night, the sea releases the dead. Hold the lighthouse until dawn!"
         }
       ]
     },
     {
       "id": "ready",
-      "msg_info": "Напиши «готов» — или волна начнётся сама через 15 секунд",
+      "msg_info": "Type “ready”, or the next wave begins automatically in 15 seconds.",
       "components": [
         {
           "type": "use_chat_code",
-          "code": "готов",
+          "code": "ready",
           "entire_group": false,
           "hidden": false,
           "timeout": 15,
@@ -164,7 +164,7 @@
     },
     {
       "id": "wave_horde",
-      "msg_info": "Волна ${wave}: перебейте всех (осталось ${@tide})",
+      "msg_info": "Wave ${wave}: defeat them all (${@tide} remaining).",
       "components": [
         {
           "type": "defeat_mobs",
@@ -206,7 +206,7 @@
     },
     {
       "id": "wave_hold",
-      "msg_info": "Волна ${wave}: продержитесь 40 секунд",
+      "msg_info": "Wave ${wave}: survive for 40 seconds.",
       "components": [
         {
           "type": "defeat_mobs",
@@ -239,7 +239,7 @@
     {
       "id": "between",
       "completion_logic": "sequential",
-      "msg_info": "Передышка после волны ${wave}",
+      "msg_info": "Breather after wave ${wave}.",
       "components": [
         {
           "type": "dynamic_condition",
@@ -272,7 +272,7 @@
           "type": "actor_action",
           "tag": "keeper",
           "action": "say",
-          "text": "Волна ${wave} отбита! Передышка."
+          "text": "Wave ${wave} repelled! Take a breather."
         },
         {
           "type": "actor_action",
@@ -292,11 +292,11 @@
       "completion_logic": "sequential",
       "timeout": 240,
       "timeout_step_id": "fallen",
-      "msg_info": "Нептун: ${hp(@neptune)}%",
+      "msg_info": "Neptune: ${hp(@neptune)}% HP.",
       "components": [
         {
           "type": "message",
-          "text": "Из глубины поднимается Нептун!",
+          "text": "Neptune rises from the depths!",
           "mode": "broadcast"
         },
         {
@@ -347,7 +347,7 @@
         },
         {
           "type": "message",
-          "text": "Нептун зовёт стражей прилива!",
+          "text": "Neptune summons the tide guardians!",
           "mode": "broadcast"
         },
         {
@@ -400,12 +400,12 @@
           "lines": [
             {
               "tag": "keeper",
-              "text": "Рассвет! Маяк устоял.",
+              "text": "Dawn! The lighthouse still stands.",
               "emoticon": 2
             },
             {
               "tag": "keeper",
-              "text": "Пять волн и сам Нептун. Море запомнит вас."
+              "text": "Five waves and Neptune himself. The sea will remember you."
             }
           ],
           "follow_camera": true
@@ -453,7 +453,7 @@
           "type": "actor_action",
           "tag": "keeper",
           "action": "say",
-          "text": "Маяк погас…"
+          "text": "The lighthouse has gone dark…"
         },
         {
           "type": "scenario_complete",
@@ -561,7 +561,7 @@
         "y": 735,
         "w": 360,
         "h": 132,
-        "text": "Цикл: wave += 1 → branch_variable (меньше 5 — обычная волна) → check «${wave} % 2 == 0» выбирает уничтожение или выживание → передышка → снова next_wave.",
+        "text": "Loop: wave += 1 → branch_variable (below 5 means a regular wave) → check “${wave} % 2 == 0” selects an elimination or survival round → breather → next_wave.",
         "color": "#6fa8ff"
       },
       {
@@ -570,7 +570,7 @@
         "y": 60,
         "w": 360,
         "h": 100,
-        "text": "Код «готов»: успех и тайм-аут ведут в один шаг — игроки могут начать раньше.",
+        "text": "The “ready” code and the timeout share the same destination, so the party can start early.",
         "color": "#ffcf5a"
       },
       {
@@ -579,7 +579,7 @@
         "y": 1280,
         "w": 360,
         "h": 100,
-        "text": "Пятая волна — босс. Смотритель-актёр переключает fight_tag на neptune.",
+        "text": "Wave five is the boss encounter. The keeper actor switches fight_tag to neptune.",
         "color": "#ff8fa3"
       }
     ]

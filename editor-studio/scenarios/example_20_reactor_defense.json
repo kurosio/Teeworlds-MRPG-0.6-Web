@@ -1,0 +1,149 @@
+{
+  "scenario_mode": "world",
+  "editor_data": {
+    "variables": [
+      {
+        "name": "casualties",
+        "description": "Participant knockouts during the defense."
+      },
+      {
+        "name": "pressure",
+        "description": "Total damage recorded from raiders by a trigger."
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "event": "CharacterDeath",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "casualties",
+        "operation": "add",
+        "value": 1
+      }
+    },
+    {
+      "event": "CharacterDamage",
+      "filter": {
+        "tag": "raiders"
+      },
+      "do": {
+        "variable": "pressure",
+        "operation": "add",
+        "value": "event_value"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "setup",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "casualties",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "set_variable",
+          "variable": "pressure",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "group_set_flags",
+          "disable_group_damage": true,
+          "disable_group_collision": false,
+          "disable_group_hooking": false,
+          "disable_group_pvp": true
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "raiders",
+          "keep": "scenario",
+          "position": {
+            "x": 1920,
+            "y": 640
+          },
+          "radius": 180,
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "1 + players",
+              "power": "20 + 5 * players"
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The reactor is under attack. Hold the platform until the cooling cycle completes."
+        }
+      ]
+    },
+    {
+      "id": "hold",
+      "msg_info": "Defend the reactor from the raiders.",
+      "components": [
+        {
+          "type": "world_objective",
+          "mode": "defend",
+          "position": {
+            "x": 1664,
+            "y": 640
+          },
+          "radius": 190,
+          "duration": 45,
+          "tag": "raiders",
+          "timeout": 90,
+          "pass_step_id": "stable",
+          "fail_step_id": "breach",
+          "entire_group": true
+        }
+      ]
+    },
+    {
+      "id": "stable",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "raiders",
+          "despawn": true
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Reactor stabilized. Knockouts: ${casualties}. Damage recorded: ${pressure}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "breach",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The defense line has fallen. Knockouts: ${casualties}. Damage recorded: ${pressure}."
+        },
+        {
+          "type": "mob_control",
+          "tag": "raiders",
+          "despawn": true
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}

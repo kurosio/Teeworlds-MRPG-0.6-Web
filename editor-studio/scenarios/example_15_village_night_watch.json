@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "group_01",
-        "name": "Вечер",
+        "name": "Dusk",
         "steps": [
           "dusk",
           "gather",
@@ -15,7 +15,7 @@
       },
       {
         "id": "group_02",
-        "name": "Ночь",
+        "name": "Night",
         "steps": [
           "nightfall",
           "breach"
@@ -24,7 +24,7 @@
       },
       {
         "id": "group_03",
-        "name": "Утро",
+        "name": "Morning",
         "steps": [
           "morning"
         ],
@@ -43,7 +43,7 @@
     "variables": [
       {
         "name": "dark",
-        "description": "1, если фонари не зажгли: волки сильнее, а времени на оборону меньше"
+        "description": "1 when the lanterns remain unlit: wolves are stronger and the defense window is shorter."
       }
     ]
   },
@@ -111,7 +111,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Обхожу деревню. До темноты надо зажечь фонари."
+              "text": "I am patrolling the village. We must light the lanterns before dark."
             }
           ]
         },
@@ -126,7 +126,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Свинки у нас ручные, не обижайте их."
+              "text": "Our pigs are friendly. Please do not hurt them."
             }
           ]
         },
@@ -162,12 +162,12 @@
           "lines": [
             {
               "tag": "villager",
-              "text": "Вечереет. Волки опять воют за рекой.",
+              "text": "It is getting dark. The wolves are howling across the river again.",
               "emoticon": 15
             },
             {
               "tag": "watchman",
-              "text": "Соберите кристаллы жизни — без них фонари не зажечь."
+              "text": "Collect the life crystals. We need them to light the lanterns."
             }
           ]
         }
@@ -175,7 +175,7 @@
     },
     {
       "id": "gather",
-      "msg_info": "Соберите три кристалла жизни",
+      "msg_info": "Collect three life crystals.",
       "components": [
         {
           "type": "pick_item_task",
@@ -231,13 +231,13 @@
     {
       "id": "lamps",
       "completion_logic": "sequential",
-      "msg_info": "Зажгите три фонаря выстрелами",
+      "msg_info": "Light all three lanterns with shots.",
       "components": [
         {
           "type": "actor_action",
           "tag": "watchman",
           "action": "say",
-          "text": "Кристаллы есть! Теперь выстрелами зажгите фонари."
+          "text": "We have the crystals! Now light the lanterns with your weapons."
         },
         {
           "type": "shootmarkers",
@@ -283,7 +283,7 @@
         },
         {
           "type": "message",
-          "text": "Фонари не горят. Ночь будет тёмной и опасной.",
+          "text": "The lanterns are dark. Tonight will be dangerous.",
           "mode": "broadcast"
         },
         {
@@ -299,7 +299,7 @@
     {
       "id": "nightfall",
       "completion_logic": "sequential",
-      "msg_info": "Волков осталось: ${@raiders}",
+      "msg_info": "Wolves remaining: ${@raiders}.",
       "components": [
         {
           "type": "mob_control",
@@ -310,7 +310,7 @@
         },
         {
           "type": "message",
-          "text": "Свинки уснули. Из леса выходят волки!",
+          "text": "The pigs have fallen asleep. Wolves are coming out of the forest!",
           "mode": "broadcast"
         },
         {
@@ -374,7 +374,7 @@
     {
       "id": "breach",
       "completion_logic": "sequential",
-      "msg_info": "Удержите амбар до рассвета",
+      "msg_info": "Hold the barn until dawn.",
       "components": [
         {
           "type": "door_control",
@@ -387,7 +387,7 @@
         },
         {
           "type": "message",
-          "text": "Волки ворвались в амбар! Все туда!",
+          "text": "The wolves have breached the barn! Everyone, fall back inside!",
           "mode": "broadcast"
         },
         {
@@ -474,12 +474,12 @@
           "lines": [
             {
               "tag": "watchman",
-              "text": "Рассвет. Деревня цела.",
+              "text": "Dawn. The village is safe.",
               "emoticon": 2
             },
             {
               "tag": "villager",
-              "text": "Спасибо! Свинки даже не проснулись.",
+              "text": "Thank you! The pigs did not even wake up.",
               "emoticon": 5
             }
           ]
@@ -491,7 +491,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Заходите на пироги, герои!"
+              "text": "Come by for pie, heroes!"
             }
           ]
         },
@@ -585,7 +585,7 @@
         "y": 60,
         "w": 360,
         "h": 132,
-        "text": "Мирные мобы: neutral + ambient_chat и радиус блуждания. Три pick_item_task в одном шаге all_of: шаг ждёт все три, провал любого ведёт в тёмную ночь.",
+        "text": "Peaceful mobs use neutral, ambient_chat, and a wander radius. Three pick_item_task objectives run in one all_of step; failing any of them sends the village into a dark night.",
         "color": "#ffcf5a"
       },
       {
@@ -594,7 +594,7 @@
         "y": 980,
         "w": 360,
         "h": 132,
-        "text": "mob_control усыпляет свинок (sleepy). Сила волков и тайм-аут check зависят от ${dark}. Не успели — дверь амбара убирается, группа телепортируется и держит оборону.",
+        "text": "mob_control puts the pigs to sleep (sleepy). Wolf power and the check timeout depend on ${dark}. If the group is late, the barn door is removed, the group is teleported inside, and the defense begins.",
         "color": "#6fa8ff"
       }
     ]

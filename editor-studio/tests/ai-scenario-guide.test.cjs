@@ -109,6 +109,18 @@ test('the example index lists every example file and the patterns point at real 
   }
   const mentioned = [...Object.values(data.patterns).flatMap(p => p.seen_in), ...data.actors.see]
     .flatMap(ref => [...String(ref).matchAll(/([a-z0-9_]+\.json)/g)].map(m => m[1]));
+  assert.ok(files.length >= 30, `the curated library contains at least 30 runnable examples (found ${files.length})`);
+  for (const file of [
+    'example_19_temple_switchboard.json', 'example_20_reactor_defense.json',
+    'example_21_convoy_escort.json', 'example_22_shadow_infiltration.json',
+    'example_23_endless_training_arena.json', 'example_24_last_stand_checkpoint.json',
+    'example_25_relic_item_event_blocks.json', 'example_26_quest_contract_cutscenes.json',
+    'example_27_colossus_counterplay.json', 'example_28_expedition_ranked_choice.json',
+    'example_29_relic_recovery.json', 'example_30_beacon_relay_raid.json',
+  ]) {
+    assert.ok(data.examples[file]?.topic, `${file} is discoverable in the AI guide`);
+    assert.ok(data.examples[file]?.steps > 0, `${file} exposes runnable steps`);
+  }
   for (const file of mentioned) assert.ok(fs.existsSync(path.join(root, 'scenarios', file)), `pattern reference ${file}`);
 });
 
@@ -204,6 +216,31 @@ test('the curated examples raise no design warnings', t => {
   `);
   if (!result) return;
   for (const [file, warnings] of Object.entries(result)) assert.deepEqual(warnings, [], file);
+});
+
+test('all curated examples use English and demonstrate non-linear mechanics', t => {
+  const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name));
+  assert.equal(files.length, 30, 'the curated library has thirty examples');
+  for (const file of files) {
+    const source = read(`scenarios/${file}`);
+    assert.doesNotMatch(source, /[\u0400-\u04FF]/, `${file} contains English-only scenario text and editor notes`);
+    const content = JSON.parse(source);
+    const runs = [content, ...Object.entries(content).filter(([key, value]) => key.startsWith('on_') && value && typeof value === 'object').map(([, value]) => value)];
+    const types = new Set();
+    let nonLinear = Boolean(content.triggers?.length) || Object.keys(content).some(key => key.startsWith('on_'));
+    for (const run of runs) {
+      for (const step of run.steps || []) {
+        nonLinear ||= step.completion_logic === 'any_of' || Boolean(step.timeout_step_id);
+        for (const component of step.components || []) {
+          types.add(component.type);
+          nonLinear ||= ['choice', 'branch_variable', 'branch_random'].includes(component.type)
+            || ['pass_step_id', 'fail_step_id', 'true_step_id', 'false_step_id', 'less_step_id', 'equal_step_id', 'greater_step_id'].some(key => Object.hasOwn(component, key));
+        }
+      }
+    }
+    assert.ok(nonLinear, `${file} demonstrates a branch, choice, trigger, event block, or loop`);
+    assert.ok(types.size >= 3, `${file} combines multiple supported component types`);
+  }
 });
 
 test('REST, MCP and OpenAPI publish the guide with the same sections', t => {
