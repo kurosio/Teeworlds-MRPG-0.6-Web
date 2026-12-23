@@ -1,0 +1,225 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "variables": [
+      {
+        "name": "alarm",
+        "description": "0 — тихий проход, 1 — поднята тревога."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "cutscene",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "character_restrictions",
+          "movement_disabled": true,
+          "incoming_damage_disabled": true,
+          "outgoing_damage_disabled": true
+        },
+        {
+          "type": "door_control",
+          "action": "create",
+          "key": "night_gate",
+          "position": {
+            "x": 1408,
+            "y": 512
+          }
+        },
+        {
+          "type": "follow_camera",
+          "position": {
+            "x": 960,
+            "y": 512
+          },
+          "execution_time": 40,
+          "smooth": true
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Ночной пост. Один неверный шаг — и тревога поднимет весь гарнизон.",
+          "execution_time": 100
+        },
+        {
+          "type": "actor_create",
+          "tag": "watchman",
+          "bot_id": 1103,
+          "position": {
+            "x": 1088,
+            "y": 512
+          },
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Тишина. Кажется, на стене никого нет."
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "look_at",
+          "target": "point",
+          "position": {
+            "x": 1280,
+            "y": 512
+          }
+        },
+        {
+          "type": "set_variable",
+          "variable": "alarm",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "character_restrictions",
+          "movement_disabled": false,
+          "incoming_damage_disabled": false,
+          "outgoing_damage_disabled": false
+        }
+      ]
+    },
+    {
+      "id": "decision",
+      "components": [
+        {
+          "type": "choice",
+          "timeout": 35,
+          "fail_step_id": "detected",
+          "options": [
+            {
+              "label": "Отвлечь стражника",
+              "variable": "alarm",
+              "value": 0,
+              "step_id": "quiet"
+            },
+            {
+              "label": "Атаковать пост",
+              "variable": "alarm",
+              "value": 1,
+              "step_id": "loud"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "quiet",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "emote",
+          "emote_type": 2,
+          "duration": 2
+        },
+        {
+          "type": "actor_action",
+          "tag": "watchman",
+          "action": "look_at",
+          "target": "player"
+        },
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "night_gate"
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Ты прошёл незамеченным. Тревога: ${alarm}."
+        },
+        {
+          "type": "actor_remove",
+          "tag": "watchman"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "loud",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "spawn_mobs",
+          "tag": "guards",
+          "keep": "scenario",
+          "position": {
+            "x": 1216,
+            "y": 512
+          },
+          "radius": 100,
+          "mobs": [
+            {
+              "bot_id": 52,
+              "count": "2 + players"
+            }
+          ]
+        },
+        {
+          "type": "mob_attack",
+          "tag": "guards",
+          "shape": "cone",
+          "anchor": "mob",
+          "radius": 190,
+          "angle": 0,
+          "spread": 65,
+          "prepare": 2,
+          "damage": 15,
+          "freeze": false,
+          "effect": "hammer"
+        },
+        {
+          "type": "mob_condition",
+          "tag": "guards",
+          "all_dead": true
+        },
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "night_gate"
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Пост подавлен. Тревога: ${alarm}."
+        },
+        {
+          "type": "actor_remove",
+          "tag": "watchman"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "detected",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "night_gate"
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Стража заметила движение. Отряд окружён."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}
