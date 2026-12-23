@@ -4,7 +4,7 @@
     "groups": [
       {
         "id": "group_01",
-        "name": "Встреча",
+        "name": "Meeting",
         "steps": [
           "camp",
           "approach",
@@ -14,7 +14,7 @@
       },
       {
         "id": "group_02",
-        "name": "Спор и выбор",
+        "name": "The Dispute",
         "steps": [
           "argument",
           "choice"
@@ -23,7 +23,7 @@
       },
       {
         "id": "group_03",
-        "name": "Исходы спора",
+        "name": "Outcomes",
         "steps": [
           "side_smith",
           "side_herbalist",
@@ -34,7 +34,7 @@
       },
       {
         "id": "group_04",
-        "name": "Подарки и прощание",
+        "name": "Gifts and Farewell",
         "steps": [
           "farewell",
           "farewell_more",
@@ -66,7 +66,7 @@
     "variables": [
       {
         "name": "favor",
-        "description": "Чью сторону принял игрок: 0 — ничью, 1 — кузнеца, 2 — травницы, 3 — помирил обоих"
+        "description": "Player decision: 0 — no side, 1 — blacksmith, 2 — herbalist, 3 — reconciled both."
       }
     ]
   },
@@ -86,7 +86,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Сталь не подведёт. А трава — для коз."
+              "text": "Steel never lets you down. Herbs are for goats."
             }
           ]
         },
@@ -101,7 +101,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Хороший отвар лечит лучше любой брони."
+              "text": "A good remedy protects better than any armor."
             }
           ]
         },
@@ -121,14 +121,14 @@
         },
         {
           "type": "message",
-          "text": "У костра спорят кузнец и травница. Подойди ближе.",
+          "text": "A blacksmith and an herbalist are arguing by the campfire. Come closer.",
           "mode": "chat"
         }
       ]
     },
     {
       "id": "approach",
-      "msg_info": "Подойди к костру",
+      "msg_info": "Approach the campfire",
       "components": [
         {
           "type": "condition_movement",
@@ -151,7 +151,7 @@
           "type": "actor_action",
           "tag": "smith",
           "action": "say",
-          "text": "Никто не пришёл. Спорим дальше."
+          "text": "No one came. We will settle this another time."
         },
         {
           "type": "wait",
@@ -189,21 +189,21 @@
           "lines": [
             {
               "tag": "smith",
-              "text": "Наконец-то свидетель! Рассуди нас."
+              "text": "At last, a witness! Settle this for us."
             },
             {
               "tag": "herbalist",
-              "text": "Он считает, что меч важнее лекарства.",
+              "text": "He thinks a sword matters more than medicine.",
               "emoticon": 4
             },
             {
               "tag": "smith",
-              "text": "Без меча до лекаря не доживёшь!",
+              "text": "Without a sword, you will never reach the healer!",
               "emoticon": 1
             },
             {
               "tag": "herbalist",
-              "text": "А без лекаря меч держать будет некому.",
+              "text": "And without a healer, no one will be left to hold the sword.",
               "emoticon": 14
             }
           ],
@@ -230,25 +230,25 @@
           "dialog": [
             {
               "speaker": "author",
-              "text": "Оба выжидающе смотрят на тебя."
+              "text": "Both of them turn to you, waiting for your verdict."
             },
             {
               "speaker": "actor",
-              "text": "Напиши «сталь», если прав я."
+              "text": "Type “steel” if you agree with me."
             },
             {
               "speaker": "actor",
-              "text": "Напиши «травы», если права я.",
+              "text": "Type “herbs” if you agree with me.",
               "tag": "herbalist"
             },
             {
               "speaker": "actor",
-              "text": "Или напиши «мир» — и мы помиримся.",
+              "text": "Or type “peace” and we will make amends.",
               "tag": "herbalist"
             },
             {
               "speaker": "player",
-              "text": "Дайте подумать…"
+              "text": "Let me think…"
             }
           ]
         }
@@ -259,25 +259,25 @@
       "completion_logic": "any_of",
       "timeout": 45,
       "timeout_step_id": "undecided",
-      "msg_info": "Напиши в чат: сталь, травы или мир",
+      "msg_info": "Type in chat: steel, herbs, or peace",
       "components": [
         {
           "type": "use_chat_code",
-          "code": "сталь",
+          "code": "steel",
           "entire_group": false,
           "hidden": false,
           "pass_step_id": "side_smith"
         },
         {
           "type": "use_chat_code",
-          "code": "травы",
+          "code": "herbs",
           "entire_group": false,
           "hidden": false,
           "pass_step_id": "side_herbalist"
         },
         {
           "type": "use_chat_code",
-          "code": "мир",
+          "code": "peace",
           "entire_group": false,
           "hidden": false,
           "pass_step_id": "peace"
@@ -312,7 +312,7 @@
           "type": "actor_action",
           "tag": "herbalist",
           "action": "say",
-          "text": "Как знаешь. Пусть тогда сталь тебя и лечит."
+          "text": "As you wish. May steel heal you, then."
         },
         {
           "type": "actor_action",
@@ -351,7 +351,7 @@
           "type": "actor_action",
           "tag": "smith",
           "action": "say",
-          "text": "Тьфу. Травы…"
+          "text": "Hmph. Herbs…"
         },
         {
           "type": "actor_action",
@@ -381,11 +381,11 @@
           "lines": [
             {
               "tag": "smith",
-              "text": "Ладно… может, и правда вместе лучше."
+              "text": "All right… perhaps we really are stronger together."
             },
             {
               "tag": "herbalist",
-              "text": "Сварю тебе отвар для обожжённых рук, кузнец.",
+              "text": "I will brew a remedy for those burned hands, blacksmith.",
               "emoticon": 2
             }
           ]
@@ -415,7 +415,7 @@
           "type": "actor_action",
           "tag": "smith",
           "action": "say",
-          "text": "Молчишь? Значит, каждый останется при своём."
+          "text": "No answer? Then we will each keep our own opinion."
         },
         {
           "type": "set_variable",
@@ -464,7 +464,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Заходи в кузню — для друзей скидка."
+              "text": "Visit my forge. Friends get a discount."
             }
           ]
         },
@@ -476,7 +476,7 @@
         },
         {
           "type": "message",
-          "text": "Кузнец подтянул ремни твоей брони и пополнил патроны.",
+          "text": "The blacksmith tightens your armor straps and replenishes your ammunition.",
           "mode": "chat",
           "next_step_id": "goodbye"
         }
@@ -493,7 +493,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Отвар закончится — приходи за новым."
+              "text": "Come back when your remedy runs out."
             }
           ]
         },
@@ -505,7 +505,7 @@
         },
         {
           "type": "message",
-          "text": "Травница дала тебе целебный отвар.",
+          "text": "The herbalist gives you a healing draught.",
           "mode": "chat",
           "next_step_id": "goodbye"
         }
@@ -522,7 +522,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Спасибо, что помирил нас."
+              "text": "Thank you for bringing us together."
             }
           ]
         },
@@ -533,7 +533,7 @@
           "dialog": [
             {
               "speaker": "actor",
-              "text": "Мы теперь работаем вместе!"
+              "text": "We are working together now!"
             }
           ]
         },
@@ -545,7 +545,7 @@
         },
         {
           "type": "message",
-          "text": "Кузнец и травница вместе снарядили тебя в дорогу.",
+          "text": "The blacksmith and herbalist prepare you for the road together.",
           "mode": "chat",
           "next_step_id": "goodbye"
         }
@@ -709,7 +709,7 @@
         "y": 60,
         "w": 360,
         "h": 112,
-        "text": "Два актёра смотрят друг на друга (look_at → actor). У каждого свой диалог по удару молотком.",
+        "text": "Two actors look at each other (look_at → actor). Each has a separate hammer-triggered dialog.",
         "color": "#5ad1b4"
       },
       {
@@ -718,7 +718,7 @@
         "y": 705,
         "w": 360,
         "h": 152,
-        "text": "talk — реплики нескольких актёров в чат с эмоциями. dialog — окно, где говорят актёр, другой актёр (tag), рассказчик и сам игрок. Выбор — три кода чата в шаге any_of с таймаутом шага.",
+        "text": "talk sends timed lines from several actors to chat, including emotes. dialog opens a window with actor, tagged actor, narrator, and player lines. The three chat-code choices race inside an any_of step with a step timeout.",
         "color": "#ffcf5a"
       },
       {
@@ -727,7 +727,7 @@
         "y": 2515,
         "w": 360,
         "h": 112,
-        "text": "Четыре исхода сводятся двумя branch_variable подряд: сравнение с 1, затем с 2. hammer_dialog меняет реплику по молотку.",
+        "text": "Four outcomes converge through two branch_variable checks: compare with 1, then with 2. hammer_dialog changes an actor response when struck.",
         "color": "#c79bff"
       }
     ]
