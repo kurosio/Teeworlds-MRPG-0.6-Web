@@ -83,13 +83,15 @@ server files directly**.
 
 ### Fast AI session bootstrap
 
-Call `GET api/ai.php?action=bootstrap` once after authentication (or MCP `bootstrap_editor` / `mrpg://bootstrap`). It returns:
-- the live role, scopes, granted pages and accessible resource keys;
-- current account limits and whether this session can submit Change Requests;
-- compact create, edit, balance, scenario and map-placement workflows gated by the resources actually available;
-- operating rules for grounding, dependency preservation, validation, concurrency and administrator review.
+Call `GET api/ai.php?action=bootstrap` once after authentication (or MCP `bootstrap_editor` / `mrpg://bootstrap`). Bootstrap v2 returns:
+- live role, authentication method, token scopes, granted pages, readable resources and exact `session.writable_resources`;
+- `capabilities` flags for content authoring, balance analysis, scenarios, maps, search, preview and Change Request submission;
+- narrow `task_profiles` (`content`, `balance`, `scenario`, `map`) with only resources granted to this session and the matching workflow (null means unavailable);
+- account limits, task workflows, evidence-first quality rules, bounded retry guidance and concurrency handling.
 
-Full resource schemas are excluded by default. Keep `include_schemas=0` for normal initialization and fetch only `get_schema(resource)` for the task at hand. This reduces startup payloads and prevents loading irrelevant table definitions. The bootstrap is read-only and does not change any data.
+A resource is writable only when both the resource permission and the required operation scope are present. Do not infer write access from scopes alone, or infer access to every resource from one writable resource. A create-only token may submit creates on its permitted resources but cannot update/delete; a read-only token receives no writable resources and must not be told it can submit.
+
+Full resource schemas are excluded by default. Keep `include_schemas=false` for normal initialization and fetch only `get_schema(resource)` for the task at hand. Use the narrowest task profile, reuse unchanged reads during the task, batch known IDs (up to 50), project only required fields and paginate with bounded `max_bytes`. Bootstrap is read-only: it does not scan scenario corpora/maps, connect to the game database for record reads, or change any data.
 
 ### Live `manifest` (`api_version` `2.0`)
 
