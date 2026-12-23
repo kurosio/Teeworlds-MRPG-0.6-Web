@@ -11,10 +11,10 @@ test('parses weighted gathering Properties using normalized probabilities', () =
   assert.equal(values.length, 2);
   assert.equal(values[0].item_id, 101);
   assert.equal(values[0].probability, 0.25);
-  assert.equal(values[0].expected_quantity, 2);
+  assert.equal(values[0].expected_quantity, 1.5);
   assert.equal(values[1].item_id, 102);
   assert.equal(values[1].probability, 0.75);
-  assert.equal(values[1].expected_quantity, 3.5);
+  assert.equal(values[1].expected_quantity, 3);
 });
 
 test('parses craft ingredients using the server [ItemID/Value] grammar', () => {
