@@ -210,6 +210,11 @@ test('scenario catalogue matches the game server checkout', { skip: !server && '
   assert.match(conditions, /j\.value\("quest_state", j\.value\("condition", "accepted"\)\)/);
 });
 
+test('mob_attack damage accepts formulas in the editor schema', () => {
+  const damage = componentSchemas.mob_attack.fields.damage;
+  assert.equal(damage.expr, true);
+});
+
 test('dynamic components and expression fields are present on both sides', () => {
   for (const type of ['check', 'spawn_mobs', 'mob_condition', 'mob_distance', 'mob_control']) {
     assert.ok(componentSchemas[type], type);
