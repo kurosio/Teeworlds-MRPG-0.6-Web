@@ -85,6 +85,34 @@ test('the example index lists every example file and the patterns point at real 
   for (const file of mentioned) assert.ok(fs.existsSync(path.join(root, 'scenarios', file)), `pattern reference ${file}`);
 });
 
+test('experience design framework covers distinct archetypes using only registered components', t => {
+  const data = php(t, 'echo json_encode(["design" => ai_scenario_guide_experience_design(), "patterns" => ai_scenario_guide_patterns(), "section" => ai_scenario_guide_section("experience_design")]);');
+  if (!data) return;
+  const design = data.design;
+  assert.ok(design.principle && design.design_brief && design.variety_dimensions);
+  assert.ok(design.archetypes.social_investigation);
+  assert.ok(design.archetypes.exploration_and_discovery);
+  assert.ok(design.archetypes.logic_and_route_puzzle);
+  assert.ok(design.archetypes.escort_and_delivery);
+  assert.ok(design.archetypes.defend_and_capture);
+  assert.ok(design.archetypes.precision_and_skill_challenge);
+  assert.ok(design.archetypes.survival_and_resource_pressure);
+  assert.ok(design.archetypes.dynamic_encounter);
+  assert.ok(design.archetypes.boss_with_counterplay);
+  assert.ok(design.archetypes.choice_and_ranked_outcome);
+  const known = new Set(Object.keys(schemas.componentSchemas));
+  for (const [archetype, entry] of Object.entries(design.archetypes)) {
+    for (const component of entry.components) {
+      assert.ok(known.has(component), `${archetype} recommends registered component ${component}`);
+    }
+  }
+  assert.ok(data.patterns.ranked_ending);
+  assert.ok(data.patterns.objective_control);
+  assert.ok(data.patterns.telegraphed_area_attacks);
+  assert.match(data.patterns.choice_menu.recipe.join(' '), /choice/);
+  assert.deepEqual(data.section, design, 'REST section and full guide use the same design contract');
+});
+
 test('design hints catch the documented mistakes', t => {
   const hints = php(t, `
     $bad = ['scenario_mode' => 'world', 'steps' => [
