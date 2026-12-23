@@ -63,7 +63,7 @@ node tools/balance-simulator.mjs \
   --output replayed-report.json
 ```
 
-Every report includes a stable SHA-256 snapshot hash, the source timestamp when available, the C++ source revision embedded in the model, and the formula source locations. The same snapshot, executable revision, and profile inputs should produce the same numeric result.
+Every report includes a stable SHA-256 content snapshot hash, a separate analysis-input hash for player profiles/experience targets, the source timestamp when available, the C++ source revision embedded in the model, and the formula source locations. The same snapshot, executable revision, and profile inputs should produce the same numeric result.
 
 ## 4. Player cohorts and progression inputs
 
@@ -182,6 +182,7 @@ The C++ executable uses production functions and helpers:
 | Mob material | `calculate_loot_gain(mobLevel, 10)` with the real MobDrop bonus operation |
 | Mob item drops | Five runtime drop slots; LuckyDropItem multiplier; guild chance bonus; 100% chance cap; MobDrop quantity bonus |
 | Scenario mob power | The same raw-attribute blend, logarithmic diminishing returns, solo/group weights, square-root party factor and configured clamps as `Balance::CalculateScenarioMobPower` |
+| Scenario mob rewards | Scaled scenario power is fed into the ordinary server mob reward path for XP, gold, materials and configured item drops; includes per-spawn-wave totals |
 | Level progress | `computeExperience(level)` thresholds and `calculate_exp_gain` recalculated at each current level |
 
 The Editor Studio analyzer also parses the current supported record formats:
@@ -191,7 +192,9 @@ The Editor Studio analyzer also parses the current supported record formats:
 - `crafts.RequiredItems` entries in `[ItemID/Value]` format;
 - `warehouses.Trades` entries in `[ItemID/Value(Price[/Products])]` format;
 - `items.Data.random_box`, `items.Data.box` and `items.Data.use_scenario.rewards`;
-- `quests.NextQuestID`, `Money` and `Exp`.
+- `quest_bots.TasksData`: required/consumed items, show-only requirements, `reward_items`, and `move_to.pick_up_item|required_item`;
+- scenario mob definitions in dungeon, item and quest-bot scenario JSON: literal level/power/count, spawn count, tags and per-mob drops;
+- quest entry paths from NPCs and quest boards, `quests.NextQuestID`, `Money` and `Exp`.
 
 It reports missing item references, invalid configured sources, craft dependency cycles, quest-chain cycles, and items without a source in the scanned domains.
 
@@ -201,6 +204,8 @@ The first executable version is intentionally evidence-bounded. It does **not** 
 
 - Gear-to-attribute calculations, skill rotations, actual player DPS, mob incoming damage, healing/sustain, movement and time-to-kill need additional exact runtime adapters and representative build inputs.
 - Scenario power needs the player's relevant raw-stat budgets. The model does not reconstruct these from item names or guessed attribute meanings.
+- Scenario expression fields for level, power or count are not evaluated offline. They produce warnings and are omitted from executable scenario-mob reward inputs.
+- Scenario-mob drops in item- or quest-bot-owned scenarios are conditional on the owner being reachable. Dungeon-owned scenario drops remain potential sources until the entry/access path is verified from live map and dungeon links.
 - Gathering reports normalized expected drops and a respawn-limited upper bound. Harvesting hit counts, profession action time, travel, house-farm overrides and competition are not included without further inputs.
 - Warehouse `COLLECTION(...)` groups are not expanded offline. Implicit product costs depend on `SvPercentProductsByPrice` and are marked as runtime-config-dependent.
 - Quest rewards are shown as their configured base values. Runtime player-level and guild scaling needs matching config and player state.
