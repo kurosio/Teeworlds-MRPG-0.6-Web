@@ -1,26 +1,38 @@
-
+'use strict';
 const fs = require('node:fs');
 const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
+const studio = path.join(__dirname, '..');
 const context = { window: {} };
-vm.runInNewContext(fs.readFileSync('editor-studio/editor-core/scenario-expr.js', 'utf8'), context);
+vm.runInNewContext(fs.readFileSync(path.join(studio, 'editor-core/scenario-expr.js'), 'utf8'), context);
 const E = context.window.EditorCore.ScenarioExpr;
-const tests = [
-  ['pct(25, target_max_hp)', 2500, {names:{target_max_hp:10000}}],
-  ['pct(10, ${power})', 70, {vars:{power:700}}],
-  ['pct(25, max(100, 4 * players))', 100, {names:{players:10}}],
-  ['pct(25, 1000)', 250, {}]
-];
-for (const [source, expected, ctx] of tests) {
-  const parsed = E.parse(source);
-  if (!parsed.ok || parsed.eval(ctx) !== expected) throw new Error(source + ': ' + (parsed.error || parsed.eval(ctx)));
-}
-for (const source of ['pct(25)', 'pct(1,2,3)', 'pct(,2)']) {
-  if (E.parse(source).ok) throw new Error('accepted invalid: '+source);
-}
-console.log('JS expression tests passed');
 
-<?php
-require 'editor-studio/api/scenario-files.php';
+test('pct evaluates integer percentage formulas', () => {
+  const tests = [
+    ['pct(25, target_max_hp)', 2500, {names:{target_max_hp:10000}}],
+    ['pct(10, ${power})', 70, {vars:{power:700}}],
+    ['pct(25, max(100, 4 * players))', 100, {names:{players:10}}],
+    ['pct(25, 1000)', 250, {}]
+  ];
+  for (const [source, expected, ctx] of tests) {
+    const parsed = E.parse(source);
+    assert.equal(parsed.ok, true, parsed.error);
+    assert.equal(parsed.eval(ctx), expected, source);
+  }
+  assert.ok(E.functions.includes('pct'));
+});
+
+test('pct rejects invalid argument counts and malformed arguments', () => {
+  for (const source of ['pct(25)', 'pct(1,2,3)', 'pct(,2)', 'pct(1,)']) {
+    assert.equal(E.parse(source).ok, false, source);
+  }
+});
+
+test('PHP validates pct expressions in mob_attack damage', t => {
+  const script = `
 $make = fn($damage) => ['scenario_mode'=>'universal', 'steps'=>[['id'=>'a', 'components'=>[[
   'type'=>'mob_attack', 'tag'=>'boss', 'damage'=>$damage
 ]]]]];
@@ -39,3 +51,15 @@ foreach ($cases as $damage) {
   $out[] = array_map(fn($e) => [$e['code'], $e['field']], $errors);
 }
 echo json_encode($out);
+`;
+  const result = spawnSync('php', ['-r', script], { cwd: studio, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const cases = JSON.parse(result.stdout);
+  assert.deepEqual(cases.slice(0, 4), [[], [], [], []]);
+  for (const index of [4, 5, 6]) {
+    assert.ok(cases[index].some(([code, field]) =>
+      code === 'invalid_integer' && field.endsWith('.damage')
+    ), JSON.stringify(cases[index]));
+  }
+});
