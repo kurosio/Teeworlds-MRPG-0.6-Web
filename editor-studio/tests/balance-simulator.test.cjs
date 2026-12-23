@@ -87,6 +87,54 @@ test('sends live mob records and explicit cohorts to the server model', () => {
   assert.equal(input.experience_targets[0].kills_per_hour, 50);
 });
 
+test('does not count a player-selling-only warehouse as an item source', () => {
+  const snapshot = {
+    resources: {
+      items: [{ ID: 101, Name: 'Vendor-only item' }],
+      warehouses: [{ ID: 501, Type: 'buying', Currency: 0, Trades: '[101/1(20)]' }],
+    },
+  };
+  const report = simulator.analyzeContentSnapshot(snapshot);
+  assert.deepEqual(report.reachable_item_ids, []);
+  assert.equal(report.issues.some((issue) => issue.code === 'item_source_not_found_in_scanned_domains' && issue.id === '101'), true);
+});
+
+test('only marks container contents reachable when the container itself has a reachable source', () => {
+  const snapshot = {
+    resources: {
+      items: [
+        { ID: 101, Name: 'Unobtainable box', Data: { random_box: [{ item_id: 102, value: 1, chance: 100 }] } },
+        { ID: 102, Name: 'Rare item' },
+      ],
+    },
+  };
+  const report = simulator.analyzeContentSnapshot(snapshot);
+  assert.deepEqual(report.reachable_item_ids, []);
+});
+
+test('applies nested variant patches as RFC 7396 without changing the source snapshot', () => {
+  const snapshot = {
+    resources: {
+      items: [{ ID: 101, Name: 'Box', Data: { random_box: [{ item_id: 102, value: 1, chance: 100 }], keep: true } }],
+    },
+  };
+  const baseline = simulator.simulateSnapshot(snapshot, {
+    modelRunner: () => ({ ok: true, model_version: 1, server_source_revision: 'test', mob_rewards: [], scenario_mob_power: [], experience_targets: [] }),
+  });
+  const variant = simulator.simulateSnapshot({
+    ...structuredClone(snapshot),
+    resources: {
+      ...structuredClone(snapshot.resources),
+      items: [{ ID: 101, Name: 'Box', Data: { random_box: [{ item_id: 102, value: 2, chance: 100 }], keep: true } }],
+    },
+  }, {
+    modelRunner: () => ({ ok: true, model_version: 1, server_source_revision: 'test', mob_rewards: [], scenario_mob_power: [], experience_targets: [] }),
+  });
+  const comparison = simulator.compareReports(baseline, variant);
+  assert.equal(comparison.changed_counts.items.delta, 0);
+  assert.deepEqual(snapshot.resources.items[0].Data.random_box[0].value, 1);
+});
+
 test('simulates with injected server-model runner and returns immutable source hash', () => {
   const snapshot = { resources: { items: [], bots_mobs: [], crafts: [], nodes_collecting: [], warehouses: [], quests: [] } };
   const report = simulator.simulateSnapshot(snapshot, {
