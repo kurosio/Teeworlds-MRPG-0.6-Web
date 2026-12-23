@@ -4039,5 +4039,16 @@ window.EditorCoreLocalization.register({
     "Trigger range": "Дистанция срабатывания",
     "Only attack when a participant is within this range (0 — inside the shape itself). Prevents empty strikes into thin air; for position/random anchors 0 means always strike.": "Атаковать, только если участник в пределах этой дистанции (0 — внутри самой фигуры). Предотвращает пустые удары в воздух; для якорей position/random значение 0 означает атаку всегда.",
     "Detonations around the perimeter": "Взрывы по периметру",
+
+    "Group policy": "Правила группы",
+    "Require only part of the group after the deadline": "После установленного срока достаточно части группы",
+    "Until the deadline every \"whole group\" check needs all participants. Afterwards it needs the larger of the minimum participants and the percent of the current roster — never more than the roster itself, so a smaller group than planned still finishes when everyone present passes.": "До истечения срока для любой проверки «вся группа» требуются все участники. После срока требуется большее из минимального числа участников и заданного процента текущего состава, но не больше самого состава группы. Поэтому группа меньше запланированной всё равно сможет завершить проверку, когда её пройдут все присутствующие.",
+    "Deadline after start (seconds)": "Срок после начала (секунды)",
+    "Minimum participants": "Минимум участников",
+    "Minimum share of the roster (%)": "Минимальная доля состава (%)",
+    "Group “{0}” must contain a step list.": "Группа “{0}” должна содержать список шагов.",
+    "Group “{0}” references a missing step.": "Группа “{0}” ссылается на отсутствующий шаг.",
+    "Step “{0}” appears more than once in group “{1}”.": "Шаг “{0}” повторяется в группе “{1}”.",
+    "Step “{0}” belongs to both “{1}” and “{2}”. A step can belong to only one group.": "Шаг “{0}” находится одновременно в группах “{1}” и “{2}”. Шаг может принадлежать только одной группе.",
   },
 });
