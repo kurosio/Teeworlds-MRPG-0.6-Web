@@ -38,8 +38,8 @@ test('pct rejects invalid argument counts and malformed arguments', () => {
 
 test('PHP validates pct expressions in mob_attack damage', t => {
   const script = `
-require 'api/ai-schema.php';
-require 'api/scenario-files.php';
+require_once 'api/ai-schema.php';
+require_once 'api/scenario-files.php';
 $make = fn($damage) => ['scenario_mode'=>'universal', 'steps'=>[['id'=>'a', 'components'=>[[
   'type'=>'mob_attack', 'tag'=>'boss', 'damage'=>$damage
 ]]]]];
