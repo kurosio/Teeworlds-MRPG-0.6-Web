@@ -469,6 +469,8 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.equal(narrowBootstrap.json.scenario_design_framework.available, true);
     assert.equal(narrowBootstrap.json.capabilities.scenario_design_quality, true);
     assert.equal(narrowBootstrap.json.manifest.capabilities.scenario_design_quality, true);
+    assert.match(narrowBootstrap.json.manifest.recommended_workflow.scenario_design, /experience_design/i);
+    assert.equal(narrowBootstrap.json.manifest.capabilities.scenario_design_quality, true);
     for (const resource of narrowBootstrap.json.scenario_design_framework.resources) {
       assert.ok(narrowBootstrap.json.session.available_resources.includes(resource),
         `scenario design framework must not advertise inaccessible resource ${resource}`);
