@@ -499,12 +499,14 @@ function ai_scenario_guide_experience_design(): array
             ],
             'boss_with_counterplay' => [
                 'experience' => 'A boss changes its behavior and asks players to respond differently in each phase.',
-                'components' => ['spawn_mobs', 'mob_condition', 'mob_control', 'mob_attack', 'world_objective', 'shootmarkers', 'triggers', 'check'],
+                'components' => ['spawn_mobs', 'mob_condition', 'mob_control', 'mob_attack', 'world_objective', 'shootmarkers', 'check'],
+                'supporting_features' => ['run-level triggers for phase transitions and event-driven state changes'],
                 'variation' => 'Give each phase a distinct threat and player answer (dodge, break shield, control space, interrupt or survive). Telegraph attacks with prepare time and make phase exits explicit.',
             ],
             'choice_and_ranked_outcome' => [
                 'experience' => 'Players make a tactical/story choice or build a score that changes the ending.',
-                'components' => ['choice', 'set_variable', 'triggers', 'rank_ending', 'message', 'actor_action'],
+                'components' => ['choice', 'set_variable', 'rank_ending', 'message', 'actor_action'],
+                'supporting_features' => ['run-level triggers for score accumulation and state changes'],
                 'variation' => 'Options should be mutually understandable and change route, state, score or ending. Accumulate the score before rank_ending; provide a default/timeout path.',
             ],
             'world_event' => [
