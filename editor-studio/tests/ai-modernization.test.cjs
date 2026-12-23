@@ -455,6 +455,25 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(!narrowBootstrap.json.session.available_resources.includes('maps'));
     assert.ok(narrowBootstrap.json.workflows.scenario, 'scenario host capabilities remain available through items');
     assert.equal(narrowBootstrap.json.workflows.map_placement, undefined, 'map workflow is hidden without map access');
+    assert.equal(narrowBootstrap.json.bootstrap_version, '2.0');
+    assert.equal(narrowBootstrap.json.session.can_submit_change_requests, true,
+      'create scope plus an enabled writable items resource permits proposals');
+    assert.deepEqual(narrowBootstrap.json.session.writable_resources, ['items']);
+    assert.equal(narrowBootstrap.json.capabilities.map_analysis, false);
+    assert.ok(narrowBootstrap.json.task_profiles.content.resources.includes('items'));
+    assert.equal(narrowBootstrap.json.task_profiles.map.workflow, null,
+      'task profile must not suggest unavailable map tools');
+    const readOnlyBootstrap = await execRoute(php, {
+      urlPath: '/api/ai.php', query: { action: 'bootstrap' },
+      headers: { Authorization: `Bearer ${readOnlyToken}` },
+    });
+    assert.equal(readOnlyBootstrap.status, 200, readOnlyBootstrap.text);
+    assert.equal(readOnlyBootstrap.json.session.can_submit_change_requests, false);
+    assert.deepEqual(readOnlyBootstrap.json.session.writable_resources, []);
+    assert.equal(readOnlyBootstrap.json.capabilities.change_request_submission, false);
+
+    assert.ok(narrowBootstrap.json.operating_rules.tool_failures);
+
 
 
     // ── SCENARIO 4: MCP HTTP JSON-RPC 2.0 + Real Child Process tools/mcp-stdio.mjs ──

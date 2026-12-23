@@ -52,7 +52,10 @@ $doc = [
         '1. Authenticate with Authorization: Bearer esai_<token> (or guest cookie session).',
         '2. Initialize once per connection/token: GET api/ai.php?action=bootstrap (or MCP bootstrap_editor / resource mrpg://bootstrap). It returns your live permissions, allowed resources and compact task workflows; keep include_schemas=0 for fast startup.',
         '2b. Load only what the current task needs: get_schema(resource), then read current records/context and relevant cookbook or scenario-guide sections.',
+        '2c. Select task_profiles.content, balance, scenario or map from bootstrap; use only the resources exposed by that profile. The bootstrap includes session.writable_resources and capabilities, so never infer write access from scopes alone.',
         '3. Orient in 1 call: GET api/ai.php?action=search&q=<term> (MCP search_editor) and GET api/ai.php?action=context&resource=worlds|quests|items|bots_info&id=<id> (MCP get_context).',
+        '3b. For balance work collect comparable current records and trace acquisition, craft, shop, drop and quest-reward dependencies; report sample size and evidence before changing numeric values.',
+        '3c. Reuse unchanged read results within the task. Batch known IDs (up to 50), project only required fields and paginate with bounded max_bytes; do not re-bootstrap or reload schemas for every operation.',
         '4. Analyze before authoring: GET api/ai.php?action=analyze&resource=scenarios (corpus overview) and GET api/ai.php?action=similar&resource=<res>&name=<Name> (MCP find_similar) to avoid duplicates.',
         '4b. Before writing a scenario read GET api/ai.php?action=scenario_guide (MCP get_scenario_guide / prompt design_mrpg_scenario): runtime and hosts, logic, components, patterns, pitfalls, example files and annotated DB scenarios; review DB scenarios with action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
         '5. For spatial placement on maps, call GET api/ai.php?action=analyze&resource=maps&world=<id> (MCP analyze_map) and GET api/ai.php?action=map_screenshot&world=<id>&target=overview|guild_house:1|house:1 (MCP get_map_screenshot) to visually inspect a real PNG screenshot.',
@@ -247,9 +250,10 @@ header('Content-Type: text/html; charset=utf-8');
       }
       if (tab === 'chat-prompt') {
         return `Connect to Teeworlds-MRPG-0.6 Editor Studio at ${BASE_URL}:
-1. Authenticate with Authorization: Bearer ${tok}; then call MCP bootstrap_editor once for this connection/token (or read mrpg://bootstrap). Keep include_schemas=false for fast startup.
-2. Respect session.scopes and session.available_resources. Never claim access or submission that bootstrap says is unavailable. Direct DB/file writes are not exposed; propose_changes creates an administrator-reviewed Change Request.
-3. For any task, fetch only get_schema(resource) for the target, then search_editor/find_similar and read the target with get_record or get_context. Inspect references/dependencies before changing linked data.
+1. Authenticate with Authorization: Bearer ${tok}; call MCP bootstrap_editor once per connection/credential (or read mrpg://bootstrap). Keep include_schemas=false.
+2. Select the narrowest bootstrap task_profiles entry (content, balance, scenario, map). Use only its listed resources and matching workflow; a null workflow means the capability is unavailable.
+3. Respect session.scopes, session.available_resources, session.writable_resources and capabilities. Scopes alone do not prove a resource is writable. Direct DB/file writes are unavailable; propose_changes creates an administrator-reviewed Change Request only.
+4. Fetch get_schema only for target resources, search_editor/find_similar before creation, then get_record/get_context for the target and dependencies. Reuse unchanged read results; batch known IDs (max 50), project fields and paginate.
 4. CREATE: build one dependency-aware batch; use ref/$alias for newly created related records; use current enums, required fields and examples. Check duplicates first.
 5. EDIT: preserve unrelated fields; prefer minimal RFC 7396 patch_json. Keep the latest scenario sha256 as baseHash and use expected_before for important DB values. Verify with apply_patch.
 6. BALANCE: gather comparable current records at the same progression/tier/role; inspect crafts, shops, drops, quest rewards and other economy dependencies. Base numeric changes on observed baselines and stated goals; never invent baseline values. Explain evidence and assumptions.
