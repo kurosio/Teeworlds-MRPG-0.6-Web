@@ -8,6 +8,7 @@
 //   discovery      — публичный дескриптор обнаружения AI (без секретов, /.well-known/ai-plugin.json)
 //   openapi        — машиночитаемая спецификация OpenAPI 3.1.0 (публично)
 //   llms_txt       — публичный Markdown-гайд /llms.txt для LLM-клиентов
+//   bootstrap      — compact permission-aware authoring-session initialization (read-only)
 //   manifest       — описание возможностей, ограничений, прав и схем AI API
 //   resources      — детальная схема разрешённых ресурсов (&resource=..., &include_examples=1)
 //   search         — сквозной поиск по всем разрешённым ресурсам (&q=..., &resources=...)
@@ -83,7 +84,7 @@ if ($action === 'discovery') {
         'name_for_human' => 'Teeworlds-MRPG-0.6 Editor Studio',
         'name_for_model' => 'mrpg_editor_studio',
         'description_for_human' => 'AI-assisted content creation and review platform for Teeworlds MRPG 0.6 worlds, quests, items, NPCs, mobs, shops, and JSON scenarios.',
-        'description_for_model' => 'Model-agnostic REST & MCP JSON-RPC 2.0 platform for inspecting schemas/maps/references and submitting safe Change Requests for Teeworlds-MRPG-0.6. Read manifest first (api/ai.php?action=manifest), orient via action=search & action=context, analyze scenarios/maps (action=analyze & action=map_screenshot), find duplicates (action=similar), verify patch_json with read-only action=apply_patch, link new batch records via ref/$alias, then validate/preview and propose. Track/reply/withdraw pending requests via action=request / request_reply / request_withdraw.',
+        'description_for_model' => 'Model-agnostic REST & MCP JSON-RPC 2.0 platform for inspecting schemas/maps/references and submitting safe Change Requests for Teeworlds-MRPG-0.6. Initialize once via api/ai.php?action=bootstrap (or MCP bootstrap_editor), then read only required schemas; orient via action=search & action=context, analyze scenarios/maps (action=analyze & action=map_screenshot), find duplicates (action=similar), verify patch_json with read-only action=apply_patch, link new batch records via ref/$alias, then validate/preview and propose. Track/reply/withdraw pending requests via action=request / request_reply / request_withdraw.',
         'api_version' => '2.0',
         'onboarding_url' => $base . '/ai/',
         'llms_txt_url' => $base . '/api/ai.php?action=llms_txt',
@@ -204,6 +205,18 @@ try {
 
     $account = $IS_ADMIN ? null : editor_guest_user();
     $effectiveLimits = ai_effective_limits($IS_ADMIN, $account);
+
+    // ── GET bootstrap (compact permission-aware AI session initialization) ──
+    if ($action === 'bootstrap') {
+        $includeSchemas = ((string)($_GET['include_schemas'] ?? '0')) === '1';
+        respond(ai_build_bootstrap(
+            $ROLE,
+            $account,
+            ai_manifest_limits($effectiveLimits),
+            null,
+            $includeSchemas
+        ));
+    }
 
     // ── GET manifest ────────────────────────────────────────────────────────
     if ($action === 'manifest') {

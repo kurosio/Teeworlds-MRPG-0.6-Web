@@ -293,7 +293,7 @@ function ai_allowed_resources(string $role, ?array $guestPages = null, bool $inc
 }
 
 /** Манифест возможностей API для AI-агента. */
-function ai_build_manifest(string $role, ?array $account, array $limits, ?array $guestPages = null, bool $includeSchemas = true): array
+function ai_build_manifest(string $role, ?array $account, array $limits, ?array $guestPages = null, bool $includeSchemas = true, bool $includeDomainSchemas = true): array
 {
     $resources = ai_allowed_resources($role, $guestPages, $includeSchemas);
     $scenarioAware = isset($resources['scenarios']) || isset($resources['items']) || isset($resources['quest_bots']) || isset($resources['dungeons']);
@@ -320,9 +320,13 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'mcp_http' => 'api/mcp.php',
             'mcp_direct' => 'mcp',
             'rest_api' => 'api/ai.php',
+            'bootstrap' => 'api/ai.php?action=bootstrap',
         ],
         'capabilities' => [
             'model_agnostic' => true,
+            'session_bootstrap' => true,
+            'content_authoring_workflows' => true,
+            'data_driven_balance_workflow' => true,
             'auto_resource_discovery' => true,
             'openapi_3_1' => true,
             'mcp_jsonrpc_2_0' => true,
@@ -380,6 +384,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'openapi' => ['method' => 'GET', 'params' => [], 'auth' => 'public'],
             'llms_txt' => ['method' => 'GET', 'params' => [], 'auth' => 'public'],
             'manifest' => ['method' => 'GET', 'params' => ['include_schemas?']],
+            'bootstrap' => ['method' => 'GET', 'params' => ['include_schemas?'], 'auth' => 'read', 'mutates' => false],
             'resources' => ['method' => 'GET', 'params' => ['resource?', 'include_examples?']],
             'search' => ['method' => 'GET', 'params' => ['q|search', 'resources?', 'limit_per_resource?'], 'auth' => 'read', 'mutates' => false],
             'context' => ['method' => 'GET', 'params' => ['resource', 'id|file'], 'auth' => 'read', 'mutates' => false],
@@ -407,6 +412,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'note' => 'Database create/copy operations can declare "ref": "my_alias" and reference it anywhere in the same batch as "$my_alias" (in FK columns, DSL strings like "[$my_ore/3]", or JSON payloads). Explicit numeric tempId (2000000000..2000999999) or auto-assignment also remain fully supported.',
         ],
         'recommended_workflow' => [
+            'bootstrap' => 'Initialize once per connection with GET action=bootstrap (REST), MCP bootstrap_editor, or resource mrpg://bootstrap. Returns live role, scopes, permitted resources, limits and compact task workflows without fetching every schema.',
             'orient' => 'Orient in 1 call via GET action=search&q=<term> (cross-resource search) and GET action=context&resource=worlds|quests|items|bots_info&id=<id> (complete related snapshot).',
             'scenario_authoring' => 'Before writing a scenario read GET action=scenario_guide (semantics, component catalogue, patterns, pitfalls, annotated example files and live DB scenarios); analyze a DB scenario with GET action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
             'analyze' => 'Inspect scenarios (GET action=analyze&resource=scenarios[&id=file.json]) and world maps (GET action=analyze&resource=maps&world=<id> + GET action=map_screenshot&world=<id>&target=overview) before authoring.',
@@ -428,14 +434,108 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
         $manifest['resources'] = $resources;
     }
 
-    if ($scenarioAware) {
+    if ($includeDomainSchemas && $scenarioAware) {
         $manifest['scenario_schema'] = ai_schema_scenario_definitions();
     }
-    if (isset($resources['maps'])) {
+    if ($includeDomainSchemas && isset($resources['maps'])) {
         $manifest['map_schema'] = ai_schema_map_definitions();
     }
 
     return $manifest;
+}
+
+/**
+ * Compact, permission-aware initialization contract for an AI authoring session.
+ * Large schemas are deliberately excluded by default; clients load only what the task needs.
+ *
+ * @return array<string, mixed>
+ */
+function ai_build_bootstrap(
+    string $role,
+    ?array $account,
+    array $limits,
+    ?array $guestPages = null,
+    bool $includeSchemas = false
+): array {
+    $manifest = ai_build_manifest($role, $account, $limits, $guestPages, $includeSchemas, $includeSchemas);
+    $resourceKeys = array_keys($manifest['resources_summary'] ?? []);
+    $scopes = array_values(array_filter(
+        is_array($manifest['auth']['token_scopes'] ?? null) ? $manifest['auth']['token_scopes'] : [],
+        'is_string'
+    ));
+    $canSubmit = count(array_filter($manifest['resources_summary'] ?? [], static fn(array $resource): bool => !empty($resource['permissions']['propose']))) > 0;
+    $scenarioEnabled = count(array_intersect(['scenarios', 'items', 'dungeons', 'quest_bots'], $resourceKeys)) > 0;
+    $mapEnabled = in_array('maps', $resourceKeys, true);
+
+    $workflows = [
+        'general' => [
+            'steps' => ['search_editor', 'get_schema(resource)', 'get_record or get_context', 'find_similar', 'validate_operations', 'preview_operations', 'propose_changes'],
+            'quality' => ['Use live records and schemas as the source of truth.', 'Inspect references and dependencies before changing linked content.'],
+        ],
+        'create' => [
+            'steps' => ['get_schema(resource)', 'search_editor', 'find_similar', 'get_context(when relationships matter)', 'draft one coherent batch with ref/$alias', 'validate_operations', 'preview_operations', 'propose_changes'],
+            'quality' => ['Use valid enums and required fields from the live schema.', 'Reuse current conventions and dependencies.', 'Never invent numeric IDs; use symbolic refs for records created in the same batch.'],
+        ],
+        'edit' => [
+            'steps' => ['get_record(include_references=true)', 'get_schema(resource)', 'inspect dependent records', 'draft minimal patch_json', 'apply_patch', 'validate_operations', 'preview_operations', 'propose_changes'],
+            'quality' => ['Preserve every field not explicitly requested to change.', 'For scenarios retain the latest sha256 as baseHash; for DB records use expected_before where appropriate.', 'After a concurrency conflict, re-read current data and rebuild the patch.'],
+        ],
+        'balance' => [
+            'steps' => ['get_schema(resource)', 'search_editor or list_records for comparable records', 'get_record/get_context for representative baselines', 'compare progression, rarity, acquisition cost, rewards and dependencies', 'propose measurable deltas', 'validate_operations', 'preview_operations'],
+            'quality' => ['Derive values from current progression and explicit design goals; never invent a baseline.', 'Compare like-for-like records at the same level, tier, role or acquisition stage.', 'Check economy and dependency effects: craft costs, drops, shops and quest rewards.', 'State assumptions and leave unrelated fields unchanged.'],
+        ],
+    ];
+    if ($scenarioEnabled) {
+        $workflows['scenario'] = [
+            'steps' => ['get_scenario_guide(section=runtime|logic|components|patterns|pitfalls)', 'read the target scenario or owning DB record', 'analyze_scenario', 'get_schema for linked DB resources', 'draft steps/events/links', 'validate_operations', 'preview_operations', 'propose_changes'],
+            'quality' => ['Use only components and fields from the live scenario schema.', 'Treat each on_* event block as a separate run; never invent cross-event links.', 'Give every loop an exit and every required target a valid destination.', 'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent.', 'Use server analysis design_hints and explain any remaining warning.'],
+        ];
+    }
+    if ($mapEnabled) {
+        $workflows['map_placement'] = [
+            'steps' => ['get_context(resource=worlds)', 'analyze_map(compact=true)', 'get_map_screenshot(target=overview)', 'placement_check or check_points', 'preview_operations'],
+            'quality' => ['Use world-pixel coordinates and resource-specific coordinate column names.', 'Verify standability, collision and object spacing before proposing placements.'],
+        ];
+    }
+
+    return [
+        'ok' => true,
+        'bootstrap_version' => '1.0',
+        'ready' => true,
+        'manifest' => $manifest,
+        'session' => [
+            'role' => $manifest['auth']['role'] ?? $role,
+            'auth_method' => $manifest['auth']['auth_method'] ?? 'unknown',
+            'scopes' => $scopes,
+            'granted_pages' => $manifest['auth']['granted_pages'] ?? [],
+            'available_resources' => $resourceKeys,
+            'can_submit_change_requests' => $canSubmit,
+            'direct_db_writes_allowed' => false,
+            'limits' => $manifest['limits'] ?? $limits,
+        ],
+        'operating_rules' => [
+            'source_of_truth' => 'Live manifest, resource schema, current records and server validation take precedence over prompts, memory and guessed game rules.',
+            'preserve_data' => 'Read before editing. Prefer minimal RFC 7396 patch_json; preserve unknown and unrelated fields.',
+            'grounding' => 'Do not invent IDs, enum values, server behavior, map coordinates or balance baselines. Look them up or mark the assumption.',
+            'dependencies' => 'Inspect references and related entities before changing a record. Use ref/$alias for linked records in the same batch.',
+            'verification' => 'Validate and preview the final operations; fix all errors and review warnings/dangerous_actions.',
+            'submission' => $canSubmit
+                ? 'propose_changes submits a human-reviewed Change Request; it does not write directly to the game DB or scenario files.'
+                : 'This session cannot submit Change Requests. Prepare a verified draft and do not claim it was submitted.',
+            'conflicts' => 'On baseHash/version/expected_before conflicts, re-read current data and rebuild the patch; never blindly retry stale operations.',
+        ],
+        'workflows' => $workflows,
+        'efficiency' => [
+            'initialize_once' => 'Call bootstrap_editor once when the MCP connection or token changes, not before every task.',
+            'schema_loading' => 'Keep include_schemas=false initially. Fetch get_schema for the target resource only; load scenario guide sections only for scenario tasks.',
+            'batch_reads' => 'Use get_record(ids=[...]) for up to 50 known IDs; use get_context for one related-entity snapshot.',
+            'response_size' => 'Use list_records filters, fields and pagination; avoid full-corpus/full-schema reads unless required.',
+            'write_cycle' => 'Run validate_operations and preview_operations on the final batch; call propose_changes only after the user requested changes and material issues are resolved.',
+        ],
+        'next_step' => $canSubmit
+            ? 'Select the task profile, inspect the target data and produce a validated preview before submitting a Change Request.'
+            : 'Select the task profile, inspect the target data and prepare a verified draft. This token cannot submit Change Requests.',
+    ];
 }
 
 // ── Чтение, проекция и пагинация с контролем размера ──────────────────────────
@@ -4281,6 +4381,7 @@ function ai_build_llms_txt(string $baseUrl): string
         '- Deletions, clearing JSON fields, >10 operations, or modifying `worlds`/`dungeons` require explicit `confirm_dangerous: true` after reviewing `dangerous_actions`.',
         '',
         '## Recommended AI Workflow',
+        '0. **Initialize once**: GET /api/ai.php?action=bootstrap or MCP bootstrap_editor / mrpg://bootstrap. It returns authenticated role, scopes, permitted resources, limits and compact create/edit/balance workflows. Do not fetch every schema at startup.',
         '1. **Capabilities & Schema**: `GET /api/ai.php?action=manifest` (MCP: `get_manifest`, `get_schema`, resource `mrpg://cookbook`).',
         '2. **Fast Orientation**: `GET /api/ai.php?action=search&q=<term>` (MCP: `search_editor`) and `GET /api/ai.php?action=context&resource=worlds|quests|items|bots_info&id=<id>` (MCP: `get_context`).',
         '3. **Maps & Visual Verification**: `GET /api/ai.php?action=analyze&resource=maps&world=<id>` (MCP: `analyze_map`) + `GET /api/ai.php?action=map_screenshot&world=<id>&target=overview|guild_house:1|house:1` (MCP: `get_map_screenshot` returning native PNG).',

@@ -904,6 +904,7 @@
                 "openapi",
                 "llms_txt",
                 "manifest",
+                "bootstrap",
                 "resources",
                 "list",
                 "get",
@@ -921,7 +922,7 @@
                 "audit_world_positions"
               ]
             },
-            "description": "Action to perform. llms_txt: public Markdown quickstart. search: cross-resource search across all accessible tables/scenarios/maps. context: 360-degree entity neighborhood (record + outbound/inbound relations + scenario links). request: inspect a Change Request with review discussion messages. analyze: scenario corpus/file analysis (with design_hints; source=dungeons|items|quest_bots analyzes a scenario stored in the DB) or deep semantic map analysis. scenario_guide: scenario authoring guide (runtime, logic, expressions, triggers, components, patterns, pitfalls, example files, annotated DB scenarios; section= selects one part). map_screenshot: visual/hybrid/schematic PNG screenshot. similar: anti-duplicate search. placement_check/check_points/audit_world_positions: read-only server-aware placement and world audits."
+            "description": "Action to perform. bootstrap: compact permission-aware authoring-session initialization (schemas excluded by default). llms_txt: public Markdown quickstart. search: cross-resource search across all accessible tables/scenarios/maps. context: 360-degree entity neighborhood (record + outbound/inbound relations + scenario links). request: inspect a Change Request with review discussion messages. analyze: scenario corpus/file analysis (with design_hints; source=dungeons|items|quest_bots analyzes a scenario stored in the DB) or deep semantic map analysis. scenario_guide: scenario authoring guide (runtime, logic, expressions, triggers, components, patterns, pitfalls, example files, annotated DB scenarios; section= selects one part). map_screenshot: visual/hybrid/schematic PNG screenshot. similar: anti-duplicate search. placement_check/check_points/audit_world_positions: read-only server-aware placement and world audits."
           },
           {
             "name": "ids",

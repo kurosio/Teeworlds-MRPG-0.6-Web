@@ -4,7 +4,7 @@
 //
 // Supports MCP protocol 2024-11-05 / 2025-03-26 / 2025-06-18:
 //   - initialize, ping
-//   - tools/list, tools/call (22 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
+//   - tools/list, tools/call (24 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
 //   - resources/list, resources/templates/list, resources/read (dynamic schemas + cookbook + manifest + OpenAPI + llms.txt + entity context)
 //   - prompts/list, prompts/get (tailored model-agnostic MRPG workflow prompts)
 //
@@ -20,7 +20,7 @@ require_once __DIR__ . '/db-history-lib.php';
 const MCP_PROTOCOL_VERSION = '2024-11-05';
 const MCP_SUPPORTED_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
 const MCP_SERVER_NAME = 'mrpg-editor-studio-mcp';
-const MCP_SERVER_VERSION = '2.1.0';
+const MCP_SERVER_VERSION = '2.2.0';
 
 function mcp_respond_rpc(mixed $id, mixed $result = null, ?array $error = null, int $status = 200): never
 {
@@ -49,6 +49,18 @@ function mcp_tool_catalog(): array
     ];
 
     return [
+        [
+            'name' => 'bootstrap_editor',
+            'description' => 'Initialize an AI authoring session once. Returns the authenticated role, token scopes, permitted resources, account limits, and compact create/edit/balance/scenario workflows. Does not load every schema by default; fetch only the schema needed for the current task.',
+            'annotations' => $ro + ['title' => 'Initialize AI Authoring Session'],
+            'inputSchema' => [
+                'type' => 'object',
+                'properties' => [
+                    'include_schemas' => ['type' => 'boolean', 'default' => false, 'description' => 'Load all granted schemas only when explicitly required; keep false for fast initialization.'],
+                ],
+                'additionalProperties' => false,
+            ],
+        ],
         [
             'name' => 'get_manifest',
             'description' => 'Inspect Editor Studio AI API capabilities, role, scopes, granted pages, limits, and resource directory.',
@@ -486,6 +498,33 @@ function mcp_prompts_catalog(): array
             ],
         ],
         [
+            'name' => 'create_mrpg_content',
+            'description' => 'Create content in a specific MRPG Editor Studio resource using live schema, existing conventions, duplicate checks and an atomic dependency-aware batch.',
+            'arguments' => [
+                ['name' => 'resource', 'description' => 'Target resource key from bootstrap session.available_resources', 'required' => true],
+                ['name' => 'goal', 'description' => 'Desired content, purpose and acceptance criteria', 'required' => true],
+                ['name' => 'constraints', 'description' => 'Optional progression, rarity, economy, world or dependency constraints', 'required' => false],
+            ],
+        ],
+        [
+            'name' => 'edit_mrpg_content',
+            'description' => 'Safely improve an existing MRPG record or scenario while preserving unrelated fields and guarding against stale writes.',
+            'arguments' => [
+                ['name' => 'resource', 'description' => 'Target resource key', 'required' => true],
+                ['name' => 'id', 'description' => 'Record ID or scenario filename', 'required' => true],
+                ['name' => 'changes', 'description' => 'Requested changes and fields that must remain unchanged', 'required' => true],
+            ],
+        ],
+        [
+            'name' => 'balance_mrpg_content',
+            'description' => 'Balance MRPG content against live comparable records, progression and economy dependencies. Never invent baselines or arbitrary absolute values.',
+            'arguments' => [
+                ['name' => 'resource', 'description' => 'Resource to balance (items, bots_mobs, quests, crafts, warehouses, etc.)', 'required' => true],
+                ['name' => 'target', 'description' => 'Record ID, name or set of records to compare', 'required' => true],
+                ['name' => 'goal', 'description' => 'Desired balance direction, tier, role, progression or economy constraints', 'required' => true],
+            ],
+        ],
+        [
             'name' => 'design_mrpg_scenario',
             'description' => 'Design or improve a dynamic MRPG scenario (cutscenes, fights, boss phases, logic chains) for a scenario file, dungeon, item or quest-bot step, using the scenario guide, example files and live DB scenarios.',
             'arguments' => [
@@ -537,6 +576,24 @@ function mcp_prompt_message(string $name, array $args): string
             . "4. Call `find_similar(resource='quests', name=...)` to avoid duplicate quest names.\n"
             . "5. Build ONE atomic operations batch using symbolic `ref`/`\$alias` (e.g. `ref:'q_main'` -> `GiveQuestID:'\$q_main'`, `QuestID:'\$q_main'`; `ref:'bot_guide'` -> `BotID:'\$bot_guide'`).\n"
             . "6. Run `validate_operations` -> `preview_operations` -> `propose_changes`.",
+        'create_mrpg_content' => "MRPG Content Creation Workflow: " . $argTxt . "\n"
+            . "1. If this connection/token has not been initialized yet, call bootstrap_editor once; use session.available_resources and session.scopes to confirm access.\n"
+            . "2. Call get_schema(resource=...), search_editor and find_similar; inspect get_context and get_references when relationships or world placement matter.\n"
+            . "3. Build from live enum/required-field constraints and comparable records. For linked records, use one batch with ref/\$alias; do not guess IDs.\n"
+            . "4. Run validate_operations and preview_operations; resolve every error and review all warnings/dangerous_actions.\n"
+            . "5. Submit with propose_changes only when permitted and the user requested changes; describe scope, dependencies and assumptions.",
+        'edit_mrpg_content' => "MRPG Safe Content Editing Workflow: " . $argTxt . "\n"
+            . "1. Read the current record with get_record(include_references=true) and the target get_schema; for scenarios also run analyze_scenario.\n"
+            . "2. Draft the smallest RFC 7396 patch_json that implements the requested changes; preserve unrelated fields, unknown metadata and existing references.\n"
+            . "3. Keep the scenario sha256 as baseHash; use expected_before for important DB fields where useful.\n"
+            . "4. Verify with apply_patch, then validate_operations and preview_operations; inspect the exact diff and dependent records.\n"
+            . "5. On a conflict, re-read and rebuild instead of retrying stale data. Submit via propose_changes only with the right scope.",
+        'balance_mrpg_content' => "MRPG Data-Driven Balance Workflow: " . $argTxt . "\n"
+            . "1. Initialize once with bootstrap_editor if needed; read get_schema(resource=...) and identify target tier/role/progression stage.\n"
+            . "2. Gather a representative baseline with search_editor, list_records and get_record; compare like-for-like records, not arbitrary outliers.\n"
+            . "3. Inspect the economy/dependency graph: get_context, get_references, crafts, shops, mob drops, quest rewards and world availability as relevant.\n"
+            . "4. Propose measurable relative adjustments and explain the evidence/assumptions. Never fabricate missing baselines or invent absolute balance formulas.\n"
+            . "5. Apply only requested deltas via minimal patch_json; run validate_operations and preview_operations; review side effects before proposing.",
         'design_mrpg_scenario' => "MRPG Scenario Design Workflow ({$argTxt}):\n"
             . "1. Call `get_scenario_guide()` (or sections runtime, logic, components, patterns, pitfalls) and decide the host: scenario file, dungeon (base steps), item (on_* blocks; Data.use_scenario makes on_use a world event) or quest-bot step (on_recieve_objectives / on_complete_objectives / on_end).\n"
             . "2. Study the closest models: `get_scenario_guide(section='examples')` then `get_record(resource='scenarios', id='example_…json')`; `get_scenario_guide(section='db_examples')` then read the live DB scenario (e.g. `get_record(resource='dungeons', id=1, fields=['Scenario'])`). If improving an existing one, run `analyze_scenario` (with `source` for DB scenarios) first.\n"
@@ -678,7 +735,7 @@ if (in_array($rpcMethod, $publicMethods, true)) {
                 'name' => MCP_SERVER_NAME,
                 'version' => MCP_SERVER_VERSION,
             ],
-            'instructions' => 'Start by calling get_manifest or reading resource mrpg://cookbook. Orient quickly in 1 call via search_editor (cross-resource search) and get_context (full world/quest/item/bot snapshot). Reuse existing content with analyze_scenario and find_similar; before writing a scenario read get_scenario_guide (or prompt design_mrpg_scenario). For maps and spatial placement, call analyze_map and get_map_screenshot (native PNG). Read multiple IDs at once with get_record(ids=[...]), and filter/sort with list_records(filter, sort). Link newly created rows inside one atomic batch via symbolic "ref":"alias" and "$alias" (in FKs, DSL strings, or JSON). Verify patch_json via apply_patch, run validate_operations/preview_operations, submit via propose_changes, and track/reply/withdraw pending requests via manage_change_request.',
+            'instructions' => 'After authentication, call bootstrap_editor once per connection/token (or read mrpg://bootstrap) to get role, scopes, permitted resources and task workflows; keep include_schemas=false for fast startup. Then read mrpg://cookbook as needed. Orient quickly in 1 call via search_editor (cross-resource search) and get_context (full world/quest/item/bot snapshot). Reuse existing content with analyze_scenario and find_similar; before writing a scenario read get_scenario_guide (or prompt design_mrpg_scenario). For maps and spatial placement, call analyze_map and get_map_screenshot (native PNG). Read multiple IDs at once with get_record(ids=[...]), and filter/sort with list_records(filter, sort). Link newly created rows inside one atomic batch via symbolic "ref":"alias" and "$alias" (in FKs, DSL strings, or JSON). Verify patch_json via apply_patch, run validate_operations/preview_operations, submit via propose_changes, and track/reply/withdraw pending requests via manage_change_request.',
         ]);
     }
     if ($rpcMethod === 'ping') {
@@ -726,6 +783,7 @@ try {
         ai_require_scope('read');
         $allowed = ai_allowed_resources($ROLE, null, false);
         $list = [
+            ['uri' => 'mrpg://bootstrap', 'name' => 'AI Authoring Session Bootstrap', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://manifest', 'name' => 'AI Capabilities Manifest', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://cookbook', 'name' => 'MRPG Authoring Cookbook & DSL Cheat Sheet', 'mimeType' => 'application/json'],
             ['uri' => 'mrpg://scenario-guide', 'name' => 'MRPG Scenario Authoring Guide (semantics, components, patterns, pitfalls, examples)', 'mimeType' => 'application/json'],
@@ -765,6 +823,12 @@ try {
     if ($rpcMethod === 'resources/read') {
         ai_require_scope('read');
         $uri = trim((string)($rpcParams['uri'] ?? ''));
+        if ($uri === 'mrpg://bootstrap') {
+            $boot = ai_build_bootstrap($ROLE, $account, ai_manifest_limits($effectiveLimits), null, false);
+            mcp_respond_rpc($rpcId, [
+                'contents' => [['uri' => $uri, 'mimeType' => 'application/json', 'text' => (string)json_encode($boot, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]],
+            ]);
+        }
         if ($uri === 'mrpg://manifest') {
             $man = ai_build_manifest($ROLE, $account, ai_manifest_limits($effectiveLimits), null, true);
             mcp_respond_rpc($rpcId, [
@@ -831,6 +895,18 @@ try {
     $args = is_array($rpcParams['arguments'] ?? null) ? $rpcParams['arguments'] : [];
 
     // ── Tool handlers ───────────────────────────────────────────────────────
+    if ($toolName === 'bootstrap_editor') {
+        ai_require_scope('read');
+        $boot = ai_build_bootstrap(
+            $ROLE,
+            $account,
+            ai_manifest_limits($effectiveLimits),
+            null,
+            !empty($args['include_schemas'])
+        );
+        mcp_respond_rpc($rpcId, mcp_tool_result($boot));
+    }
+
     if ($toolName === 'get_manifest') {
         ai_require_scope('read');
         $inc = !empty($args['include_schemas']);

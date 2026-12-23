@@ -2,7 +2,7 @@
 
 /**
  * tests/ai-ergonomics.test.cjs — End-to-End verification of AI DX / Ergonomics
- * improvements across REST (api/ai.php, /llms.txt, /ai), MCP v2.1.0 (api/mcp.php,
+ * improvements across REST (api/ai.php, /llms.txt, /ai), MCP v2.2.0 (api/mcp.php,
  * tools/mcp-stdio.mjs), OpenAPI 3.1.0, and Admin UI (guests-editor.html).
  *
  * Covers:
@@ -14,7 +14,7 @@
  *  6. Batch record retrieval (REST ids=... + MCP get_record ids:[...])
  *  7. Symbolic ref / $alias chaining across operations (REST + MCP + error handling)
  *  8. Self-healing validation errors (did_you_mean, allowed, expected_type, hint)
- *  9. MCP v2.1.0 protocol negotiation, tool annotations, resources/templates/list, cookbook & 6 prompts
+ *  9. MCP v2.2.0 protocol negotiation, tool annotations, resources/templates/list, cookbook & 6 prompts
  * 10. End-to-end Change Request lifecycle via AI REST & MCP manage_change_request (with ACL & scope checks)
  * 11. Real child process tools/mcp-stdio.mjs --check (success & failure) + --timeout -32002 handling
  */
@@ -316,8 +316,9 @@ test('статическая согласованность AI ergonomics: OpenA
   assert.ok(openapi.paths['/llms.txt'], 'OpenAPI должен описывать /llms.txt');
   const getActions = openapi.paths['/api/ai.php'].get.parameters.find((p) => p.name === 'action').schema.enum;
   const postActions = openapi.paths['/api/ai.php'].post.parameters.find((p) => p.name === 'action').schema.enum;
-  for (const act of ['llms_txt', 'search', 'context', 'request']) {
+  for (const act of ['llms_txt', 'bootstrap', 'search', 'context', 'request']) {
     assert.ok(getActions.includes(act), `OpenAPI GET action должен включать ${act}`);
+  assert.ok(getActions.includes('bootstrap'), 'OpenAPI must expose the bootstrap GET action');
   }
   for (const act of ['request_reply', 'request_withdraw']) {
     assert.ok(postActions.includes(act), `OpenAPI POST action должен включать ${act}`);
@@ -334,11 +335,12 @@ test('статическая согласованность AI ergonomics: OpenA
   const aiIndex = read('ai/index.php');
   assert.ok(!aiIndex.includes('stdioFallback'), 'ai/index.php не должен содержать невалидное поле stdioFallback в MCP JSON');
   assert.ok(aiIndex.includes('llms_txt'), 'ai/index.php должен ссылаться на llms.txt');
+  assert.ok(aiIndex.includes('bootstrap_editor') && aiIndex.includes('mrpg://bootstrap'), 'AI onboarding should teach one-time bootstrap');
   for (const rpcMethod of ['initialize', 'tools/list', 'tools/call']) {
     assert.ok(aiIndex.includes(`'${rpcMethod}'`), `Проверка соединения должна вызывать MCP ${rpcMethod}`);
   }
   assert.ok(aiIndex.includes('tools_count: tools?.tools?.length'), 'Проверка соединения должна подтверждать список инструментов MCP');
-  assert.ok(aiIndex.includes('Authenticated manifest check failed.'), 'Проверка соединения должна явно отклонять неуспешную аутентификацию');
+  assert.ok(aiIndex.includes('Authenticated bootstrap check failed.'), 'Проверка соединения должна явно отклонять неуспешную аутентификацию');
   assert.ok(aiIndex.includes('EditorCore.UI.mountTabs'), 'ai/index.php must use the shared tab renderer');
   assert.ok(aiIndex.includes('../editor-core/ui.js'), 'ai/index.php loads only the shared UI primitives');
   for (const tab of ['mcp-http', 'mcp-stdio', 'chat-prompt', 'curl']) {
@@ -356,7 +358,7 @@ test('статическая согласованность AI ergonomics: OpenA
   assert.ok(guestsHtml.includes('EditorCore.UI.mountTabs'), 'вкладки конфигурации должны использовать общий tabs renderer');
 });
 
-test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, batch get, $ref, self-healing hints, MCP v2.1 & CR lifecycle', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async () => {
+test('End-to-End AI Ergonomics: bootstrap, llms.txt, search, 360° context, filters/sort, batch get, $ref, self-healing hints, MCP v2.2 & CR lifecycle', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async () => {
   const php = await bootStudioPhp();
   try {
 
@@ -392,9 +394,41 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
 
   const aiJson = await execRoute(php, { urlPath: '/ai', method: 'GET', query: { format: 'json' } });
   assert.equal(aiJson.status, 200);
-  assert.equal(aiJson.json.mcp.tools.length, 20);
+  assert.equal(aiJson.json.mcp.tools.length, 24);
+  assert.ok(aiJson.json.urls.bootstrap_api.includes('action=bootstrap'));
+  assert.ok(aiJson.json.mcp.tools.includes('bootstrap_editor'));
+  assert.ok(aiJson.json.mcp.resources.includes('mrpg://bootstrap'));
   assert.ok(aiJson.json.urls.llms_txt_api.includes('llms_txt'));
   assert.ok(aiJson.json.mcp.supportedVersions.includes('2025-06-18'));
+
+  const bootstrap = await execRoute(php, {
+    urlPath: '/api/ai.php', query: { action: 'bootstrap' }, headers: fullHeaders,
+  });
+  assert.equal(bootstrap.status, 200, bootstrap.text);
+  assert.equal(bootstrap.json.ready, true);
+  assert.equal(bootstrap.json.session.role, 'guest');
+  assert.deepEqual(bootstrap.json.session.scopes, ['read', 'create', 'update', 'delete']);
+  assert.equal(bootstrap.json.session.can_submit_change_requests, true);
+  assert.equal(bootstrap.json.session.direct_db_writes_allowed, false);
+  assert.ok(bootstrap.json.session.available_resources.includes('items'));
+  assert.ok(bootstrap.json.workflows.create && bootstrap.json.workflows.edit && bootstrap.json.workflows.balance);
+  assert.equal(bootstrap.json.manifest.resources, undefined, 'bootstrap should not load every schema by default');
+  assert.equal(bootstrap.json.manifest.scenario_schema, undefined, 'bootstrap should not load the full scenario schema by default');
+  assert.equal(bootstrap.json.manifest.map_schema, undefined, 'bootstrap should not load the full map schema by default');
+
+  const bootstrapFull = await execRoute(php, {
+    urlPath: '/api/ai.php', query: { action: 'bootstrap', include_schemas: '1' }, headers: fullHeaders,
+  });
+  assert.equal(bootstrapFull.status, 200, bootstrapFull.text);
+  assert.ok(bootstrapFull.json.manifest.resources.items.columns_schema);
+  assert.ok(bootstrapFull.json.manifest.scenario_schema);
+
+  const readOnlyBootstrap = await execRoute(php, {
+    urlPath: '/api/ai.php', query: { action: 'bootstrap' }, headers: roHeaders,
+  });
+  assert.equal(readOnlyBootstrap.status, 200, readOnlyBootstrap.text);
+  assert.equal(readOnlyBootstrap.json.session.can_submit_change_requests, false);
+  assert.deepEqual(readOnlyBootstrap.json.session.scopes, ['read']);
 
   // ── 2. Global Cross-Resource Search + ACL Isolation ──
   const searchRes = await execRoute(php, {
@@ -608,8 +642,9 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
     body: { jsonrpc: '2.0', id: 101, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
   });
   assert.equal(init2025.json.result.protocolVersion, '2025-06-18');
-  assert.equal(init2025.json.result.serverInfo.version, '2.1.0');
-  assert.ok(init2025.json.result.instructions.includes('search_editor'));
+  assert.equal(init2025.json.result.serverInfo.version, '2.2.0');
+  assert.ok(init2025.json.result.instructions.includes('bootstrap_editor'));
+  assert.ok(init2025.json.result.instructions.includes('mrpg://bootstrap'));
 
   const initFuture = await execRoute(php, {
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
@@ -621,7 +656,7 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
     body: { jsonrpc: '2.0', id: 103, method: 'tools/list' },
   });
-  assert.equal(toolsList.json.result.tools.length, 23);
+  assert.equal(toolsList.json.result.tools.length, 24);
   for (const t of toolsList.json.result.tools) {
     assert.ok(t.annotations && typeof t.annotations.readOnlyHint === 'boolean', `tool ${t.name} must have annotations`);
   }
@@ -635,7 +670,7 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
     body: { jsonrpc: '2.0', id: 104, method: 'resources/list' },
   });
   const uris = resList.json.result.resources.map((r) => r.uri);
-  assert.ok(uris.includes('mrpg://cookbook') && uris.includes('mrpg://scenario-guide') && uris.includes('mrpg://llms.txt'));
+  assert.ok(uris.includes('mrpg://bootstrap') && uris.includes('mrpg://cookbook') && uris.includes('mrpg://scenario-guide') && uris.includes('mrpg://llms.txt'));
 
   const tplList = await execRoute(php, {
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
@@ -643,6 +678,22 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
   });
   const tpls = tplList.json.result.resourceTemplates.map((t) => t.uriTemplate);
   assert.ok(tpls.includes('mrpg://schema/{resource}') && tpls.includes('mrpg://context/{resource}/{id}'));
+
+  const readBootstrap = await execRoute(php, {
+    urlPath: '/mcp', method: 'POST', headers: fullHeaders,
+    body: { jsonrpc: '2.0', id: 106, method: 'resources/read', params: { uri: 'mrpg://bootstrap' } },
+  });
+  const bootstrapViaResource = JSON.parse(readBootstrap.json.result.contents[0].text);
+  assert.equal(bootstrapViaResource.ready, true);
+  assert.ok(bootstrapViaResource.workflows.balance);
+
+  const mcpBootstrap = await execRoute(php, {
+    urlPath: '/mcp', method: 'POST', headers: fullHeaders,
+    body: { jsonrpc: '2.0', id: 1061, method: 'tools/call', params: { name: 'bootstrap_editor', arguments: { include_schemas: false } } },
+  });
+  assert.equal(mcpBootstrap.json.result.isError, false);
+  assert.equal(mcpBootstrap.json.result.structuredContent.ready, true);
+  assert.equal(mcpBootstrap.json.result.structuredContent.session.can_submit_change_requests, true);
 
   const readCookbook = await execRoute(php, {
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
@@ -662,7 +713,7 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
     body: { jsonrpc: '2.0', id: 108, method: 'prompts/list' },
   });
-  assert.equal(promptsList.json.result.prompts.length, 6);
+  assert.equal(promptsList.json.result.prompts.length, 9);
 
   const promptGet = await execRoute(php, {
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
@@ -672,7 +723,7 @@ test('End-to-End AI Ergonomics: llms.txt, search, 360° context, filters/sort, b
   assert.ok(promptText.includes('Lunar Eclipse') && promptText.includes('get_context') && promptText.includes('ref'));
 
   // Verify all 6 prompts render cleanly without PHP warnings
-  for (const pName of ['create_mrpg_item', 'create_mrpg_quest_scene', 'design_mrpg_scenario', 'safe_json_patch_edit', 'inspect_map_and_place_object', 'review_and_revise_request']) {
+  for (const pName of ['create_mrpg_item', 'create_mrpg_quest_scene', 'create_mrpg_content', 'edit_mrpg_content', 'balance_mrpg_content', 'design_mrpg_scenario', 'safe_json_patch_edit', 'inspect_map_and_place_object', 'review_and_revise_request']) {
     const pRes = await execRoute(php, {
       urlPath: '/mcp', method: 'POST', headers: fullHeaders,
       body: { jsonrpc: '2.0', id: 109, method: 'prompts/get', params: { name: pName, arguments: { concept: 'Test', world_id: '1', goal: 'Test', resource: 'items', id: '10' } } },
@@ -802,20 +853,20 @@ test('tools/mcp-stdio.mjs: --check диагностика (успех и 401) + 
       if (payload.method === 'initialize') {
         res.end(JSON.stringify({
           jsonrpc: '2.0', id: payload.id,
-          result: { protocolVersion: '2025-06-18', serverInfo: { name: 'mrpg-test', version: '2.1.0' } },
+          result: { protocolVersion: '2025-06-18', serverInfo: { name: 'mrpg-test', version: '2.2.0' } },
         }));
       } else if (payload.method === 'tools/list') {
         res.end(JSON.stringify({
           jsonrpc: '2.0', id: payload.id,
-          result: { tools: [{ name: 'get_manifest' }, { name: 'search_editor' }] },
+          result: { tools: [{ name: 'bootstrap_editor' }, { name: 'search_editor' }] },
         }));
-      } else if (payload.method === 'tools/call' && payload.params?.name === 'get_manifest') {
+      } else if (payload.method === 'tools/call' && payload.params?.name === 'bootstrap_editor') {
         res.end(JSON.stringify({
           jsonrpc: '2.0', id: payload.id,
           result: {
             isError: false,
-            content: [{ type: 'text', text: JSON.stringify({ ok: true, manifest: { auth: { role: 'guest' } } }) }],
-            structuredContent: { ok: true, manifest: { auth: { role: 'guest' } } },
+            content: [{ type: 'text', text: JSON.stringify({ ok: true, ready: true, session: { role: 'guest', scopes: ['read'], available_resources: ['items'], can_submit_change_requests: false }, workflows: { create: {}, edit: {}, balance: {} } }) }],
+            structuredContent: { ok: true, ready: true, session: { role: 'guest', scopes: ['read'], available_resources: ['items'], can_submit_change_requests: false }, workflows: { create: {}, edit: {}, balance: {} } },
           },
         }));
       } else {
@@ -848,6 +899,8 @@ test('tools/mcp-stdio.mjs: --check диагностика (успех и 401) + 
     assert.equal(diag.tools_count, 2);
     assert.equal(diag.protocolVersion, '2025-06-18');
     assert.equal(diag.authenticated, true);
+    assert.equal(diag.session.role, 'guest');
+    assert.ok(diag.workflow_profiles.includes('balance'));
 
     // 2. Unauthorized --check fails cleanly with non-zero code
     const badCheck = await runBridgeOnce(['--url', baseUrl, '--token', 'esai_wrong', '--check']);
