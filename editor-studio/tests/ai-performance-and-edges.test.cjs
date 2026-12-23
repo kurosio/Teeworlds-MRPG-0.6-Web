@@ -720,6 +720,21 @@ echo json_encode([
   }
 });
 
+test('MCP runtime health metadata reports transport readiness without claiming DB/auth readiness', () => {
+  const mcp = fs.readFileSync(path.join(ROOT, 'api/mcp.php'), 'utf8');
+  assert.match(mcp, /function mcp_runtime_status\(\): array/);
+  assert.match(mcp, /'required_extensions' => \$requiredExtensions/);
+  assert.match(mcp, /'missing_extensions' => \$missingExtensions/);
+  assert.match(mcp, /'game_database_checked' => false/);
+  assert.match(mcp, /'authentication_checked' => false/);
+  assert.match(mcp, /\$status = mcp_runtime_status\(\)/);
+  assert.match(mcp, /array_merge\(\$status/);
+
+  const compose = fs.readFileSync(path.join(ROOT, '..', 'docker-compose.yml'), 'utf8');
+  assert.match(compose, /api\/mcp\.php/);
+  assert.match(compose, /healthcheck:[\s\S]*?retries: 5/);
+});
+
 test('map-render.php edge viewports & tools/mcp-stdio.mjs malformed/non-JSON framing protection', async (t) => {
   // Part A: map-render.php edge cases via PHP-WASM
   if (loadNodeRuntime && PHP) {

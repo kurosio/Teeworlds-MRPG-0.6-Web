@@ -470,13 +470,19 @@ function ai_build_bootstrap(
         is_array($manifest['auth']['token_scopes'] ?? null) ? $manifest['auth']['token_scopes'] : [],
         'is_string'
     ));
-    $hasAnyWriteScope = (bool)array_intersect(['create', 'update', 'delete'], $scopes);
+    // Propose capability is a per-resource ACL result, not a consequence of
+    // token scopes. Keep the two signals separate; the submission handler still
+    // enforces the exact scope required by each operation.
     $writableResources = [];
     foreach ($manifest['resources_summary'] ?? [] as $key => $resource) {
-        if ($hasAnyWriteScope && !empty($resource['permissions']['propose'])) {
+        $permission = is_array($resource['permissions'] ?? null) ? $resource['permissions'] : [];
+        if (!empty($permission['propose'])) {
             $writableResources[] = (string)$key;
         }
     }
+    sort($writableResources, SORT_STRING);
+    $canSubmitChangeRequests = $writableResources !== [];
+    $canRead = in_array('read', $scopes, true);
     $scenarioEnabled = isset($resourceSet['scenarios'])
         || isset($resourceSet['items'])
         || isset($resourceSet['dungeons'])
@@ -592,7 +598,14 @@ function ai_build_bootstrap(
 
     return [
         'ok' => true,
-        'bootstrap_version' => '2.0',
+        'bootstrap_version' => '2.1',
+        'contract' => [
+            'initialized' => true,
+            'include_schemas' => $includeSchemas,
+            'resources_are_permission_filtered' => true,
+            'writable_resources_are_operation_scoped' => true,
+            'direct_mutations' => false,
+        ],
         'ready' => true,
         'session' => [
             'role' => $manifest['auth']['role'] ?? $role,
@@ -601,7 +614,7 @@ function ai_build_bootstrap(
             'granted_pages' => $manifest['auth']['granted_pages'] ?? [],
             'available_resources' => $resourceKeys,
             'writable_resources' => $writableResources,
-            'can_submit_change_requests' => $writableResources !== [],
+            'can_submit_change_requests' => $canSubmitChangeRequests,
             'direct_db_writes_allowed' => false,
             'limits' => $manifest['limits'] ?? $limits,
         ],
@@ -613,9 +626,9 @@ function ai_build_bootstrap(
             'scenario_authoring' => $scenarioEnabled,
             'scenario_design_quality' => $scenarioEnabled,
             'map_analysis' => $mapEnabled,
-            'search' => in_array('read', $scopes, true),
-            'safe_preview' => in_array('read', $scopes, true),
-            'change_request_submission' => $writableResources !== [],
+            'search' => $canRead,
+            'safe_preview' => $canRead,
+            'change_request_submission' => $canSubmitChangeRequests,
         ],
         'task_profiles' => $profiles,
         'content_quality_framework' => [
@@ -780,7 +793,7 @@ function ai_build_bootstrap(
             'numeric_balance_gate' => 'Whenever a task changes numeric gameplay/economy values or player outcomes (price, power, stats, chance, quantity, reward, respawn, requirements), run the relevant mandatory checks from balance_framework before proposing. Narrative-only edits with no gameplay effect do not require a full balance pass.',
             'quality' => 'Prefer coherent batches, minimal diffs, schema-valid values, duplicate checks and server-side semantic analysis. Do not trade correctness for fewer tool calls.',
             'verification' => 'Validate and preview the final operations; fix all errors and inspect every warning, resolved reference and dangerous action.',
-            'submission' => $writableResources !== []
+            'submission' => $canSubmitChangeRequests
                 ? 'propose_changes creates an administrator-reviewed Change Request only; it never writes directly to the live game database or scenario files.'
                 : 'This session cannot submit Change Requests. Prepare a verified draft and do not claim it was submitted.',
             'conflicts' => 'On baseHash/version/expected_before conflicts, re-read current data and rebuild the patch; never blindly retry stale operations.',
