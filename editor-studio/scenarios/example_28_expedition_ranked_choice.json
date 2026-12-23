@@ -1,0 +1,206 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "variables": [
+      {
+        "name": "renown",
+        "description": "Репутация экспедиции, определяет итоговую концовку."
+      },
+      {
+        "name": "ending_rank",
+        "description": "Индекс выбранного ранга концовки."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "brief",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "renown",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Экспедиция разделилась. Реши, кому доверить найденную карту."
+        }
+      ]
+    },
+    {
+      "id": "choice",
+      "components": [
+        {
+          "type": "choice",
+          "timeout": 45,
+          "fail_step_id": "late",
+          "options": [
+            {
+              "label": "Отдать карту учёным",
+              "variable": "renown",
+              "value": 7,
+              "step_id": "scholars"
+            },
+            {
+              "label": "Поделиться с поселением",
+              "variable": "renown",
+              "value": 4,
+              "step_id": "village"
+            },
+            {
+              "label": "Оставить карту себе",
+              "variable": "renown",
+              "value": 1,
+              "step_id": "self"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scholars",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Учёные обещают сохранить открытие для всех."
+        },
+        {
+          "type": "set_variable",
+          "variable": "renown",
+          "operation": "add",
+          "value": 2,
+          "next_step_id": "rank"
+        }
+      ]
+    },
+    {
+      "id": "village",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Поселение получает безопасный маршрут и делится припасами."
+        },
+        {
+          "type": "set_variable",
+          "variable": "renown",
+          "operation": "add",
+          "value": 1,
+          "next_step_id": "rank"
+        }
+      ]
+    },
+    {
+      "id": "self",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Ты сохраняешь карту, но экспедиция теряет доверие."
+        },
+        {
+          "type": "set_variable",
+          "variable": "renown",
+          "operation": "add",
+          "value": 0,
+          "next_step_id": "rank"
+        }
+      ]
+    },
+    {
+      "id": "rank",
+      "components": [
+        {
+          "type": "rank_ending",
+          "score_variable": "renown",
+          "result_variable": "ending_rank",
+          "ranks": [
+            {
+              "min_score": 8,
+              "step_id": "famous",
+              "label": "Легенда"
+            },
+            {
+              "min_score": 5,
+              "step_id": "respected",
+              "label": "Уважаемый"
+            },
+            {
+              "min_score": 0,
+              "step_id": "unknown",
+              "label": "Неизвестный"
+            }
+          ],
+          "default_step_id": "unknown"
+        }
+      ]
+    },
+    {
+      "id": "famous",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Экспедиция прославилась. Ранг: ${ending_rank}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "respected",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Экспедиция заслужила уважение. Ранг: ${ending_rank}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "unknown",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Экспедиция прошла тихо. Ранг: ${ending_rank}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "late",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Решение не принято вовремя. Карта остаётся у экспедиции."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ]
+}
