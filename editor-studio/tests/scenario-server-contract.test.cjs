@@ -300,10 +300,10 @@ test('PHP accepts shared components, validates booleans and checks variable rout
   assert.ok(codes[20].includes('invalid_value'));
   assert.ok(codes[21].includes('invalid_value'));
   assert.ok(codes[22].includes('broken_step_link'));
-  assert.ok(codes[23].includes('out_of_range'));
-  assert.deepEqual(codes[24], []);
-  assert.deepEqual(codes[25], []);
-  assert.ok(codes[26].includes('invalid_expression'));
+  assert.deepEqual(codes[23], []);
+  assert.ok(codes[24].includes('invalid_expression'));
+  assert.ok(codes[25].includes('out_of_range'));
+  assert.deepEqual(codes[26], []);
 });
 
 
