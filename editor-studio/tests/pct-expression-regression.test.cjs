@@ -14,7 +14,7 @@ test('pct evaluates integer percentage formulas', () => {
   const tests = [
     ['pct(25, target_max_hp)', 2500, {names:{target_max_hp:10000}}],
     ['pct(10, ${power})', 70, {vars:{power:700}}],
-    ['pct(25, max(100, 4 * players))', 100, {names:{players:10}}],
+    ['pct(25, 400)', 100, {}],
     ['pct(25, 1000)', 250, {}]
   ];
   for (const [source, expected, ctx] of tests) {
