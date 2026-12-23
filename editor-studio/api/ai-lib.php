@@ -326,6 +326,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'model_agnostic' => true,
             'session_bootstrap' => true,
             'content_authoring_workflows' => true,
+            'content_quality_framework' => true,
             'data_driven_balance_workflow' => true,
             'auto_resource_discovery' => true,
             'openapi_3_1' => true,
@@ -414,6 +415,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
         'recommended_workflow' => [
             'bootstrap' => 'Initialize once per connection with GET action=bootstrap (REST), MCP bootstrap_editor, or resource mrpg://bootstrap. Returns live role, scopes, permitted resources, limits and compact task workflows without fetching every schema.',
             'orient' => 'Orient in 1 call via GET action=search&q=<term> (cross-resource search) and GET action=context&resource=worlds|quests|items|bots_info&id=<id> (complete related snapshot).',
+            'content_quality' => 'For every create/edit, read bootstrap.content_quality_framework and apply only relevant checks for the changed domains: purpose, duplicates, dependencies/reachability, quest semantics, scenario control flow, map placement and runtime text. Use current guide/server semantics; validate/preview alone does not prove content quality.',
             'balance_analysis' => 'For gameplay/economy tuning, read bootstrap.balance_framework and use MCP prompt balance_mrpg_content. Verify current runtime mechanics and live baselines, trace the relevant acquisition/consumption graph, normalize effective time/value, model combat only when relevant, propagate downstream effects, assess sensitivity and report confidence. Never treat validate/preview as proof of balance.',
             'scenario_authoring' => 'Before writing a scenario read GET action=scenario_guide (semantics, component catalogue, patterns, pitfalls, annotated example files and live DB scenarios); analyze a DB scenario with GET action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
             'analyze' => 'Inspect scenarios (GET action=analyze&resource=scenarios[&id=file.json]) and world maps (GET action=analyze&resource=maps&world=<id> + GET action=map_screenshot&world=<id>&target=overview) before authoring.',
@@ -500,12 +502,26 @@ function ai_build_bootstrap(
         'create' => [
             'purpose' => 'Create compatible content without duplicating existing records.',
             'steps' => ['get_schema(target)', 'search_editor(target)', 'find_similar(target,name)', 'get_context when relationships matter', 'draft one dependency-aware batch using ref/$alias', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
-            'quality' => ['Use required fields, enums and examples from the live schema.', 'Reuse current naming, progression and relationship conventions.', 'Never invent persistent IDs; use symbolic refs for records created in the same batch.', 'Check similar-record candidates before creating; explain intentional variants.'],
+            'quality' => [
+                'Use content_quality_framework as the shared authoring gate and apply only domains touched by this change.',
+                'Use required fields, enums and examples from the live schema; verify runtime limits and semantics against current server code where relevant.',
+                'Reuse naming, progression and relationship conventions. Check duplicates by purpose and behavior, not name alone.',
+                'Trace the relevant producer -> record -> consumer or unlock path; avoid orphan records, unreachable ingredients and duplicate functionality.',
+                'Never invent persistent IDs; use symbolic refs for linked records created in the same atomic batch.',
+                'When coordinates or world placement matter, use analyze_map, screenshots and placement_check/check_points; never infer coordinates from a minimap alone.',
+                'Check dialogue, placeholders and numeric statements against actual objectives, rewards and runtime-supported tokens.',
+            ],
         ],
         'edit' => [
             'purpose' => 'Edit existing content while preserving unrelated data.',
             'steps' => ['get_record(include_references=true)', 'get_schema(target)', 'inspect dependent records', 'draft minimal patch_json', 'apply_patch', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
-            'quality' => ['Read the latest record before editing and preserve all unspecified fields.', 'Prefer RFC 7396 patch_json over replacing nested JSON documents.', 'Keep scenario sha256 as baseHash and DB expected_before values where applicable.', 'On a version/hash conflict, re-read and rebuild; never blindly retry.'],
+            'quality' => [
+                'Read the latest record and inbound/outbound references before editing; preserve unspecified fields and dependent behavior.',
+                'Prefer RFC 7396 patch_json over replacing nested JSON documents.',
+                'Apply only relevant content-quality and balance checks for affected domains; do not run unrelated full audits.',
+                'Keep scenario sha256 as baseHash and DB expected_before values where applicable.',
+                'On a version/hash conflict, re-read and rebuild; never blindly retry.',
+            ],
         ],
         'balance' => [
             'purpose' => 'Produce an evidence-backed balance diagnosis and minimal change set from live MRPG data and verified runtime mechanics.',
@@ -540,14 +556,27 @@ function ai_build_bootstrap(
         $workflows['scenario'] = [
             'purpose' => 'Create or revise a runtime-compatible scenario blueprint.',
             'steps' => ['get_scenario_guide(section=runtime|logic|components|patterns|pitfalls)', 'read target scenario or owning DB record', 'analyze_scenario', 'get_schema for linked DB resources', 'draft steps/events/links', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
-            'quality' => ['Use only components and fields from the live scenario schema and guide.', 'Treat every on_* event block as an independent execution host unless the guide explicitly says otherwise.', 'Give every loop a terminating condition and every required target a valid destination.', 'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent.', 'Resolve analyzer errors and explain any remaining warnings.'],
+            'quality' => [
+                'Use only components, fields, aliases and features exposed by the live scenario schema/guide and matching server runtime.',
+                'Treat every on_* event block as an independent run with its own steps, variables, tags, actors and triggers.',
+                'Design the step/link graph before filling components; every wait, loop, objective and branch needs a valid success/failure/timeout route.',
+                'Use call_step_id for reusable phase steps only when the current guide/runtime exposes it; verify its target and return path and avoid recursive cycles.',
+                'Keep mob tags and actor tags separate; create each tag in the same run before reading it; check tagged wave counts against spawned counts.',
+                'Use sequential + execution_time for ordered cutscenes; distinguish tick-based execution_time/delay from second-based wait durations and timeouts.',
+                'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent. Resolve analyzer errors and review every design_hint/warning.',
+            ],
         ];
     }
     if ($mapEnabled) {
         $workflows['map_placement'] = [
             'purpose' => 'Place objects using actual map geometry and server-aware checks.',
             'steps' => ['get_context(resource=worlds,id=...)', 'analyze_map(compact=true)', 'get_map_screenshot(target=overview or focused region)', 'placement_check or check_points', 'validate_operations', 'preview_operations'],
-            'quality' => ['Use world-pixel coordinates and schema-specific coordinate fields.', 'Do not infer coordinates from a minimap alone.', 'Check collision, standability, spacing and nearby entities before proposing positions.'],
+            'quality' => [
+                'Use world-pixel coordinates and schema-specific coordinate fields.',
+                'Inspect a focused screenshot as well as structural map analysis.',
+                'Run placement_check/check_points for each proposed point and audit_world_positions for a batch when available.',
+                'Check collision, standability, spacing, world ownership and nearby entities before proposing positions.',
+            ],
         ];
     }
     $profiles = [
@@ -575,6 +604,7 @@ function ai_build_bootstrap(
         'manifest' => $manifest,
         'capabilities' => [
             'content_authoring' => $hasItems || $hasQuests || $hasBots,
+            'content_quality' => $hasItems || $hasQuests || $hasBots || $scenarioEnabled || $mapEnabled,
             'balance_analysis' => $hasEconomy || $hasQuests || $hasBots,
             'scenario_authoring' => $scenarioEnabled,
             'map_analysis' => $mapEnabled,
@@ -583,6 +613,56 @@ function ai_build_bootstrap(
             'change_request_submission' => $writableResources !== [],
         ],
         'task_profiles' => $profiles,
+        'content_quality_framework' => [
+            'version' => '1.0',
+            'available' => $hasItems || $hasQuests || $hasBots || $scenarioEnabled || $mapEnabled,
+            'trigger' => 'Apply to every content create/edit, but run only checks relevant to the touched resource and its actual dependencies. Do not expand a focused task into a full-game audit.',
+            'principle' => 'Content must be runtime-compatible, reachable in progression, connected to a meaningful source and/or use, coherent with neighboring content, and understandable to players; API acceptance alone is insufficient.',
+            'authority' => [
+                'live_data' => 'Use current Editor Studio schemas, records, references, cookbook and scenario guide. Treat archive reports, dumps and older plans as examples, not current truth.',
+                'runtime' => 'Verify behavior, field limits, text tokens, task semantics, coordinates and timing against the current matching server source. API validate/preview does not prove all runtime or presentation behavior.',
+                'owner_rules' => 'Explicit owner-approved constraints are authoritative; archived proposals and pending changes are not approval.',
+            ],
+            'domains' => [
+                'core_content' => array_values(array_intersect($resourceKeys, ['items', 'attributes', 'skills', 'bots_info', 'bots_mobs', 'bots_npc', 'crafts', 'warehouses', 'nodes_collecting', 'worlds', 'aethers'])),
+                'quests' => array_values(array_intersect($resourceKeys, ['quests', 'quest_bots', 'quest_boards', 'quest_board_links', 'items', 'bots_info', 'bots_npc', 'bots_mobs', 'worlds', 'scenarios'])),
+                'scenarios' => array_values(array_intersect($resourceKeys, ['scenarios', 'items', 'quest_bots', 'dungeons', 'quests', 'bots_info', 'bots_mobs', 'worlds'])),
+                'world_placement' => $mapEnabled ? ['maps'] : [],
+            ],
+            'pipeline' => [
+                'scope_and_baseline' => 'Define player-facing purpose, target progression/role, world and runtime host. Search existing content, find similar records, inspect the closest working examples and get_context for the target plus relevant dependencies.',
+                'resource_contract' => 'Load only target schemas and needed references. Verify required fields, enum pairs, JSON formats, foreign keys, display/storage limits and runtime semantics from current sources; do not assume API validation covers every constraint.',
+                'dependency_graph' => 'Trace the relevant producer -> content -> consumer/unlock path: sources, recipes, shops, quests, scenarios, rewards, item effects, mob/NPC references and world entry points. Identify missing links, circular paths, duplicates and orphan records.',
+                'items_and_crafting' => 'For items, state their gameplay role and a valid acquisition path plus intended consumer/use where applicable. For crafts, recursively verify ingredient reachability at the intended progression stage, positive inputs/outputs and absence of self-recipes or cycles.',
+                'quest_integrity' => 'Verify quest acquisition via NPC giver, board, prerequisite or intentional scenario route; continuous step order; valid NPC/world references; required action:true dialogue lines for task progression; task targets and required items reachable before use; correct hand-in semantics; and reward handoff. Compare objective quantities and targets with dialogue/completion text and inspect same-step NPC ordering for skipped tasks or rewards.',
+                'scenario_integrity' => 'Resolve the host first (dungeon base run, item on_* block, quest-bot on_* block or scenario file). Treat each on_* block as an isolated run; design the graph before components; validate links, exits, waits, timeouts, loops, IDs, mob/actor tags and trigger targets against the live guide. Use call_step_id for reusable phases only when the current guide/runtime exposes it.',
+                'world_placement' => 'For every relevant position, inspect analyze_map and a focused screenshot; use placement_check/check_points and nearest valid points. Use resource-specific coordinate columns and the correct world; run bulk position audits when available.',
+                'dialogue_and_text' => 'Check spelling, punctuation, formatting, supported placeholders/tokens, name/description limits and intentional lore/proper nouns against current runtime rules. Ensure every stated count, item, NPC, location and reward matches the structured objective.',
+                'final_gate' => 'Run relevant analyzers (especially analyze_scenario for scenario data), resolve errors and design_hints, review warnings manually, then validate_operations and preview_operations and inspect the exact dependency-aware diff.',
+            ],
+            'acceptance_checks' => [
+                'no_unintended_duplicates' => 'Search and similar-record checks found no unintended duplicate by name, role, effect or behavior.',
+                'references_and_reachability' => 'All referenced records exist; required resources are reachable before use; unlock and acquisition paths connect to the intended progression.',
+                'purpose_and_consumers' => 'New items, mobs, NPCs, recipes and world entities have a stated gameplay purpose and are connected to the appropriate source, consumer, encounter or progression path.',
+                'quest_consistency' => 'Quest giver/board/prerequisite, ordered steps, actionable dialogue, task targets, required-item availability, quantities, reward handoff and completion text agree.',
+                'scenario_control_flow' => 'Correct host/event block, all links and trigger targets valid, waits/loops have exits, tags resolve in-run, and success/failure endings are intentional.',
+                'world_positions' => 'Every new or changed position is checked against the correct world geometry and nearby entities.',
+                'text_contract' => 'Text uses runtime-supported tokens/placeholders and matches actual structured content; limits come from current runtime/owner rules, not assumptions.',
+                'runtime_and_preview' => 'Analyzer errors are zero, every design_hint/warning is resolved or explicitly justified, validation succeeds, and preview diff contains only intended changes.',
+            ],
+            'required_result' => [
+                'purpose_and_scope' => 'What player-facing purpose the content serves and which progression/world/host it targets.',
+                'dependencies' => 'Created/changed records, inbound/outbound references, source/consumer and prerequisite links.',
+                'quality_review' => 'Duplicate, reachability, quest/scenario/map and text checks relevant to the task, with findings and evidence.',
+                'verification' => 'Actual analyzers, validation and preview performed; unresolved warnings and assumptions are explicit.',
+            ],
+            'non_goals' => [
+                'Do not copy archive records, numeric values or owner-specific naming/length rules into live content without verification.',
+                'Do not scan unrelated resources or run every domain check for a change that does not affect that domain.',
+                'Do not treat successful API validate/preview as proof of progression, quest playability, scenario correctness, map placement or narrative quality.',
+                'Do not propose or submit changes beyond the requested scope.',
+            ],
+        ],
         'balance_framework' => [
             'version' => '1.0',
             'available' => $balanceEnabled,
@@ -656,6 +736,7 @@ function ai_build_bootstrap(
             'preserve_data' => 'Read before editing. Prefer minimal RFC 7396 patch_json and preserve unknown or unrelated fields.',
             'grounding' => 'Do not invent IDs, enum values, server behavior, map coordinates, progression baselines or economy values. Retrieve evidence or label assumptions.',
             'dependencies' => 'Inspect inbound and outbound references and dependent content before changing linked entities. Use ref/$alias for linked records in the same batch.',
+            'content_quality_gate' => 'For every create/edit, use content_quality_framework and run only relevant domain checks: live schema/runtime contract, duplicate detection, dependency reachability, quest/scenario semantics, map placement and text consistency as applicable.',
             'numeric_balance_gate' => 'Whenever a task changes numeric gameplay/economy values or player outcomes (price, power, stats, chance, quantity, reward, respawn, requirements), run the relevant mandatory checks from balance_framework before proposing. Narrative-only edits with no gameplay effect do not require a full balance pass.',
             'quality' => 'Prefer coherent batches, minimal diffs, schema-valid values, duplicate checks and server-side semantic analysis. Do not trade correctness for fewer tool calls.',
             'verification' => 'Validate and preview the final operations; fix all errors and inspect every warning, resolved reference and dangerous action.',
@@ -670,6 +751,7 @@ function ai_build_bootstrap(
             'task_selection' => 'Select the narrowest task_profile and workflow that matches the request; do not run unrelated map, scenario or economy analysis.',
             'balance_depth' => 'Always perform the balance framework mandatory checks for affected domains; expand the graph only along real dependencies, and do not skip evidence checks to save tool calls.',
             'balance_reads' => 'Use filtered resource lists and batch known IDs; load full JSON only where formula/dependency fields require it, and reuse unchanged baseline/context reads.',
+            'content_reads' => 'Search first, then load one target context and only linked records required for active quality gates; batch known IDs and do not repeat unchanged reads.',
             'schema_loading' => 'Keep include_schemas=false; fetch only get_schema for the target resources. Fetch a scenario-guide section only for scenario work.',
             'context_loading' => 'Search first, then use get_context for one entity or get_record(ids=[...]) for up to 50 known IDs. Avoid repeating reads whose source data has not changed.',
             'response_size' => 'Use field projection, filters, pagination and bounded max_bytes; request full records only when nested data is needed.',
