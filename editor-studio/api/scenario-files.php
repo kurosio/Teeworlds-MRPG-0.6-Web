@@ -632,7 +632,7 @@ function scenario_normalize_content(mixed $rawContent): array
  * Возвращает null для корректного выражения или текст ошибки с позицией.
  * Значение не вычисляется: значения имён известны только игровому серверу.
  */
-function scenario_expression_error(mixed $text, bool $allowEventValue = false): ?string
+function scenario_expression_error(mixed $text, bool $allowEventValue = false, bool $allowMobAttackDamage = false): ?string
 {
     if (!is_string($text) || trim($text) === '') {
         return 'Пустое выражение';
@@ -643,6 +643,9 @@ function scenario_expression_error(mixed $text, bool $allowEventValue = false): 
     $names = ['players', 'alive', 'avg_level', 'max_level', 'step_time'];
     if ($allowEventValue) {
         $names[] = 'event_value';
+    }
+    if ($allowMobAttackDamage) {
+        array_push($names, 'target_hp', 'target_max_hp', 'target_hp_pct');
     }
     $operators = [
         ['||', 1], ['&&', 2], ['==', 3], ['!=', 3], ['<=', 4], ['>=', 4], ['<', 4], ['>', 4],
@@ -997,10 +1000,10 @@ function scenario_validate_content(
         $linkChecks = [];
 
         // Строки разбираются тем же синтаксисом, что и в редакторе и на игровом сервере.
-        $isExpression = static fn(mixed $value, bool $event = false): bool =>
-            is_string($value) && scenario_expression_error($value, $event) === null;
-        $isNumber = static fn(mixed $value, bool $event = false): bool =>
-            (is_int($value) && $value >= -2147483648 && $value <= 2147483647) || $isExpression($value, $event);
+        $isExpression = static fn(mixed $value, bool $event = false, bool $damage = false): bool =>
+            is_string($value) && scenario_expression_error($value, $event, $damage) === null;
+        $isNumber = static fn(mixed $value, bool $event = false, bool $damage = false): bool =>
+            (is_int($value) && $value >= -2147483648 && $value <= 2147483647) || $isExpression($value, $event, $damage);
         // Тот же предел, что и EditorCore.schemas.limits.timeoutSeconds.
         $maxTimeout = 999999;
         $isTimeout = static fn(mixed $value): bool =>
@@ -1439,7 +1442,7 @@ function scenario_validate_content(
                             default => [],
                         };
                         foreach ($expressionFields as $key) {
-                            if (array_key_exists($key, $comp) && !$isNumber($comp[$key])) {
+                            if (array_key_exists($key, $comp) && !$isNumber($comp[$key], false, $cType === 'mob_attack' && $key === 'damage')) {
                                 $errors[] = ['code'=>'invalid_integer', 'field'=>"{$cPath}.{$key}", 'message'=>'Укажите целое число или выражение.'];
                             }
                         }
