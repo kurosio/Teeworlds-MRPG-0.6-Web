@@ -611,6 +611,7 @@ function ai_build_bootstrap(
                 'combat' => array_values(array_intersect($resourceKeys, ['bots_info', 'bots_mobs', 'items', 'dungeons', 'scenarios', 'worlds'])),
             ],
             'convergence' => 'If a trusted executable balance model exists, run the complete affected module chain against one shared proposed state until a full pass produces no further field changes; verify a repeatable fixed point and detect cycles. If no executable model is available, perform an explicit dependency sweep and mark mathematical convergence as not verified. API validate/preview checks schema and server rules, not economic balance.',
+            'model_tooling' => 'When a companion balance model exists, prefer its shared deterministic read-only entrypoint over one-off calculators. Keep tunable parameters in one versioned configuration with units, provenance and owner-controlled markers; require dry-run/check support, stable repeated outputs, regression/invariant tests and no direct game-database writes.',
             'evidence_labels' => ['verified_runtime', 'live_record', 'observed', 'modeled', 'assumed', 'unknown'],
             'required_result' => [
                 'baseline_and_cohort' => 'Current values, selection rationale, sample size, progression/tier and data freshness.',
