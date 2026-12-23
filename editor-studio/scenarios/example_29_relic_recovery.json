@@ -4,7 +4,7 @@
     "variables": [
       {
         "name": "recovered",
-        "description": "Количество подобранных фрагментов реликвии."
+        "description": "Number of relic fragments collected."
       }
     ]
   },
@@ -44,13 +44,13 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Соберите три фрагмента реликвии. Найдено: ${recovered}."
+          "text": "Collect three relic fragments. Recovered: ${recovered}."
         }
       ]
     },
     {
       "id": "collect",
-      "msg_info": "Найдите и принесите фрагменты реликвии.",
+      "msg_info": "Find and bring back the relic fragments.",
       "components": [
         {
           "type": "item_condition",
@@ -88,7 +88,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "Реликвия восстановлена. Всего фрагментов: ${recovered}."
+          "text": "The relic is restored. Fragments recovered: ${recovered}."
         },
         {
           "type": "scenario_complete",
@@ -108,7 +108,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "Не удалось собрать нужное количество фрагментов. Учёт: ${recovered}."
+          "text": "Not enough fragments were recovered. Recorded total: ${recovered}."
         },
         {
           "type": "scenario_complete",
