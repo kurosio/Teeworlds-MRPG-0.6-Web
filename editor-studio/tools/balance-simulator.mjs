@@ -46,7 +46,7 @@ function recordId(record) {
   return String(record?.ID ?? record?.id ?? '');
 }
 
-function parsePipeValues(raw, expectedLength = 5) {
+export function parsePipeValues(raw, expectedLength = 5) {
   const values = Array(expectedLength).fill(0);
   // Match the server's ParsePipedValues sscanf format: "|v1|v2|...|".
   // A missing value stops subsequent assignments instead of shifting later
