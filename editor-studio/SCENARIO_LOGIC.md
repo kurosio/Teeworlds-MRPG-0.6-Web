@@ -117,6 +117,14 @@ not necessarily end its step: the step completion logic, other components and st
 | `actor_action` | One action of the actor of a tag. `move_to` walks (or runs) along the path finder to a point, the group, the nearest player or an actor (`target`, `distance`) and waits for the arrival unless `wait` is false; after `timeout` seconds (a number or expression) the actor is placed at the target or stops in place with `on_move_timeout: "stop"`; the role only pauses meanwhile. `wait_move` waits for a background walk. `teleport`, `look_at`, `say`, `emote`, `emoticon` act at once; `talk` posts `lines` of several actors to chat every `interval` seconds with the speakers facing each other; `dialog` opens a window for every participant and waits until all have read it; `hammer_dialog` replaces the dialogue triggered by a hammer hit (an empty list clears it); `behavior` replaces the role (with `fight`). Set `camera_smooth: false` for an immediate camera transition. A missing actor is logged and skipped. |
 | `actor_remove` | Removes the actor of a tag without a death, kill message or respawn. |
 | `activate_point` | Requires one or all participants at a point for `duration` seconds. Leaving interrupts the capture and resets its timer. |
+| `choice` | Asks participants to type an option number or label in chat (2–4 options). Stores the picked `value` into `variable` and jumps to that option's `step_id`. An option with `when` is unavailable unless the expression holds; at least one option must be unconditional. |
+| `mob_distance` | Routes by the closest distance between the tagged mobs and their target (participants by default, or another `target_tag`). `ranges` must strictly increase; routes exist for no-target and out-of-range states, plus the shared timeout outcome. |
+| `world_objective` | World goal: `escort` a moving cargo point to `destination`, `defend` a circle against mobs of `tag`, or `boss` — damage the `tag` group to `hp_target` percent (0 = defeat it). |
+| `rank_ending` | Reads `score_variable` once on entry and jumps to the `step_id` of the highest `ranks` entry whose `min_score` is met; optionally stores the winning rank index into `result_variable`. |
+| `mob_attack` | Tagged mobs telegraph an area and strike participants inside it. Shapes: `circle`, `ring` (`inner_radius`..`radius`, center safe), `cone`, `rect`, `line`. Effects: `hammer`, `explosion`, `blast` (detonations around the perimeter). Anchors: `mob`, `player`, `position`, `random`. A mob-anchored round only happens when a participant is within reach (`trigger_range`, default the shape itself) — no empty strikes into thin air; skipped rounds do not count toward `strikes`. Directional shapes (and `freeze: true`) pin the mobs only while telegraphing and striking; between rounds they fight normally. `prepare` seconds of warning, the outline turns urgent shortly before impact, then `strikes` rounds every `interval` seconds. |
+| `actor_create` | Creates or replaces a scripted actor (`bot_id`) at `position` under `tag`: optional hammer `dialog`, a lasting role (`behavior`: idle/patrol/follow, or `fight` for a standing fighter), optional fight-on-top (`fight`, `fight_tag`, `radius`, `power`), optional `follow_camera`. |
+| `actor_action` | One command for an actor by `tag`: `move_to` (target point/group/player/actor, `wait` or background, `on_move_timeout`), `wait_move`, `teleport`, `look_at`, `say`, `talk` (lines every `interval` seconds), `emote`, `emoticon`, `dialog`, `hammer_dialog`, or `behavior` to replace the role. |
+| `actor_remove` | Removes the actor of `tag` without death or rewards. |
 
 For `mob_condition`, health thresholds use the lowest integer health percentage among living tagged mobs. Before a group spawns its health is 100; after all mobs die it is 0, unless a spawn is pending. The upper threshold also requires that the group has spawned.
 
@@ -165,6 +173,26 @@ Every component reads these fields; the form exposes group selection where the s
   reads: `false` needs one participant, `true` needs all of them. The item and pick-up objectives
   default to `true`, because that is what their names always meant.
 
+## Group policy (`group_policy`)
+
+Dungeon and world blueprints may carry one root object next to `steps` (set it in the
+editor's **Group policy** panel; it is stored as a fraction, the panel works in percent):
+
+```json
+{"group_policy": {"resolve_after": 60, "min_participants": 2, "min_ratio": 0.5},
+ "steps": [ ... ]}
+```
+
+Until `resolve_after` seconds from the start, an `entire_group` check needs **every**
+participant. Afterwards it needs `max(min_participants, ceil(roster × min_ratio))` living
+participants who pass — but never more than the current roster. A scenario written for
+3 players (`min_participants: 3`) started by 2 therefore requires both of them instead of
+an unreachable 3, and a 4-player roster at 50% requires 2 living passers, so one survivor
+cannot finish a whole-group gate alone. Participants who left the scenario (disconnect,
+world change, lost last life) leave the roster and stop counting. `min_ratio` above 1 up
+to 100 is read as a percent (`50` = `0.5`) for hand-written blueprints. Without a
+`group_policy`, `entire_group` always means everyone.
+
 ## Outcome links
 
 For item_condition, condition_movement and dynamic_condition, a matching pass_step_id or
@@ -207,6 +235,7 @@ steps:
 | -------- | ----------------- | ---- |
 | `universal_door_control`, `dungeon_door_control` | `door_control` | one door for every scenario type |
 | `universal_condition_item` | `item_condition` | every participant unless `entire_group` is false |
+| `moving_disable` | `character_restrictions` | `state` becomes `movement_disabled` |
 | `universal_pick_item_task` | `pick_item_task` | same |
 | `universal_shootmarkers` | `shootmarkers` | same |
 | `world_complete` | `scenario_complete` | the completion of every scenario type |

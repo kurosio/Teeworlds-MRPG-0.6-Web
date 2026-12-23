@@ -204,5 +204,10 @@
       "enrage",
       "victory"
     ]
+  },
+  "group_policy": {
+    "resolve_after": 30,
+    "min_participants": 2,
+    "min_ratio": 0.5
   }
 }

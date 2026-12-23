@@ -1048,6 +1048,10 @@
         <summary><span class="sx-kind sx-kind-var" aria-hidden="true">$</span> Variables <span data-variable-count hidden></span></summary>
         <div id="sc-variable-body"></div>
     </details>
+    <details id="sc-group-policy-panel" class="editor-text">
+        <summary><i class="fa-solid fa-users" aria-hidden="true"></i> Group policy <span data-group-policy-count hidden></span></summary>
+        <div id="sc-group-policy-body"></div>
+    </details>
     <div id="sc-formula-pop" class="sc-formula-pop">
     <button type="button" id="sc-formula-help" class="sc-formula-help" aria-expanded="false" aria-controls="sc-formula-card" title="Where formulas and variables work">
         <span class="sx-badge-inline">ƒx</span> <span>Formulas</span>
@@ -2893,6 +2897,78 @@
                 return null;
             }
 
+            // group_policy is stored as a fraction (0..1); the panel edits percent.
+            // A stored value above 1 is read back as percent too (50 -> 0.5), like the server.
+            getGroupPolicy() {
+                const policy = this.scenarioData.group_policy;
+                if (!policy || typeof policy !== 'object' || Array.isArray(policy)) return null;
+                const seconds = Math.floor(Number(policy.resolve_after));
+                const minimum = Math.floor(Number(policy.min_participants));
+                let ratio = Number(policy.min_ratio);
+                if (!Number.isFinite(seconds) || !Number.isFinite(minimum) || !Number.isFinite(ratio)) return null;
+                if (ratio > 1 && ratio <= 100) ratio /= 100;
+                if (seconds < 1 || seconds > 86400 || minimum < 1 || minimum > 64 || ratio < 0 || ratio > 1) return null;
+                return { resolve_after: seconds, min_participants: minimum, min_ratio: ratio };
+            }
+
+            updateGroupPolicyCount() {
+                const count = this.groupPolicyPanel?.querySelector('[data-group-policy-count]');
+                if (!count) return;
+                count.hidden = !this.getGroupPolicy();
+                count.textContent = count.hidden ? '' : '•';
+            }
+
+            renderGroupPolicy() {
+                const body = this.groupPolicyPanel?.querySelector('#sc-group-policy-body');
+                if (!body) return;
+                const policy = this.getGroupPolicy();
+                const t = text => this.escapeHtml(this.translateText(text));
+                const number = (name, value, attrs) =>
+                    `<input class="form-input" type="number" name="${name}" value="${value}" ${attrs}>`;
+                body.innerHTML = `
+                    <label><input type="checkbox" name="enabled" ${policy ? 'checked' : ''}> ${t('Require only part of the group after the deadline')}</label>
+                    <p>${t('Until the deadline every "whole group" check needs all participants. Afterwards it needs the larger of the minimum participants and the percent of the current roster — never more than the roster itself, so a smaller group than planned still finishes when everyone present passes.')}</p>
+                    <label>${t('Deadline after start (seconds)')}
+                        ${number('resolve_after', policy ? policy.resolve_after : 60, 'min="1" max="86400" step="1"')}</label>
+                    <label>${t('Minimum participants')}
+                        ${number('min_participants', policy ? policy.min_participants : 2, 'min="1" max="64" step="1"')}</label>
+                    <label>${t('Minimum share of the roster (%)')}
+                        ${number('min_ratio_percent', policy ? Math.round(policy.min_ratio * 100) : 50, 'min="0" max="100" step="1"')}</label>`;
+            }
+
+            applyGroupPolicyForm(body) {
+                const field = name => body.querySelector(`[name="${name}"]`);
+                const enabled = field('enabled')?.checked;
+                if (!enabled) {
+                    if (this.scenarioData.group_policy !== undefined) {
+                        delete this.scenarioData.group_policy;
+                        this.dirty.markDirty();
+                    }
+                } else {
+                    const seconds = Math.min(86400, Math.max(1, Math.floor(Number(field('resolve_after')?.value) || 60)));
+                    const minimum = Math.min(64, Math.max(1, Math.floor(Number(field('min_participants')?.value) || 1)));
+                    const percent = Math.min(100, Math.max(0, Number(field('min_ratio_percent')?.value) || 0));
+                    this.scenarioData.group_policy = {
+                        resolve_after: seconds,
+                        min_participants: minimum,
+                        min_ratio: percent / 100
+                    };
+                    this.dirty.markDirty();
+                }
+                this.updateGroupPolicyCount();
+            }
+
+            setupGroupPolicy() {
+                const panel = document.getElementById('sc-group-policy-panel');
+                if (!panel) return;
+                this.groupPolicyPanel = panel;
+                this.updateGroupPolicyCount();
+                panel.addEventListener('toggle', () => { if (panel.open && panel.isConnected) this.renderGroupPolicy(); });
+                const body = panel.querySelector('#sc-group-policy-body');
+                body.addEventListener('input', () => this.applyGroupPolicyForm(body));
+                body.addEventListener('change', () => this.applyGroupPolicyForm(body));
+            }
+
             componentFieldError(component, step, tagsByRun, actorTagsByRun) {
                 const expressions = [];
                 const collect = (fields, data, prefix = '') => {
@@ -3609,6 +3685,7 @@
                 EditorCore.ScenarioExprInput?.setVariableProvider(() => this.cachedScenarioVariables());
                 EditorCore.ScenarioExprInput?.setTagProvider?.(kind => this.collectScenarioTags(kind));
                 this.setupStudioChrome();
+                this.setupGroupPolicy();
 
                 const handleEditorEvent = (e) => {
                     const stepCard = e.target.closest('.step-card');
@@ -3760,9 +3837,11 @@
                 this.editorContainer.innerHTML = '';
                 this.renderScenarioOverview(groups, ungroupedSteps);
                 this.updateTriggerCount();
+                this.updateGroupPolicyCount();
                 if (this.triggerPanel?.open) this.renderTriggers();
                 this.updateVariableCount();
                 if (this.variablePanel?.open) this.renderVariables();
+                if (this.groupPolicyPanel?.open) this.renderGroupPolicy();
 
                 if (this.scenarioData.steps.length === 0) {
                     this.renderEmptyState();
@@ -6092,6 +6171,7 @@
                 this.scenarioData = {
                     steps: payload.steps,
                     ...(payload.triggers === undefined ? {} : { triggers: payload.triggers }),
+                    ...(payload.group_policy === undefined ? {} : { group_policy: payload.group_policy }),
                     ...(Object.keys(eventTriggers).length ? { eventTriggers } : {}),
                     editor_data: {
                         ...(payload.editor_data || {}),
@@ -6307,6 +6387,8 @@
                 const basePayload = collectPayloadForGroups(baseGroups, true);
                 if (this.scenarioData.triggers !== undefined)
                     basePayload.triggers = EditorCore.utils.cloneData(this.scenarioData.triggers);
+                if (this.scenarioData.group_policy !== undefined)
+                    basePayload.group_policy = EditorCore.utils.cloneData(this.scenarioData.group_policy);
 
                 const blueprintBlock = this.buildBlueprintBlock();
 

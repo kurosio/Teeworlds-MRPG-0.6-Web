@@ -306,6 +306,62 @@ function ai_schema_lookups(): array
     return $cache;
 }
 
+/**
+ * Поля компонентов сценариев: что принимает каждый type на сервере.
+ * asset: '*' в начале описания поля = обязательное поле. Значения int/expr — целое
+ * число или строковое выражение над переменными сценария (см. cookbook > scenarios).
+ * Соответствует конструкторам в impl/components/*.h и editor-core/registry.js.
+ */
+function ai_schema_scenario_component_fields(): array
+{
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache;
+    }
+    $cache = [
+        'shared' => 'every component may carry execution_time (int ticks, the step stays open at least this long after the work is done), next_step_id (step to jump to), entire_group (bool: one participant or all), and variable routing: route_variable + route_value|route_source with less_step_id/equal_step_id/greater_step_id, execution_time_variable.',
+        'message' => ['mode' => 'chat|broadcast|full|"" (silent), default full', 'text' => 'string, ${var} expanded'],
+        'emote' => ['emote_type' => 'int, default 0 (normal)', 'emoticon_type' => 'int, default -1 (none)'],
+        'follow_camera' => ['position' => '*vec2 {x,y}', 'smooth' => 'bool, default true', 'execution_time' => 'lock duration in ticks'],
+        'teleport' => ['position' => '*vec2 {x,y} (waits until every participant has a character)'],
+        'character_restrictions' => ['movement_disabled' => 'bool, default true (legacy name: state)', 'incoming_damage_disabled' => 'bool, default false', 'outgoing_damage_disabled' => 'bool, default false'],
+        'restore_resources' => ['restore_hp' => 'bool, default true', 'restore_mp' => 'bool, default true', 'restore_ammo' => 'bool, default true'],
+        'quest_action' => ['quest_id' => '*int > 0', 'action' => 'reset|accept, default reset'],
+        'door_control' => ['key' => '*string', 'action' => 'create|remove, default create', 'position' => 'vec2 {x,y}, for create'],
+        'group_set_flags' => ['disable_group_damage' => 'bool', 'disable_group_collision' => 'bool', 'disable_group_hooking' => 'bool', 'disable_group_pvp' => 'bool'],
+        'group_set_lives' => ['action' => 'set|add|sub, default set', 'value' => 'int, default 0'],
+        'group_set_spawn' => ['position' => 'vec2 {x,y}', 'enable_spawn' => 'bool, default true (false resets)'],
+        'scenario_complete' => ['successful' => 'bool, default true (sound + completion rewards)'],
+        'dungeon_complete' => ['silent scenario_complete: no sound, no rewards (the mode awards)'],
+        'wait' => ['duration' => 'int/expr seconds, default 0'],
+        'random_variable' => ['variable' => '*string name', 'minimum' => 'int/expr, default 0', 'maximum' => 'int/expr, default 0'],
+        'set_variable' => ['variable' => '*string name', 'operation' => 'set|add|sub|min|max, default set', 'value' => 'int/expr, default 0', 'source_variable' => 'copy instead of value'],
+        'branch_variable' => ['route_variable' => '*string name; routing fields are shared, see shared'],
+        'branch_random' => ['chance_percent' => 'int/expr 0..100, default 50', 'true_step_id' => 'string', 'false_step_id' => 'string'],
+        'dynamic_condition' => ['condition_type' => 'players_count|alive_players_count|item_count|quest_state', 'compare' => '==|!=|>=|>|<|<=, default >=', 'value' => 'int, default 1 (legacy: required)', 'item_id' => 'int', 'item_scope' => 'any_player|all_players|total', 'quest_id' => 'int', 'quest_state' => 'accepted|finished|step_finished', 'step' => 'int', 'invert' => 'bool', 'show_progress' => 'bool, default true', 'pass_step_id/fail_step_id' => 'branch targets', 'timeout' => 'int/expr seconds, 0 = wait forever', 'check_once' => 'bool'],
+        'condition_movement' => ['position' => '*vec2 {x,y}; radius 128 (any) or 256 (entire_group)', 'pass_step_id/fail_step_id/timeout/check_once' => 'branch fields'],
+        'check' => ['expr' => '*expression string over variables, @tag alive counts and hp(@tag)', 'pass_step_id/fail_step_id/timeout' => 'branch fields'],
+        'use_chat_code' => ['code' => '*exact chat text', 'hidden' => 'bool, default true (hide the objective line)', 'entire_group' => 'bool', 'timeout/fail_step_id' => 'give-up timer'],
+        'choice' => ['options' => '*array 2..4 of {label*, variable*, value int, step_id*, when expr optional}; at least one option without when', 'entire_group' => 'bool, default false', 'hidden' => 'bool, default false', 'timeout/fail_step_id' => 'give-up timer'],
+        'item_condition' => ['item_id' => '*int', 'required' => 'int, default 1 (at least one)', 'remove' => 'bool: take the items on success', 'show_progress' => 'bool', 'entire_group' => 'bool, default true', 'pass_step_id/fail_step_id/timeout' => 'branch fields'],
+        'pick_item_task' => ['position' => '*vec2 {x,y}', 'item' => '*{id int, value int} personal drop per participant', 'chat' => 'string', 'broadcast' => 'string', 'entire_group' => 'bool, default true', 'timeout/fail_step_id' => 'give-up timer'],
+        'shootmarkers' => ['markers' => '*array of {position vec2, health int >= 1}', 'timeout/fail_step_id' => 'give-up timer'],
+        'defeat_mobs' => ['mode' => 'annihilation|wave|survival, default annihilation', 'kill_target' => 'int/expr (wave; default = spawned count)', 'duration' => 'int/expr seconds (survival)', 'tag' => 'mob group tag', 'keep' => 'step|scenario, default step', 'position' => 'vec2 spawn center', 'radius' => 'float, default 800', 'activeradius' => 'float', 'wanderradius' => 'float', 'mobs' => '*array of {bot_id* int, level int/expr, power int/expr, count int/expr, boss bool, Behavior [strings], Debuffs [strings], drops [{item_id, count, chance}]}', 'timeout/fail_step_id' => 'give-up timer'],
+        'spawn_mobs' => ['tag' => '*mob group tag', 'keep/position/radius/activeradius/wanderradius/mobs' => 'same spawn fields as defeat_mobs; spawns and finishes at once'],
+        'mob_control' => ['tag' => '*string', 'behavior' => 'array of behavior strings', 'invulnerable' => 'bool', 'despawn' => 'bool: remove the group instead'],
+        'mob_condition' => ['tag' => '*string', 'exactly one of' => 'all_dead=true | any_alive=true | not_spawned=true | hp_below_percent 0..100 | hp_above_percent 0..100 | count_alive_below >= 1', 'pass_step_id/fail_step_id/timeout' => 'branch fields'],
+        'mob_distance' => ['tag' => '*source mob tag', 'target_mode' => 'participants|mob_tag, default participants', 'target_tag' => 'required for mob_tag, must differ from tag', 'ranges' => '*array 1..8 of {radius* int strictly increasing 1..99999, step_id*, label}', 'no_target_step_id' => 'string', 'out_of_range_step_id' => 'string', 'timeout/fail_step_id' => 'shared give-up route'],
+        'mob_attack' => ['tag' => '*mob group tag', 'shape' => 'circle|ring|rect|line|cone, default circle', 'anchor' => 'mob|player|position|random, default mob', 'position' => 'vec2 (position/random anchors)', 'offset' => 'vec2 {x,y}', 'count' => 'int 1..32 (random anchor)', 'radius' => 'int/expr, default 100', 'inner_radius' => 'int/expr, ring only; 0 = half of radius, the center is safe', 'width/height' => 'int/expr (rect)', 'length' => 'int/expr (line)', 'angle' => 'int/expr degrees (direction: angle)', 'spread' => 'int/expr degrees 1..360, default 90 (cone)', 'direction' => 'target|angle, default target', 'target_range' => 'int/expr aim range, 0 = any', 'trigger_range' => 'int/expr; a round happens only with a participant in reach (default: the shape; position/random anchors need > 0, else no strikes)', 'prepare' => 'int/expr seconds of telegraph, default 2', 'damage' => 'int/expr, default 10', 'strikes' => 'int/expr rounds, 0 = until the component stops', 'interval' => 'int/expr seconds between rounds, default 1', 'simultaneous' => 'bool, default true', 'freeze' => 'bool: pin the mobs while telegraphing and striking (always for rect/line/cone)', 'invulnerable' => '""|true|false shield override for the component lifetime', 'effect' => 'hammer|explosion|blast, default explosion (blast detonates around the perimeter)'],
+        'world_objective' => ['mode' => '*escort|defend|boss', 'position' => '*vec2 {x,y}', 'destination' => '*vec2 (escort)', 'tag' => '*mob tag (defend/boss)', 'radius' => 'int 1..99999 (escort/defend)', 'duration' => 'int/expr seconds (escort/defend)', 'hp_target' => 'int/expr 0..99 (boss; 0 = defeat the group)', 'entire_group' => 'bool', 'timeout/fail_step_id' => 'give-up timer'],
+        'rank_ending' => ['score_variable' => 'string, default "score"', 'ranks' => '*array >= 1 of {min_score int, step_id*, label} — the highest met min_score wins', 'result_variable' => 'winning rank index (0-based) is stored here', 'default_step_id' => 'jump when no rank matches'],
+        'activate_point' => ['position' => '*vec2 {x,y}, radius 128', 'duration' => 'int seconds of holding, 0 = instant', 'action_text' => 'string', 'entire_group' => 'bool', 'timeout/fail_step_id' => 'give-up timer'],
+        'actor_create' => ['tag' => '*string', 'bot_id' => '*int database bot template', 'position' => 'vec2 {x,y}', 'follow_camera' => 'bool', 'camera_smooth' => 'bool, default true', 'dialog' => 'array of {speaker actor|player|author, tag, text}', 'behavior' => 'idle|patrol|follow|fight, default idle', 'points' => 'patrol: array of {position vec2, wait seconds}', 'loop' => 'bool, default true', 'run' => 'bool', 'target' => 'follow: group|player|actor', 'target_tag' => 'follow actor tag', 'distance' => 'follow distance, default 64', 'catch_up' => 'teleport-catch distance, 0 = never', 'fight' => 'bool: fight scenario mobs on top of the role', 'fight_tag' => 'mob tag to fight, empty = all', 'radius' => 'fight radius, default 400', 'power' => 'int/expr fight strength'],
+        'actor_action' => ['tag' => '*string', 'action' => '*move_to|wait_move|teleport|look_at|say|talk|emote|emoticon|dialog|hammer_dialog|behavior', 'target/position/target_tag' => 'move_to/teleport/look_at (+ behavior follow): point|group|player|actor', 'distance' => 'stop distance, default 64', 'run' => 'bool', 'wait' => 'move_to holds (default) or walks in background (false)', 'timeout' => 'int/expr seconds for move_to', 'on_move_timeout' => 'teleport|stop, default teleport', 'text' => 'say text', 'lines' => 'talk: array of {tag, text, emoticon}', 'interval' => 'talk seconds between lines, default 3', 'dialog' => 'dialog/hammer_dialog lines (see actor_create)', 'emote_type' => 'int 0..6', 'duration' => 'emote seconds', 'emoticon_type' => 'int', 'behavior + points/loop/target/distance/catch_up/fight/fight_tag/radius/power' => 'role fields, see actor_create'],
+        'actor_remove' => ['tag' => '*string', 'follow_camera' => 'bool: camera stays on the spot for execution_time', 'camera_smooth' => 'bool, default true'],
+    ];
+    return $cache;
+}
+
 /** Схемы сценариев и доступных компонентов (соответствует editor-core/registry.js). */
 function ai_schema_scenario_definitions(): array
 {
@@ -349,6 +405,24 @@ function ai_schema_scenario_definitions(): array
         'step_completion_logic' => ['all_of', 'any_of', 'sequential'],
         'link_fields' => ['next_step_id', 'true_step_id', 'false_step_id', 'pass_step_id', 'fail_step_id', 'less_step_id', 'equal_step_id', 'greater_step_id'],
         'known_components' => scenario_known_component_types(),
+        'component_fields' => ai_schema_scenario_component_fields(),
+        'step_fields' => [
+            'id' => '*unique non-empty string per run (::end is reserved)',
+            'msg_info' => 'objective text broadcast every second while the step runs, ${var} expanded',
+            'delay' => 'int ticks, an additional minimum run time (absent = no timer)',
+            'timeout' => 'int/expr seconds, then timeout_step_id or the next step',
+            'timeout_step_id' => 'step id on step timeout',
+            'call_step_id' => 'run that step as a subroutine, then return to this step successor',
+            'completion_logic' => 'all_of (default) | any_of | sequential',
+            'components' => '*array of components (may be empty for a timed pause)',
+        ],
+        'group_policy' => [
+            'where' => 'top level next to steps, dungeon/world modes only; exactly {resolve_after, min_participants, min_ratio}',
+            'resolve_after' => 'int seconds 1..86400 from the start',
+            'min_participants' => 'int 1..64',
+            'min_ratio' => 'number 0..1, or 0..100 read as percent (50 = 0.5)',
+            'semantics' => 'before the deadline entire_group needs everyone; afterwards it needs max(min_participants, ceil(roster*min_ratio)) living passers, clamped to the current roster — a smaller roster than planned still finishes when everyone present passes',
+        ],
         'legacy_components' => scenario_legacy_component_types(),
         // старое имя => компонент, который его заменил (редактор переименовывает при загрузке)
         'component_aliases' => scenario_component_aliases(),
@@ -975,7 +1049,7 @@ function ai_schema_examples(): array
                             [
                                 'id' => 'step_intro',
                                 'components' => [
-                                    ['type' => 'message', 'delay' => 0, 'chat' => 'Welcome to Green Valley!'],
+                                    ['type' => 'message', 'mode' => 'full', 'text' => 'Welcome to Green Valley!'],
                                 ],
                             ],
                             [
@@ -993,6 +1067,61 @@ function ai_schema_examples(): array
                 'resource' => 'scenarios',
                 'filename' => 'world_welcome_scene.json',
                 'patch_json' => ['scenario_mode' => 'universal'],
+            ],
+            'create_dungeon_group' => [
+                'action' => 'create',
+                'resource' => 'scenarios',
+                'filename' => 'wolf_den_dungeon.json',
+                'data' => [
+                    'content' => [
+                        'scenario_mode' => 'dungeon',
+                        // group scenarios only: after 60s an entire_group check needs
+                        // max(2, 50% of the roster) living passers, never more than the roster
+                        'group_policy' => ['resolve_after' => 60, 'min_participants' => 2, 'min_ratio' => 0.5],
+                        'steps' => [
+                            [
+                                'id' => 'intro',
+                                'components' => [
+                                    ['type' => 'message', 'mode' => 'full', 'text' => 'Wolves own this den. Clear them out!'],
+                                ],
+                            ],
+                            [
+                                'id' => 'fight',
+                                'components' => [
+                                    [
+                                        'type' => 'defeat_mobs',
+                                        'mode' => 'annihilation',
+                                        'tag' => 'wolves',
+                                        'position' => ['x' => 640, 'y' => 480],
+                                        'mobs' => [
+                                            ['bot_id' => 3, 'level' => 5, 'power' => 1, 'count' => 4],
+                                        ],
+                                    ],
+                                ],
+                            ],
+                            [
+                                'id' => 'boss_attack',
+                                'completion_logic' => 'sequential',
+                                'components' => [
+                                    [
+                                        'type' => 'mob_attack',
+                                        'tag' => 'wolves',
+                                        'shape' => 'ring',
+                                        'effect' => 'blast',
+                                        'radius' => 220,
+                                        'inner_radius' => 90,
+                                        'trigger_range' => 320,
+                                        'prepare' => 2,
+                                        'damage' => 12,
+                                        'strikes' => 3,
+                                        'interval' => 2,
+                                    ],
+                                    ['type' => 'scenario_complete', 'successful' => true],
+                                ],
+                            ],
+                        ],
+                    ],
+                ],
             ],
         ],
         'quests' => [
@@ -1202,6 +1331,18 @@ function ai_schema_cookbook(): array
             'operators' => '{"Level": {"gte": 5, "lte": 15}, "Name": {"contains": "Iron"}, "NextQuestID": {"not_null": true}}',
             'supported_operators' => ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'contains', 'prefix', 'like', 'in', 'is_null', 'not_null'],
             'sort' => 'sort="ID:desc" or sort="-Level,Name:asc"',
+        ],
+        'scenarios' => [
+            'structure' => 'content = {scenario_mode: default|universal|dungeon|world, group_policy? (dungeon/world only), steps: [{id*, msg_info, delay, timeout, timeout_step_id, call_step_id, completion_logic, components: [{type, ...fields}]}], triggers?}. Full per-component fields: scenario_schema.component_fields in the manifest.',
+            'timing' => 'execution_time and step delay are TICKS (50 ticks ≈ 1 second); timeout, duration and prepare are SECONDS. Components finish their work at once but keep the step open for execution_time ticks.',
+            'branching_rules' => [
+                'Every *_step_id (next/pass/fail/true/false/less/equal/greater/timeout/call and choice/rank/mob_distance targets) must name an existing step of the same run, or ::end.',
+                'An all_of step may contain at most ONE component with branch targets — use sequential for decision chains (the server refuses the blueprint otherwise).',
+                'Gates (dynamic_condition, condition_movement, check, mob_condition, item_condition) support pass_step_id + timeout/fail_step_id; timed objectives (chat, choice, markers, pickups, defeat_mobs, capture, world) support timeout + fail_step_id. Success on the deadline tick wins.',
+            ],
+            'variables' => 'Names match [A-Za-z_][A-Za-z0-9_]{0,47}, case-sensitive, default 0. ${name} and ${expression} expand in message/step texts. Expressions also read players, alive, avg_level, max_level, step_time, @tag (alive count) and hp(@tag).',
+            'group_policy' => 'Dungeon/world only: {resolve_after 1..86400, min_participants 1..64, min_ratio 0..1 or percent}. Before the deadline entire_group needs everyone; after it, a clamped quorum of the CURRENT roster (see scenario_schema.group_policy).',
+            'build_loop' => 'Draft the scenario, run validate (scenario errors are reported per field; unknown component types invalidate the blueprint), fix every error, then analyze_scenario to check links and structure before proposing.',
         ],
         'safe_editing_rules' => [
             '1. Orient quickly using search_editor (cross-resource search) and get_context (complete world/quest/item/bot snapshot).',

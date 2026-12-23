@@ -1389,6 +1389,28 @@ function scenario_validate_content(
                             && ($comp['minimum'] ?? 0) > ($comp['maximum'] ?? 0)) {
                             $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.maximum", 'message'=>'Максимум меньше минимума.'];
                         }
+                        if ($cType === 'mob_attack') {
+                            $shape = $comp['shape'] ?? 'circle';
+                            if (!in_array($shape, ['circle', 'ring', 'rect', 'line', 'cone'], true)) {
+                                $errors[] = ['code' => 'invalid_enum_value', 'field' => "{$cPath}.shape", 'message' => 'Форма атаки: circle, ring, rect, line или cone.'];
+                            }
+                            $anchor = $comp['anchor'] ?? 'mob';
+                            if (!in_array($anchor, ['mob', 'player', 'position', 'random'], true)) {
+                                $errors[] = ['code' => 'invalid_enum_value', 'field' => "{$cPath}.anchor", 'message' => 'Центр атаки: mob, player, position или random.'];
+                            }
+                            $effect = $comp['effect'] ?? 'explosion';
+                            if (!in_array($effect, ['hammer', 'explosion', 'blast'], true)) {
+                                $errors[] = ['code' => 'invalid_enum_value', 'field' => "{$cPath}.effect", 'message' => 'Эффект атаки: hammer, explosion или blast.'];
+                            }
+                            if (($comp['tag'] ?? '') === '') {
+                                $errors[] = ['code' => 'missing_required_field', 'field' => "{$cPath}.tag", 'message' => 'Атаке мобов нужен тег группы (tag).'];
+                            }
+                            $attackRadius = $comp['radius'] ?? null;
+                            if ($anchor === 'mob' && $shape === 'circle' && is_int($attackRadius) && $attackRadius > 0 && $attackRadius < 60) {
+                                $warnings[] = ['code' => 'attack_too_small', 'field' => "{$cPath}.radius",
+                                    'message' => 'Очень маленький радиус атаки от моба: удар будет срабатывать только вплотную. Сервер не создаст раунд без участника в радиусе.'];
+                            }
+                        }
                         foreach (['variable', 'source_variable', 'execution_time_variable', 'route_variable', 'route_source'] as $key) {
                             if (in_array($key, ['variable', 'source_variable'], true) && !$writesVariable) continue;
                             $required = ($key === 'variable' && $writesVariable) ||
@@ -1536,10 +1558,32 @@ function scenario_validate_content(
         }
     }
 
+    // group_policy: ровно resolve_after/min_participants/min_ratio; min_ratio — доля 0..1
+    // либо процент 0..100 (сервер сам делит процент на 100).
+    $validateGroupPolicy = static function (array $block, string $prefix) use (&$errors): void {
+        if (!isset($block['group_policy'])) {
+            return;
+        }
+        $policy = $block['group_policy'];
+        $field = "{$prefix}.group_policy";
+        $valid = is_array($policy) && !array_is_list($policy) && count($policy) === 3
+            && isset($policy['resolve_after'], $policy['min_participants'], $policy['min_ratio'])
+            && is_int($policy['resolve_after']) && $policy['resolve_after'] >= 1 && $policy['resolve_after'] <= 86400
+            && is_int($policy['min_participants']) && $policy['min_participants'] >= 1 && $policy['min_participants'] <= 64
+            && (is_int($policy['min_ratio']) || is_float($policy['min_ratio']))
+            && $policy['min_ratio'] >= 0 && $policy['min_ratio'] <= 100;
+        if (!$valid) {
+            $errors[] = ['code' => 'invalid_group_policy', 'field' => $field,
+                'message' => 'group_policy: resolve_after 1..86400, min_participants 1..64, min_ratio 0..1 (или 0..100 — проценты).'];
+        }
+    };
+    $validateGroupPolicy($content, 'content');
+
     foreach ($content as $eventKey => $eventVal) {
         if (!is_string($eventKey) || !str_starts_with($eventKey, 'on_') || !is_array($eventVal)) {
             continue;
         }
+        $validateGroupPolicy($eventVal, "content.{$eventKey}");
         if (isset($eventVal['steps'])) {
             if (!is_array($eventVal['steps'])) {
                 $errors[] = [

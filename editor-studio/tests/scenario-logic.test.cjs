@@ -46,7 +46,7 @@ test('one-shot branch survives serialization and server resets transient jumps o
   assert.match(conditions, /class ItemConditionComponent final : public ConditionBranchComponent/);
   const gate = read(serverGateBasePath);
   assert.match(gate, /m_CheckOnce = j\.value\("check_once", false\)/);
-  assert.match(gate, /m_CheckOnce \|\| \(!m_FailStepId.empty\(\) && !m_TimeoutSeconds\)/);
+  assert.match(gate, /m_CheckOnce \|\| \(!m_FailStepId.empty\(\) && !BranchTimeoutSeconds\(\)\)/);
   if (gate.includes('static constexpr int64_t Deadline(')) {
     assert.match(gate, /Deadline\(pServer->Tick\(\), pServer->TickSpeed\(\), m_TimeoutSeconds\)/);
     assert.match(gate, /int64_t\(Tick\) \+ int64_t\(TickSpeed\) \* Seconds/);

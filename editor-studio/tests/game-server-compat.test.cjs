@@ -74,7 +74,7 @@ mainRepoTest('editor can represent every registered server scenario component', 
   // The server registry fills itself from these headers: the JSON `type` of a component is its
   // `Name` constant, and no list of components is kept on the server side.
   const dir = 'src/game/server/core/scenarios/impl/components';
-  const names = ['actions.h', 'conditions.h', 'objectives.h', 'actors.h']
+  const names = ['actions.h', 'conditions.h', 'objectives.h', 'attacks.h', 'actors.h']
     .flatMap(file => [...fs.readFileSync(path.join(repo, dir, file), 'utf8')
       .matchAll(/static constexpr std::string_view Name = "([^"]+)";/g)].map(m => m[1]));
 
@@ -97,7 +97,8 @@ mainRepoTest('editor can represent every registered server scenario component', 
   // Historical prefixes remain valid in every mode.
   for (const [type, schema] of Object.entries(componentSchemas)) {
     for (const mode of Object.values(scenarioModeSchemas)) assert.ok(mode.componentTypes.includes(type), type);
-    assert.doesNotMatch(type, /^universal_|^set_group_|^world_/, `${type} keeps a legacy scope prefix`);
+    // world_objective is a current server name, not a legacy scope prefix.
+    assert.doesNotMatch(type, /^universal_|^set_group_|^world_(?!objective$)/, `${type} keeps a legacy scope prefix`);
     assert.ok(schema, type);
   }
 
@@ -220,4 +221,79 @@ mainRepoTest('scenario branch components, component defaults, completion_logic, 
   const npcOpts = literal(botsNpcHtml, 'FUNCTION_OPTIONS');
   assert.deepEqual(npcOpts.map(o => o.value), [-1, 0, 1, 2]);
   assert.match(read('editor-core/field-renderer.js'), /ui\.valueType\s*\?\s*`data-value-type=/);
+});
+
+mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadcast wrap match server C++', () => {
+  const context = { window: {} };
+  vm.runInNewContext(read('editor-core/registry.js'), context);
+  const { componentSchemas } = context.window.EditorCore.schemas;
+
+  // The old movement-only editor name becomes the server's character_restrictions.
+  const convert = (component) => {
+    context.window.EditorCore.schemas.normalizeComponent(component);
+    return plain(component);
+  };
+  assert.deepEqual(convert({ type: 'moving_disable', state: true }),
+    { type: 'character_restrictions', movement_disabled: true });
+  assert.ok(componentSchemas.character_restrictions.fields.incoming_damage_disabled);
+  assert.ok(componentSchemas.mob_attack.fields.trigger_range);
+  assert.ok(componentSchemas.mob_attack.fields.inner_radius);
+
+  // The editor stores the policy as a fraction and edits it in percent.
+  const html = read('scenario-editor.html');
+  assert.match(html, /sc-group-policy-panel/);
+  assert.match(html, /basePayload\.group_policy = EditorCore\.utils\.cloneData\(this\.scenarioData\.group_policy\)/);
+  assert.match(html, /payload\.group_policy === undefined/);
+
+  const baseCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_base.cpp'), 'utf8');
+  // Percent form above 1 (50 -> 0.5) and the requirement clamped to the roster.
+  assert.match(baseCpp, /if\(MinRatio > 1\.0 && MinRatio <= 100\.0\)\s*MinRatio \/= 100\.0;/);
+  assert.match(baseCpp, /std::clamp\(std::max\(m_GroupPolicy->m_MinParticipants, RequiredByRatio\), 1, TotalParticipants\)/);
+
+  const attacksH = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/impl/components/attacks.h'), 'utf8');
+  // No empty strikes: mob-anchored rounds need a participant in reach; skipped rounds retry.
+  assert.match(attacksH, /bool HasTargetNear\(vec2 Center, float Range\) const/);
+  assert.match(attacksH, /GateByPresence = m_Anchor == "mob" \|\| TriggerRange > 0\.f/);
+  assert.match(attacksH, /m_Shape == "ring"/);
+  assert.match(attacksH, /CreateCircleExplosion\(Count, BlastRadius/);
+  // Freeze pins the core position too, and movement-disabled zeroes gravity.
+  assert.match(attacksH, /pChr->PinPosition\(Frozen\.Pos\)/);
+  const characterCpp = fs.readFileSync(path.join(repo, 'src/game/server/entities/character.cpp'), 'utf8');
+  assert.match(characterCpp, /pTuningParams->m_Gravity = 0\.0f;/);
+  assert.match(characterCpp, /void CCharacter::PinPosition\(vec2 Pos\)/);
+
+  // Broadcast appends are word-wrapped instead of one 200-char centered line.
+  const playerCpp = fs.readFileSync(path.join(repo, 'src/game/server/player.cpp'), 'utf8');
+  assert.doesNotMatch(playerCpp, /%-200s/);
+  assert.match(playerCpp, /MaxAppendLine = 72/);
+});
+
+mainRepoTest('AI schema documents component fields and the editor covers actor follow/fight fields', () => {
+  const aiSchemaPhp = read('api/ai-schema.php');
+  // The AI gets a per-component field table (with enums), not only type names.
+  const fieldsFn = aiSchemaPhp.match(/function ai_schema_scenario_component_fields\(\): array\s*\{([\s\S]*?)\n\}/);
+  assert.ok(fieldsFn, 'ai_schema_scenario_component_fields exists');
+  for (const type of ['mob_attack', 'choice', 'rank_ending', 'world_objective', 'actor_action', 'character_restrictions']) {
+    assert.ok(fieldsFn[1].includes(`'${type}' =>`), `component fields documented for ${type}`);
+  }
+  assert.match(fieldsFn[1], /ring\|rect\|line\|cone/);
+  assert.match(aiSchemaPhp, /'group_policy' => \[/);
+  assert.match(aiSchemaPhp, /'create_dungeon_group' => \[/);
+  // The teaching example uses the server's message shape (mode + text), not chat fields.
+  assert.match(aiSchemaPhp, /'mode' => 'full', 'text' => 'Welcome to Green Valley!'/);
+  assert.doesNotMatch(aiSchemaPhp, /'chat' => 'Welcome to Green Valley!'/);
+  // The PHP validator checks call_step_id links like every other step link.
+  assert.match(read('api/scenario-files.php'), /call_step_id/);
+
+  const context = { window: {} };
+  vm.runInNewContext(read('editor-core/registry.js'), context);
+  const { componentSchemas } = context.window.EditorCore.schemas;
+  // actor_remove can keep the camera on the spot (the server reads follow_camera there too)
+  assert.ok(componentSchemas.actor_remove.fields.follow_camera);
+  // actor_action behavior-follow can set target/distance/catch_up/run like actor_create
+  for (const name of ['target', 'target_tag', 'distance', 'catch_up', 'run'])
+    assert.ok(componentSchemas.actor_action.fields[name], `actor_action follow field ${name}`);
+  // the standing-fighter role is reachable on any behavior: a `fight` flag plus its fields
+  assert.ok(componentSchemas.actor_create.fields.fight, 'fight flag field exists');
+  assert.ok(componentSchemas.actor_create.fields.fight_tag, 'fight_tag field exists');
 });

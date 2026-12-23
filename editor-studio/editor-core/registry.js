@@ -33,7 +33,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         text: createField('text', 'Text', 'New message', { textVars: true, ui: { placeholder: 'Enter the message text, e.g. Kills: ${kills}', format: 'textarea' } }),
         mode: createField('text', 'Mode', 'full', {
-          ui: { type: 'select', options: [{ value: '', label: 'No message (server default)' }, 'full', 'broadcast', 'chat'] }
+          ui: { type: 'select', options: [{ value: '', label: 'Silent (send nothing)' }, 'full', 'broadcast', 'chat'] }
         })
       }
     },
@@ -312,7 +312,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     },
 
     dynamic_condition: {
-      name: 'Universal condition',
+      name: 'Condition: players / items / quest',
       class: 'condition',
       icon: 'fa-solid fa-sliders',
       desc: 'Check participant counts, item counts or quest state; wait, branch once, or time out.',
@@ -392,7 +392,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }
     },
     condition_movement: {
-      name: 'Condition: Movement',
+      name: 'Wait: reach the area',
       class: 'interactive',
       icon: 'fa-solid fa-person-running',
       desc: 'Wait for one or all participants to reach an area; optionally branch on success or timeout.',
@@ -684,6 +684,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   // at its own position, the participants cast at their own, or the area is fixed on the map.
   const attackShapeField = createField('text', 'Shape', 'circle', { ui: { type: 'select', options: [
     { value: 'circle', label: 'Circle' },
+    { value: 'ring', label: 'Ring' },
     { value: 'rect', label: 'Rectangle' },
     { value: 'line', label: 'Straight line' },
     { value: 'cone', label: 'Cone' }
@@ -704,7 +705,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
   const attackAreaPoint = { min: -99999, max: 99999, step: 0.1 };
   componentSchemas.mob_attack = {
     name: 'Mob attack', icon: 'fa-solid fa-burst', class: 'danger',
-    desc: 'Tagged mobs warn a danger area, then strike it: damage only the participants inside. Circle, rectangle, line or cone.',
+    desc: 'Tagged mobs warn a danger area, then strike it: damage only the participants inside. Circle, ring, rectangle, line or cone.',
     category: 'mobs',
     fields: {
       tag: tagField(true),
@@ -730,8 +731,12 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         help: 'Shifts every strike center of this attack.'
       } }),
       radius: createField('number', 'Radius', 100, { ui: {
-        min: 1, max: 99999, step: 1, group: 'advanced', showWhen: attackShapeIs('circle', 'cone'),
-        help: 'Circle radius; the cone range.'
+        min: 1, max: 99999, step: 1, group: 'advanced', showWhen: attackShapeIs('circle', 'ring', 'cone'),
+        help: 'Circle or ring outer radius; the cone range.'
+      } }),
+      inner_radius: createField('number', 'Inner radius (ring)', 0, { expr: true, optional: true, ui: {
+        min: 0, max: 99999, step: 1, group: 'advanced', showWhen: attackShapeIs('ring'),
+        help: 'The ring hits only between the inner and outer radius; 0 uses half of Radius, so the center stays safe.'
       } }),
       width: createField('number', 'Width', 0, { ui: {
         min: 0, max: 99999, step: 1, group: 'advanced', showWhen: attackShapeIs('rect', 'line'),
@@ -764,6 +769,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       spread: createField('number', 'Cone spread (degrees)', 90, { ui: {
         min: 1, max: 360, step: 1, group: 'advanced', showWhen: { path: 'shape', equals: 'cone' }
       } }),
+      trigger_range: createField('number', 'Trigger range', 0, { expr: true, optional: true, ui: {
+        min: 0, max: 99999, step: 1, group: 'advanced',
+        help: 'Only attack when a participant is within this range (0 — inside the shape itself). Prevents empty strikes into thin air; for position/random anchors 0 means always strike.'
+      } }),
       prepare: createField('number', 'Warning time (seconds)', 2, { ui: {
         min: 0, max: 60, step: 0.1, group: 'advanced',
         help: 'How long the danger area is shown before the strike. 0 — strike immediately.'
@@ -773,7 +782,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       } }),
       effect: createField('text', 'Effect', 'explosion', { ui: { type: 'select', options: [
         { value: 'explosion', label: 'Explosion' },
-        { value: 'hammer', label: 'Hammer hit' }
+        { value: 'hammer', label: 'Hammer hit' },
+        { value: 'blast', label: 'Detonations around the perimeter' }
       ] } }),
       strikes: createField('number', 'Number of strikes', 1, { ui: {
         min: 0, max: 9999, step: 1, group: 'advanced',
