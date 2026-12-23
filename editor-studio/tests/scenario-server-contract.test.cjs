@@ -24,22 +24,36 @@ test('legacy dynamic condition fields survive form defaults', () => {
   assert.equal(explicit.quest_state, 'accepted');
 });
 
-test('directional mob attacks aim by angle or target and force warning freeze', () => {
+test('directional mob attacks default to target and never infer freeze from shape', () => {
   const schema = componentSchemas.mob_attack;
   assert.deepEqual(schema.fields.direction.ui.options.map(option => option.value), ['angle', 'target']);
+  assert.equal(schema.fields.direction.default, 'target');
+  assert.equal(schema.fields.freeze.default, false);
+  assert.equal(schema.fields.freeze.ui.showWhen, undefined);
+  assert.equal(schema.fields.strikes.default, 1);
+  assert.equal(schema.fields.interval.default, 1);
+
   for (const shape of ['rect', 'line', 'cone']) {
-    const component = { type: 'mob_attack', shape, freeze: false };
-    assert.equal(normalizeComponent(component), true);
-    assert.equal(component.direction, 'angle');
-    assert.equal(component.freeze, true);
-    assert.equal(schema.fields.freeze.ui.showWhen(component), false);
-    assert.equal(schema.fields.angle.ui.showWhen(component), true);
-    assert.equal(schema.fields.angle.ui.showWhen({ ...component, direction: 'target' }), false);
+    const component = { type: 'mob_attack', shape };
+    normalizeComponent(component);
+    applyDefaults(component, schema.fields);
+    assert.equal(component.direction, 'target');
+    assert.equal(component.freeze, false);
+    assert.equal(schema.fields.angle.ui.showWhen(component), false);
+    assert.equal(schema.fields.angle.ui.showWhen({ ...component, direction: 'angle' }), true);
   }
-  const circle = { type: 'mob_attack', shape: 'circle', freeze: false };
-  normalizeComponent(circle);
-  assert.equal(circle.freeze, false);
-  assert.equal(schema.fields.freeze.ui.showWhen(circle), true);
+
+  const explicitAngle = { type: 'mob_attack', shape: 'cone', direction: 'angle', angle: 180, freeze: false };
+  normalizeComponent(explicitAngle);
+  applyDefaults(explicitAngle, schema.fields);
+  assert.equal(explicitAngle.direction, 'angle');
+  assert.equal(explicitAngle.angle, 180);
+  assert.equal(explicitAngle.freeze, false);
+
+  const explicitlyFrozen = { type: 'mob_attack', shape: 'cone', freeze: true };
+  normalizeComponent(explicitlyFrozen);
+  applyDefaults(explicitlyFrozen, schema.fields);
+  assert.equal(explicitlyFrozen.freeze, true);
 });
 
 test('omitted quest action and wait duration retain server defaults', () => {
