@@ -1,0 +1,251 @@
+{
+  "scenario_mode": "universal",
+  "editor_data": {
+    "groups": [
+      {
+        "id": "g1",
+        "name": "Информация и выбор",
+        "steps": [
+          "brief",
+          "choice"
+        ],
+        "collapsed": false
+      },
+      {
+        "id": "g2",
+        "name": "Три маршрута",
+        "steps": [
+          "archive",
+          "keeper",
+          "leave",
+          "finish",
+          "archive_end",
+          "keeper_end"
+        ],
+        "collapsed": false
+      }
+    ],
+    "variables": [
+      {
+        "name": "route",
+        "description": "Выбранный путь: 1 — архив, 2 — смотритель, 0 — выход."
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "brief",
+      "completion_logic": "sequential",
+      "msg_info": "Осмотри храмовую панель и выбери способ открыть хранилище.",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Панель заперта. Можно прочитать архив, поговорить со смотрителем или уйти."
+        },
+        {
+          "type": "door_control",
+          "action": "create",
+          "key": "temple_vault",
+          "position": {
+            "x": 1152,
+            "y": 512
+          }
+        },
+        {
+          "type": "set_variable",
+          "variable": "route",
+          "operation": "set",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "id": "choice",
+      "components": [
+        {
+          "type": "choice",
+          "timeout": 40,
+          "fail_step_id": "leave",
+          "options": [
+            {
+              "label": "Прочитать архив",
+              "variable": "route",
+              "value": 1,
+              "step_id": "archive"
+            },
+            {
+              "label": "Спросить смотрителя",
+              "variable": "route",
+              "value": 2,
+              "step_id": "keeper"
+            },
+            {
+              "label": "Уйти",
+              "variable": "route",
+              "value": 0,
+              "step_id": "leave"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "archive",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "В архиве найден порядок переключателей: солнце, луна, звезда."
+        },
+        {
+          "type": "shootmarkers",
+          "markers": [
+            {
+              "position": {
+                "x": 1056,
+                "y": 448
+              },
+              "health": 1
+            },
+            {
+              "position": {
+                "x": 1120,
+                "y": 448
+              },
+              "health": 1
+            },
+            {
+              "position": {
+                "x": 1184,
+                "y": 448
+              },
+              "health": 1
+            }
+          ],
+          "timeout": 30,
+          "pass_step_id": "finish",
+          "fail_step_id": "leave"
+        }
+      ]
+    },
+    {
+      "id": "keeper",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_create",
+          "tag": "temple_keeper",
+          "bot_id": 1103,
+          "position": {
+            "x": 960,
+            "y": 512
+          },
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Старый механизм ещё помнит мой голос."
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "temple_keeper",
+          "action": "hammer_dialog",
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Открой заслонку и нажми центральную плиту."
+            }
+          ]
+        },
+        {
+          "type": "activate_point",
+          "position": {
+            "x": 1024,
+            "y": 576
+          },
+          "duration": 3,
+          "action_text": "Активировать плиту",
+          "pass_step_id": "finish",
+          "timeout": 25,
+          "fail_step_id": "leave"
+        }
+      ]
+    },
+    {
+      "id": "leave",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "temple_vault"
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Ты покидаешь храм, не открыв хранилище."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    },
+    {
+      "id": "finish",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "door_control",
+          "action": "remove",
+          "key": "temple_vault"
+        },
+        {
+          "type": "branch_variable",
+          "route_variable": "route",
+          "route_value": 1,
+          "less_step_id": "leave",
+          "equal_step_id": "archive_end",
+          "greater_step_id": "keeper_end"
+        }
+      ]
+    },
+    {
+      "id": "archive_end",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Хранилище открыто по архивному коду. Маршрут: ${route}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "keeper_end",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_remove",
+          "tag": "temple_keeper"
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Смотритель помог открыть хранилище. Маршрут: ${route}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    }
+  ]
+}
