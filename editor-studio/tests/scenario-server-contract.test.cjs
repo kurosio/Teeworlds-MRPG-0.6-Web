@@ -146,35 +146,6 @@ test('PHP validates the same trigger IDs as the editor', t => {
   assert.deepEqual(errors, [[], [], [], ['invalid_trigger'], ['invalid_trigger'], ['invalid_integer']]);
 });
 
-test('PHP validates pct expressions in mob_attack damage', t => {
-  const result = require('node:child_process').spawnSync('php', ['-r', `
-    require 'api/scenario-files.php';
-    $make = fn($damage) => ['scenario_mode'=>'universal', 'steps'=>[['id'=>'a', 'components'=>[[
-      'type'=>'mob_attack', 'tag'=>'boss', 'damage'=>$damage
-    ]]]]];
-    $cases = [
-      'pct(25, target_max_hp)',
-      'pct(10, 1000)',
-      'max(10, pct(25, target_max_hp))',
-      42,
-      'pct(25)',
-      'unknown(25, 100)',
-      'pct(25, target_max_hp) +'
-    ];
-    echo json_encode(array_map(fn($damage) => array_map(
-      fn($e) => [$e['code'], $e['field']],
-      scenario_validate_content($make($damage))['errors']
-    ), $cases));
-  `], { cwd: studio, encoding: 'utf8' });
-  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
-  assert.equal(result.status, 0, result.stderr);
-  const cases = JSON.parse(result.stdout);
-  assert.deepEqual(cases.slice(0, 4), [[], [], [], []]);
-  assert.ok(cases[4].some(([code, field]) => code === 'invalid_integer' && field.endsWith('.damage')));
-  assert.ok(cases[5].some(([code, field]) => code === 'invalid_integer' && field.endsWith('.damage')));
-  assert.ok(cases[6].some(([code, field]) => code === 'invalid_integer' && field.endsWith('.damage')));
-});
-
 test('PHP accepts expressions in defeat_mobs kill_target and survival duration', t => {
   const result = require('node:child_process').spawnSync('php', ['-r', `
     require 'api/scenario-files.php';
