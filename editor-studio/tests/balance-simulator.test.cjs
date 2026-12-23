@@ -112,27 +112,18 @@ test('only marks container contents reachable when the container itself has a re
   assert.deepEqual(report.reachable_item_ids, []);
 });
 
-test('applies nested variant patches as RFC 7396 without changing the source snapshot', () => {
-  const snapshot = {
-    resources: {
-      items: [{ ID: 101, Name: 'Box', Data: { random_box: [{ item_id: 102, value: 1, chance: 100 }], keep: true } }],
-    },
+test('applies nested RFC 7396 patches without mutating the source record', () => {
+  const source = {
+    ID: 101,
+    Name: 'Box',
+    Data: { random_box: [{ item_id: 102, value: 1, chance: 100 }], keep: true },
   };
-  const baseline = simulator.simulateSnapshot(snapshot, {
-    modelRunner: () => ({ ok: true, model_version: 1, server_source_revision: 'test', mob_rewards: [], scenario_mob_power: [], experience_targets: [] }),
+  const patched = simulator.applyJsonMergePatch(source, {
+    Data: { random_box: [{ item_id: 102, value: 2, chance: 100 }] },
   });
-  const variant = simulator.simulateSnapshot({
-    ...structuredClone(snapshot),
-    resources: {
-      ...structuredClone(snapshot.resources),
-      items: [{ ID: 101, Name: 'Box', Data: { random_box: [{ item_id: 102, value: 2, chance: 100 }], keep: true } }],
-    },
-  }, {
-    modelRunner: () => ({ ok: true, model_version: 1, server_source_revision: 'test', mob_rewards: [], scenario_mob_power: [], experience_targets: [] }),
-  });
-  const comparison = simulator.compareReports(baseline, variant);
-  assert.equal(comparison.changed_counts.items.delta, 0);
-  assert.deepEqual(snapshot.resources.items[0].Data.random_box[0].value, 1);
+  assert.equal(patched.Data.random_box[0].value, 2);
+  assert.equal(patched.Data.keep, true);
+  assert.equal(source.Data.random_box[0].value, 1);
 });
 
 test('simulates with injected server-model runner and returns immutable source hash', () => {
