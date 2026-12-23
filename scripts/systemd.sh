@@ -33,6 +33,36 @@ install_root_file() {
 tools_service_is_active() { run_sudo systemctl is-active --quiet "$TOOLS_SERVICE_NAME"; }
 tools_unit_present() { has_systemd && [[ -f "$TOOLS_SERVICE_UNIT_PATH" ]]; }
 
+# Update only the known generated unit. Custom units and intentional timeout
+# overrides are left untouched.
+tools_update_generated_unit_start_timeout() {
+    tools_unit_present || return 0
+    [[ ! -L "$TOOLS_SERVICE_UNIT_PATH" ]] || return 0
+
+    local workdir="${TOOLS_CODE_DIR//%/%%}" unit_text current temp
+    unit_text="$(cat "$TOOLS_SERVICE_UNIT_PATH" 2>/dev/null)" || return 0
+    [[ "$unit_text" == *"Description=MMO Tee Worlds tools stack ("* ]] || return 0
+    grep -Fxq "ExecStart=\"$workdir/tools.sh\" compose-up" <<<"$unit_text" || return 0
+    grep -Fxq "ExecStop=\"$workdir/tools.sh\" compose-down" <<<"$unit_text" || return 0
+    [[ "$(grep -c '^ExecStart=' <<<"$unit_text")" == 1 && "$(grep -c '^ExecStop=' <<<"$unit_text")" == 1 ]] || return 0
+
+    current="$(sed -n 's/^TimeoutStartSec=//p' <<<"$unit_text" | head -n 1)"
+    [[ "$current" == "1800" ]] || return 0
+
+    temp="$(mktemp)" || return 1
+    if ! awk '
+        /^TimeoutStartSec=1800$/ { print "TimeoutStartSec=240"; next }
+        { print }
+    ' "$TOOLS_SERVICE_UNIT_PATH" > "$temp" || ! run_sudo install -m 0644 "$temp" "$TOOLS_SERVICE_UNIT_PATH"; then
+        rm -f -- "$temp"
+        warn "Could not apply the bounded startup timeout to the generated systemd unit."
+        return 1
+    fi
+    rm -f -- "$temp"
+    run_sudo systemctl daemon-reload || return 1
+    log "Updated the generated systemd startup timeout to 240 seconds."
+}
+
 tools_migrate_unit_checkout() {
     tools_unit_present || return 0
     local old_exec="$TOOLS_DATA_DIR/tools.sh" new_exec="$TOOLS_CODE_DIR/tools.sh" unit_text temp backup
@@ -188,8 +218,8 @@ install_tools_unit() {
     fi
 
     if (( unit_existed )); then
-        if ! tools_migrate_unit_checkout; then
-            tools_install_failure "Could not migrate the generated systemd unit to the clean code checkout." "$unit_created" "$logrotate_created" "$enabled_before" "$unit_existed"
+        if ! tools_migrate_unit_checkout || ! tools_update_generated_unit_start_timeout; then
+            tools_install_failure "Could not safely reconcile the generated systemd unit." "$unit_created" "$logrotate_created" "$enabled_before" "$unit_existed"
             return 1
         fi
         log "Existing systemd unit preserved: $TOOLS_SERVICE_UNIT_PATH"
@@ -221,7 +251,7 @@ Group=$SERVICE_GROUP
 WorkingDirectory=$workdir
 ExecStart="$workdir/tools.sh" compose-up
 ExecStop="$workdir/tools.sh" compose-down
-TimeoutStartSec=1800
+TimeoutStartSec=240
 TimeoutStopSec=120
 StandardOutput=append:$log_file
 StandardError=append:$log_file

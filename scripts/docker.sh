@@ -665,11 +665,30 @@ compose_up_core() {
         *) warn "Unknown compose_up_core option: $build_flag"; return 1 ;;
     esac
     preflight_tools_stack || return 1
+    # Compose's --wait has no time limit by default (wait-timeout=0).
+    # Bound startup so an unhealthy dependency cannot block install/start forever.
+    local wait_timeout="${TOOLS_COMPOSE_WAIT_TIMEOUT:-180}"
+    if [[ ! "$wait_timeout" =~ ^[1-9][0-9]*$ ]]; then
+        warn "TOOLS_COMPOSE_WAIT_TIMEOUT must be a positive integer (seconds)."
+        return 1
+    fi
+
     # Do not remove orphan containers: a shared Compose project may contain
     # user-added web services not declared in this checkout.
+    log "Starting the declared stack; waiting up to ${wait_timeout}s for health checks."
     if [[ "$build_flag" == "--build" ]]; then
-        compose_tools up -d --build --wait || return 1
+        compose_tools up -d --build --wait --wait-timeout "$wait_timeout" || {
+            warn "Compose did not report the stack ready within the bounded wait (timeout/error)."
+            compose_tools ps -a || true
+            compose_tools logs --tail=80 editor-studio zoraxy || true
+            return 1
+        }
     else
-        compose_tools up -d --wait || return 1
+        compose_tools up -d --wait --wait-timeout "$wait_timeout" || {
+            warn "Compose did not report the stack ready within the bounded wait (timeout/error)."
+            compose_tools ps -a || true
+            compose_tools logs --tail=80 editor-studio zoraxy || true
+            return 1
+        }
     fi
 }
