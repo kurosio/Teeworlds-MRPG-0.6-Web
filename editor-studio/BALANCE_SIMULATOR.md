@@ -46,7 +46,7 @@ Copy \`config/balance-profile.example.json\` and provide real, versioned data:
 - measured gathering action time and node respawn overrides where known;
 - automatic/manual fishing mode and equipped modules;
 - scenario power cases using the relevant player attribute groups;
-- optional variants and owner-approved objective metrics.
+- optional variants, sensitivity cases and owner-approved objective metrics.
 
 Do not invent cohort stats or player telemetry. Profiles with \`assumed: true\` are explicitly marked as assumptions. Leave unavailable timing fields unset; the simulator returns null for the affected rate.
 
@@ -67,4 +67,4 @@ The exporter parses the server trade DSL \`[ItemID/Qty(Price[/Products])]\`, exp
 
 ## Accuracy boundary
 
-Editor Studio does not contain real combat telemetry. The exporter does not infer a player's build, DPS, kill duration, economy usage or session length. The simulator calculates verified server formulas, but full combat/TTK, pathfinding, active AI, stock/demand and map-travel simulation remain out of scope. Never call a report "perfect balance" or "optimal" without a stated objective and evidence.
+Editor Studio does not contain real combat telemetry. The exporter does not infer a player's build, DPS, kill duration, economy usage or session length. Sensitivity cases must be explicitly supplied as defensible alternative inputs; they are not generated from fake telemetry. The simulator calculates verified server formulas, but full combat/TTK, pathfinding, active AI, stock/demand and map-travel simulation remain out of scope. Never call a report "perfect balance" or "optimal" without a stated objective and evidence.
