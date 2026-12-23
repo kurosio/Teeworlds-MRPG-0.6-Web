@@ -1231,6 +1231,7 @@ test('step ID preflight validates the in-memory model when the editor has no ren
 
 test('scenario preflight rejects duplicate and dangling group membership', () => {
   const e = editor();
+  e.scenarioEvents = {on_end:'End'};
   e.scenarioData.steps = [{id:'a',components:[]},{id:'b',components:[]}];
   e.scenarioData.editor_data.groups = [
     {id:'g1',name:'First',steps:['a']},
