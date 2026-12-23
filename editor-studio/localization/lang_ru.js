@@ -4039,6 +4039,8 @@ window.EditorCoreLocalization.register({
     "Trigger range": "Дистанция срабатывания",
     "Only attack when a participant is within this range (0 — inside the shape itself). Prevents empty strikes into thin air; for position/random anchors 0 means always strike.": "Атаковать, только если участник в пределах этой дистанции (0 — внутри самой фигуры). Предотвращает пустые удары в воздух; для якорей position/random значение 0 означает атаку всегда.",
     "Detonations around the perimeter": "Взрывы по периметру",
+    "Silent (send nothing)": "Без сообщения (ничего не отправлять)",
+    "Circle or ring outer radius; the cone range.": "Внешний радиус круга или кольца; дальность конуса.",
 
     "Group policy": "Правила группы",
     "Require only part of the group after the deadline": "После установленного срока достаточно части группы",
