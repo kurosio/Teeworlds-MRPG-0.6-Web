@@ -998,3 +998,119 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                     $known = true;
                     foreach ((array)($c['mobs'] ?? []) as $mob) {
                         $cnt = is_array($mob) ? ($mob['count'] ?? 1) : 0;
+                        if (!is_int($cnt)) {
+                            $known = false;
+                            break;
+                        }
+                        $total += $cnt;
+                    }
+                    if ($known && $c['kill_target'] > $total) {
+                        $push('tagged_wave_kill_target', 'warning', "{$cPath}.kill_target", "Tagged wave mobs do not respawn: kill_target {$c['kill_target']} > spawned {$total}; the wave can never finish.");
+                    }
+                }
+                $et = $c['execution_time'] ?? 0;
+                $timed = (is_int($et) && $et > 0) || is_string($c['execution_time_variable'] ?? null);
+                $waits = ($type === 'check' && ($c['timeout'] ?? 0) !== 0 && ($c['timeout'] ?? 0) !== null && ($c['timeout'] ?? 0) !== '');
+                $quickActor = $action !== null && (in_array($action, $instantActorActions, true) ||
+                    ($action === 'move_to' && ($c['wait'] ?? true) === false));
+                if ((!isset($instantTypes[$type]) && !$quickActor) || $timed || $waits) {
+                    $instant = false;
+                }
+            }
+            if ($cameras >= 2 && $logic !== 'sequential') {
+                $push('parallel_cutscene', 'warning', "{$sPath}.completion_logic", "Step «{$sid}» has {$cameras} camera shots in {$logic}: they start at once. Use completion_logic \"sequential\".");
+            }
+            if (!$hasOrdinaryLink && isset($steps[$i + 1]['id'])) {
+                $edges[$sid][] = (string)$steps[$i + 1]['id'];
+            }
+            $stepInstant[$sid] = $instant && $components !== [];
+        }
+
+        foreach ($run['triggers'] as $k => $trigger) {
+            if (!is_array($trigger)) {
+                continue;
+            }
+            $tPath = "{$prefix}.triggers[{$k}]";
+            if (is_array($trigger['filter'] ?? null) && is_string($trigger['filter']['tag'] ?? null) && $trigger['filter']['tag'] !== '') {
+                $tagReads[$trigger['filter']['tag']] ??= "{$tPath}.filter.tag";
+            }
+            $collectExpr($trigger['when'] ?? null, "{$tPath}.when");
+            if (is_array($trigger['do'] ?? null)) {
+                if (is_string($trigger['do']['variable'] ?? null)) {
+                    $written[$trigger['do']['variable']] = true;
+                }
+                $collectExpr($trigger['do']['value'] ?? null, "{$tPath}.do.value");
+            }
+        }
+
+        foreach ($tagReads as $tag => $path) {
+            if (!isset($spawned[$tag])) {
+                $push('unknown_mob_tag', 'warning', $path, "Mob tag «{$tag}» is read but no spawn_mobs/defeat_mobs in this run creates it (actor tags do not count).");
+            }
+        }
+        foreach ($actorReads as $tag => $path) {
+            if (!isset($actors[$tag])) {
+                $push('unknown_actor_tag', 'warning', $path, "Actor tag «{$tag}» is used but no actor_create in this run creates it: the server skips the action (a target falls back to its position).");
+            }
+        }
+        foreach ($read as $var => $path) {
+            // in a text "${players}" falls back to the built-in name when no variable has it
+            if (!isset($written[$var]) && !in_array($var, $builtins, true)) {
+                $push('variable_never_written', 'hint', $path, "Variable «{$var}» is read but never set in this run (it stays 0).");
+            }
+        }
+        foreach (array_keys($written) as $var) {
+            if (!isset($read[$var])) {
+                $push('variable_never_read', 'hint', $prefix, "Variable «{$var}» is written but never read, shown or compared in this run.");
+            }
+        }
+
+        // a cycle of steps that take no time
+        $color = [];
+        $loopReported = false;
+        $dfs = static function (string $id, array $stack) use (&$dfs, &$color, $edges, $stepInstant, &$loopReported, $push, $prefix): void {
+            if ($loopReported || !($stepInstant[$id] ?? false)) {
+                return;
+            }
+            $color[$id] = 1;
+            $stack[] = $id;
+            foreach ($edges[$id] ?? [] as $next) {
+                if (!($stepInstant[$next] ?? false)) {
+                    continue;
+                }
+                if (($color[$next] ?? 0) === 1) {
+                    $cycle = array_slice($stack, (int)array_search($next, $stack, true));
+                    $push('instant_loop', 'warning', $prefix, 'Steps ' . implode(' → ', $cycle) . " → {$next} loop without anything that takes time (wait, objective, execution_time).");
+                    $loopReported = true;
+                    return;
+                }
+                if (($color[$next] ?? 0) === 0) {
+                    $dfs($next, $stack);
+                }
+            }
+            $color[$id] = 2;
+        };
+        foreach (array_keys($stepInstant) as $sid) {
+            if (($color[$sid] ?? 0) === 0) {
+                $dfs((string)$sid, []);
+            }
+        }
+
+        if ($scope === '' && in_array($mode, ['world', 'dungeon'], true) && !$hasCompletion) {
+            $push('no_completion', 'hint', $prefix, $mode === 'world'
+                ? 'World run has no scenario_complete: completion rewards (items.Data.use_scenario.rewards) are never granted.'
+                : 'Dungeon run has no dungeon_complete/scenario_complete: the dungeon never completes.');
+        }
+    }
+
+    $hasBlocks = false;
+    foreach (array_keys($runs) as $scope) {
+        if ($scope !== '') {
+            $hasBlocks = true;
+        }
+    }
+    if ($hasBlocks && isset($runs[''])) {
+        $push('base_steps_on_items', 'hint', 'content.steps', 'The file has both base steps and on_* blocks: items and quest bots run only the on_* blocks, dungeons only the base steps.');
+    }
+    return $hints;
+}
