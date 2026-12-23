@@ -70,7 +70,7 @@ test('stdio bridge allows independent requests to finish concurrently and suppre
 
     const exitCode = await new Promise((resolve, reject) => {
       bridge.once('error', reject);
-      bridge.once('close', resolve);
+      bridge.once('close', (code) => resolve(code));
     });
     assert.equal(exitCode, 0, stderr);
 
