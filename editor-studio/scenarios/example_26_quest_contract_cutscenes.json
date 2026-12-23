@@ -18,7 +18,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "Архивариус просит найти три страницы журнала.",
+            "text": "The archivist asks you to recover three pages from the expedition log.",
             "execution_time": 80
           },
           {
@@ -32,7 +32,7 @@
             "dialog": [
               {
                 "speaker": "actor",
-                "text": "Не спеши. На каждой странице есть часть шифра."
+                "text": "Take your time. Each page contains part of the cipher."
               }
             ]
           },
@@ -43,7 +43,7 @@
             "dialog": [
               {
                 "speaker": "actor",
-                "text": "Вернись, когда соберёшь все страницы."
+                "text": "Return when you have recovered all the pages."
               }
             ]
           },
@@ -64,7 +64,7 @@
           {
             "type": "message",
             "mode": "broadcast",
-            "text": "Архивариус сверяет найденные страницы."
+            "text": "The archivist checks the recovered pages."
           },
           {
             "type": "follow_camera",
@@ -84,7 +84,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "Шифр восстановлен. Задание выполнено."
+            "text": "The cipher is restored. The contract is complete."
           },
           {
             "type": "scenario_complete",
@@ -103,7 +103,7 @@
           {
             "type": "message",
             "mode": "chat",
-            "text": "История контракта завершена. Новые записи доступны в журнале."
+            "text": "The contract story is closed. New notes are available in your journal."
           },
           {
             "type": "scenario_complete",
