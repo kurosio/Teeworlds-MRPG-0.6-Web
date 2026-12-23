@@ -53,7 +53,7 @@
         },
         {
           "type": "message",
-          "text": "Подберите сигнальный предмет и удержите площадку всей группой.",
+          "text": "Recover the signal component, then hold the platform together.",
           "mode": "chat"
         }
       ]
@@ -89,7 +89,7 @@
           },
           "duration": 4,
           "entire_group": true,
-          "action_text": "Запускайте маяк вместе",
+          "action_text": "Activate the beacon together",
           "timeout": 40,
           "pass_step_id": "sentinel",
           "fail_step_id": "retreat"
@@ -193,7 +193,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Маяк работает. Подобрано: ${supplies}. Потери: ${deaths}.",
+          "text": "The beacon is online. Supplies recovered: ${supplies}. Team losses: ${deaths}.",
           "mode": "chat"
         },
         {
@@ -208,7 +208,7 @@
       "components": [
         {
           "type": "message",
-          "text": "Отряд покидает башню. Потери: ${deaths}.",
+          "text": "The squad is leaving the tower. Team losses: ${deaths}.",
           "mode": "chat"
         },
         {
