@@ -263,7 +263,7 @@ test('compares scenario mob drop chance and per-wave yield between balance varia
   });
   const comparison = simulator.compareReports(makeReport(20, 1.2), makeReport(30, 1.8));
   assert.equal(comparison.model_changes.scenario_mob_drops[0].deltas.final_chance_pct.delta, 10);
-  assert.equal(comparison.model_changes.scenario_mob_drops[0].deltas.expected_quantity_per_spawn_wave.delta, 0.6);
+  assert.ok(Math.abs(comparison.model_changes.scenario_mob_drops[0].deltas.expected_quantity_per_spawn_wave.delta - 0.6) < 1e-9);
 });
 
 test('simulates with injected server-model runner and returns immutable source hash', () => {
