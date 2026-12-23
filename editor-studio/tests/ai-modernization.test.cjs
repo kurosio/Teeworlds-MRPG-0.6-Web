@@ -583,7 +583,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     });
     assert.equal(questPrompt.status, 200, questPrompt.text);
     const questPromptText = questPrompt.json.result.messages[0].content.text;
-    for (const phrase of ['action:true', 'obtainable before', 'completion text', 'placement_check']) {
+    for (const phrase of ['action:true', 'reachable source before', 'completion text', 'placement_check']) {
       assert.ok(questPromptText.toLowerCase().includes(phrase.toLowerCase()),
         `quest authoring prompt must require ${phrase}`);
     }
@@ -594,7 +594,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     });
     assert.equal(scenarioPrompt.status, 200, scenarioPrompt.text);
     const scenarioPromptText = scenarioPrompt.json.result.messages[0].content.text;
-    for (const phrase of ['ticks', 'seconds', 'call_step_id', 'mob tags', 'actor tags', 'success/failure']) {
+    for (const phrase of ['ticks', 'seconds', 'call_step_id', 'mob tags', 'actor tags', 'success, failure']) {
       assert.ok(scenarioPromptText.toLowerCase().includes(phrase.toLowerCase()),
         `scenario authoring prompt must require ${phrase}`);
     }
