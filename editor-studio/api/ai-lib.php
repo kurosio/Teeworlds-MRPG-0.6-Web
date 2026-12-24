@@ -398,6 +398,9 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'request_reply' => ['method' => 'POST', 'body' => ['id', 'body'], 'auth' => 'create|update', 'mutates' => 'sqlite_change_requests_only'],
             'request_withdraw' => ['method' => 'POST', 'body' => ['id'], 'auth' => 'update|delete', 'mutates' => 'sqlite_change_requests_only'],
             'scenario_guide' => ['method' => 'GET', 'params' => ['section?'], 'auth' => 'read', 'mutates' => false],
+            'placement_check' => ['method' => 'GET|POST', 'params' => ['kind', 'world_id|path', 'px|tile|x & y|tile_x & tile_y', 'radius?', 'id?'], 'auth' => 'read', 'mutates' => false],
+            'check_points' => ['method' => 'GET|POST', 'params' => ['points[≤200]', 'world_id?|path?'], 'auth' => 'read', 'mutates' => false],
+            'audit_world_positions' => ['method' => 'GET|POST', 'params' => ['world_id'], 'auth' => 'read', 'mutates' => false],
             'analyze' => ['method' => 'GET', 'params' => ['resource=scenarios|maps', 'id?|file?|world?|path?', 'source=dungeons|items|quest_bots?', 'target?', 'structure_kind?', 'x?', 'y?', 'radius?', 'search?', 'compact?'], 'auth' => 'read', 'mutates' => false],
             'map_screenshot' => ['method' => 'GET', 'params' => ['world|world_id|path', 'mode=hybrid|visual|schematic?', 'target?', 'format=json|png?', 'x?', 'y?', 'radius?', 'width?', 'height?', 'highlight_x?', 'highlight_y?'], 'auth' => 'read', 'mutates' => false],
             'similar' => ['method' => 'GET', 'params' => ['resource', 'name|q', 'limit?'], 'auth' => 'read', 'mutates' => false],
@@ -470,13 +473,14 @@ function ai_build_bootstrap(
         is_array($manifest['auth']['token_scopes'] ?? null) ? $manifest['auth']['token_scopes'] : [],
         'is_string'
     ));
-    // Propose capability is a per-resource ACL result, not a consequence of
-    // token scopes. Keep the two signals separate; the submission handler still
-    // enforces the exact scope required by each operation.
+    // A resource is writable only when its ACL allows proposals and the session
+    // holds at least one write scope; the submission handler still enforces the
+    // exact scope required by each operation.
+    $canProposeScope = array_intersect(['create', 'update', 'delete'], $scopes) !== [];
     $writableResources = [];
     foreach ($manifest['resources_summary'] ?? [] as $key => $resource) {
         $permission = is_array($resource['permissions'] ?? null) ? $resource['permissions'] : [];
-        if (!empty($permission['propose'])) {
+        if ($canProposeScope && !empty($permission['propose'])) {
             $writableResources[] = (string)$key;
         }
     }
@@ -570,10 +574,10 @@ function ai_build_bootstrap(
                 'Use only components, fields, aliases and features exposed by the live scenario schema/guide and matching server runtime.',
                 'Treat every on_* event block as an independent run with its own steps, variables, tags, actors and triggers.',
                 'Design the step/link graph before filling components; every wait, loop, objective and branch needs a valid success/failure/timeout route.',
-                'Use call_step_id for reusable phase steps only when the current guide/runtime exposes it; verify its target and return path and avoid recursive cycles.',
+                'Use call_step_id for reusable phase steps: the called step runs once, then the run continues with the caller\'s own successor. An explicit link, timeout_step_id or goto inside the phase leaves it without returning; recursive calls are refused by the server.',
                 'Keep mob tags and actor tags separate; create each tag in the same run before reading it; check tagged wave counts against spawned counts.',
                 'Use sequential + execution_time for ordered cutscenes; distinguish tick-based execution_time/delay from second-based wait durations and timeouts.',
-                'Weapon fire is always disabled while a cutscene is in progress: open it with character_restrictions (movement_disabled true, fire_disabled true), keep fire_disabled true for every shot, and clear all flags (fire_disabled false) at the end and on every exit.',
+                'Weapon fire must be disabled explicitly for the whole cutscene (the server never does it by itself): open it with character_restrictions (movement_disabled true, fire_disabled true), keep fire_disabled true for every shot, and clear all flags (fire_disabled false) at the end and on every exit.',
                 'In dodge phases, disable damage on the mob with mob_control (invulnerable "true"), let telegraphed mob_attack areas with prepare be the only player damage (the outline plus jittering projectile fill show the exact hit zone), and restore invulnerable "false" on every phase exit.',
                 'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent. Resolve analyzer errors and review every design_hint/warning.',
             ],
@@ -633,6 +637,7 @@ function ai_build_bootstrap(
             'change_request_submission' => $canSubmitChangeRequests,
         ],
         'task_profiles' => $profiles,
+        'workflows' => $workflows,
         'content_quality_framework' => [
             'version' => '1.0',
             'available' => $hasItems || $hasQuests || $hasBots || $scenarioEnabled || $mapEnabled,
@@ -655,7 +660,7 @@ function ai_build_bootstrap(
                 'dependency_graph' => 'Trace the relevant producer -> content -> consumer/unlock path: sources, recipes, shops, quests, scenarios, rewards, item effects, mob/NPC references and world entry points. Identify missing links, circular paths, duplicates and orphan records.',
                 'items_and_crafting' => 'For items, state their gameplay role and a valid acquisition path plus intended consumer/use where applicable. For crafts, recursively verify ingredient reachability at the intended progression stage, positive inputs/outputs and absence of self-recipes or cycles.',
                 'quest_integrity' => 'Verify quest acquisition via NPC giver, board, prerequisite or intentional scenario route; continuous step order; valid NPC/world references; required action:true dialogue lines for task progression; task targets and required items reachable before use; correct hand-in semantics; and reward handoff. Compare objective quantities and targets with dialogue/completion text and inspect same-step NPC ordering for skipped tasks or rewards.',
-                'scenario_integrity' => 'Resolve the host first (dungeon base run, item on_* block, quest-bot on_* block or scenario file). Treat each on_* block as an isolated run; design the graph before components; validate links, exits, waits, timeouts, loops, IDs, mob/actor tags and trigger targets against the live guide. Use call_step_id for reusable phases only when the current guide/runtime exposes it.',
+                'scenario_integrity' => 'Resolve the host first (dungeon base run, item on_* block, quest-bot on_* block or scenario file). Treat each on_* block as an isolated run; design the graph before components; validate links, exits, waits, timeouts, loops, IDs, mob/actor tags and trigger targets against the live guide. Use call_step_id for reusable phases; keep the called step without a link so the run returns to the caller\'s successor.',
                 'world_placement' => 'For every relevant position, inspect analyze_map and a focused screenshot; use placement_check/check_points and nearest valid points. Use resource-specific coordinate columns and the correct world; run bulk position audits when available.',
                 'dialogue_and_text' => 'Check spelling, punctuation, formatting, supported placeholders/tokens, name/description limits and intentional lore/proper nouns against current runtime rules. Ensure every stated count, item, NPC, location and reward matches the structured objective.',
                 'final_gate' => 'Run relevant analyzers (especially analyze_scenario for scenario data), resolve errors and design_hints, review warnings manually, then validate_operations and preview_operations and inspect the exact dependency-aware diff.',

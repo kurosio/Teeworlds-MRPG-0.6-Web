@@ -325,5 +325,32 @@
   {
     "expr": "@wave@boss",
     "error": true
+  },
+  {
+    "expr": "pct(25, 1000)",
+    "result": 250
+  },
+  {
+    "expr": "pct(10, ${power})",
+    "result": 50,
+    "vars": {
+      "power": 500
+    }
+  },
+  {
+    "expr": "pct(50, 7)",
+    "result": 3
+  },
+  {
+    "expr": "pct(-50, 100)",
+    "result": -50
+  },
+  {
+    "expr": "pct(100, 2147483647)",
+    "result": 2147483647
+  },
+  {
+    "expr": "pct(25)",
+    "error": true
   }
 ]

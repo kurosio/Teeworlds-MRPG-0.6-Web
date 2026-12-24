@@ -489,7 +489,7 @@ test('preflight validates nested targets without rewriting the scenario', () => 
   const e = editor();
   const option = {label:'A', variable:'v', value:1, step_id:'b'};
   const rank = {label:'R', min_score:0, step_id:'::end'};
-  e.scenarioData.steps = [{id:'a', components:[
+  e.scenarioData.steps = [{id:'a', completion_logic:'sequential', components:[
     {type:'choice', options:[option]}, {type:'rank_ending', score_variable:'score', ranks:[rank]}
   ]}, {id:'b', components:[]}];
   assert.equal(e.validateComponentsForSave(), true);
@@ -1291,4 +1291,22 @@ test('component and event links remain valid with disjoint group membership', ()
   assert.equal(e.getStepEventKey('main'), '');
   assert.equal(e.getStepEventKey('end'), 'on_end');
   assert.equal(e.validateComponentsForSave(), true);
+});
+
+test('a step the server would refuse cannot be saved', () => {
+  const e = editor();
+  const save = steps => { e.scenarioData.steps = steps; return e.validateComponentsForSave(); };
+  const wait = next => ({type:'wait', duration:1, ...(next && {next_step_id:next})});
+  assert.equal(save([{id:'a',call_step_id:'b',components:[]}, {id:'b',components:[]}]), true);
+  assert.equal(save([{id:'a',call_step_id:'a',components:[]}]), false, 'a phase cannot call itself');
+  assert.equal(save([{id:'a',call_step_id:'b',components:[]}, {id:'b',call_step_id:'a',components:[]}]), false, 'nor through another phase');
+  assert.equal(save([{id:'a',completion_logic:'all_of',components:[wait('b'), wait('b')]}, {id:'b',components:[]}]), false);
+  assert.equal(save([{id:'a',completion_logic:'sequential',components:[wait('b'), wait('b')]}, {id:'b',components:[]}]), true);
+});
+
+test('the called step ID is shown as text, not as markup', () => {
+  const start = html.indexOf('            updateStepCallDisplay(stepCard, step) {');
+  const method = html.slice(start, html.indexOf('\n            }\n', start));
+  assert.ok(start > 0);
+  for (const [, value] of method.matchAll(/\$\{([^}]*call_step_id[^}]*)\}/g)) assert.match(value, /escapeHtml|escapeHTML/);
 });

@@ -620,12 +620,26 @@ function scenario_normalize_content(mixed $rawContent): array
 }
 
 /**
- * Структурная и ссылочная проверка содержимого сценария.
- *
- * @param array<int, string>   $tempKnown  tempId => resourceKey
- * @param array<string, true>  $deletedMap "resource:id" => true
- * @return array{errors:array<int, array<string, mixed>>, warnings:array<int, array<string, mixed>>, summary:array<string, mixed>, references:array<int, array<string, mixed>>}
+ * Есть ли у компонента заданная ссылка на шаг — как HasConfiguredStepTarget() сервера:
+ * непустое поле *_step_id либо вложенный step_id (варианты, ранги, дистанции).
  */
+function scenario_component_has_step_target(mixed $component, bool $nested = false): bool
+{
+    if (!is_array($component)) {
+        return false;
+    }
+    foreach ($component as $key => $value) {
+        if (is_string($value) && $value !== ''
+            && ($key === 'step_id' || (!$nested && str_ends_with((string)$key, '_step_id')))) {
+            return true;
+        }
+        if (is_array($value) && scenario_component_has_step_target($value, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
  * Синтаксическая проверка выражения сценария — зеркало editor-core/scenario-expr.js
  * и серверного ScenarioExpr (имена, функции, операторы, ${переменные}).
@@ -952,6 +966,13 @@ function scenario_actor_component_errors(array $comp, callable $isNumber): array
     return array_values($errors);
 }
 
+/**
+ * Структурная и ссылочная проверка содержимого сценария.
+ *
+ * @param array<int, string>   $tempKnown  tempId => resourceKey
+ * @param array<string, true>  $deletedMap "resource:id" => true
+ * @return array{errors:array<int, array<string, mixed>>, warnings:array<int, array<string, mixed>>, summary:array<string, mixed>, references:array<int, array<string, mixed>>}
+ */
 function scenario_validate_content(
     mixed $rawContent,
     ?mysqli $db = null,
@@ -998,6 +1019,7 @@ function scenario_validate_content(
     ): void {
         $stepIds = [];
         $linkChecks = [];
+        $phaseCalls = [];
 
         // Строки разбираются тем же синтаксисом, что и в редакторе и на игровом сервере.
         $isExpression = static fn(mixed $value, bool $event = false, bool $damage = false): bool =>
@@ -1061,6 +1083,12 @@ function scenario_validate_content(
                     $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$stepPath}.call_step_id", 'message'=>'ID вызываемого шага должен быть строкой.'];
                 } elseif ($step['call_step_id'] !== '') {
                     $linkChecks[] = ['field'=>"{$stepPath}.call_step_id", 'target'=>$step['call_step_id']];
+                    if ($step['call_step_id'] === '::end') {
+                        $warnings[] = ['code'=>'phase_call_no_effect', 'field'=>"{$stepPath}.call_step_id",
+                            'message'=>'::end нельзя вызвать как фазу: сервер пропустит вызов и перейдёт к следующему шагу.'];
+                    } elseif (is_string($sid)) {
+                        $phaseCalls[$sid] = ['field'=>"{$stepPath}.call_step_id", 'target'=>$step['call_step_id']];
+                    }
                 }
             }
             if (array_key_exists('delay', $step) && !is_int($step['delay'])) {
@@ -1075,15 +1103,25 @@ function scenario_validate_content(
                 $errors[] = ['code' => 'missing_required_field', 'field' => "{$stepPath}.components",
                     'message' => 'Для any_of нужен хотя бы один компонент.'];
             }
-            if (isset($step['completion_logic']) && is_string($step['completion_logic']) && $step['completion_logic'] !== '') {
-                $allowedLogic = ['all_of', 'any_of', 'sequential'];
-                if (!in_array($step['completion_logic'], $allowedLogic, true)) {
-                    $warnings[] = [
-                        'code' => 'unknown_completion_logic',
-                        'field' => "{$stepPath}.completion_logic",
-                        'message' => 'Нестандартное значение completion_logic: ' . $step['completion_logic'],
-                    ];
-                }
+            // Неизвестную логику, неизвестный компонент и несколько ветвящихся компонентов в
+            // параллельном шаге сервер считает ошибкой и не запускает сценарий целиком.
+            $logic = $step['completion_logic'] ?? 'all_of';
+            $allowedLogic = ['all_of', 'any_of', 'sequential'];
+            if (is_string($logic) && !in_array($logic, $allowedLogic, true)) {
+                $errors[] = [
+                    'code' => 'unknown_completion_logic',
+                    'field' => "{$stepPath}.completion_logic",
+                    'message' => "Недопустимое значение completion_logic: «{$logic}».",
+                    'allowed' => $allowedLogic,
+                ];
+            }
+            if ($logic === 'all_of' && is_array($step['components'] ?? null)
+                && count(array_filter($step['components'], 'scenario_component_has_step_target')) > 1) {
+                $errors[] = [
+                    'code' => 'parallel_branch_conflict',
+                    'field' => "{$stepPath}.components",
+                    'message' => 'В шаге all_of ссылки на шаги может задавать только один компонент: используйте sequential, any_of или таймаут шага.',
+                ];
             }
 
             $components = $step['components'] ?? null;
@@ -1122,10 +1160,10 @@ function scenario_validate_content(
                                 'replacement' => $replacement,
                             ];
                         } elseif (!isset($knownTypes[$cType])) {
-                            $warnings[] = [
+                            $errors[] = [
                                 'code' => 'unknown_component_type',
                                 'field' => "{$cPath}.type",
-                                'message' => "Неизвестный тип компонента «{$cType}» — проверьте схему компонентов.",
+                                'message' => "Неизвестный тип компонента «{$cType}»: сервер не запустит такой сценарий.",
                             ];
                         }
 
@@ -1535,6 +1573,20 @@ function scenario_validate_content(
                         }
                     }
                 }
+            }
+        }
+
+        // Сервер не запускает сценарий, если вызовы call_step_id образуют цикл.
+        foreach ($phaseCalls as $caller => $call) {
+            $seen = [];
+            $called = $call['target'];
+            while ($called !== null && $called !== (string)$caller && !isset($seen[$called])) {
+                $seen[$called] = true;
+                $called = $phaseCalls[$called]['target'] ?? null;
+            }
+            if ($called === (string)$caller) {
+                $errors[] = ['code'=>'recursive_phase_call', 'field'=>$call['field'],
+                    'message'=>"Вызов фазы из шага «{$caller}» возвращается к нему же — сервер не запустит такой сценарий."];
             }
         }
 

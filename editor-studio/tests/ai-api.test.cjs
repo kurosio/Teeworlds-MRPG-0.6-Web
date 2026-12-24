@@ -770,7 +770,7 @@ test('сквозной HTTP/SQLite поток: api/ai.php (manifest..propose), c
       { type: 'create', resource: 'items', data: { Name: 'Quest Key', Group: 'Quest', Type: 'Default' } },
       {
         type: 'create', resource: 'scenarios', filename: 'quest_key_scene.json',
-        data: { content: { scenario_mode: 'default', steps: [{ id: 'start', components: [{ type: 'give_item', item_id: 2000000001 }] }] } },
+        data: { content: { scenario_mode: 'default', steps: [{ id: 'start', components: [{ type: 'pick_item_task', item_id: 2000000001 }] }] } },
       },
     ],
   };
@@ -801,7 +801,7 @@ test('сквозной HTTP/SQLite поток: api/ai.php (manifest..propose), c
     operations: [
       {
         type: 'create', resource: 'scenarios', filename: 'quest_key_scene.json',
-        data: { content: { scenario_mode: 'default', steps: [{ id: 'start', components: [{ type: 'give_item', item_id: 1 }] }] } },
+        data: { content: { scenario_mode: 'default', steps: [{ id: 'start', components: [{ type: 'pick_item_task', item_id: 1 }] }] } },
       },
     ],
   };
@@ -1406,7 +1406,7 @@ test('безопасность AI API: OpenAPI, полные схемы manifest
         },
         {
           type: 'create', resource: 'scenarios', filename: 'bulk_scene.json',
-          data: { content: { scenario_mode: 'default', steps: [{ id: 's1', components: [{ type: 'player_give_item', item_id: 2000000077, value: 1 }] }] } },
+          data: { content: { scenario_mode: 'default', steps: [{ id: 's1', components: [{ type: 'pick_item_task', item_id: 2000000077 }] }] } },
         },
       ],
     };

@@ -189,7 +189,7 @@ async function bootStudioPhp() {
         id: 'start',
         msg: [{ text: 'Seek the Sunfire Blade in the Citadel!', delay: 0 }],
         components: [
-          { type: 'player_give_item', item_id: 10, value: 1 },
+          { type: 'pick_item_task', item_id: 10 },
           { type: 'quest_action', action: 'accept', quest_id: 20 },
         ],
       },
@@ -565,7 +565,7 @@ test('End-to-End AI Ergonomics: bootstrap, llms.txt, search, 360° context, filt
                 {
                   id: 'start',
                   msg: [{ text: 'Take this Moonlight Key!', delay: 0 }],
-                  components: [{ type: 'player_give_item', item_id: '$moon_key', value: 1 }],
+                  components: [{ type: 'pick_item_task', item_id: '$moon_key' }],
                 },
               ],
             },
@@ -642,7 +642,7 @@ test('End-to-End AI Ergonomics: bootstrap, llms.txt, search, 360° context, filt
     body: { jsonrpc: '2.0', id: 101, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
   });
   assert.equal(init2025.json.result.protocolVersion, '2025-06-18');
-  assert.equal(init2025.json.result.serverInfo.version, '2.2.0');
+  assert.equal(init2025.json.result.serverInfo.version, '2.3.0');
   assert.ok(init2025.json.result.instructions.includes('bootstrap_editor'));
   assert.ok(init2025.json.result.instructions.includes('mrpg://bootstrap'));
 

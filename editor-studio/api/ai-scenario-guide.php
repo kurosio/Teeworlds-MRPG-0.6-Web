@@ -101,7 +101,7 @@ function ai_scenario_guide_summary(): array
             'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
         ],
         'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
-        'examples' => 'scenarios/example_01…30_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples.',
+        'examples' => 'scenarios/example_01…31_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples.',
         'experience_design' => 'Choose a distinct player verb and primary archetype; combine only mechanics that create meaningful agency, variety and a clear payoff. Read section experience_design before designing a new scenario.',
         'db_examples' => 'Real scenarios in the DB: dungeons.Scenario (4 dungeons), items.ScenarioData (world events on_use 411–437), quest_bots.ScenarioData (cutscenes on quest steps); see section db_examples.',
         'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion.',
@@ -133,7 +133,7 @@ function ai_scenario_guide_runtime(): array
             'CPlayerItem::StartEmbeddedScenario (item_data.cpp)',
             'quest bots: dialogs_data.cpp (on_recieve_objectives, on_complete_objectives), quest_step_data.cpp (on_end)',
             'dungeons: dungeon.cpp RegisterScenario<CDungeonScenario>',
-            'implementations: core/scenarios/impl/scenario_{universal,world,dungeon}.cpp, components impl/components/{actions,conditions,objectives,actors,mobs_common}.h',
+            'implementations: core/scenarios/impl/scenario_{universal,world,dungeon}.cpp, components impl/components/{actions,attacks,conditions,objectives,actors,mobs_common}.h',
         ],
         'run_lifecycle' => 'Start clears variables, spawned tags and triggers, enters the first step in array order. Each tick the current step updates its components; a decisive link jumps immediately, otherwise the step completes by completion_logic (+ delay) and the scenario goes to the component next_step_id, else the next step in order. The run ends after the last step, on "::end", scenario_complete/dungeon_complete, or when no participant is left.',
     ];
@@ -156,7 +156,7 @@ function ai_scenario_guide_structure(): array
             'delay' => 'ticks to wait after the step is complete before leaving it (-1/absent = none); only ordinary transitions wait',
             'timeout' => 'seconds (number or expression); when it expires the step jumps to timeout_step_id',
             'timeout_step_id' => 'target of the step timeout (same run, or "::end")',
-            'call_step_id' => 'phase subroutine: when this step completes, jump into the called step and return to this step\'s successor once it finishes',
+            'call_step_id' => 'phase subroutine: after this step completes the called step runs once, then the run continues with this step\'s own successor (its link, else the next step). timeout_step_id and trigger goto skip the call; an explicit link, timeout_step_id or goto inside the phase leaves it without returning. A phase may call another phase; recursive calls are refused. Keep phase steps out of the ordinary order (after a step that links away), or they also run in line',
             'msg_info' => 'objective shown when the step starts and alongside live component progress; supports ${var}',
         ],
         'component_common_fields' => [
@@ -365,7 +365,7 @@ function ai_scenario_guide_patterns(): array
         ],
         'cutscene' => [
             'goal' => 'Ordered shots that players cannot interrupt or shoot through.',
-            'recipe' => ['sequential step: character_restrictions (movement_disabled true, fire_disabled true — weapon fire is always disabled while the cutscene is in progress) → message (execution_time) → follow_camera A (execution_time) → follow_camera B → actor_action talk/move_to with follow_camera → character_restrictions (all flags false, including fire_disabled false)', 'Apply character_restrictions with fire_disabled true before the first shot and keep it active until the last shot; clear all flags on the end of the cutscene and on every exit branch.'],
+            'recipe' => ['sequential step: character_restrictions (movement_disabled true, fire_disabled true — the server never disables weapon fire by itself) → message (execution_time) → follow_camera A (execution_time) → follow_camera B → actor_action talk/move_to with follow_camera → character_restrictions (all flags false, including fire_disabled false)', 'Apply character_restrictions with fire_disabled true before the first shot and keep it active until the last shot; clear all flags on the end of the cutscene and on every exit branch.'],
             'avoid' => 'Several cameras in an all_of step start at once — only one shot is visible. Never allow weapon shots during a cutscene: movement_disabled alone does not stop firing.',
             'seen_in' => ['example_06_pass_ambush_cutscene.json', 'quest_bots#91', 'quest_bots#286'],
         ],
@@ -599,7 +599,7 @@ function ai_scenario_guide_pitfalls(): array
         'camera_zero' => ['problem' => 'follow_camera with execution_time 0 (or an old component-level "delay", which components do not read) does not lock the camera.', 'fix' => 'Give execution_time > 0 (ticks).'],
         'variable_shadows_builtin' => ['problem' => 'In texts ${name} prints a variable first and falls back to a formula, so a variable called players/alive/max_level hides the built-in value.', 'fix' => 'Never name variables like built-ins.'],
         'frozen_players' => ['problem' => 'Character restrictions without a later release.', 'fix' => 'Clear the character restrictions (including fire_disabled: false) at the end of the cutscene and on every exit branch.'],
-        'cutscene_weapon_fire' => ['problem' => 'Players can shoot from every weapon during a cutscene when only movement_disabled is set.', 'fix' => 'Weapon fire is always disabled while a cutscene is in progress: start every cutscene with character_restrictions (movement_disabled true, fire_disabled true), keep it active through all shots, and clear all flags including fire_disabled: false at the end and on every exit branch.'],
+        'cutscene_weapon_fire' => ['problem' => 'Players can shoot from every weapon during a cutscene when only movement_disabled is set.', 'fix' => 'Weapon fire must be disabled explicitly for the whole cutscene (the server never does it by itself): start every cutscene with character_restrictions (movement_disabled true, fire_disabled true), keep it active through all shots, and clear all flags including fire_disabled: false at the end and on every exit branch.'],
         'dodge_phase_invulnerable_stuck' => ['problem' => 'A dodge phase sets mob_control invulnerable "true" but never clears it (or an exit skips the release), so the boss can no longer be damaged.', 'fix' => 'Put mob_control invulnerable "false" for the same tag at the end of the dodge phase and on every exit branch.'],
         'dodge_phase_untelegraphed_damage' => ['problem' => 'Players cannot tell where a dodge-phase attack lands, or ordinary mob hits stack with the telegraphed strike.', 'fix' => 'Use mob_attack with prepare >= 1.5 seconds and finite strikes: its freeze-type outline plus jittering projectile fill mark the exact damage area and switch to an urgent shotgun outline before impact; pin or idle the attackers during the phase.'],
         'base_steps_on_items' => ['problem' => 'Items and quest bots ignore base "steps".', 'fix' => 'Put the steps into on_use/on_got/... or on_recieve_objectives/on_end.'],
@@ -776,7 +776,7 @@ function ai_scenario_guide_checklist(): array
     return [
         'scenario_mode matches the host; item/quest scenarios use on_* blocks only.',
         'Every link target exists in the same run or is "::end"; no orphan steps.',
-        'Cutscenes are sequential with execution_time; character_restrictions with movement_disabled true and fire_disabled true stay active for the entire cutscene (weapon shots are always disabled) and all flags are cleared at the end of the cutscene and on every exit.',
+        'Cutscenes are sequential with execution_time; character_restrictions with movement_disabled true and fire_disabled true stay active for the entire cutscene (shots are blocked only by fire_disabled) and all flags are cleared at the end of the cutscene and on every exit.',
         'Every wait has an exit; every loop takes time; fail paths have timeouts.',
         'defeat_mobs.kill_target and survival duration accept expressions evaluated once on objective start. Tagged wave mobs do not respawn, so their evaluated kill_target must fit the initial tagged spawn count.',
         'Variables are initialised (set) before use and shown with ${var} where helpful.',

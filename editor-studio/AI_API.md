@@ -57,7 +57,7 @@ server files directly**.
      (`info.version` `2.0.0`), works on any hosting (**the recommended main URL**).
    - `GET /openapi.json` — the same document, but only with an active rewrite (Docker /
      `router.php`); without it — `403`.
-3. **MCP Server v2.2.0 (JSON-RPC 2.0)**:
+3. **MCP Server v2.3.0 (JSON-RPC 2.0)**:
    - `POST /mcp` (or `api/mcp.php`) — negotiation of protocol versions (`2024-11-05`,
      `2025-03-26`, `2025-06-18`), **24 typed tools with `annotations`** (`readOnlyHint` /
      `idempotentHint` / `destructiveHint`): `bootstrap_editor`, `get_manifest`, `get_schema`, `search_editor`,
@@ -83,11 +83,11 @@ server files directly**.
 
 ### Fast AI session bootstrap
 
-Call `GET api/ai.php?action=bootstrap` once after authentication (or MCP `bootstrap_editor` / `mrpg://bootstrap`). Bootstrap v2 (`bootstrap_version: 2.0`) returns:
+Call `GET api/ai.php?action=bootstrap` once after authentication (or MCP `bootstrap_editor` / `mrpg://bootstrap`). Bootstrap v2 (`bootstrap_version: 2.1`) returns:
 - live role, authentication method, token scopes, granted pages, readable resources and exact `session.writable_resources`;
 - `capabilities` flags for content authoring, balance analysis, scenarios, maps, search, preview and Change Request submission;
 - narrow `task_profiles` (`content`, `balance`, `scenario`, `map`) with only resources granted to this session and the matching workflow (null means unavailable);
-- account limits, task workflows, evidence-first quality rules, bounded retry guidance and concurrency handling.
+- account limits, `workflows` (steps and rules for the names in `task_profiles.*.workflow`), evidence-first quality rules, bounded retry guidance and concurrency handling.
 
 A resource is writable only when both the resource permission and the required operation scope are present. Do not infer write access from scopes alone, or infer access to every resource from one writable resource. A create-only token may submit creates on its permitted resources but cannot update/delete; a read-only token receives no writable resources and must not be told it can submit.
 
@@ -104,7 +104,7 @@ The quality principle is that a record must be runtime-compatible, reachable in 
 3. **Dependency reachability.** Trace the relevant producer → record → consumer/unlock path: drops, gathering, fishing, recipes, shops, quests, scenarios, rewards, item effects, NPC/mob references and world entry points. Identify orphan records, inaccessible required items, missing links, circular paths and unintended duplicates.
 4. **Items and crafting.** Give each new item a gameplay role, progression tier, valid acquisition path and intended use/consumer where applicable. Resolve craft ingredients recursively; verify they are obtainable at the intended craft level, outputs and quantities are valid, and no self-recipe or cycle exists.
 5. **Quest integrity.** Verify how the quest is acquired (NPC giver, board, prerequisite/next quest or intentional scenario route), continuous step order, valid task targets, NPC/world references and hand-in behavior. Confirm each required item exists and is obtainable before it is requested. For task-driven NPC dialog, verify the actionable `action:true` line and inspect same-step NPC ordering so another NPC cannot skip the task or reward handoff. Compare objective counts, item/NPC/location names and rewards against dialogue and completion text. Verify required-item pickup/show/consumption semantics against current server code; do not infer them from field names.
-6. **Scenario control flow.** Resolve the host first: scenario file, dungeon base run, item event block or quest-bot event block. Each `on_*` block is an isolated run with its own steps, variables, tags, actors and triggers. Design the step/link graph before components; validate every branch, wait, timeout, loop and exit. `execution_time` and `delay` are ticks; wait durations and timeouts are seconds. Check `all_of`, `any_of` and `sequential` semantics, mob tags versus actor tags, tag creation order and tagged wave limits. Use `call_step_id` for reusable phase subroutines only when the current guide/runtime exposes it, and verify return/recursion behavior.
+6. **Scenario control flow.** Resolve the host first: scenario file, dungeon base run, item event block or quest-bot event block. Each `on_*` block is an isolated run with its own steps, variables, tags, actors and triggers. Design the step/link graph before components; validate every branch, wait, timeout, loop and exit. `execution_time` and `delay` are ticks; wait durations and timeouts are seconds. Check `all_of`, `any_of` and `sequential` semantics, mob tags versus actor tags, tag creation order and tagged wave limits. Use `call_step_id` for reusable phase subroutines: the called step runs once and the run continues with the caller's own successor; an explicit link, timeout or `goto` inside the phase leaves it without returning, and the server refuses recursive calls.
 7. **World placement.** Inspect `get_context`, structural `analyze_map` output and a focused screenshot. Verify every new/changed position with `placement_check`/`check_points` and `nearest_standable_point`; use the correct world and resource-specific coordinate fields. Do not infer exact coordinates from a minimap alone or silently accept an automatically relocated collision point.
 8. **Dialogue and text.** Verify supported placeholders/tokens, markup, field/display limits and wording against current runtime rules. Ensure every stated quantity, item, NPC, location and reward matches structured objectives. Preserve intentional lore, proper names and dialect words; do not “correct” them as ordinary typos without evidence.
 9. **Final gate and report.** Run the relevant analyzer (especially `analyze_scenario` for scenario data), resolve errors and every design hint, review remaining warnings, then run `validate_operations` and `preview_operations`. Report purpose/scope, dependency links, quality checks actually performed, exact diff and unresolved assumptions. Validation/preview alone does not prove quest playability, scenario correctness, map placement or narrative quality.
@@ -473,7 +473,7 @@ scenario. Sections:
 | `event_blocks` | Which `on_*` block runs when, for items and quest bots |
 | `patterns` | Cutscene, gated fight, waves, boss phases, random branch, counter loop, objective vs timer, choice menu, item fork, event scoring, escorts, world event from an item |
 | `pitfalls` | Mistakes with fixes (codes shared with `design_hints`) |
-| `examples` | `scenarios/example_01…15_*.json`, `dynamic_boss.json`, `tutorial_data.json`: topic, level, live mode/steps/components |
+| `examples` | `scenarios/example_01…31_*.json`, `dynamic_boss.json`, `tutorial_data.json`: topic, level, live mode/steps/components |
 | `db_examples` | Annotated scenarios that live in the DB (four dungeons, summon items 411–437, quest-bot cutscenes) and how to read them |
 | `workflow`, `checklist` | The authoring procedure and the final review list |
 

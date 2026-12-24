@@ -215,11 +215,6 @@ test('scenario catalogue matches the game server checkout', { skip: !server && '
   assert.match(conditions, /j\.value\("quest_state", j\.value\("condition", "accepted"\)\)/);
 });
 
-test('mob_attack damage accepts formulas in the editor schema', () => {
-  const damage = componentSchemas.mob_attack.fields.damage;
-  assert.equal(damage.expr, true);
-});
-
 test('dynamic components and expression fields are present on both sides', () => {
   for (const type of ['check', 'spawn_mobs', 'mob_condition', 'mob_distance', 'mob_control']) {
     assert.ok(componentSchemas[type], type);
@@ -411,4 +406,98 @@ test('world objectives validate geometry, active mode and HP limits', t => {
   assert.deepEqual(cases.slice(0,4), [[],[],[],[]]);
   ['destination','hp_target','tag','destination','mode'].forEach((key,i) =>
     assert.ok(cases[i+4].includes('content.steps[0].components[0].'+key), key));
+});
+
+test('PHP refuses the blueprints the server refuses', t => {
+  const wait = extra => ({ type: 'wait', duration: 1, ...extra });
+  const call = (id, target, components = [wait()]) => ({ id, call_step_id: target, components });
+  const cases = {
+    phase: [call('a', 'b'), { id: 'c', components: [wait()] }, { id: 'b', components: [wait()] }],
+    nested: [call('a', 'b'), call('b', 'c'), { id: 'c', components: [wait()] }],
+    self: [call('a', 'a')],
+    mutual: [call('a', 'b'), call('b', 'a')],
+    longer: [call('a', 'b'), call('b', 'c'), call('c', 'a')],
+    outsideCaller: [call('in', 'a'), call('a', 'b'), call('b', 'a')],
+    end: [call('a', '::end')],
+    parallel: [{ id: 'a', completion_logic: 'all_of', components: [wait({ next_step_id: 'b' }), wait({ next_step_id: 'b' })] }, { id: 'b', components: [wait()] }],
+    sequential: [{ id: 'a', completion_logic: 'sequential', components: [wait({ next_step_id: 'b' }), wait({ next_step_id: 'b' })] }, { id: 'b', components: [wait()] }],
+    type: [{ id: 'a', components: [{ type: 'no_such_component' }] }],
+    oldName: [{ id: 'a', components: [{ type: 'moving_disable' }] }],
+    logic: [{ id: 'a', completion_logic: 'first_of', components: [wait()] }],
+  };
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $out = [];
+    foreach (json_decode(stream_get_contents(STDIN), true) as $name => $steps) {
+        $checked = scenario_validate_content(['steps'=>$steps]);
+        $out[$name] = [array_column($checked['errors'], 'field', 'code'), array_column($checked['warnings'], 'code')];
+    }
+    echo json_encode($out);
+  `], { cwd: studio, encoding: 'utf8', input: JSON.stringify(cases) });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const checked = JSON.parse(result.stdout);
+  const errors = name => Object.keys(checked[name][0]);
+  for (const name of ['phase', 'nested', 'sequential', 'end', 'oldName']) assert.deepEqual(errors(name), [], name);
+  for (const name of ['self', 'mutual', 'longer', 'outsideCaller']) assert.deepEqual(errors(name), ['recursive_phase_call'], name);
+  assert.doesNotMatch(checked.outsideCaller[0].recursive_phase_call, /steps\[0\]/, 'the caller that only leads into a loop is not the problem');
+  assert.ok(checked.end[1].includes('phase_call_no_effect'));
+  assert.deepEqual(errors('parallel'), ['parallel_branch_conflict']);
+  assert.deepEqual(errors('type'), ['unknown_component_type']);
+  assert.deepEqual(errors('logic'), ['unknown_completion_logic']);
+});
+
+test('shipped example scenarios pass the PHP validator', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/scenario-files.php';
+    $out = [];
+    foreach (glob('scenarios/*.json') as $file) {
+        $checked = scenario_validate_content(json_decode(file_get_contents($file), true));
+        if ($checked['errors']) $out[basename($file)] = array_column($checked['errors'], 'code', 'field');
+    }
+    echo json_encode((object)$out);
+  `], { cwd: studio, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {});
+});
+
+test('AI instructions keep literal ${var} placeholders and have no shadowed array keys', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    $out = [];
+    foreach (glob('api/*.php') as $file) {
+        $stack = [];
+        $tokens = array_values(array_filter(token_get_all(file_get_contents($file)),
+            fn($token) => !is_array($token) || !in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)));
+        foreach ($tokens as $i => $token) {
+            if (is_array($token) && $token[0] === T_DOLLAR_OPEN_CURLY_BRACES) $out[] = "$file:$token[2] interpolated placeholder";
+            $text = is_array($token) ? $token[1] : $token;
+            if (in_array($text, ['[', '(', '{', '\${', '{$'], true)) $stack[] = [];
+            elseif (in_array($text, [']', ')', '}'], true)) array_pop($stack);
+            elseif (is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING && $stack
+                && is_array($tokens[$i + 1] ?? null) && $tokens[$i + 1][0] === T_DOUBLE_ARROW) {
+                $top = array_key_last($stack);
+                if (isset($stack[$top][$text])) $out[] = "$file:$token[2] duplicate key $text";
+                $stack[$top][$text] = true;
+            }
+        }
+    }
+    echo json_encode($out);
+  `], { cwd: studio, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), []);
+});
+
+test('AI bootstrap returns every workflow its task profiles name', t => {
+  const result = require('node:child_process').spawnSync('php', ['-r', `
+    require 'api/ai-lib.php';
+    $boot = ai_build_bootstrap(EDITOR_ROLE_ADMIN, null, [], []);
+    echo json_encode(['profiles'=>array_column($boot['task_profiles'], 'workflow'), 'workflows'=>array_keys($boot['workflows'] ?? [])]);
+  `], { cwd: studio, encoding: 'utf8' });
+  if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+  assert.equal(result.status, 0, result.stderr);
+  const { profiles, workflows } = JSON.parse(result.stdout);
+  assert.ok(profiles.includes('scenario'));
+  for (const name of profiles) assert.ok(workflows.includes(name), name);
 });

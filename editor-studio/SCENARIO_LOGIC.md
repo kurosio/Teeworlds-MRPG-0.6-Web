@@ -59,7 +59,7 @@ actor created in the same run. Every actor component has `follow_camera`: partic
 follow the actor while the component runs, and `execution_time` keeps the component (and the
 camera) running for at least that many ticks.
 
-Cutscene rule: weapon shots are always disabled while a cutscene is in progress. Start it
+Cutscene rule: a cutscene does not block weapon shots by itself, only `fire_disabled` does. Start it
 with `character_restrictions` (`movement_disabled: true`, `fire_disabled: true`), keep
 `fire_disabled: true` through every shot, and clear all flags (`fire_disabled: false`) at the
 end of the cutscene and on every exit branch.

@@ -289,8 +289,9 @@ mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadc
 
   // Broadcast appends are word-wrapped instead of one 200-char centered line.
   const playerCpp = fs.readFileSync(path.join(repo, 'src/game/server/player.cpp'), 'utf8');
-  assert.doesNotMatch(playerCpp, /%-200s/);
-  assert.match(playerCpp, /MaxAppendLine = 72/);
+  assert.doesNotMatch(playerCpp, /str_format\([^;]*%-200s/);
+  assert.match(playerCpp, /MaxAppendLineCharacters = 72/);
+  assert.match(playerCpp, /BroadcastText::WrapAppend\(/);
 });
 
 mainRepoTest('AI schema documents component fields and the editor covers actor follow/fight fields', () => {

@@ -293,7 +293,7 @@ test('PHP-WASM + SQL: db-sync whitelist/ID=0, quest_board_links уникальн
   const mcpSrc = read('api/mcp.php');
   const aiLibSrc = read('api/ai-lib.php');
   assert.equal(mcpSrc.includes('Equip sword'), false);
-  assert.match(mcpSrc, /Equip hammer/);
+  assert.match(read('api/ai-schema.php'), /'Equip hammer'/);
   assert.match(mcpSrc, /ai_cr_submit/);
   assert.match(aiLibSrc, /CR_GLOBAL_PENDING_MAX/);
   assert.match(mcpSrc, /invalid_idempotency_key/);

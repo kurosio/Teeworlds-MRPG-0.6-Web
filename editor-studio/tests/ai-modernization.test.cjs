@@ -457,7 +457,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.ok(!narrowBootstrap.json.session.available_resources.includes('maps'));
     assert.ok(narrowBootstrap.json.workflows.scenario, 'scenario host capabilities remain available through items');
     assert.equal(narrowBootstrap.json.workflows.map_placement, undefined, 'map workflow is hidden without map access');
-    assert.equal(narrowBootstrap.json.bootstrap_version, '2.0');
+    assert.equal(narrowBootstrap.json.bootstrap_version, '2.1');
     assert.equal(narrowBootstrap.json.session.can_submit_change_requests, true,
       'create scope plus an enabled writable items resource permits proposals');
     assert.deepEqual(narrowBootstrap.json.session.writable_resources, ['items']);
@@ -499,7 +499,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     }
     assert.ok(narrowBootstrap.json.workflows.scenario.quality.some((rule) => /call_step_id/i.test(rule)));
 
-    assert.equal(narrowBootstrap.json.balance_framework.version, '1.0');
+    assert.equal(narrowBootstrap.json.balance_framework.version, '1.1');
     assert.equal(narrowBootstrap.json.balance_framework.available, true);
     for (const required of ['scope', 'baseline', 'mechanics', 'dependencies', 'normalization', 'combat', 'propagation', 'sensitivity']) {
       assert.ok(narrowBootstrap.json.balance_framework.mandatory_checks[required],
@@ -528,7 +528,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
 
     assert.ok(narrowBootstrap.json.operating_rules.tool_failures);
     assert.ok(narrowBootstrap.json.operating_rules.numeric_balance_gate);
-    assert.match(narrowBootstrap.json.balance_framework.trigger, /price, power or stats/i);
+    assert.match(narrowBootstrap.json.balance_framework.trigger, /prices, power or stats/i);
     for (const stage of ['snapshot', 'source_yield', 'value_and_prices', 'crafts', 'trade_and_sinks', 'progression_and_rewards', 'combat', 'global_checks', 'converge_and_verify']) {
       assert.ok(narrowBootstrap.json.balance_framework.analysis_pipeline[stage],
         `balance pipeline must include ${stage}`);
@@ -576,11 +576,11 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     });
     assert.equal(balancePrompt.status, 200, balancePrompt.text);
     const balancePromptText = balancePrompt.json.result.messages[0].content.text;
-    for (const phrase of ['server source/config', 'dependency graph', 'effective player time', 'sensitivity', 'convergence as unverified']) {
+    for (const phrase of ['server source/config', 'Expand only along real links', 'effective time between meaningful milestones', 'sensitivity', 'never claim an unrun simulation']) {
       assert.ok(balancePromptText.toLowerCase().includes(phrase.toLowerCase()),
         `balance_mrpg_content prompt must require ${phrase}`);
     }
-    for (const phrase of ['one immutable snapshot/config/source revision', 'source coverage', 'recipe integrity', 'trade arbitrage', 'fixed-point', 'deterministic final pass']) {
+    for (const phrase of ['one immutable snapshot', 'source coverage', 'recipe integrity', 'trade arbitrage', 'fixed-point', 'separate final pass']) {
       assert.ok(balancePromptText.toLowerCase().includes(phrase.toLowerCase()),
         `balance_mrpg_content prompt must require ${phrase}`);
     }
@@ -1069,7 +1069,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
       body: {
         operations: [
           // Valid MRPG NPC Guardian (Function=2), Mining Node, Craft, Warehouse Shop
-          { type: 'create', resource: 'bots_npc', data: { BotID: 7, WorldID: 0, PosX: 320, PosY: 320, Function: 2, Static: 1, Emote: 'Happy' } },
+          { type: 'create', resource: 'bots_npc', data: { BotID: 7, WorldID: 0, PosX: 368, PosY: 432, Function: 2, Static: 1, Emote: 'Happy' } },
           { type: 'create', resource: 'nodes_collecting', data: { SwitchID: 15, Level: 2, Health: 5, Name: 'Ruby Vein', Properties: '[1/100]', Type: 'ore', WorldID: 0 } },
           { type: 'create', resource: 'crafts', data: { GroupName: '|Smithing|Gems', ItemID: 1, ItemValue: 1, RequiredItems: '[1/2]', Price: 50, WorldID: 0 } },
           { type: 'create', resource: 'warehouses', data: { Name: 'Town Store', Type: 'selling', PosX: 400, PosY: 320, Currency: 2, WorldID: 0, Trades: "*Potions\n[1/1(50)]" } },

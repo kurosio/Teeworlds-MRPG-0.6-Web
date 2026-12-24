@@ -176,6 +176,8 @@
     {
       "id": "gather",
       "msg_info": "Collect three life crystals.",
+      "timeout": 75,
+      "timeout_step_id": "dark_night",
       "components": [
         {
           "type": "pick_item_task",
@@ -188,8 +190,6 @@
             "value": 1
           },
           "entire_group": false,
-          "timeout": 75,
-          "fail_step_id": "dark_night",
           "chat": "",
           "broadcast": ""
         },
@@ -204,8 +204,6 @@
             "value": 1
           },
           "entire_group": false,
-          "timeout": 75,
-          "fail_step_id": "dark_night",
           "chat": "",
           "broadcast": ""
         },
@@ -221,8 +219,6 @@
           },
           "entire_group": false,
           "next_step_id": "lamps",
-          "timeout": 75,
-          "fail_step_id": "dark_night",
           "chat": "",
           "broadcast": ""
         }

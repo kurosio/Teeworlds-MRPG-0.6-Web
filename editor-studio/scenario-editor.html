@@ -3270,7 +3270,11 @@
                     }
                     if (!validTicks(step.delay, -2147483648)) return fail('Enter a delay in whole ticks.');
                     if (step.msg_info !== undefined && typeof step.msg_info !== 'string') return fail('The message must be text.');
-                    if (step.completion_logic !== undefined && typeof step.completion_logic !== 'string') return fail('Choose a completion rule.');
+                    if (step.completion_logic !== undefined && !['all_of', 'any_of', 'sequential'].includes(step.completion_logic)) return fail('Choose a completion rule.');
+                    if ((step.completion_logic ?? 'all_of') === 'all_of' && (step.components || []).filter(component =>
+                        this.getComponentLinkFields(component).some(field => component[field]) ||
+                        this.getNestedStepLinks(component).some(ref => ref.owner[ref.field])).length > 1)
+                        return fail(this.translateText('Only one component of an “All” step may link to other steps. Use “Sequential”, “Any” or the step timeout.'));
                     if (step.completion_logic === 'any_of' && !step.components?.length)
                         return fail('Add a component or change the completion rule so the step can finish.');
                     if (step.call_step_id !== undefined) {
@@ -3279,6 +3283,15 @@
                             (!ids.has(step.call_step_id) || !this.stepsShareEvent(step.id, step.call_step_id)))) {
                             return fail(this.translateText('The called step must be an existing step of the same run.'));
                         }
+                        // the server refuses to start a scenario whose calls form a loop
+                        const seen = new Set();
+                        let called = step.call_step_id;
+                        while (called && called !== step.id && !seen.has(called)) {
+                            seen.add(called);
+                            called = steps.find(other => other.id === called)?.call_step_id;
+                        }
+                        if (called === step.id)
+                            return fail(this.translateText('A phase call cannot lead back to its own step.'));
                     }
                     for (const [index, component] of (step.components || []).entries()) {
                         const name = `№${index + 1} (${component?.type})`;
@@ -4419,7 +4432,7 @@
                 const display = stepCard.querySelector('.step-call-display');
                 const callId = step?.call_step_id;
                 if (callId) {
-                    display.innerHTML = `<i class="fa-solid fa-code-branch"></i> calls ${callId}`;
+                    display.innerHTML = `<i class="fa-solid fa-code-branch"></i> calls ${this.escapeHtml(callId)}`;
                     display.classList.remove('hidden');
                     display.classList.add('flex');
                 } else {
