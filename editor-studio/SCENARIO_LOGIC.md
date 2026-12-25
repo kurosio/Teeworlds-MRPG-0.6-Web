@@ -132,7 +132,7 @@ not necessarily end its step: the step completion logic, other components and st
 | `mob_distance` | Маршрутизирует сценарий по ближайшей паре «живой моб с исходным тегом — живая цель»: `ranges[]` задаёт 1–8 возрастающих радиусов и целевой шаг для каждого диапазона. Можно измерять до участников или другой группы мобов. |
 | `choice` | Просит участников выбрать один из 2–4 вариантов в чате (название варианта или его номер): сохраняет значение в переменную варианта и переходит к его шагу. Поле `options[].when` проверяется один раз при каждом входе в выбор. Например, `"when": "players >= 2"` открывает вариант для группы. Недоступные ответы нельзя выбрать по имени или номеру. Нумерация сохраняется. Оставьте хотя бы один вариант без условия или с пустой строкой. |
 | `rank_ending` | Один раз читает переменную (`score_variable`) и переходит к последнему в списке рангу, порог которого достигнут; индекс ранга сохраняется в `result_variable`. Чтобы выбрать наибольший достигнутый порог, располагайте ранги по возрастанию `min_score`. При одинаковых порогах выбирается последний. |
-| `mob_control` | Добавляет поведение, меняет неуязвимость или удаляет группу с тегом. |
+| `mob_control` | Добавляет поведение, меняет неуязвимость, задаёт здоровье в процентах (`hp_percent` 0–100; `0` убивает обычной смертью) или удаляет группу с тегом. |
 | `mob_attack` | Показывает предупреждение об опасной области и наносит удар по участникам внутри неё. Поддерживает круг, прямоугольник, линию и конус, привязку к мобу или точке, несколько областей, повторные и непрерывные удары. `target_range` ограничивает дальность поиска цели (0 — без ограничения) и не меняет радиус поражения. |
 | `actor_create` | Creates the actor of a tag: a database bot (`bot_id` gives the name, skin and equipment) at `position` that only the participants see. It cannot be damaged, hooked or pushed and stays until `actor_remove` or the end of the scenario. Its role (`behavior`) lasts until another role replaces it: `idle` stands, `patrol` walks `points` (`wait` seconds each, `loop` around or back and forth), `follow` keeps `distance` from the group (default: the participant in the middle of the group), the nearest player or an actor (`target`, `target_tag`) and appears next to it beyond `catch_up`. `fight` on top of any role attacks this scenario's mobs (`fight_tag`, or all) within `radius` with the given `power`, then returns to the role. An optional `dialog` answers a hammer hit like an NPC dialogue; the role waits while a participant reads it. Creating the same tag again replaces the actor. |
 | `actor_action` | One action of the actor of a tag. `move_to` walks (or runs) along the path finder to a point, the group, the nearest player or an actor (`target`, `distance`) and waits for the arrival unless `wait` is false; after `timeout` seconds (a number or expression) the actor is placed at the target or stops in place with `on_move_timeout: "stop"`; the role only pauses meanwhile. `wait_move` waits for a background walk. `teleport`, `look_at`, `say`, `emote`, `emoticon` act at once; `talk` posts `lines` of several actors to chat every `interval` seconds with the speakers facing each other; `dialog` opens a window for every participant and waits until all have read it; `hammer_dialog` replaces the dialogue triggered by a hammer hit (an empty list clears it); `behavior` replaces the role (with `fight`). Set `camera_smooth: false` for an immediate camera transition. A missing actor is logged and skipped. |
@@ -196,6 +196,42 @@ For `mob_condition`, health thresholds use the lowest integer health percentage 
   ]
 }
 ```
+
+### Фазы босса: `hp_percent` против переспавна
+
+Раньше для смены фазы с конкретным уровнем здоровья приходилось удалять босса (`despawn`) и спавнить нового — это сбрасывало персонажа, эффекты, аггро и могло расходиться с `GetMaxHealth()`.
+
+В `mob_control` теперь доступно опциональное поле **`hp_percent`** (целое `0..100` или выражение, например `"${wound}"` или `"100 - players"`; литерал вне `0..100` отклоняется при проверке и загрузке blueprint):
+
+- **Индивидуальный масштаб:** здоровье каждого живого моба с тегом выставляется в указанный процент от его **собственного** `GetMaxHealth()`. В смешанной группе (босс 10000 HP и волк 500 HP) оба получают ровно 50 % своего максимума.
+- **`hp_percent: 0` убивает моба обычной смертью** (через `Die`): срабатывают триггеры `CharacterDeath`, счётчики убийств и условие `all_dead`.
+- **Без переспавна:** остаются тот же персонаж, эффекты, цель игроков и максимум HP. Транслируемое здоровье и `hp_below_percent` / `TagHealth` остаются согласованными.
+- **Порядок применения:** как и другие поля `mob_control`, `hp_percent` работает только по живым мобам с персонажем (в шаге спавна используйте гейт `mob_condition { "spawned": true }`). `invulnerable` и `behavior` применяются в том же проходе раньше, чем `hp_percent`.
+
+```json
+{
+  "steps": [
+    {
+      "id": "arena",
+      "components": [
+        { "type": "mob_condition", "tag": "boss", "hp_below_percent": 50, "pass_step_id": "phase2" }
+      ]
+    },
+    {
+      "id": "phase2",
+      "components": [
+        { "type": "message", "text": "Босс впадает в ярость!" },
+        { "type": "mob_control", "tag": "boss", "hp_percent": 50, "behavior": ["poisonous"] },
+        { "type": "mob_condition", "tag": "boss", "all_dead": true, "pass_step_id": "victory" }
+      ]
+    }
+  ]
+}
+```
+
+#### Ограничение редактора на две атаки одного тега в одном шаге (`pin_conflict`)
+
+На сервере (S2) заморозка и щит мобов ведутся через счётчик владельцев (`PinMob`/`UnpinMob`), но в редакторе два и более `mob_attack` с **одинаковым `tag` в одном шаге** считаются ошибкой `pin_conflict`: разные телеграфы и пины на одном теге дают непредсказуемый рисунок атак. Разносите такие атаки по отдельным шагам; атаки с разными тегами в одном шаге допустимы.
 
 ### Adaptive attacks by distance
 

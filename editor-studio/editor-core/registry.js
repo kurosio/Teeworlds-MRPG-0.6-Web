@@ -703,7 +703,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
 
   componentSchemas.mob_control = {
     name: 'Control mobs', icon: 'fa-solid fa-shield-halved', class: 'danger',
-    desc: 'Change behaviours or the shield of living tagged mobs, or remove the group.',
+    desc: 'Change behaviours, shield or health percent of living tagged mobs, or remove the group.',
     category: 'mobs',
     fields: {
       tag: tagField(true),
@@ -715,7 +715,17 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       } }),
       behavior: { ...spawnFields.mobs.itemFields.Behavior, optional: true, ui: {
         ...spawnFields.mobs.itemFields.Behavior.ui, showWhen: data => !data.despawn
-      } }
+      } },
+      hp_percent: createField('number', 'Health (%)', '', {
+        expr: true,
+        allowEmpty: true,
+        optional: true,
+        ui: {
+          min: 0, max: 100, step: 1,
+          showWhen: data => !data.despawn,
+          help: 'Mob health in percent: boss phase without respawning.'
+        }
+      })
     }
   };
 

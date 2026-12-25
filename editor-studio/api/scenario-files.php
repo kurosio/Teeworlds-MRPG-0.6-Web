@@ -1133,6 +1133,7 @@ function scenario_validate_content(
                         'message' => 'Поле components в шаге должно быть массивом.',
                     ];
                 } else {
+                    $mobAttackTags = [];
                     foreach ($components as $cIdx => $comp) {
                         $cPath = "{$stepPath}.components[{$cIdx}]";
                         if (!is_array($comp)) {
@@ -1283,6 +1284,29 @@ function scenario_validate_content(
                             if ($active !== 1) {
                                 $errors[] = ['code'=>'missing_required_field', 'field'=>"{$cPath}.condition",
                                     'message'=>'Выберите ровно одно условие для мобов.'];
+                            }
+                        }
+                        if ($cType === 'mob_control' && array_key_exists('hp_percent', $comp)) {
+                            $hpPercent = $comp['hp_percent'];
+                            if (is_int($hpPercent)) {
+                                if ($hpPercent < 0 || $hpPercent > 100) {
+                                    $errors[] = ['code'=>'out_of_range', 'field'=>"{$cPath}.hp_percent",
+                                        'message'=>'Здоровье в процентах должно быть целым числом от 0 до 100.'];
+                                }
+                            } elseif (!$isExpression($hpPercent)) {
+                                $errors[] = ['code'=>'invalid_expression', 'field'=>"{$cPath}.hp_percent",
+                                    'message'=>'Укажите целое число от 0 до 100 или допустимое числовое выражение.'];
+                            }
+                        }
+                        if ($cType === 'mob_attack') {
+                            $attackTag = is_string($comp['tag'] ?? null) ? trim($comp['tag']) : '';
+                            if ($attackTag !== '') {
+                                if (isset($mobAttackTags[$attackTag])) {
+                                    $errors[] = ['code'=>'pin_conflict', 'field'=>$cPath,
+                                        'message'=>'Две атаки одного тега в шаге: пины конфликтуют, разнесите по шагам.'];
+                                } else {
+                                    $mobAttackTags[$attackTag] = $cIdx;
+                                }
                             }
                         }
                         if ($cType === 'mob_attack' && array_key_exists('target_range', $comp)) {

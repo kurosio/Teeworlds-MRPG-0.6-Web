@@ -357,7 +357,13 @@ function ai_schema_scenario_component_fields(): array
             'activeradius' => 'float',
             'wanderradius' => 'float',
         ],
-        'mob_control' => ['tag' => '*string', 'behavior' => 'array of behavior strings', 'invulnerable' => 'bool: true disables damage on the tagged mob (dodge phase); false restores it on every exit', 'despawn' => 'bool: remove the group instead'],
+        'mob_control' => [
+            'tag' => '*string',
+            'behavior' => 'array of behavior strings',
+            'invulnerable' => 'bool: true disables damage on the tagged mob (dodge phase); false restores it on every exit',
+            'hp_percent' => 'int/expr 0..100 (optional): set health of every living tagged mob to this percent of its own max HP (boss phase without respawning; 0 kills normally via Die)',
+            'despawn' => 'bool: remove the group instead',
+        ],
         'mob_condition' => [
             'tag' => '*string',
             'all_dead' => 'bool: true when the spawned group has 0 living mobs',
