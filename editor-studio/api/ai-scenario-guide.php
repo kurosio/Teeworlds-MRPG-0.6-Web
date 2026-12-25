@@ -278,6 +278,13 @@ function ai_scenario_guide_actors(): array
                 'all_defeated' => '@tag=0, any_alive=false, all_dead=true, spawned=true',
             ],
         ],
+        'hp_phases' => [
+            'title' => 'Фазы босса: hp_percent против переспавна',
+            'summary' => 'mob_control.hp_percent (целое 0..100 или выражение) выставляет здоровье каждого живого моба с тегом в указанный процент от его собственного GetMaxHealth(). Персонаж, эффекты, цель игроков и максимум HP сохраняются — переспавн ради смены фазы не нужен.',
+            'zero' => 'hp_percent: 0 убивает моба обычным путём (через Die), поэтому срабатывают CharacterDeath, счётчики убийств и all_dead.',
+            'order' => 'Как и остальные поля mob_control, hp_percent работает только по живым мобам с персонажем (в шаге спавна дождитесь mob_condition { "spawned": true }). invulnerable и behavior применяются раньше, чем hp_percent.',
+            'pin_conflict' => 'Хотя сервер (S2) ведёт счётчик пинов (PinMob/UnpinMob), в редакторе две и более mob_attack с одинаковым tag в одном шаге считаются ошибкой pin_conflict: разносите их по отдельным шагам.',
+        ],
         'respawn' => 'Untagged defeat_mobs mobs respawn (count = alive at once), so wave kill_target may exceed count. Tagged mobs do not respawn.',
         'actors' => 'actor_create places a DB bot (bot_id) visible only to participants; it cannot be hurt, hooked or pushed. Actor tags are a separate namespace: @tag never counts actors.',
         'roles' => 'behavior idle | patrol (points, wait, loop) | follow (target group|player|actor + target_tag, distance, catch_up); fight:true attacks scenario mobs (fight_tag, radius, power) and returns to the role.',
@@ -314,7 +321,7 @@ function ai_scenario_guide_components(): array
 
         'choice' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Ask the participants to pick one of 2–4 options in chat: store the picked option\'s value into a variable and jump to its step.', 'fields' => ['options', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['fail_step_id', 'next_step_id'], 'tips' => 'options: [{label, variable, value, step_id}]; the participant types the label or the option number. Optional option.when is an expression evaluated once per visit. Keep one unconditional option. Numbers stay fixed.'],
         'rank_ending' => ['category' => 'logic', 'kind' => 'action', 'does' => 'Sample the score variable once and jump to the ending step of the highest rank its value meets.', 'fields' => ['score_variable', 'ranks', 'result_variable', 'default_step_id'], 'outputs' => ['next_step_id'], 'tips' => 'ranks: [{min_score, step_id, label}]; the rank index (0-based) goes into result_variable. Make the score final before the step starts (sequential or a dedicated step).'],
-        'mob_control' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Shield on/off (invulnerable "true"/"false"), add behaviours, or despawn a tagged group.', 'fields' => ['tag', 'despawn', 'invulnerable', 'behavior'], 'outputs' => ['next_step_id'], 'tips' => 'During a dodge phase set invulnerable "true" on the tagged mob for the whole phase (damage on the mob is disabled) and restore "false" at the end and on every exit branch.'],
+        'mob_control' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Shield on/off (invulnerable "true"/"false"), add behaviours, set health percent (hp_percent 0..100 or expression; 0 kills via Die), or despawn a tagged group.', 'fields' => ['tag', 'despawn', 'invulnerable', 'behavior', 'hp_percent'], 'outputs' => ['next_step_id'], 'tips' => 'During a dodge phase set invulnerable "true" on the tagged mob for the whole phase (damage on the mob is disabled) and restore "false" at the end and on every exit branch. Use hp_percent for boss phases without respawning (keeps the same character, aggro and max HP).'],
         'mob_attack' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'A tagged group warns a danger area (prepare seconds), then strikes it: damage only the participants inside. Shape: circle, rectangle, line or cone. Supports single, repeated (strikes/interval), sequential and simultaneous strikes in several areas.', 'fields' => ['tag', 'shape', 'anchor', 'position', 'count', 'offset', 'radius', 'width', 'height', 'length', 'direction', 'angle', 'target_range', 'spread', 'prepare', 'damage', 'effect', 'strikes', 'interval', 'simultaneous', 'freeze', 'invulnerable'], 'outputs' => ['next_step_id'], 'tips' => 'anchor: mob (one area per living mob), player (each participant), position (a fixed point), random (count points within radius). direction defaults to target for rect/line/cone: mob anchors face the nearest live participant; player anchors face back toward the nearest live tagged mob; position/random anchors face the nearest live participant. Use angle only when the user explicitly requests a fixed direction. target_range is the maximum target-acquisition distance (0 = unlimited); it does not change the cone reach or hit shape radius. If no living target is inside target_range, that area is skipped rather than firing along an arbitrary fallback angle. Directional shapes automatically pin tagged mobs in place for the component lifetime using movement-only freeze; incoming damage remains enabled. For circle attacks, freeze is optional and should be enabled only when the user asks for an immobile attacker. Never set invulnerable unless the user explicitly requests a shield. The telegraph uses a freeze-type outline plus jittering projectile markers that fill the exact damage area, switching to an urgent shotgun-type outline shortly before impact; the safe spot is outside the marked shape (or in the safe center of a ring). In a dodge phase, disable damage on the attacking mob with mob_control invulnerable "true" and let these telegraphed strikes be the only damage players must avoid. `damage` accepts an integer or a formula evaluated per hit participant with `target_hp`, `target_max_hp`, `target_hp_pct`, variables and `pct(percent, base)` (e.g. "pct(25, target_max_hp)"). Prefer finite strikes (default 1, usually 1–3) with interval at least 0.5 seconds; use strikes 0 only when the user explicitly asks for a sustained repeating attack. Repeated rounds have a cooldown; do not combine continuous strikes with prepare 0 unless explicitly requested. simultaneous: on — all areas at once, off — areas one per interval.'],
         // actors
         'actor_create' => ['category' => 'actors', 'kind' => 'action', 'does' => 'Place a scripted DB bot visible to participants with a role.', 'fields' => ['tag', 'bot_id', 'position', 'behavior', 'fight', 'target', 'target_tag', 'distance', 'catch_up', 'points', 'loop', 'run', 'fight_tag', 'radius', 'power', 'dialog', 'follow_camera', 'camera_smooth'], 'outputs' => ['next_step_id']],
@@ -600,7 +607,7 @@ function ai_scenario_guide_pitfalls(): array
         'parallel_cutscene' => ['problem' => 'Several follow_camera/message lines in an all_of or any_of step run at the same time.', 'fix' => 'completion_logic "sequential" and an execution_time on each shot.'],
         'missing_fail_timeout' => ['problem' => 'An objective with fail_step_id and no timeout never fails; a condition with a fail link and no timeout decides immediately.', 'fix' => 'Give a positive timeout (seconds) when failure should come from time; omit it for an instant decision.'],
         'tagged_wave_kill_target' => ['problem' => 'defeat_mobs wave with a tag: tagged mobs do not respawn, so kill_target above the spawned count never completes.', 'fix' => 'kill_target ≤ total count, or remove the tag (untagged mobs respawn).'],
-        'unknown_mob_tag' => ['problem' => '@tag, hp(@tag), mob_condition/mob_control or a trigger filter reads a tag that no spawn in the same run creates.', 'fix' => 'spawn_mobs/defeat_mobs with that tag earlier in the same block.'],
+        'unknown_mob_tag' => ['problem' => 'Тег мобов используется в @tag, hp(@tag), mob_condition/mob_control/mob_attack или фильтре триггера, но в этом же запуске нет spawn_mobs/defeat_mobs с этим тегом (теги актёров не считаются).', 'fix' => 'Создайте группу через spawn_mobs/defeat_mobs с тем же тегом в этом же блоке запуска.'],
         'actor_tag_in_formula' => ['problem' => '@tag never counts actors.', 'fix' => 'Use mob tags in formulas; track actors with variables.'],
         'unknown_actor_tag' => ['problem' => 'An actor action, target or speaker names a tag that no actor_create in the same run creates; the action is skipped.', 'fix' => 'actor_create with that tag in the same block (every on_* block is its own run).'],
         'cross_block_link' => ['problem' => 'A link or trigger goto points to a step of another on_* block.', 'fix' => 'Each block is a separate run — duplicate the step or restructure.'],
@@ -614,6 +621,7 @@ function ai_scenario_guide_pitfalls(): array
         'cutscene_weapon_fire' => ['problem' => 'Players can shoot from every weapon during a cutscene when only movement_disabled is set.', 'fix' => 'Weapon fire must be disabled explicitly for the whole cutscene (the server never does it by itself): start every cutscene with character_restrictions (movement_disabled true, fire_disabled true), keep it active through all shots, and clear all flags including fire_disabled: false at the end and on every exit branch.'],
         'dodge_phase_invulnerable_stuck' => ['problem' => 'A dodge phase sets mob_control invulnerable "true" but never clears it (or an exit skips the release), so the boss can no longer be damaged.', 'fix' => 'Put mob_control invulnerable "false" for the same tag at the end of the dodge phase and on every exit branch.'],
         'shield_in_spawn_step' => ['problem' => 'Щит или поведение в шаге спавна через mob_control могут примениться раньше, чем персонаж моба появится (spawn_mobs асинхронный).', 'fix' => 'Используйте spawn_mobs.on_spawn ({invulnerable, behavior}) или дождитесь появления группы через mob_condition {spawned: true} перед mob_control.'],
+        'pin_conflict' => ['problem' => 'Две и более mob_attack с одинаковым тегом в одном шаге: разные пины и телеграфы одного тега конфликтуют.', 'fix' => 'Разнесите атаки одного тега по отдельным шагам.'],
         'dodge_phase_untelegraphed_damage' => ['problem' => 'Players cannot tell where a dodge-phase attack lands, or ordinary mob hits stack with the telegraphed strike.', 'fix' => 'Use mob_attack with prepare >= 1.5 seconds and finite strikes: its freeze-type outline plus jittering projectile fill mark the exact damage area and switch to an urgent shotgun outline before impact; pin or idle the attackers during the phase.'],
         'base_steps_on_items' => ['problem' => 'Items and quest bots ignore base "steps".', 'fix' => 'Put the steps into on_use/on_got/... or on_recieve_objectives/on_end.'],
         'no_completion' => ['problem' => 'A world or dungeon run without scenario_complete/dungeon_complete grants no rewards / does not finish the dungeon.', 'fix' => 'End the success branch with scenario_complete {successful:true} (world) or dungeon_complete (dungeon).'],
@@ -827,7 +835,7 @@ function ai_scenario_runs(array $content): array
 
 /**
  * Design hints for one scenario: mistakes that pass the JSON validator but play badly.
- * Each hint: code (pitfall key), severity (warning|hint), path, message.
+ * Each hint: code (pitfall key), severity (error|warning|hint), path, message.
  *
  * @return array<int, array{code:string, severity:string, path:string, message:string}>
  */
@@ -1091,6 +1099,23 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                     $push('shield_in_spawn_step', 'warning', "{$sPath}.components[{$j}]", 'Щит или поведение в шаге спавна могут примениться раньше, чем моб появится; используйте `on_spawn`.');
                 }
             }
+            $mobAttackTags = [];
+            foreach ($components as $j => $c) {
+                $cType = (string)($c['type'] ?? '');
+                $cType = $aliases[$cType] ?? $cType;
+                if ($cType !== 'mob_attack') {
+                    continue;
+                }
+                $cTag = is_string($c['tag'] ?? null) ? trim($c['tag']) : '';
+                if ($cTag === '') {
+                    continue;
+                }
+                if (isset($mobAttackTags[$cTag])) {
+                    $push('pin_conflict', 'error', "{$sPath}.components[{$j}]", 'Две атаки одного тега в шаге: пины конфликтуют, разнесите по шагам.');
+                } else {
+                    $mobAttackTags[$cTag] = $j;
+                }
+            }
             if (!$hasOrdinaryLink && isset($steps[$i + 1]['id'])) {
                 $edges[$sid][] = (string)$steps[$i + 1]['id'];
             }
@@ -1116,7 +1141,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
 
         foreach ($tagReads as $tag => $path) {
             if (!isset($spawned[$tag])) {
-                $push('unknown_mob_tag', 'warning', $path, "Mob tag «{$tag}» is read but no spawn_mobs/defeat_mobs in this run creates it (actor tags do not count).");
+                $push('unknown_mob_tag', 'warning', $path, "Тег мобов «{$tag}» используется, но в этом же запуске не создаётся через spawn_mobs/defeat_mobs (теги актёров не считаются).");
             }
         }
         foreach ($actorReads as $tag => $path) {

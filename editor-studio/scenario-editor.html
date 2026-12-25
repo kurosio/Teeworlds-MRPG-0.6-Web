@@ -2970,7 +2970,7 @@
                 body.addEventListener('change', () => this.applyGroupPolicyForm(body));
             }
 
-            componentFieldError(component, step, tagsByRun, actorTagsByRun) {
+            componentFieldError(component, step, tagsByRun, actorTagsByRun, editingComponentId = null) {
                 const expressions = [];
                 const collect = (fields, data, prefix = '') => {
                     for (const [key, field] of Object.entries(fields)) {
@@ -3049,6 +3049,32 @@
                     if (range && (!Number.isInteger(component[key]) || component[key] < range.min || component[key] > range.max))
                         return [key, this.translateText('Enter a whole number from {0} to {1}.')
                             .replace('{0}', range.min).replace('{1}', range.max)];
+                }
+                if (component.type === 'mob_control' && !component.despawn && component.hp_percent !== undefined && component.hp_percent !== '') {
+                    if (typeof component.hp_percent === 'number' && (!Number.isInteger(component.hp_percent) || component.hp_percent < 0 || component.hp_percent > 100)) {
+                        return ['hp_percent', this.translateText('Enter a whole number from {0} to {1}.')
+                            .replace('{0}', 0).replace('{1}', 100)];
+                    }
+                }
+                if (component.type === 'mob_attack' && component.tag?.trim?.()) {
+                    const targetTag = component.tag.trim();
+                    const stepObj = Array.isArray(step?.components) ? step : this.findStep?.(step?.id);
+                    const list = Array.isArray(stepObj?.components) ? stepObj.components : [];
+                    if (editingComponentId !== null) {
+                        const conflict = list.some(other => other && other.type === 'mob_attack'
+                            && (editingComponentId === '__draft__' || other.component_id !== editingComponentId)
+                            && typeof other.tag === 'string' && other.tag.trim() === targetTag);
+                        if (conflict) {
+                            return ['tag', this.translateText('Two attacks share the same tag in this step: pins conflict, split them into separate steps.')];
+                        }
+                    } else {
+                        const selfIdx = list.indexOf(component);
+                        const earlier = selfIdx > 0 ? list.slice(0, selfIdx) : [];
+                        if (earlier.some(other => other && other.type === 'mob_attack'
+                            && typeof other.tag === 'string' && other.tag.trim() === targetTag)) {
+                            return ['tag', this.translateText('Two attacks share the same tag in this step: pins conflict, split them into separate steps.')];
+                        }
+                    }
                 }
                 if (component.type === 'mob_distance') {
                     const mode = component.target_mode ?? 'participants';
@@ -5710,6 +5736,7 @@
                     if (editedData.despawn || editedData.invulnerable === '') delete editedData.invulnerable;
                     else if (typeof editedData.invulnerable === 'string') editedData.invulnerable = editedData.invulnerable === 'true';
                     if (editedData.despawn) delete editedData.behavior;
+                    if (editedData.despawn || editedData.hp_percent === '' || editedData.hp_percent == null) delete editedData.hp_percent;
                 }
                 // only the fields the form shows for this action, target and behaviour reach the blueprint
                 EditorCore.schemas.pruneActorComponent(editedData);
@@ -5717,7 +5744,8 @@
                 // the run's actors as they will be once applied: a new actor may name itself in its lines
                 const actorTags = this.collectTagsByRun(undefined, ['actor_create'],
                     { stepId: this.modal.context.stepId, component: editedData });
-                const issue = this.componentFieldError(editedData, { id: this.modal.context.stepId }, undefined, actorTags);
+                const issue = this.componentFieldError(editedData, { id: this.modal.context.stepId }, undefined, actorTags,
+                    this.modal.context.draft ? '__draft__' : this.modal.context.componentId);
                 if (issue) {
                     this.showComponentFieldError(issue);
                     return;
@@ -5789,6 +5817,7 @@
                 if (originalComponent.type === 'mob_control') {
                     if (editedData.invulnerable === undefined) delete originalComponent.invulnerable;
                     if (editedData.behavior === undefined) delete originalComponent.behavior;
+                    if (editedData.hp_percent === undefined) delete originalComponent.hp_percent;
                 }
                 if (['actor_action', 'actor_create', 'actor_remove'].includes(originalComponent.type)) {
                     // Object.assign keeps the keys of the action chosen before; drop what the edit pruned
@@ -7536,7 +7565,7 @@
                                 : key?.startsWith('hp_') ? `${label} · ${E(data[key])}%` : label;
                             return `<b>${E(data.tag)}</b> · ${detail}${this.formatBranchSuffix(data)}`;
                         }
-                        case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
+                        case 'mob_control': return `<b>${E(data.tag)}</b> · ${data.despawn ? T('Remove mobs') : [data.invulnerable === true ? T('Enable shield') : data.invulnerable === false ? T('Remove shield') : '', data.hp_percent !== undefined && data.hp_percent !== '' ? T('HP: {0}%', [this.formulaHtml(data.hp_percent)]) : '', ...(data.behavior || []).map(E)].filter(Boolean).join(' · ')}`;
                         case 'mob_attack': {
                             const shape = data.shape || 'circle';
                             const shapeLabel = T({ circle: 'Circle', rect: 'Rectangle', line: 'Straight line', cone: 'Cone' }[shape] || 'Circle');

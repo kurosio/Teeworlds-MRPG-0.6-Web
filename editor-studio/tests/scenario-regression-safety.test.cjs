@@ -1126,7 +1126,7 @@ test('expression errors and scenario validation display in Russian', () => {
     assert.equal(fields.expressionError(''), 'Введите выражение.');
     const [field, message] = e.componentFieldError({ type: 'mob_control', tag: 'Boss' }, { id: 'a' });
     assert.equal(field, 'tag');
-    assert.equal(message, 'В этом блоке нет группы мобов с тегом «Boss».');
+    assert.equal(message, 'Тег мобов «Boss» не создаётся в этом же запуске (через spawn_mobs или defeat_mobs); теги актёров не считаются.');
     w.EditorCore.I18n.set('en');
     assert.equal(fields.expressionError('bogus'), 'Unknown name at 0');
   });
