@@ -1302,8 +1302,8 @@ function scenario_validate_content(
                             $attackTag = is_string($comp['tag'] ?? null) ? trim($comp['tag']) : '';
                             if ($attackTag !== '') {
                                 if (isset($mobAttackTags[$attackTag])) {
-                                    $errors[] = ['code'=>'pin_conflict', 'field'=>$cPath,
-                                        'message'=>'Две атаки одного тега в шаге: пины конфликтуют, разнесите по шагам.'];
+                                    $warnings[] = ['code'=>'pin_conflict', 'field'=>$cPath,
+                                        'message'=>'Две и более атаки одного тега в шаге: сервер ведёт счётчик пинов, поэтому это допустимо; проверьте, что рисунок телеграмм читается.'];
                                 } else {
                                     $mobAttackTags[$attackTag] = $cIdx;
                                 }

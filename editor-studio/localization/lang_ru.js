@@ -121,7 +121,6 @@ window.EditorCoreLocalization.register({
     "Mob health in percent: boss phase without respawning.": "Здоровье мобов тега в процентах: фаза без переспавна.",
     "Change behaviours, shield or health percent of living tagged mobs, or remove the group.": "Меняет поведение, щит или здоровье в процентах у живых мобов с тегом, либо удаляет группу.",
     "HP: {0}%": "Здоровье: {0}%",
-    "Two attacks share the same tag in this step: pins conflict, split them into separate steps.": "Две атаки одного тега в шаге: пины конфликтуют, разнесите по шагам.",
     "Remove mobs": "Удалить мобов",
     "Circle": "Круг",
     "Rectangle": "Прямоугольник",
