@@ -119,7 +119,7 @@ test('mob_control.hp_percent validates range, accepts expressions and preserves 
   assert.equal(Object.hasOwn(withHp, 'hp_percent'), false);
 });
 
-test('pin_conflict rejects duplicate mob_attack tags in one step and allows distinct tags', async t => {
+test('two mob_attack with the same tag in one step can be saved without blocking error', async t => {
   const scenario = {
     scenario_mode: 'dungeon',
     steps: [{
@@ -140,32 +140,20 @@ test('pin_conflict rejects duplicate mob_attack tags in one step and allows dist
   assert.equal(editor.componentFieldError(step.components[2], step), null);
   assert.equal(editor.componentFieldError(step.components[3], step), null);
 
-  // Change second attack to the same tag -> first stays OK, second reports pin_conflict
+  // Change second attack to the same tag -> allowed (server refcounts pins)
   step.components[3].tag = 'boss';
-  assert.equal(editor.componentFieldError(step.components[2], step), null, 'first attack is not flagged');
-  const issue = editor.componentFieldError(step.components[3], step);
-  assert.ok(issue, 'second attack with same tag is flagged');
-  assert.equal(issue[0], 'tag');
-  assert.match(issue[1], /pins conflict|пины конфликтуют/i);
+  assert.equal(editor.componentFieldError(step.components[2], step), null, 'first attack is allowed');
+  assert.equal(editor.componentFieldError(step.components[3], step), null, 'second attack with same tag is allowed');
 
-  // Case difference is NOT an exact tag match for pin_conflict
-  step.components[3].tag = 'Boss';
-  const caseIssue = editor.componentFieldError(step.components[3], step);
-  if (caseIssue) assert.doesNotMatch(caseIssue[1], /pins conflict|пины конфликтуют/i, 'different case is not exact match');
-  step.components[3].tag = 'boss';
-
-  // Modal save refuses setting a duplicate tag on the second component
+  // Modal save succeeds and preserves both attacks on the same tag
   editor.openEditModal('volley', step.components[3].component_id);
   editor.saveModalChanges();
-  assert.equal(editor.isModalOpen(), true, 'modal stays open on pin_conflict');
-  assert.equal(editor.modal.context?.componentId, step.components[3].component_id);
-  editor.closeModal?.();
+  assert.equal(editor.isModalOpen(), false, 'modal closes without pin_conflict error');
+  assert.equal(step.components[3].tag, 'boss');
 
-  // Full validation opens the second component modal (index 3) and focuses tag
-  const ok = editor.validateBeforeSave?.() ?? true;
+  // Full client validation does not block saving
   if (editor.validateBeforeSave) {
-    assert.equal(ok, false);
-    assert.equal(editor.modal.context?.componentId, step.components[3].component_id);
+    assert.equal(editor.validateBeforeSave(), true);
   }
 });
 
@@ -210,21 +198,26 @@ test('no shipped scenario triggers false-positive pin_conflict errors', async t 
   }
 });
 
-test('unknown_mob_tag, pin_conflict and hp_phases docs match requirements (plus PHP runtime check when available)', t => {
+test('unknown_mob_tag, pin_conflict warning and hp_phases docs match requirements (plus PHP runtime check when available)', t => {
   const guide = read('api/ai-scenario-guide.php');
   const logic = read('SCENARIO_LOGIC.md');
   const ru = read('localization/lang_ru.js');
   const filesPhp = read('api/scenario-files.php');
+  const expectedMsg = 'Две и более атаки одного тега в шаге: сервер ведёт счётчик пинов, поэтому это допустимо; проверьте, что рисунок телеграмм читается.';
 
   assert.ok(guide.includes("'pin_conflict'"));
-  assert.ok(guide.includes('Две атаки одного тега в шаге: пины конфликтуют, разнесите по шагам.'));
+  assert.ok(guide.includes(`$push('pin_conflict', 'warning', "{$sPath}.components[{$j}]", '${expectedMsg}');`));
+  assert.ok(!guide.includes("$push('pin_conflict', 'error'"), 'pin_conflict must not be emitted as error in guide');
   assert.ok(filesPhp.includes("'pin_conflict'"));
-  assert.ok(filesPhp.includes('Две атаки одного тега в шаге: пины конфликтуют, разнесите по шагам.'));
+  assert.ok(filesPhp.includes(`$warnings[] = ['code'=>'pin_conflict', 'field'=>$cPath,\n                                        'message'=>'${expectedMsg}'];`));
+  assert.ok(!filesPhp.includes("$errors[] = ['code'=>'pin_conflict'"), 'pin_conflict must not be emitted as error in scenario-files.php');
   assert.ok(guide.includes('spawn_mobs/defeat_mobs'));
   assert.ok(guide.includes('теги актёров не считаются'));
   assert.ok(ru.includes('теги актёров не считаются'));
   assert.ok(guide.includes('Фазы босса: hp_percent против переспавна'));
   assert.ok(logic.includes('Фазы босса: `hp_percent` против переспавна'));
+  assert.ok(guide.includes('счётчик пинов'));
+  assert.ok(!guide.includes('считаются ошибкой pin_conflict'));
 
   const result = spawnSync('php', ['-d', 'display_errors=stderr', '-r', `
     require 'api/ai-scenario-guide.php';
@@ -242,8 +235,9 @@ test('unknown_mob_tag, pin_conflict and hp_phases docs match requirements (plus 
     $out = [
       'guide_conflict' => array_values(array_filter(ai_scenario_design_hints($conflict), fn($h) => $h['code'] === 'pin_conflict')),
       'guide_distinct' => array_values(array_filter(ai_scenario_design_hints($distinct), fn($h) => $h['code'] === 'pin_conflict')),
-      'save_conflict' => array_values(array_filter(scenario_validate_content($conflict)['errors'], fn($e) => $e['code'] === 'pin_conflict')),
-      'save_distinct' => array_values(array_filter(scenario_validate_content($distinct)['errors'], fn($e) => $e['code'] === 'pin_conflict')),
+      'save_conflict_errors' => array_values(array_filter(scenario_validate_content($conflict)['errors'], fn($e) => $e['code'] === 'pin_conflict')),
+      'save_conflict_warnings' => array_values(array_filter(scenario_validate_content($conflict)['warnings'], fn($w) => $w['code'] === 'pin_conflict')),
+      'save_distinct_warnings' => array_values(array_filter(scenario_validate_content($distinct)['warnings'], fn($w) => $w['code'] === 'pin_conflict')),
       'hp_bad' => array_values(array_filter(scenario_validate_content(['steps' => [['id' => 's', 'components' => [['type' => 'mob_control', 'tag' => 'boss', 'hp_percent' => 101]]]]])['errors'], fn($e) => $e['code'] === 'out_of_range')),
       'hp_ok' => scenario_validate_content(['steps' => [['id' => 's', 'components' => [['type' => 'mob_control', 'tag' => 'boss', 'hp_percent' => 50]]]]])['errors'],
       'hp_expr' => scenario_validate_content(['steps' => [['id' => 's', 'components' => [['type' => 'mob_control', 'tag' => 'boss', 'hp_percent' => '100 - players']]]]])['errors'],
@@ -258,13 +252,15 @@ test('unknown_mob_tag, pin_conflict and hp_phases docs match requirements (plus 
   assert.equal(result.stderr, '');
   const out = JSON.parse(result.stdout);
   assert.equal(out.guide_conflict.length, 1);
-  assert.equal(out.guide_conflict[0].severity, 'error');
+  assert.equal(out.guide_conflict[0].severity, 'warning');
   assert.equal(out.guide_conflict[0].path, 'content.steps[0].components[2]');
-  assert.equal(out.guide_conflict[0].message, 'Две атаки одного тега в шаге: пины конфликтуют, разнесите по шагам.');
+  assert.equal(out.guide_conflict[0].message, expectedMsg);
   assert.equal(out.guide_distinct.length, 0);
-  assert.equal(out.save_conflict.length, 1);
-  assert.equal(out.save_conflict[0].field, 'steps[0].components[2]');
-  assert.equal(out.save_distinct.length, 0);
+  assert.equal(out.save_conflict_errors.length, 0);
+  assert.equal(out.save_conflict_warnings.length, 1);
+  assert.equal(out.save_conflict_warnings[0].field, 'steps[0].components[2]');
+  assert.equal(out.save_conflict_warnings[0].message, expectedMsg);
+  assert.equal(out.save_distinct_warnings.length, 0);
   assert.equal(out.hp_bad.length, 1);
   assert.deepEqual(out.hp_ok, []);
   assert.deepEqual(out.hp_expr, []);

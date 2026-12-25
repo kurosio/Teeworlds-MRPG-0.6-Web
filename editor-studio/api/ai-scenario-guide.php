@@ -283,7 +283,7 @@ function ai_scenario_guide_actors(): array
             'summary' => 'mob_control.hp_percent (целое 0..100 или выражение) выставляет здоровье каждого живого моба с тегом в указанный процент от его собственного GetMaxHealth(). Персонаж, эффекты, цель игроков и максимум HP сохраняются — переспавн ради смены фазы не нужен.',
             'zero' => 'hp_percent: 0 убивает моба обычным путём (через Die), поэтому срабатывают CharacterDeath, счётчики убийств и all_dead.',
             'order' => 'Как и остальные поля mob_control, hp_percent работает только по живым мобам с персонажем (в шаге спавна дождитесь mob_condition { "spawned": true }). invulnerable и behavior применяются раньше, чем hp_percent.',
-            'pin_conflict' => 'Хотя сервер (S2) ведёт счётчик пинов (PinMob/UnpinMob), в редакторе две и более mob_attack с одинаковым tag в одном шаге считаются ошибкой pin_conflict: разносите их по отдельным шагам.',
+            'pin_conflict' => 'Сервер (S2) ведёт счётчик пинов (PinMob/UnpinMob), поэтому две и более mob_attack с одинаковым tag в одном шаге допустимы и выдают лишь предупреждение (warning) pin_conflict: убедитесь, что рисунок телеграмм читается, или при желании разнесите атаки по шагам.',
         ],
         'respawn' => 'Untagged defeat_mobs mobs respawn (count = alive at once), so wave kill_target may exceed count. Tagged mobs do not respawn.',
         'actors' => 'actor_create places a DB bot (bot_id) visible only to participants; it cannot be hurt, hooked or pushed. Actor tags are a separate namespace: @tag never counts actors.',
@@ -621,7 +621,7 @@ function ai_scenario_guide_pitfalls(): array
         'cutscene_weapon_fire' => ['problem' => 'Players can shoot from every weapon during a cutscene when only movement_disabled is set.', 'fix' => 'Weapon fire must be disabled explicitly for the whole cutscene (the server never does it by itself): start every cutscene with character_restrictions (movement_disabled true, fire_disabled true), keep it active through all shots, and clear all flags including fire_disabled: false at the end and on every exit branch.'],
         'dodge_phase_invulnerable_stuck' => ['problem' => 'A dodge phase sets mob_control invulnerable "true" but never clears it (or an exit skips the release), so the boss can no longer be damaged.', 'fix' => 'Put mob_control invulnerable "false" for the same tag at the end of the dodge phase and on every exit branch.'],
         'shield_in_spawn_step' => ['problem' => 'Щит или поведение в шаге спавна через mob_control могут примениться раньше, чем персонаж моба появится (spawn_mobs асинхронный).', 'fix' => 'Используйте spawn_mobs.on_spawn ({invulnerable, behavior}) или дождитесь появления группы через mob_condition {spawned: true} перед mob_control.'],
-        'pin_conflict' => ['problem' => 'Две и более mob_attack с одинаковым тегом в одном шаге: разные пины и телеграфы одного тега конфликтуют.', 'fix' => 'Разнесите атаки одного тега по отдельным шагам.'],
+        'pin_conflict' => ['problem' => 'Две и более mob_attack с одинаковым тегом в одном шаге. Сервер (S2) ведёт счётчик пинов (PinMob/UnpinMob), поэтому это допустимо (предупреждение, не ошибка).', 'fix' => 'Проверьте, что рисунок телеграмм читается; при необходимости разнесите атаки по отдельным шагам.'],
         'dodge_phase_untelegraphed_damage' => ['problem' => 'Players cannot tell where a dodge-phase attack lands, or ordinary mob hits stack with the telegraphed strike.', 'fix' => 'Use mob_attack with prepare >= 1.5 seconds and finite strikes: its freeze-type outline plus jittering projectile fill mark the exact damage area and switch to an urgent shotgun outline before impact; pin or idle the attackers during the phase.'],
         'base_steps_on_items' => ['problem' => 'Items and quest bots ignore base "steps".', 'fix' => 'Put the steps into on_use/on_got/... or on_recieve_objectives/on_end.'],
         'no_completion' => ['problem' => 'A world or dungeon run without scenario_complete/dungeon_complete grants no rewards / does not finish the dungeon.', 'fix' => 'End the success branch with scenario_complete {successful:true} (world) or dungeon_complete (dungeon).'],
@@ -835,7 +835,7 @@ function ai_scenario_runs(array $content): array
 
 /**
  * Design hints for one scenario: mistakes that pass the JSON validator but play badly.
- * Each hint: code (pitfall key), severity (error|warning|hint), path, message.
+ * Each hint: code (pitfall key), severity (warning|hint), path, message.
  *
  * @return array<int, array{code:string, severity:string, path:string, message:string}>
  */
@@ -1111,7 +1111,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                     continue;
                 }
                 if (isset($mobAttackTags[$cTag])) {
-                    $push('pin_conflict', 'error', "{$sPath}.components[{$j}]", 'Две атаки одного тега в шаге: пины конфликтуют, разнесите по шагам.');
+                    $push('pin_conflict', 'warning', "{$sPath}.components[{$j}]", 'Две и более атаки одного тега в шаге: сервер ведёт счётчик пинов, поэтому это допустимо; проверьте, что рисунок телеграмм читается.');
                 } else {
                     $mobAttackTags[$cTag] = $j;
                 }

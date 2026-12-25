@@ -2970,7 +2970,7 @@
                 body.addEventListener('change', () => this.applyGroupPolicyForm(body));
             }
 
-            componentFieldError(component, step, tagsByRun, actorTagsByRun, editingComponentId = null) {
+            componentFieldError(component, step, tagsByRun, actorTagsByRun) {
                 const expressions = [];
                 const collect = (fields, data, prefix = '') => {
                     for (const [key, field] of Object.entries(fields)) {
@@ -3054,26 +3054,6 @@
                     if (typeof component.hp_percent === 'number' && (!Number.isInteger(component.hp_percent) || component.hp_percent < 0 || component.hp_percent > 100)) {
                         return ['hp_percent', this.translateText('Enter a whole number from {0} to {1}.')
                             .replace('{0}', 0).replace('{1}', 100)];
-                    }
-                }
-                if (component.type === 'mob_attack' && component.tag?.trim?.()) {
-                    const targetTag = component.tag.trim();
-                    const stepObj = Array.isArray(step?.components) ? step : this.findStep?.(step?.id);
-                    const list = Array.isArray(stepObj?.components) ? stepObj.components : [];
-                    if (editingComponentId !== null) {
-                        const conflict = list.some(other => other && other.type === 'mob_attack'
-                            && (editingComponentId === '__draft__' || other.component_id !== editingComponentId)
-                            && typeof other.tag === 'string' && other.tag.trim() === targetTag);
-                        if (conflict) {
-                            return ['tag', this.translateText('Two attacks share the same tag in this step: pins conflict, split them into separate steps.')];
-                        }
-                    } else {
-                        const selfIdx = list.indexOf(component);
-                        const earlier = selfIdx > 0 ? list.slice(0, selfIdx) : [];
-                        if (earlier.some(other => other && other.type === 'mob_attack'
-                            && typeof other.tag === 'string' && other.tag.trim() === targetTag)) {
-                            return ['tag', this.translateText('Two attacks share the same tag in this step: pins conflict, split them into separate steps.')];
-                        }
                     }
                 }
                 if (component.type === 'mob_distance') {
@@ -5744,8 +5724,7 @@
                 // the run's actors as they will be once applied: a new actor may name itself in its lines
                 const actorTags = this.collectTagsByRun(undefined, ['actor_create'],
                     { stepId: this.modal.context.stepId, component: editedData });
-                const issue = this.componentFieldError(editedData, { id: this.modal.context.stepId }, undefined, actorTags,
-                    this.modal.context.draft ? '__draft__' : this.modal.context.componentId);
+                const issue = this.componentFieldError(editedData, { id: this.modal.context.stepId }, undefined, actorTags);
                 if (issue) {
                     this.showComponentFieldError(issue);
                     return;
