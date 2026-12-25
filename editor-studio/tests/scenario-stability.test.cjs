@@ -220,7 +220,7 @@ test('expression fields share one variable scan per render and an edit refreshes
 });
 
 test('mob condition form preserves each condition through editing', async (t) => {
-  const keys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'];
+  const keys = ['all_dead', 'any_alive', 'not_spawned', 'spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'];
   const scenario = clone(BASE);
   scenario.steps[0].components = [
     { type: 'spawn_mobs', tag: 'wolves', keep: 'scenario', position: { x: 10, y: 20 }, mobs: [{ bot_id: 5, count: 1 }] },
@@ -238,8 +238,8 @@ test('mob condition form preserves each condition through editing', async (t) =>
   }
 });
 
-test('all 36 mob condition transitions survive saving and reopening', async (t) => {
-  const keys = ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'];
+test('all 49 mob condition transitions survive saving and reopening', async (t) => {
+  const keys = ['all_dead', 'any_alive', 'not_spawned', 'spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'];
   const scenario = clone(BASE);
   scenario.steps[0].components = [
     { type: 'spawn_mobs', tag: 'wolves', keep: 'scenario', position: { x: 10, y: 20 }, mobs: [{ bot_id: 5, count: 1 }] },
@@ -249,9 +249,10 @@ test('all 36 mob condition transitions survive saving and reopening', async (t) 
     })))
   ];
   const { editor } = await page(t, { 'base.json': scenario });
-  for (let i = 0; i < 36; i++) {
-    const source = keys[Math.floor(i / 6)];
-    const target = keys[i % 6];
+  const total = keys.length * keys.length;
+  for (let i = 0; i < total; i++) {
+    const source = keys[Math.floor(i / keys.length)];
+    const target = keys[i % keys.length];
     const component = editor.scenarioData.steps[0].components[i + 1];
     const label = `${source} -> ${target}`;
     editor.openEditModal('start', component.component_id);
@@ -279,16 +280,16 @@ test('all 36 mob condition transitions survive saving and reopening', async (t) 
     editor.closeModal();
   }
   const saved = clone(editor.buildScenarioContent());
-  for (let i = 0; i < 36; i++) {
-    const target = keys[i % 6];
+  for (let i = 0; i < total; i++) {
+    const target = keys[i % keys.length];
     const component = saved.steps[0].components[i + 1];
     assert.equal(component[target], (target.startsWith('hp_') || target === 'count_alive_below') ? 63 : true);
-    assert.equal(component.future_field, `${keys[Math.floor(i / 6)]}/${target}`);
+    assert.equal(component.future_field, `${keys[Math.floor(i / keys.length)]}/${target}`);
   }
   editor.loadScenarioData(saved, 'reloaded.json');
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < total; i++) {
     const component = editor.scenarioData.steps[0].components[i + 1];
-    const target = keys[i % 6];
+    const target = keys[i % keys.length];
     editor.openEditModal('start', component.component_id);
     assert.equal(editor.modal.formContainer.querySelector('[name="_condition"]').value, target);
     if ((target.startsWith('hp_') || target === 'count_alive_below')) {

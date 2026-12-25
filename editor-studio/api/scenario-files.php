@@ -1217,9 +1217,53 @@ function scenario_validate_content(
                                 }
                             }
                         }
+                        if ($cType === 'spawn_mobs') {
+                            if (array_key_exists('on_spawn', $comp)) {
+                                $onSpawn = $comp['on_spawn'];
+                                if (!is_array($onSpawn) || ($onSpawn !== [] && array_is_list($onSpawn))) {
+                                    $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.on_spawn",
+                                        'message'=>'Поле on_spawn должно быть объектом.'];
+                                } else {
+                                    if (array_key_exists('invulnerable', $onSpawn) && !is_bool($onSpawn['invulnerable'])) {
+                                        $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.on_spawn.invulnerable",
+                                            'message'=>'Укажите логическое значение для on_spawn.invulnerable.'];
+                                    }
+                                    if (array_key_exists('behavior', $onSpawn)) {
+                                        $beh = $onSpawn['behavior'];
+                                        $validBeh = is_string($beh) || (is_array($beh) && array_is_list($beh) && count(array_filter($beh, fn($v) => !is_string($v))) === 0);
+                                        if (!$validBeh) {
+                                            $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.on_spawn.behavior",
+                                                'message'=>'Укажите строку или массив строк для on_spawn.behavior.'];
+                                        }
+                                    }
+                                }
+                            }
+                            if (is_array($comp['mobs'] ?? null)) {
+                                foreach ($comp['mobs'] as $mIdx => $mob) {
+                                    if (!is_array($mob)) continue;
+                                    foreach (['position', 'offset'] as $ptKey) {
+                                        if (!array_key_exists($ptKey, $mob)) continue;
+                                        $pt = $mob[$ptKey];
+                                        if (!is_array($pt) || array_is_list($pt)) {
+                                            $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.mobs[{$mIdx}].{$ptKey}",
+                                                'message'=>"Поле {$ptKey} должно быть объектом {x, y}."];
+                                            continue;
+                                        }
+                                        foreach (['x', 'y'] as $axis) {
+                                            $v = $pt[$axis] ?? null;
+                                            if ((!is_int($v) && !is_float($v)) || !is_finite($v) || abs($v) > 99999) {
+                                                $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.mobs[{$mIdx}].{$ptKey}",
+                                                    'message'=>'Укажите координаты на карте.'];
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if ($cType === 'mob_condition') {
                             $active = 0;
-                            foreach (['all_dead', 'any_alive', 'not_spawned'] as $key) {
+                            foreach (['all_dead', 'any_alive', 'not_spawned', 'spawned'] as $key) {
                                 if (!array_key_exists($key, $comp)) continue;
                                 if (!is_bool($comp[$key])) {
                                     $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.{$key}", 'message'=>'Укажите логическое значение.'];

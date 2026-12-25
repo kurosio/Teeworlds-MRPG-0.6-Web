@@ -127,8 +127,8 @@ not necessarily end its step: the step completion logic, other components and st
 | `shootmarkers` | Creates markers and waits until participants destroy all of them with projectiles; remaining markers are cleaned up at step end. |
 | `defeat_mobs` | Spawns configured mobs. Annihilation waits until none remain, wave counts kills, and survival waits for a timer; scenario mobs are cleaned up at step end. |
 | `check` | Проверяет выражение при входе или ждёт выполнения условия до таймаута. |
-| `spawn_mobs` | Призывает мобов с тегом и сразу завершает действие. |
-| `mob_condition` | Ждёт одного из условий группы по тегу: `all_dead`, `any_alive`, `not_spawned`, `hp_below_percent`, `hp_above_percent` (0–100) или `count_alive_below` (группа спавнилась и живых мобов меньше N). |
+| `spawn_mobs` | Призывает мобов с тегом и сразу завершает действие; поддерживает `on_spawn` (щит и поведение с первого тика) и индивидуальные `mobs[].position` / `mobs[].offset`. |
+| `mob_condition` | Ждёт одного из условий группы по тегу: `all_dead`, `any_alive`, `not_spawned`, `spawned` (все мобы группы действительно появились в мире), `hp_below_percent`, `hp_above_percent` (0–100) или `count_alive_below` (группа спавнилась и живых мобов меньше N). |
 | `mob_distance` | Маршрутизирует сценарий по ближайшей паре «живой моб с исходным тегом — живая цель»: `ranges[]` задаёт 1–8 возрастающих радиусов и целевой шаг для каждого диапазона. Можно измерять до участников или другой группы мобов. |
 | `choice` | Просит участников выбрать один из 2–4 вариантов в чате (название варианта или его номер): сохраняет значение в переменную варианта и переходит к его шагу. Поле `options[].when` проверяется один раз при каждом входе в выбор. Например, `"when": "players >= 2"` открывает вариант для группы. Недоступные ответы нельзя выбрать по имени или номеру. Нумерация сохраняется. Оставьте хотя бы один вариант без условия или с пустой строкой. |
 | `rank_ending` | Один раз читает переменную (`score_variable`) и переходит к последнему в списке рангу, порог которого достигнут; индекс ранга сохраняется в `result_variable`. Чтобы выбрать наибольший достигнутый порог, располагайте ранги по возрастанию `min_score`. При одинаковых порогах выбирается последний. |
@@ -148,6 +148,54 @@ not necessarily end its step: the step completion logic, other components and st
 | `actor_remove` | Removes the actor of `tag` without death or rewards. |
 
 For `mob_condition`, health thresholds use the lowest integer health percentage among living tagged mobs. Before a group spawns its health is 100; after all mobs die it is 0, unless a spawn is pending. The upper threshold also requires that the group has spawned.
+
+### Асинхронный спавн: почему `on_spawn` предпочтительнее отдельного `mob_control`
+
+`spawn_mobs` завершается мгновенно, а персонаж бота создаётся только на следующем тике сервера. До этого моб находится в очереди спавна (`TagPending(tag) > 0`), но уже считается живым в `@tag` и `any_alive`.
+
+Поэтому отдельный `mob_control` с `invulnerable` или `behavior`, поставленный в том же шаге, что и `spawn_mobs`, может примениться раньше появления персонажа — компонент перебирает только мобов, у которых уже есть персонаж, и щит или поведение уходят в пустоту (так босс оставался без щита на старте фазы).
+
+| Момент | `@tag` | `any_alive` | `all_dead` | `spawned` |
+| --- | --- | --- | --- | --- |
+| Группа ещё не спавнилась | 0 | ложь | ложь | ложь |
+| Мобы ждут спавна | их число | истина | ложь | ложь |
+| Все мобы на земле | их число | истина | ложь | истина |
+| Группа перебита | 0 | ложь | истина | истина |
+
+- **`on_spawn` в `spawn_mobs`** (предпочтительный способ): поля `invulnerable` (`true`/`false`) и `behavior` (строка через запятую или массив строк) записываются в данные бота до создания персонажа и действуют с первого тика жизни моба, не затрагивая другие группы и шаблон бота в БД.
+- **`mob_condition` со `spawned: true`**: гейт «все мобы группы действительно появились в мире» (тег спавнился и `TagPending(tag) == 0`). После гибели группы условие остаётся истинным — оно отвечает на вопрос «появились ли», а не «живы ли». Если спавн не создал ни одного моба (неверный `bot_id`, нет свободного слота), `spawned` не откроется — задайте шагу `timeout` и `timeout_step_id`.
+- **`mobs[].position` и `mobs[].offset`**: координаты отдельного моба (`{"x": ..., "y": ...}`). `position` перекрывает точку шага `position`; `offset` смещает точку шага, если `position` не задана. `radius` и `wanderradius` считаются от итоговой точки каждого моба.
+
+```json
+{
+  "steps": [
+    {
+      "id": "ambush",
+      "components": [
+        {
+          "type": "spawn_mobs",
+          "tag": "guards",
+          "keep": "scenario",
+          "position": { "x": 2400, "y": 900 },
+          "on_spawn": { "invulnerable": true, "behavior": ["sleepy"] },
+          "mobs": [
+            { "bot_id": 51, "count": 1, "position": { "x": 1200, "y": 300 } },
+            { "bot_id": 52, "count": "1 + players", "offset": { "x": 250, "y": -100 } }
+          ]
+        },
+        { "type": "mob_condition", "tag": "guards", "spawned": true, "pass_step_id": "opening" }
+      ]
+    },
+    {
+      "id": "opening",
+      "components": [
+        { "type": "mob_control", "tag": "guards", "invulnerable": false },
+        { "type": "mob_condition", "tag": "guards", "all_dead": true, "pass_step_id": "clear" }
+      ]
+    }
+  ]
+}
+```
 
 ### Adaptive attacks by distance
 
