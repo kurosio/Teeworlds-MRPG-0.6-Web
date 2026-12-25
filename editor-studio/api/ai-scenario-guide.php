@@ -266,6 +266,18 @@ function ai_scenario_guide_actors(): array
 {
     return [
         'mob_tags' => 'spawn_mobs/defeat_mobs "tag" names a mob group; mob_condition, mob_control, mob_attack, @tag, hp(@tag) and trigger filter.tag read it. A tag must be spawned in the same run before it is read. keep=step removes the group at step end, keep=scenario keeps it (needs a tag).',
+        'async_spawn' => [
+            'title' => 'Асинхронный спавн: почему on_spawn предпочтительнее отдельного mob_control',
+            'summary' => 'spawn_mobs завершается сразу, а персонаж бота создаётся на следующем тике сервера. До этого моб числится в очереди спавна (TagPending > 0), но уже учитывается в @tag и any_alive. Отдельный mob_control с invulnerable или behavior в том же шаге перебирает только мобов с персонажем, поэтому щит или поведение могут примениться впустую.',
+            'recommendation' => 'Задавайте invulnerable и behavior через spawn_mobs.on_spawn — они записываются в данные бота до появления персонажа и действуют с первого тика. Если нужно менять состояние через mob_control после спавна, сначала дождитесь выхода всей группы гейтом mob_condition { "spawned": true } (с timeout на случай пустого спавна).',
+            'positions' => 'mobs[].position {"x","y"} задаёт точку отдельного моба вместо позиции шага; mobs[].offset {"x","y"} смещает точку шага.',
+            'states' => [
+                'before_spawn' => '@tag=0, any_alive=false, all_dead=false, spawned=false',
+                'pending_spawn' => '@tag=count, any_alive=true, all_dead=false, spawned=false',
+                'on_ground' => '@tag=count, any_alive=true, all_dead=false, spawned=true',
+                'all_defeated' => '@tag=0, any_alive=false, all_dead=true, spawned=true',
+            ],
+        ],
         'respawn' => 'Untagged defeat_mobs mobs respawn (count = alive at once), so wave kill_target may exceed count. Tagged mobs do not respawn.',
         'actors' => 'actor_create places a DB bot (bot_id) visible only to participants; it cannot be hurt, hooked or pushed. Actor tags are a separate namespace: @tag never counts actors.',
         'roles' => 'behavior idle | patrol (points, wait, loop) | follow (target group|player|actor + target_tag, distance, catch_up); fight:true attacks scenario mobs (fight_tag, radius, power) and returns to the role.',
@@ -296,8 +308,8 @@ function ai_scenario_guide_components(): array
         'wait' => ['category' => 'logic', 'kind' => 'timer', 'does' => 'Complete after duration seconds.', 'fields' => ['duration'], 'outputs' => ['next_step_id', 'routing'], 'tips' => 'duration accepts expressions; in an any_of step it is the timer that races an objective.'],
         // mobs
         'defeat_mobs' => ['category' => 'mobs', 'kind' => 'objective', 'does' => 'Spawn mobs and wait: annihilation (all dead), wave (kill_target kills, supports an expression evaluated once on start), survival (duration seconds, also supports an expression).', 'fields' => ['mode', 'position', 'radius', 'activeradius', 'wanderradius', 'kill_target', 'duration', 'mobs', 'tag', 'keep', 'timeout'], 'outputs' => ['next_step_id', 'pass_step_id', 'fail_step_id'], 'tips' => 'kill_target and survival duration accept integer literals or expressions and are evaluated once when the objective starts. mob count/level/power also accept expressions. Untagged wave mobs respawn; tagged mobs do not, so a tagged wave kill_target must not exceed the initial spawned total.'],
-        'spawn_mobs' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Spawn a tagged group and continue immediately.', 'fields' => ['tag', 'keep', 'position', 'mobs', 'radius', 'activeradius', 'wanderradius'], 'outputs' => ['next_step_id'], 'tips' => 'Pair with mob_condition/check/triggers; keep=scenario for a boss that lives through several steps.'],
-        'mob_condition' => ['category' => 'mobs', 'kind' => 'condition', 'does' => 'Wait until the tagged group satisfies exactly one condition: all_dead, any_alive, not_spawned, hp_below_percent, hp_above_percent (0..100) or count_alive_below (the group spawned and fewer than N mobs are alive).', 'fields' => ['tag', 'all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id']],
+        'spawn_mobs' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Spawn a tagged group and continue immediately; supports on_spawn (invulnerable/behavior from tick 1) and per-mob position/offset.', 'fields' => ['tag', 'keep', 'position', 'on_spawn', 'mobs', 'radius', 'activeradius', 'wanderradius'], 'outputs' => ['next_step_id'], 'tips' => 'Pair with mob_condition/check/triggers; keep=scenario for a boss that lives through several steps. Prefer on_spawn over a separate mob_control in the same step because bot characters spawn on the next tick.'],
+        'mob_condition' => ['category' => 'mobs', 'kind' => 'condition', 'does' => 'Wait until the tagged group satisfies exactly one condition: all_dead, any_alive, not_spawned, spawned (every mob in the group is actually in the world), hp_below_percent, hp_above_percent (0..100) or count_alive_below (the group spawned and fewer than N mobs are alive).', 'fields' => ['tag', 'all_dead', 'any_alive', 'not_spawned', 'spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below', 'timeout'], 'outputs' => ['pass_step_id', 'fail_step_id', 'next_step_id']],
         'mob_distance' => ['category' => 'mobs', 'kind' => 'condition', 'does' => 'Route immediately to a different step when the closest live pair between a tagged source mob group and its target enters one of the configured distance bands.', 'fields' => ['tag', 'target_mode', 'target_tag', 'ranges', 'out_of_range_step_id', 'no_target_step_id', 'timeout', 'fail_step_id'], 'outputs' => ['ranges[].step_id', 'out_of_range_step_id', 'no_target_step_id', 'fail_step_id'], 'tips' => 'Measure the minimum 2D distance across every live source-tag mob and every live target. target_mode=participants is the default; target_mode=mob_tag requires a different target_tag. ranges is an ordered array of 1–8 {label, radius, step_id} entries. Radii are inclusive upper bounds and must strictly increase: e.g. 150 routes close, 320 routes medium (distance >150 and <=320), 520 routes long. The first matching entry wins. No live source/target pair uses no_target_step_id; a live target beyond the last radius uses out_of_range_step_id. These links must point within the same event. Keep attacks in the destination steps, not beside mob_distance in an all_of step, so an attack cannot start before the range branch resolves. Empty optional routes fall back to fail_step_id/timeout, or keep waiting if none are configured.'],
 
         'choice' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Ask the participants to pick one of 2–4 options in chat: store the picked option\'s value into a variable and jump to its step.', 'fields' => ['options', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['fail_step_id', 'next_step_id'], 'tips' => 'options: [{label, variable, value, step_id}]; the participant types the label or the option number. Optional option.when is an expression evaluated once per visit. Keep one unconditional option. Numbers stay fixed.'],
@@ -601,6 +613,7 @@ function ai_scenario_guide_pitfalls(): array
         'frozen_players' => ['problem' => 'Character restrictions without a later release.', 'fix' => 'Clear the character restrictions (including fire_disabled: false) at the end of the cutscene and on every exit branch.'],
         'cutscene_weapon_fire' => ['problem' => 'Players can shoot from every weapon during a cutscene when only movement_disabled is set.', 'fix' => 'Weapon fire must be disabled explicitly for the whole cutscene (the server never does it by itself): start every cutscene with character_restrictions (movement_disabled true, fire_disabled true), keep it active through all shots, and clear all flags including fire_disabled: false at the end and on every exit branch.'],
         'dodge_phase_invulnerable_stuck' => ['problem' => 'A dodge phase sets mob_control invulnerable "true" but never clears it (or an exit skips the release), so the boss can no longer be damaged.', 'fix' => 'Put mob_control invulnerable "false" for the same tag at the end of the dodge phase and on every exit branch.'],
+        'shield_in_spawn_step' => ['problem' => 'Щит или поведение в шаге спавна через mob_control могут примениться раньше, чем персонаж моба появится (spawn_mobs асинхронный).', 'fix' => 'Используйте spawn_mobs.on_spawn ({invulnerable, behavior}) или дождитесь появления группы через mob_condition {spawned: true} перед mob_control.'],
         'dodge_phase_untelegraphed_damage' => ['problem' => 'Players cannot tell where a dodge-phase attack lands, or ordinary mob hits stack with the telegraphed strike.', 'fix' => 'Use mob_attack with prepare >= 1.5 seconds and finite strikes: its freeze-type outline plus jittering projectile fill mark the exact damage area and switch to an urgent shotgun outline before impact; pin or idle the attackers during the phase.'],
         'base_steps_on_items' => ['problem' => 'Items and quest bots ignore base "steps".', 'fix' => 'Put the steps into on_use/on_got/... or on_recieve_objectives/on_end.'],
         'no_completion' => ['problem' => 'A world or dungeon run without scenario_complete/dungeon_complete grants no rewards / does not finish the dungeon.', 'fix' => 'End the success branch with scenario_complete {successful:true} (world) or dungeon_complete (dungeon).'],
@@ -1034,6 +1047,49 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
             }
             if ($cameras >= 2 && $logic !== 'sequential') {
                 $push('parallel_cutscene', 'warning', "{$sPath}.completion_logic", "Step «{$sid}» has {$cameras} camera shots in {$logic}: they start at once. Use completion_logic \"sequential\".");
+            }
+            $spawnWithoutOnSpawn = [];
+            $spawnedGateTags = [];
+            foreach ($components as $c) {
+                $cType = (string)($c['type'] ?? '');
+                $cType = $aliases[$cType] ?? $cType;
+                $cTag = is_string($c['tag'] ?? null) ? trim($c['tag']) : '';
+                if ($cType === 'spawn_mobs' && $cTag !== '') {
+                    $onSpawn = $c['on_spawn'] ?? null;
+                    $hasOnSpawn = is_array($onSpawn) && !array_is_list($onSpawn) && (
+                        (array_key_exists('invulnerable', $onSpawn) && is_bool($onSpawn['invulnerable'])) ||
+                        (is_string($onSpawn['behavior'] ?? null) && trim($onSpawn['behavior']) !== '') ||
+                        (is_array($onSpawn['behavior'] ?? null) && count($onSpawn['behavior']) > 0)
+                    );
+                    if (!$hasOnSpawn) {
+                        $spawnWithoutOnSpawn[$cTag] = true;
+                    }
+                }
+                if ($cType === 'mob_condition' && $cTag !== '' && ($c['spawned'] ?? false) === true) {
+                    $spawnedGateTags[$cTag] = true;
+                }
+            }
+            $sequentialSeenGate = [];
+            foreach ($components as $j => $c) {
+                $cType = (string)($c['type'] ?? '');
+                $cType = $aliases[$cType] ?? $cType;
+                $cTag = is_string($c['tag'] ?? null) ? trim($c['tag']) : '';
+                if ($logic === 'sequential' && $cType === 'mob_condition' && $cTag !== '') {
+                    if (($c['spawned'] ?? false) === true || (is_int($c['hp_below_percent'] ?? null) && $c['hp_below_percent'] <= 100)) {
+                        $sequentialSeenGate[$cTag] = true;
+                    }
+                }
+                if ($cType !== 'mob_control' || $cTag === '' || ($c['despawn'] ?? false) === true) {
+                    continue;
+                }
+                $hasInvulnerable = array_key_exists('invulnerable', $c) && $c['invulnerable'] !== null && $c['invulnerable'] !== '';
+                $hasBehavior = (is_string($c['behavior'] ?? null) && trim($c['behavior']) !== '') || (is_array($c['behavior'] ?? null) && count($c['behavior']) > 0);
+                if (!$hasInvulnerable && !$hasBehavior) {
+                    continue;
+                }
+                if (isset($spawnWithoutOnSpawn[$cTag]) && !isset($spawnedGateTags[$cTag]) && !isset($sequentialSeenGate[$cTag])) {
+                    $push('shield_in_spawn_step', 'warning', "{$sPath}.components[{$j}]", 'Щит или поведение в шаге спавна могут примениться раньше, чем моб появится; используйте `on_spawn`.');
+                }
             }
             if (!$hasOrdinaryLink && isset($steps[$i + 1]['id'])) {
                 $edges[$sid][] = (string)$steps[$i + 1]['id'];

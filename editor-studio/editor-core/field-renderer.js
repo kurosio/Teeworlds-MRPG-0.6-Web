@@ -678,6 +678,10 @@
       return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${renderComposite(itemFields)}</div>${footerHtml}</div>`;
     }
 
+    if (field.type === 'object' && field.fields) {
+      return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${renderComposite(field.fields)}</div>${footerHtml}</div>`;
+    }
+
     if (field.type === 'list') {
       const items = Array.isArray(value) ? value : [];
       const itemFields = field.itemFields || {};
@@ -764,7 +768,8 @@
         const format = String(subField?.ui?.format || '').toLowerCase();
         if (['number', 'boolean', 'toggle', 'date', 'time'].includes(type)) return 'narrow';
         if (['tags', 'multiselect', 'db_multiselect'].includes(uiType)) return 'wide';
-        if (['list', 'textarea', 'json'].includes(type) || format === 'textarea') return 'wide';
+        // В `list`/`object` и т. п.
+        if (['list', 'object', 'textarea', 'json'].includes(type) || format === 'textarea') return 'wide';
         return 'mid';
       };
 

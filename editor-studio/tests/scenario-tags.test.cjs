@@ -110,7 +110,7 @@ test('reroute knots survive save and reload although component ids are regenerat
 test('all mob conditions validate and conflicting conditions are rejected', (t) => {
   const { e } = editor(t);
   const step = e.scenarioData.steps[1];
-  for (const key of ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent']) {
+  for (const key of ['all_dead', 'any_alive', 'not_spawned', 'spawned', 'hp_below_percent', 'hp_above_percent']) {
     for (const value of key.startsWith('hp_') ? [0, 50, 100] : [true]) {
       assert.equal(e.componentFieldError({ type: 'mob_condition', tag: 'boss', [key]: value }, step), null, key);
     }

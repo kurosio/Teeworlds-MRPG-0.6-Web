@@ -503,7 +503,22 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     default: [{ bot_id: 0, count: 1 }],
     itemDefault: { bot_id: 0, count: 1 },
     itemFields: { ...spawnFields.mobs.itemFields,
-      count: { ...spawnFields.mobs.itemFields.count, default: 1 }
+      count: { ...spawnFields.mobs.itemFields.count, default: 1 },
+      position: createField('vec2', 'Spawn position', { x: 0, y: 0 }, {
+        optional: true,
+        ui: {
+          min: -99999, max: 99999, step: 0.1, safeTiles: false, highlightTiles: [209],
+          linkedTiles: true, highlightLayer: 'game',
+          help: 'Individual mob spawn point. Overrides the step position when set.'
+        }
+      }),
+      offset: createField('vec2', 'Offset from step point', { x: 0, y: 0 }, {
+        optional: true,
+        ui: {
+          min: -99999, max: 99999, step: 0.1,
+          help: 'Shifts the step position for this mob when no individual position is set.'
+        }
+      })
     }
   };
 
@@ -548,12 +563,34 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     name: 'Spawn mobs', icon: 'fa-solid fa-spaghetti-monster-flying', class: 'danger',
     desc: 'Create a tagged group and continue to the next component.',
     category: 'mobs',
-    fields: { tag: tagField(true, 'spawn'), keep: keepField, position: spawnFields.position, mobs: spawnMobsList,
-      radius: spawnFields.radius, activeradius: spawnFields.activeradius, wanderradius: spawnFields.wanderradius }
+    fields: {
+      tag: tagField(true, 'spawn'),
+      keep: keepField,
+      position: spawnFields.position,
+      on_spawn: createField('object', 'On spawn', {}, {
+        optional: true,
+        ui: {
+          spanAll: true,
+          help: 'Applied to each created mob before its character spawns (preferred over mob_control in the same step).'
+        },
+        fields: {
+          invulnerable: createField('boolean', 'Invulnerable on spawn', false, { optional: true }),
+          behavior: {
+            ...spawnFields.mobs.itemFields.Behavior,
+            optional: true,
+            ui: { ...spawnFields.mobs.itemFields.Behavior.ui }
+          }
+        }
+      }),
+      mobs: spawnMobsList,
+      radius: spawnFields.radius,
+      activeradius: spawnFields.activeradius,
+      wanderradius: spawnFields.wanderradius
+    }
   };
   componentSchemas.mob_condition = {
     name: 'Mob condition', icon: 'fa-solid fa-heart-pulse', class: 'condition',
-    desc: 'Wait for one condition of a tagged group: all defeated, one alive, spawn pending, a health threshold or a mob count.',
+    desc: 'Wait for one condition of a tagged group: all defeated, one alive, spawn pending, appeared in the world, a health threshold or a mob count.',
     category: 'mobs',
     fields: {
       tag: tagField(true),
@@ -562,6 +599,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         { value: 'all_dead', label: 'All tagged mobs are defeated' },
         { value: 'any_alive', label: 'At least one tagged mob is alive' },
         { value: 'not_spawned', label: 'The group has not spawned yet' },
+        { value: 'spawned', label: 'Wait until the mobs actually appear in the world' },
         { value: 'hp_below_percent', label: 'One mob falls below a health threshold' },
         { value: 'hp_above_percent', label: 'One mob reaches a health threshold' },
         { value: 'count_alive_below', label: 'Fewer than N tagged mobs are alive' }
@@ -577,7 +615,8 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       }),
       all_dead: { default: true, optional: true, showWhen: false },
       any_alive: { default: true, optional: true, showWhen: false },
-      not_spawned: { default: true, optional: true, showWhen: false }
+      not_spawned: { default: true, optional: true, showWhen: false },
+      spawned: { default: true, optional: true, showWhen: false }
     }
   };
   componentSchemas.mob_distance = {

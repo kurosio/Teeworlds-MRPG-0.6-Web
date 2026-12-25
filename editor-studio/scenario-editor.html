@@ -5440,9 +5440,9 @@
                     for (const [key, field] of Object.entries(fields)) {
                         if (data[key] === undefined && field.optional && typeof field.default === 'boolean') {
                             // a mob_condition carries exactly one condition: the hidden flags stay
-                            // absent while another condition (hp_below/hp_above) is stored
+                            // absent while another condition (hp_below/hp_above/count_alive_below/spawned) is stored
                             if (data.type !== 'mob_condition' ||
-                                ['all_dead', 'any_alive', 'not_spawned', 'hp_below_percent', 'hp_above_percent'].every(k => data[k] === undefined)) {
+                                ['all_dead', 'any_alive', 'not_spawned', 'spawned', 'hp_below_percent', 'hp_above_percent', 'count_alive_below'].every(k => data[k] === undefined)) {
                                 data[key] = field.default;
                             }
                         }
@@ -5452,7 +5452,20 @@
                     const active = EditorCore.schemas.activeMobConditions(data);
                     data._condition = active.length === 1 ? active[0] : '';
                 }
-                this.modal.context = { stepId, componentId, data, draft, hadKeep: component.keep !== undefined };
+                const origOnSpawn = component.on_spawn && typeof component.on_spawn === 'object' && !Array.isArray(component.on_spawn) ? component.on_spawn : null;
+                this.modal.context = {
+                    stepId, componentId, data, draft,
+                    hadKeep: component.keep !== undefined,
+                    hadOnSpawn: component.on_spawn !== undefined,
+                    hadOnSpawnInvulnerable: !!(origOnSpawn && Object.hasOwn(origOnSpawn, 'invulnerable')),
+                    originalOnSpawnBehavior: origOnSpawn && Object.hasOwn(origOnSpawn, 'behavior') ? EditorCore.utils.cloneData(origOnSpawn.behavior) : undefined,
+                    mobPointKeys: component.type === 'spawn_mobs' && Array.isArray(component.mobs)
+                        ? component.mobs.map(m => ({
+                            position: !!(m && typeof m === 'object' && Object.hasOwn(m, 'position')),
+                            offset: !!(m && typeof m === 'object' && Object.hasOwn(m, 'offset'))
+                        }))
+                        : []
+                };
                 const componentInfo = this.allComponentTypes[component.type] || { name: component.type };
                 this.modal.title.textContent = draft ? this.translateText(componentInfo.name) : `Editing: ${componentInfo.name}`;
                 const modalIcon = this.modal.backdrop?.querySelector('#modal-icon');
@@ -5716,16 +5729,44 @@
                     return;
                 }
                 if (['defeat_mobs', 'spawn_mobs'].includes(editedData.type)) {
+                    const pointKeys = this.modal.context.mobPointKeys || [];
                     if (Array.isArray(editedData.mobs)) {
-                        editedData.mobs = editedData.mobs.map((mob) => {
+                        editedData.mobs = editedData.mobs.map((mob, mobIndex) => {
                             const normalized = { ...mob };
                             const botId = Number(normalized.bot_id || 0);
                             normalized.bot_id = botId > 0 ? botId : 0;
                             normalized.Debuffs = Array.isArray(normalized.Debuffs) ? normalized.Debuffs : [];
                             normalized.Behavior = Array.isArray(normalized.Behavior) ? normalized.Behavior : [];
                             normalized.drops = Array.isArray(normalized.drops) ? normalized.drops.slice(0, 5) : [];
+                            if (editedData.type === 'spawn_mobs') {
+                                for (const key of ['position', 'offset']) {
+                                    const pt = normalized[key];
+                                    if (pt && typeof pt === 'object' && Number(pt.x || 0) === 0 && Number(pt.y || 0) === 0 && !pointKeys[mobIndex]?.[key]) {
+                                        delete normalized[key];
+                                    }
+                                }
+                            }
                             return normalized;
                         });
+                    }
+                    if (editedData.type === 'spawn_mobs' && editedData.on_spawn && typeof editedData.on_spawn === 'object' && !Array.isArray(editedData.on_spawn)) {
+                        const ctx = this.modal.context;
+                        const onSpawn = { ...editedData.on_spawn };
+                        if (onSpawn.invulnerable === false && !ctx.hadOnSpawnInvulnerable) {
+                            delete onSpawn.invulnerable;
+                        }
+                        if (ctx.originalOnSpawnBehavior !== undefined) {
+                            const toList = v => Array.isArray(v)
+                                ? v.map(x => String(x).trim()).filter(Boolean)
+                                : String(v ?? '').split(',').map(x => x.trim()).filter(Boolean);
+                            if (typeof ctx.originalOnSpawnBehavior === 'string' && JSON.stringify(toList(ctx.originalOnSpawnBehavior)) === JSON.stringify(toList(onSpawn.behavior))) {
+                                onSpawn.behavior = ctx.originalOnSpawnBehavior;
+                            }
+                        } else if ((Array.isArray(onSpawn.behavior) && onSpawn.behavior.length === 0) || onSpawn.behavior === '' || onSpawn.behavior == null) {
+                            delete onSpawn.behavior;
+                        }
+                        if (Object.keys(onSpawn).length === 0 && !ctx.hadOnSpawn) delete editedData.on_spawn;
+                        else editedData.on_spawn = onSpawn;
                     }
                 }
 
@@ -5737,6 +5778,9 @@
                     return;
                 }
                 Object.assign(originalComponent, editedData);
+                if (originalComponent.type === 'spawn_mobs' && editedData.on_spawn === undefined) {
+                    delete originalComponent.on_spawn;
+                }
                 if (originalComponent.type === 'mob_condition') {
                     // the edited component carries exactly one condition: drop the ones it lost
                     delete originalComponent._condition;
@@ -5847,9 +5891,17 @@
                     const line = String(currentData.type || '').startsWith('actor_') && ['lines', 'dialog'].includes(listPath);
                     listValue.push(line && listValue.length ? EditorCore.ScenarioActorsPanel.nextLine(
                         currentData, listPath, listValue.length - 1, this.actorsNear(step?.id)) : defaultItem);
+                    if (currentData.type === 'spawn_mobs' && listPath === 'mobs' && Array.isArray(this.modal.context.mobPointKeys)) {
+                        this.modal.context.mobPointKeys.push({ position: false, offset: false });
+                    }
                 } else if (button.dataset.listAction === 'remove') {
                     const index = parseInt(button.dataset.listIndex);
-                    if (!Number.isNaN(index)) listValue.splice(index, 1);
+                    if (!Number.isNaN(index)) {
+                        listValue.splice(index, 1);
+                        if (currentData.type === 'spawn_mobs' && listPath === 'mobs' && Array.isArray(this.modal.context.mobPointKeys)) {
+                            this.modal.context.mobPointKeys.splice(index, 1);
+                        }
+                    }
                 }
                 window.EditorCore.FieldRenderer.setValueAtPath(currentData, listPath, listValue);
                 this.modal.context.data = currentData;
@@ -5867,7 +5919,7 @@
                 if (field?.ui?.spanAll === true) return true;
                 if (type === 'vec2') return field?.ui?.spanAll !== false;
                 // Списки, многострочный текст и теги занимают всю строку.
-                if (type === 'list' || type === 'textarea' || format === 'textarea') return true;
+                if (type === 'list' || type === 'object' || type === 'textarea' || format === 'textarea') return true;
                 return ['tags', 'multiselect', 'db_multiselect'].includes(uiType);
             }
 
