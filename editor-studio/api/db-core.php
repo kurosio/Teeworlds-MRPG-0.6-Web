@@ -1001,6 +1001,7 @@ function editor_guest_page_catalog(): array
         'bots_mobs'  => ['title' => 'Мобы',               'write' => ['bots_mobs'],             'read' => ['bots_mobs']],
         'bots_npc'   => ['title' => 'NPC',                'write' => ['bots_npc'],              'read' => ['bots_npc']],
         'scenarios'  => ['title' => 'Сценарии (файлы)',   'write' => ['scenarios'],             'read' => ['scenarios']],
+        'economy'    => ['title' => 'Экономика',          'write' => ['economy_model'],         'read' => ['economy_model', 'economy_ledger', 'economy_daily', 'items']],
     ];
     return $catalog;
 }

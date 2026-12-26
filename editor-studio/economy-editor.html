@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Economy • Editor Studio</title>
+  <link rel="stylesheet" href="editor-core/economy-editor.css">
+  <script src="editor-core/page-loader.js"></script>
+</head>
+<body class="editor-theme" data-editor="economy">
+  <main class="editor-page economy-page">
+    <header class="editor-page-header">
+      <div class="editor-page-title">
+        <i class="fa-solid fa-coins text-accent text-xl" aria-hidden="true"></i>
+        <div>
+          <h1>Economy</h1>
+          <p class="editor-page-sub">Model versions and gold telemetry.</p>
+        </div>
+      </div>
+      <div class="editor-page-actions economy-header-actions">
+        <div data-i18n-switcher-host></div>
+        <span id="economy-dirty" class="editor-dirty-pill hidden">Unsaved changes</span>
+        <button id="economy-refresh" type="button" class="editor-btn editor-btn-secondary" data-dirty-ignore>
+          <i class="fa-solid fa-rotate" aria-hidden="true"></i><span>Refresh</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="editor-page-body economy-body">
+      <div class="economy-tabs" role="tablist" aria-label="Economy sections">
+        <button id="economy-tab-model" type="button" role="tab" aria-selected="true" aria-controls="economy-panel-model" data-economy-tab="model">
+          <i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Model</span>
+        </button>
+        <button id="economy-tab-data" type="button" role="tab" aria-selected="false" aria-controls="economy-panel-data" data-economy-tab="data" tabindex="-1">
+          <i class="fa-solid fa-table" aria-hidden="true"></i><span>Data</span><span class="economy-tab-note">Soon</span>
+        </button>
+        <button id="economy-tab-charts" type="button" role="tab" aria-selected="false" aria-controls="economy-panel-charts" data-economy-tab="charts" tabindex="-1">
+          <i class="fa-solid fa-chart-line" aria-hidden="true"></i><span>Charts</span><span class="economy-tab-note">Soon</span>
+        </button>
+      </div>
+
+      <section id="economy-panel-model" role="tabpanel" aria-labelledby="economy-tab-model" class="economy-panel">
+        <div class="economy-model-layout">
+          <aside class="economy-versions editor-panel-card" aria-labelledby="economy-versions-title">
+            <div class="economy-card-heading">
+              <div>
+                <h2 id="economy-versions-title">Model versions</h2>
+                <p class="editor-muted-text">Total: <span id="economy-count">—</span></p>
+              </div>
+              <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+            </div>
+            <label class="editor-label" for="economy-version-select">Version</label>
+            <select id="economy-version-select" class="editor-input form-input" data-dirty-ignore>
+              <option value="">No model versions</option>
+            </select>
+            <div id="economy-active-summary" class="economy-active-summary" role="status"></div>
+            <button id="economy-make-active" type="button" class="editor-btn editor-btn-secondary" data-dirty-ignore disabled>
+              <i class="fa-solid fa-circle-check" aria-hidden="true"></i><span>Make active</span>
+            </button>
+            <p class="editor-muted-text economy-version-hint">The server reads the newest active row when it starts.</p>
+          </aside>
+
+          <div class="economy-workspace">
+            <section id="economy-empty" class="editor-panel-card economy-empty" hidden>
+              <i class="fa-solid fa-coins" aria-hidden="true"></i>
+              <h2>Model is not defined</h2>
+              <p class="editor-muted-text">Create the first version to describe item value, income and gold targets.</p>
+              <button id="economy-create-first" type="button" class="editor-btn editor-btn-primary">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i><span>Create first version</span>
+              </button>
+            </section>
+
+            <section id="economy-view" class="editor-panel-card economy-view" aria-labelledby="economy-view-title" hidden>
+              <div class="economy-card-heading">
+                <div>
+                  <h2 id="economy-view-title">Model document</h2>
+                  <p id="economy-view-meta" class="editor-muted-text"></p>
+                </div>
+                <span id="economy-view-badge" class="economy-badge"></span>
+              </div>
+              <pre id="economy-view-json" class="economy-json-view" tabindex="0" aria-label="JSON document"></pre>
+              <div id="economy-view-status" class="economy-validation" role="status" aria-live="polite"></div>
+              <div class="editor-page-actions economy-view-actions">
+                <button id="economy-edit" type="button" class="editor-btn editor-btn-primary">
+                  <i class="fa-solid fa-pen" aria-hidden="true"></i><span>Edit</span>
+                </button>
+                <button id="economy-view-new" type="button" class="editor-btn editor-btn-secondary">
+                  <i class="fa-solid fa-copy" aria-hidden="true"></i><span>Save as new version</span>
+                </button>
+              </div>
+            </section>
+
+            <form id="economy-form" class="editor-panel-card economy-form" hidden>
+              <div class="economy-card-heading">
+                <div>
+                  <h2 id="economy-form-title">Edit model</h2>
+                  <p class="editor-muted-text">JSON is validated before anything is sent.</p>
+                </div>
+                <span id="economy-form-badge" class="economy-badge"></span>
+              </div>
+              <div class="economy-field-grid">
+                <label class="editor-label" for="economy-name">Name
+                  <input id="economy-name" class="editor-input form-input" type="text" maxlength="64" autocomplete="off">
+                </label>
+                <label class="editor-label" for="economy-note">Note
+                  <input id="economy-note" class="editor-input form-input" type="text" maxlength="255" autocomplete="off">
+                </label>
+              </div>
+              <div class="economy-json-heading">
+                <label class="editor-label" for="economy-json">JSON document</label>
+                <span id="economy-version-label" class="editor-muted-text"></span>
+              </div>
+              <textarea id="economy-json" class="economy-json-input" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="economy-json-help"></textarea>
+              <p id="economy-json-help" class="editor-muted-text">Unknown keys, invalid numbers and share sums other than 1.0 ± 0.01 are reported with their field path.</p>
+              <div id="economy-validation" class="economy-validation" role="status" aria-live="polite"></div>
+              <div id="economy-guest-fields" class="economy-guest-fields" hidden>
+                <div class="economy-field-grid">
+                  <label class="editor-label" for="economy-nickname">Nickname
+                    <input id="economy-nickname" class="editor-input form-input" type="text" maxlength="32" autocomplete="nickname">
+                  </label>
+                  <label class="editor-label economy-comment-field" for="economy-comment">Comment
+                    <textarea id="economy-comment" class="editor-input form-input" rows="3" maxlength="2000"></textarea>
+                  </label>
+                </div>
+                <p class="editor-muted-text">A guest save creates an administrator-reviewed change request. It never writes the game database directly.</p>
+              </div>
+              <div class="editor-page-actions economy-form-actions">
+                <button id="economy-check" type="button" class="editor-btn editor-btn-secondary">
+                  <i class="fa-solid fa-shield-halved" aria-hidden="true"></i><span>Check</span>
+                </button>
+                <button id="economy-format" type="button" class="editor-btn editor-btn-secondary">
+                  <i class="fa-solid fa-code" aria-hidden="true"></i><span>Format JSON</span>
+                </button>
+                <button id="economy-save-update" type="button" class="editor-btn editor-btn-primary">
+                  <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i><span>Save changes</span>
+                </button>
+                <button id="economy-save-new" type="button" class="editor-btn editor-btn-primary">
+                  <i class="fa-solid fa-copy" aria-hidden="true"></i><span>Save as new version</span>
+                </button>
+                <button id="economy-cancel" type="button" class="editor-btn editor-btn-secondary">
+                  <i class="fa-solid fa-rotate-left" aria-hidden="true"></i><span>Cancel</span>
+                </button>
+              </div>
+            </form>
+
+            <details class="editor-panel-card economy-baseline">
+              <summary>
+                <span><i class="fa-solid fa-database" aria-hidden="true"></i> Take from the current base</span>
+                <span class="editor-muted-text">Median InitialPrice by tier</span>
+              </summary>
+              <div id="economy-baseline-content" class="economy-baseline-content" aria-live="polite"></div>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section id="economy-panel-data" role="tabpanel" aria-labelledby="economy-tab-data" class="editor-panel-card economy-placeholder" hidden>
+        <i class="fa-solid fa-table" aria-hidden="true"></i>
+        <h2>Data collection comes next</h2>
+        <p class="editor-muted-text">The ledger and daily snapshot resources are registered. Aggregates by level will appear in task 04.</p>
+      </section>
+
+      <section id="economy-panel-charts" role="tabpanel" aria-labelledby="economy-tab-charts" class="editor-panel-card economy-placeholder" hidden>
+        <i class="fa-solid fa-chart-line" aria-hidden="true"></i>
+        <h2>Charts come next</h2>
+        <p class="editor-muted-text">Wealth, income, expenses, source shares and price deviations will appear in task 06.</p>
+      </section>
+
+      <div id="economy-status" class="economy-status" role="status" aria-live="polite"></div>
+    </div>
+  </main>
+
+  <script src="editor-core/economy-model.js"></script>
+  <script src="editor-core/economy-editor.js"></script>
+  <script>
+    EditorCore.bootstrapEditor();
+    EditorCore.EconomyEditor.mount();
+  </script>
+</body>
+</html>

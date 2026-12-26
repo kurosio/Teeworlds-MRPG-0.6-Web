@@ -262,6 +262,9 @@
     quest_bots: 'Quest steps',
     quest_boards: 'Quest boards',
     quest_board_links: 'Board links',
+    economy_model: 'Economy model',
+    economy_ledger: 'Economy ledger',
+    economy_daily: 'Economy daily snapshots',
   };
 
   const ACTION_LABELS = {

@@ -512,6 +512,9 @@ function cr_resource(string $key, bool $guestOnly = true): array
     if ($guestOnly && empty($resources[$key]['guest'])) {
         throw new CrInputError('Раздел «' . ($resources[$key]['title'] ?? $key) . '» недоступен для запросов на изменение.');
     }
+    if ($guestOnly && !empty($resources[$key]['readonly'])) {
+        throw new CrInputError('Раздел «' . ($resources[$key]['title'] ?? $key) . '» доступен только для чтения.', 403, ['code' => 'resource_read_only']);
+    }
     return $resources[$key] + ['key' => $key];
 }
 

@@ -45,7 +45,7 @@ test('меню: каждая вкладка остаётся ровно в од�
 
 test('меню: связанные редакторы стоят рядом', () => {
   const byId = new Map(load().map((g) => [g.id, g.items.map((item) => item.key)]));
-  assert.deepEqual(plain(byId.get('content')), ['items', 'crafts', 'vouchers', 'warehouses']);
+  assert.deepEqual(plain(byId.get('content')), ['items', 'crafts', 'economy', 'vouchers', 'warehouses']);
   assert.deepEqual(plain(byId.get('characters')), ['bots_info', 'bots_mobs', 'bots_npc']);
   assert.deepEqual(plain(byId.get('progress')), ['quests', 'quest_boards', 'dungeons', 'scenario']);
   assert.deepEqual(plain(byId.get('map_editors')), ['worlds', 'nodes_collecting', 'aethers', 'map_themes', 'map_optimizer']);

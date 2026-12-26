@@ -358,6 +358,7 @@ function get_resource_whitelist(): array
         'quest_boards'      => 'quest-boards-editor.html',
         'quest_board_links' => 'quest-boards-editor.html',
         'quest_bots'        => 'quests-editor.html',
+        'economy_model'     => 'economy-editor.html',
     ];
     $out = [];
     foreach (editor_resources() as $key => $res) {
@@ -366,6 +367,7 @@ function get_resource_whitelist(): array
             'pk'      => $res['pk'],
             'columns' => $res['columns'],
             'json'    => $res['json'] ?? [],
+            'readonly' => !empty($res['readonly']),
             'editor'  => $editorMap[$key] ?? '',
         ];
     }
@@ -383,6 +385,9 @@ function validate_operation(array $op, array $whitelist): ?string
 
     if (!isset($whitelist[$resource])) {
         return "Недопустимый ресурс: '{$resource}'";
+    }
+    if (!empty($whitelist[$resource]['readonly'])) {
+        return "Ресурс '{$resource}' доступен только для чтения";
     }
 
     $R = $whitelist[$resource];
@@ -434,6 +439,9 @@ function apply_operations(mysqli $mysqli, array $operations, array $whitelist): 
             $jsonCols = $R['json'] ?? [];
 
             try {
+                if (!empty($R['readonly'])) {
+                    throw new RuntimeException("Ресурс '{$resource}' доступен только для чтения");
+                }
                 if ($action === 'create') {
                     $data = $op['data'] ?? [];
                     // Sanitize: only whitelisted columns
@@ -1018,17 +1026,30 @@ function fetch_fk_parents(mysqli $mysqli): array
     return $parents;
 }
 
+/** Tables which may be read by Studio but never overwritten by sync. */
+function sync_read_only_tables(): array
+{
+    $out = [];
+    foreach (editor_resources() as $resource) {
+        if (!empty($resource['readonly'])) $out[$resource['table']] = true;
+    }
+    return $out;
+}
+
 /**
  * Decide which tables are overwritten by the reverse sync.
  * Returns [table => ['pull' => bool, 'reason' => string]] for every given table.
  */
-function build_pull_policy(array $tables, array $fkParents): array
+function build_pull_policy(array $tables, array $fkParents, array $readOnlyTables = []): array
 {
     $policy   = [];
     $excluded = [];
 
     foreach ($tables as $t) {
-        if (sync_is_account_table($t)) {
+        if (isset($readOnlyTables[$t])) {
+            $policy[$t]   = ['pull' => false, 'reason' => 'только чтение в Studio'];
+            $excluded[$t] = true;
+        } elseif (sync_is_account_table($t)) {
             $policy[$t]   = ['pull' => false, 'reason' => 'аккаунты'];
             $excluded[$t] = true;
         }
@@ -1108,7 +1129,7 @@ function build_pull_plan(mysqli $local, mysqli $remote): array
 
     $allTables = array_values(array_unique(array_merge(array_keys($localSchema), array_keys($remoteSchema))));
     sort($allTables);
-    $policy = build_pull_policy($allTables, $fkParents);
+    $policy = build_pull_policy($allTables, $fkParents, sync_read_only_tables());
 
     $pullTables = [];
     $skipped    = [];
@@ -1276,13 +1297,19 @@ function handle_sync_map(): never
     }
 
     $byTable = [];
+    $readOnlyTables = [];
     foreach (get_resource_whitelist() as $resource => $R) {
-        $byTable[$R['table']] = ['resource' => $resource, 'editor' => (string)($R['editor'] ?? '')];
+        $byTable[$R['table']] = [
+            'resource' => $resource,
+            'editor' => (string)($R['editor'] ?? ''),
+            'readonly' => !empty($R['readonly']),
+        ];
+        if (!empty($R['readonly'])) $readOnlyTables[$R['table']] = true;
     }
 
     $tables = array_values(array_unique(array_merge(array_keys($schema), array_keys($byTable))));
     sort($tables);
-    $policy = build_pull_policy($tables, $fk);
+    $policy = build_pull_policy($tables, $fk, $readOnlyTables);
 
     $rows = [];
     foreach ($tables as $t) {
@@ -1293,7 +1320,7 @@ function handle_sync_map(): never
             'exists'      => $exists,
             'resource'    => $inWhitelist ? $byTable[$t]['resource'] : null,
             'editor'      => $inWhitelist ? $byTable[$t]['editor'] : '',
-            'push'        => $inWhitelist && $exists,
+            'push'        => $inWhitelist && $exists && empty($byTable[$t]['readonly']),
             'pull'        => $exists && $policy[$t]['pull'],
             'pull_reason' => $policy[$t]['reason'],
         ];

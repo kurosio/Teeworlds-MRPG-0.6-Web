@@ -36,6 +36,9 @@
     worlds: 'Worlds',
     nodes_collecting: 'Collecting nodes',
     aethers: 'Aethers (teleports)',
+    economy_model: 'Economy model',
+    economy_ledger: 'Economy ledger',
+    economy_daily: 'Economy daily snapshots',
     accounts: 'Player accounts',
     scenarios: 'Scenarios (files)',
   };
@@ -61,6 +64,9 @@
     worlds: 'worlds',
     nodes_collecting: 'nodes_collecting',
     aethers: 'aethers',
+    economy_model: 'economy',
+    economy_ledger: 'economy',
+    economy_daily: 'economy',
   };
 
   /** Ключ вкладки редактора для записи истории ('' — открывать некуда). */
