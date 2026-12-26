@@ -35,6 +35,7 @@ function is_guest_temp_id(mixed $value): bool
  *  label  — column used to describe a row ("#12 «Iron Sword»")
  *  refs   — FK-like columns: column => referenced table
  *  guest  — readable by the guest account and allowed in change requests
+ *  readonly — readable, but every Studio mutation path must reject writes
  */
 function editor_resources(): array
 {
@@ -225,8 +226,51 @@ function editor_resources(): array
             'refs' => ['BotID' => 'tw_bots_info', 'QuestID' => 'tw_quests_list', 'WorldID' => 'tw_worlds'],
             'guest' => true,
         ],
+        // Economy MVP. The model is versioned; ledger and daily snapshots are
+        // exposed for read-only counters and will be aggregated in W2/W3.
+        'economy_model' => [
+            'title' => 'Экономика — модель',
+            'table' => 'tw_economy_model',
+            'pk' => 'ID',
+            'columns' => ['Version', 'Name', 'Doc', 'Note', 'Active', 'UpdatedAt'],
+            'search' => ['ID', 'Name', 'Version'],
+            'json' => ['Doc'],
+            'order' => 'Version DESC, ID DESC',
+            'label' => 'Name',
+            'guest' => true,
+        ],
+        'economy_ledger' => [
+            'title' => 'Экономика — изменения золота',
+            'table' => 'tw_economy_ledger',
+            'pk' => 'ID',
+            'columns' => ['CreatedAt', 'AccountID', 'Level', 'Direction', 'Source', 'CurrencyItemID', 'Amount', 'Meta'],
+            'search' => ['ID', 'AccountID', 'Source'],
+            'order' => 'ID DESC',
+            'label' => null,
+            'guest' => true,
+            'readonly' => true,
+        ],
+        'economy_daily' => [
+            'title' => 'Экономика — ежедневные снимки',
+            'table' => 'tw_economy_daily',
+            'pk' => 'ID',
+            'columns' => ['Day', 'Level', 'Metric', 'Value'],
+            'search' => ['ID', 'Day', 'Level', 'Metric'],
+            'order' => 'Day DESC, Level ASC, Metric ASC',
+            'label' => null,
+            'guest' => true,
+            'readonly' => true,
+        ],
     ];
     return $resources;
+}
+
+/** Defence in depth for callers which bypass the HTTP resource guards. */
+function editor_assert_resource_writable(array $resource): void
+{
+    if (!empty($resource['readonly'])) {
+        throw new DomainException('Раздел «' . ($resource['title'] ?? $resource['table'] ?? 'resource') . '» доступен только для чтения.');
+    }
 }
 
 /** Human readable info about tables (also tables not editable in Studio). */
@@ -258,6 +302,9 @@ const EDITOR_TABLE_META = [
     'tw_houses'             => ['title' => 'Дома игроков',       'label' => null],
     'tw_dungeons_door'      => ['title' => 'Двери подземелий',   'label' => null],
     'tw_dungeons_records'   => ['title' => 'Рекорды подземелий', 'label' => null],
+    'tw_economy_model'      => ['title' => 'Модель экономики',   'label' => 'Name'],
+    'tw_economy_ledger'     => ['title' => 'Изменения золота',   'label' => null],
+    'tw_economy_daily'      => ['title' => 'Ежедневные снимки экономики', 'label' => null],
 ];
 
 function editor_table_title(string $table): string
@@ -671,6 +718,7 @@ function crud_update_plan(?array $current, array $data, array $jsonCols): ?array
 /** $data must be sanitized + JSON-encoded already. Returns the new id. */
 function crud_insert(mysqli $mysqli, array $R, array $data): int
 {
+    editor_assert_resource_writable($R);
     if (!$data) throw new RuntimeException('Пустые данные: нечего сохранять');
     if ($R['table'] === 'tw_nodes_collecting') validate_collecting_node($data);
     if ($R['table'] === 'tw_quests_board_list') validate_quest_board_link($mysqli, $data);
@@ -693,6 +741,7 @@ function crud_insert(mysqli $mysqli, array $R, array $data): int
 
 function crud_update(mysqli $mysqli, array $R, int $id, array $data): int
 {
+    editor_assert_resource_writable($R);
     if (!$data) throw new RuntimeException('Пустые данные: нечего сохранять');
     if ($R['table'] === 'tw_nodes_collecting') {
         $current = crud_fetch_row($mysqli, $R, $id);
@@ -724,6 +773,7 @@ function crud_update(mysqli $mysqli, array $R, int $id, array $data): int
 
 function crud_delete(mysqli $mysqli, array $R, int $id): int
 {
+    editor_assert_resource_writable($R);
     $stmt = $mysqli->prepare('DELETE FROM `' . $R['table'] . '` WHERE `' . $R['pk'] . '` = ? LIMIT 1');
     if ($stmt === false) throw new RuntimeException('Ошибка подготовки запроса к базе: ' . $mysqli->error);
     $stmt->bind_param('i', $id);

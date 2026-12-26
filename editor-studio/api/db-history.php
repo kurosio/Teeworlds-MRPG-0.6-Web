@@ -117,6 +117,9 @@ try {
         if ($entry === null) {
             respond(['ok' => false, 'error' => 'Запись истории не найдена', 'code' => 'history_not_found'], 404);
         }
+        if (!empty($R['readonly']) || !empty($entry['readonly'])) {
+            respond(['ok' => false, 'error' => 'Этот раздел доступен только для чтения.', 'code' => 'resource_read_only'], 403);
+        }
         if (empty($entry['revertable'])) {
             respond([
                 'ok' => false,
@@ -131,6 +134,9 @@ try {
                 'error' => 'Раздел больше не редактируется в студии — отменить это изменение автоматически нельзя.',
                 'code' => 'history_resource_unknown',
             ], 409);
+        }
+        if (!empty($R['readonly'])) {
+            respond(['ok' => false, 'error' => 'Этот раздел доступен только для чтения.', 'code' => 'resource_read_only'], 403);
         }
         $recordId = (int)$entry['record_id'];
         $db = db_connect();

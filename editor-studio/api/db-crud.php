@@ -46,6 +46,9 @@ try {
     }
   }
   $R = $RESOURCES[$resource];
+  if (!empty($R['readonly']) && in_array($action, ['create', 'update', 'delete', 'rename_group'], true)) {
+    respond(['ok' => false, 'error' => 'Этот раздел доступен только для чтения.', 'code' => 'resource_read_only'], 403);
+  }
   $table = $R['table'];
   $pk = $R['pk'];
   $cols = $R['columns'];
