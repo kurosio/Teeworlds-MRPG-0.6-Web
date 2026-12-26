@@ -294,7 +294,6 @@ function db_history_plan_revert(array $R, array $entry, ?array $currentRow, bool
  */
 function db_history_insert_with_id(mysqli $db, array $R, int $id, array $row): void
 {
-    editor_assert_resource_writable($R);
     $pk = (string)$R['pk'];
     $data = [];
     foreach ($R['columns'] as $column) {

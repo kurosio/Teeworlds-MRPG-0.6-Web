@@ -136,8 +136,7 @@ function ai_can_read_resource(string $resource, string $role, ?array $guestPages
 function ai_can_write_resource(string $resource, string $role, ?array $guestPages = null): bool
 {
     if ($role === EDITOR_ROLE_ADMIN) {
-        $resourceDefinition = editor_resources()[$resource] ?? null;
-        return $resource === 'scenarios' || ($resourceDefinition !== null && empty($resourceDefinition['readonly']));
+        return $resource === 'scenarios' || isset(editor_resources()[$resource]);
     }
     if ($role !== EDITOR_ROLE_GUEST) {
         return false;
@@ -150,7 +149,7 @@ function ai_can_write_resource(string $resource, string $role, ?array $guestPage
         return false;
     }
     $R = editor_resources()[$resource] ?? null;
-    if ($R === null || empty($R['guest']) || !empty($R['readonly'])) {
+    if ($R === null || empty($R['guest'])) {
         return false;
     }
     return in_array($resource, editor_guest_write_resources($pages), true);
@@ -217,7 +216,7 @@ function ai_allowed_resources(string $role, ?array $guestPages = null, bool $inc
                 'read' => true,
                 'propose' => ai_can_write_resource($key, $role, $guestPages),
             ],
-            'writable_columns' => empty($R['readonly']) ? $R['columns'] : [],
+            'writable_columns' => $R['columns'],
             'search_columns' => $R['search'] ?? [],
             'json_columns' => $R['json'] ?? [],
             'direct_refs' => $R['refs'] ?? [],
