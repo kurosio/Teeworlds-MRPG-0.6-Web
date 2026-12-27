@@ -1,9 +1,12 @@
 # Optional overlay. Build the binary from the matching game checkout first.
+# tools.sh adds this overlay automatically when the binary is installed at
+# /usr/local/bin/mrpg-balance or MRPG_BALANCE_CLI points to it - no manual
+# -f flag and no .env entry needed for the standard path.
 services:
   editor-studio:
     volumes:
       - type: bind
-        source: '${MRPG_BALANCE_CLI:?Set MRPG_BALANCE_CLI to the absolute path of the compiled server tool}'
+        source: '${MRPG_BALANCE_CLI:-/usr/local/bin/mrpg-balance}'
         target: /usr/local/bin/mrpg-balance
         read_only: true
         bind:

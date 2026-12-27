@@ -76,8 +76,18 @@ tools_container_ids() {
 compose_tools() {
     local bridge_gid=10001 bridge_group mode
     local compose_profiles="${COMPOSE_PROFILES:-}"
+    local -a compose_files=(-f "$TOOLS_COMPOSE_FILE")
+    local tuning_default="/usr/local/bin/mrpg-balance"
     if [[ "$(tools_setting PHPMYADMIN 0)" == "1" ]]; then
         [[ ",$compose_profiles," == *,phpmyadmin,* ]] || compose_profiles="${compose_profiles:+$compose_profiles,}phpmyadmin"
+    fi
+    # Tuning overlay: on when MRPG_BALANCE_CLI is set (.env or environment), or
+    # when mrpg-balance is installed at the standard default path - either way
+    # the usual start/install picks it up with nothing to configure. The
+    # overlay defaults its source to that same path, so both sides agree.
+    if [[ -f "$TOOLS_CODE_DIR/docker-compose.tuning.yml" ]] && \
+        { [[ -n "$(tools_setting MRPG_BALANCE_CLI '')" ]] || [[ -x "$tuning_default" ]]; }; then
+        compose_files+=(-f "$TOOLS_CODE_DIR/docker-compose.tuning.yml")
     fi
     tools_container_ids || return 1
     if [[ -f "$BRIDGE_CFG" ]]; then
@@ -97,7 +107,7 @@ compose_tools() {
             DISCORD_BRIDGE_GID="$bridge_gid" BRIDGE_CFG_PATH="$BRIDGE_CFG" \
             COMPOSE_PROFILES="$compose_profiles" "${DOCKER_BIN:-docker}" compose \
                 --project-directory "$TOOLS_DATA_DIR" --env-file "$TOOLS_ENV_FILE" \
-                -f "$TOOLS_COMPOSE_FILE" "$@"
+                "${compose_files[@]}" "$@"
     )
 }
 
