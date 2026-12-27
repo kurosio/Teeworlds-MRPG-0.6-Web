@@ -44,3 +44,6 @@
 .sc-cutscene-report { padding: .55rem 1rem; max-height: 9rem; overflow: auto; }
 .sc-cutscene-report button { text-decoration: underline; margin-right: .25rem; }
 .sc-cutscene-invalid { outline: 2px solid #e48a58; outline-offset: -2px; }
+
+.sc-camera-map { display: block; max-width: 100%; max-height: 60vh; object-fit: contain; cursor: crosshair; }
+[data-choice-votes] { display: flex; flex-wrap: wrap; gap: .4rem; }

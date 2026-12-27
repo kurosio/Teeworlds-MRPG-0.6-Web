@@ -70,7 +70,8 @@ function scenario_cutscene_issues(array $block, string $prefix): array
                 continue;
             }
             $type = $c['type'] ?? '';
-            $active = $active || array_key_exists('at', $c) || array_key_exists('execution_time_s', $c) || in_array($type, ['sound', 'cinematic'], true) || isset($c['actor_tag']);
+            $active = $active || array_key_exists('at', $c) || array_key_exists('execution_time_s', $c) || in_array($type, ['sound', 'cinematic', 'camera'], true) || isset($c['actor_tag']) ||
+                ($type === 'choice' && (array_key_exists('mode', $c) || array_key_exists('tie_break', $c)));
             if ($type === 'actor_create' && is_string($c['tag'] ?? null)) {
                 $actorTags[$c['tag']] = true;
             }
@@ -111,7 +112,11 @@ function scenario_cutscene_issues(array $block, string $prefix): array
         } elseif (in_array($target, $group['steps'], true)) {
             $add('group_skip_inside', "$path.skip_to", 'Пропуск должен вести за пределы группы.', $first);
         }
-        if (($group['skip_mode'] ?? 'personal') !== 'personal' || !$seconds($group['skip_after'] ?? 3) ||
+        $skipMode = $group['skip_mode'] ?? 'personal';
+        if ($skipMode === 'vote' && (!array_key_exists('skip_after', $group) || !$seconds($group['skip_after']))) {
+            $add('group_vote_skip_after', "$path.skip_after", 'Для голосования укажите время открытия пропуска.', $first);
+        }
+        if (!in_array($skipMode, ['personal', 'vote'], true) || !$seconds($group['skip_after'] ?? 3) ||
             !in_array($group['awards'] ?? 'none', ['none', 'grant'], true)) {
             $add('group_skip_fields', $path, 'Проверьте режим, время и награды пропуска.', $first);
         }
@@ -171,6 +176,45 @@ function scenario_cutscene_issues(array $block, string $prefix): array
                 $duration = max($duration, $component['duration']);
             }
             $timed = ($step['completion_logic'] ?? '') === 'sequential' ? max($timed, $offset) + $duration : max($timed, $offset + $duration);
+            if ($type === 'camera') {
+                $mode = $component['mode'] ?? 'track';
+                $keys = $component['keys'] ?? null;
+                if (!in_array($mode, ['track', 'legacy'], true) || !$seconds($component['restore_seconds'] ?? 0.5)) {
+                    $add('camera_fields', $cp, 'Проверьте режим камеры и время возврата.', $id);
+                }
+                if ($mode !== 'legacy' || $keys !== null) {
+                    if (!is_array($keys) || !array_is_list($keys) || count($keys) < 1 || count($keys) > 128) {
+                        $add('camera_keys', "$cp.keys", 'Добавьте от 1 до 128 ключей камеры.', $id);
+                    } else {
+                        $last = -1;
+                        foreach ($keys as $keyIndex => $key) {
+                            if (!is_array($key) || !$seconds($key['t'] ?? null) || $key['t'] <= $last ||
+                                !is_array($key['pos'] ?? null) || !$number($key['pos']['x'] ?? null) ||
+                                !$number($key['pos']['y'] ?? null) ||
+                                !in_array($key['ease'] ?? 'linear', ['linear', 'ease_in', 'ease_out', 'ease_in_out'], true)) {
+                                $add('camera_key', "$cp.keys.$keyIndex", 'Укажите точку, интерполяцию и время позже предыдущего ключа.', $id);
+                                continue;
+                            }
+                            $last = $key['t'];
+                        }
+                        $timed = max($timed, $offset + $last);
+                    }
+                }
+            }
+            if ($type === 'choice') {
+                $mode = $component['mode'] ?? 'first';
+                $tie = $component['tie_break'] ?? 'first';
+                if (!in_array($mode, ['first', 'all', 'vote'], true) || !in_array($tie, ['first', 'random', 'fail_step'], true)) {
+                    $add('choice_vote_mode', $cp, 'Проверьте режим выбора и правило ничьей.', $id);
+                }
+                if ($mode === 'vote' && (!is_int($component['timeout'] ?? null) || $component['timeout'] < 5)) {
+                    $add('choice_vote_timeout', "$cp.timeout", 'Для голосования нужен таймаут от 5 секунд.', $id);
+                }
+                if ($mode === 'vote' && $tie === 'fail_step' && (!is_string($component['fail_step_id'] ?? null) ||
+                    ($component['fail_step_id'] !== '::end' && !isset($ids[$component['fail_step_id']])))) {
+                    $add('choice_vote_tie_route', "$cp.fail_step_id", 'Укажите шаг для ничьей.', $id);
+                }
+            }
             if ($type === 'sound') {
                 $sound = $component['id'] ?? null;
                 if (!is_string($sound) || !isset(scenario_sound_manifest()[$sound])) {

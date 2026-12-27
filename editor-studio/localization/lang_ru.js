@@ -3814,6 +3814,8 @@ window.EditorCoreLocalization.register({
     "Each participant on his own": "Каждый участник сам по себе",
     "Who has to pass is the \"whole group\" switch below, not this field.": "Кто должен пройти, решает переключатель «вся группа» ниже, а не это поле.",
     "Sound": "Звук",
+    "Camera track": "Трек камеры",
+    "Move the participant camera between map points, optionally following a tagged actor.": "Перемещает камеру по точкам карты или следует за актёром с указанным тегом.",
     "Cinematic mode": "Кинематографический режим",
     "Play a sound effect from the server manifest at the selected time.": "Воспроизводит эффект из манифеста сервера в заданное время.",
     "Enable or release cinematic restrictions on the participants.": "Включает или снимает кинематографические ограничения участников.",

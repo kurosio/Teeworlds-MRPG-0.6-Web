@@ -3025,6 +3025,22 @@
                             return [path, error || this.translateText('Enter a condition expression.')];
                     }
                 }
+                if (component.type === 'choice') {
+                    if (component.mode !== undefined && !['first', 'all', 'vote'].includes(component.mode))
+                        return ['mode', 'Выберите режим голосования.'];
+                    if (Array.isArray(component.options) && (component.options.length < 2 || component.options.length > 4))
+                        return ['options', 'Добавьте от 2 до 4 вариантов.'];
+                    if (component.mode === 'vote' && (!Number.isInteger(component.timeout) || component.timeout < 5))
+                        return ['timeout', 'Для голосования нужен таймаут от 5 секунд.'];
+                    if (component.mode === 'vote' && component.tie_break === 'fail_step' && !component.fail_step_id)
+                        return ['fail_step_id', 'Укажите шаг для ничьей.'];
+                }
+                if (component.type === 'camera') {
+                    const cameraError = EditorCore.ScenarioCutscenes.cameraError(component);
+                    if (cameraError) return cameraError;
+                    const tags = actorTagsByRun?.get(this.getStepEventKey(step.id)) || this.scenarioActorTags(this.getStepEventKey(step.id));
+                    if (component.follow_tag && !tags.has(component.follow_tag)) return ['follow_tag', 'Тег актёра не найден.'];
+                }
                 if (component.type === 'choice' && Array.isArray(component.options) && component.options.length &&
                     component.options.every(option => option?.when))
                     return ['options', this.translateText('Leave at least one option unconditional.')];
@@ -5550,6 +5566,9 @@
                 else delete body.dataset.mapWorldId;
                 const scrollTop = body.scrollTop;
                 body.innerHTML = this.buildModalForm(data, step);
+                body.querySelector('[data-camera-map]')?.addEventListener('click', () =>
+                    this.cutscenes.openCameraMap(this.collectModalFormData(), step));
+                if (data.type === 'choice') this.cutscenes?.bindChoicePreview(body);
                 body.querySelector('[data-listen-scenario-sound]')?.addEventListener('click', () =>
                     this.cutscenes.listen(body.querySelector('[name=id]')?.value));
                 // One-click reset of a transition back to its initial (empty)
@@ -5940,6 +5959,12 @@
                 });
                 if (editedData.execution_time_s !== undefined)
                     delete editedData.execution_time;
+                if (editedData.type === 'camera' && editedData.mode === 'legacy' && !editedData.keys?.length) delete editedData.keys;
+                if (editedData.type === 'choice') {
+                    if (!editedData.mode) delete editedData.mode;
+                    else delete editedData.entire_group;
+                    if (editedData.mode !== 'vote') delete editedData.tie_break;
+                }
                 if (editedData.type === 'message' && !editedData.actor_tag) delete editedData.actor_tag;
                 if (editedData.type === 'sound' && editedData.mode !== 'global')
                     delete editedData.position;
@@ -5953,6 +5978,15 @@
                 if (!listPath) return;
                 const currentData = this.collectModalFormData();
                 const listValue = window.EditorCore.FieldRenderer.getValueAtPath(currentData, listPath) || [];
+                if (currentData.type === 'choice' && listPath === 'options' &&
+                    ((button.dataset.listAction === 'add' && listValue.length >= 4) ||
+                     (button.dataset.listAction === 'remove' && listValue.length <= 2))) {
+                    this.showToast('Допустимо от 2 до 4 вариантов.', 'warning');
+                    return;
+                }
+                if (currentData.type === 'camera' && listPath === 'keys' &&
+                    ((button.dataset.listAction === 'add' && listValue.length >= 128) ||
+                     (button.dataset.listAction === 'remove' && listValue.length <= 1))) return;
                 if (button.dataset.listAction === 'add') {
                     const defaultItemRaw = button.dataset.listDefault ? decodeURIComponent(button.dataset.listDefault) : null;
                     const defaultItem = defaultItemRaw ? JSON.parse(defaultItemRaw) : {};
@@ -5963,6 +5997,10 @@
                     const line = String(currentData.type || '').startsWith('actor_') && ['lines', 'dialog'].includes(listPath);
                     listValue.push(line && listValue.length ? EditorCore.ScenarioActorsPanel.nextLine(
                         currentData, listPath, listValue.length - 1, this.actorsNear(step?.id)) : defaultItem);
+                    if (currentData.type === 'camera' && listPath === 'keys' && listValue.length > 1) {
+                        listValue.at(-1).t = listValue.at(-2).t + 1;
+                        listValue.at(-1).pos = { ...listValue.at(-2).pos };
+                    }
                     if (currentData.type === 'spawn_mobs' && listPath === 'mobs' && Array.isArray(this.modal.context.mobPointKeys)) {
                         this.modal.context.mobPointKeys.push({ position: false, offset: false });
                     }
@@ -6082,6 +6120,9 @@
                             options: [{ value: false, label: 'Any' }, { value: true, label: 'All participants' }] }
                     };
                 }
+                if (data.type === 'choice' && data.mode === 'vote' && visibleFields.timeout)
+                    visibleFields.timeout = { ...visibleFields.timeout, expr: false, label: 'Длительность голосования, с',
+                        ui: { ...visibleFields.timeout.ui, min: 5, step: 1 } };
                 if (!data.execution_time) delete visibleFields.execution_time;
                 const fields = window.EditorCore.FieldRenderer.renderFields({
                     fields: visibleFields, data, options: renderOptions,
@@ -6125,7 +6166,7 @@
                     : data.type === 'set_variable' ? '<p class="editor-muted-text">Runs once per visit. Enter a number or choose another variable. To build a loop, set the branches below.</p>' : '';
                 const navHtml = navRows.length ? `<div class="sc-modal-nav">${navRows.join('')}</div>` : '';
                 const markerPreview = data.type === 'shootmarkers' ? '<p data-marker-progress aria-live="polite"></p>' : '';
-                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}${data.type === 'sound' ? '<button type="button" data-listen-scenario-sound class="editor-btn editor-btn-secondary">Прослушать</button>' : ''}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist><datalist id="sc-actor-tags"></datalist>${panel}</form>`;
+                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}${data.type === 'choice' ? '<details data-choice-preview><summary>Предпросмотр выбора</summary><p data-choice-status></p><label>Пробный участник <select data-choice-voter class="form-input"><option>1</option><option>2</option><option>3</option><option>4</option></select></label><div data-choice-votes></div><output></output> <button type="button" class="editor-btn editor-btn-secondary" data-choice-reset>Сбросить ответы</button></details>' : ''}${data.type === 'camera' ? '<button type="button" class="editor-btn editor-btn-secondary" data-camera-map>Открыть трек на карте</button>' : ''}${data.type === 'sound' ? '<button type="button" data-listen-scenario-sound class="editor-btn editor-btn-secondary">Прослушать</button>' : ''}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist><datalist id="sc-actor-tags"></datalist>${panel}</form>`;
             }
 
             async loadScenarioList() {
@@ -7509,6 +7550,7 @@
                 const schema = this.componentTypes[type] || this.allComponentTypes[type];
                 const defaults = schema?.fields ? EditorCore.schemas.buildDefaults(schema.fields) : {};
                 if (type === 'mob_condition') defaults.all_dead = true;
+                if (type === 'camera') defaults.keys = EditorCore.utils.cloneData(schema.fields.keys.default);
                 // an actor component starts with the fields of its default action and behaviour only
                 if (type === 'actor_action' || type === 'actor_create') {
                     const { type: _, ...pruned } = EditorCore.schemas.pruneActorComponent({ type, ...defaults });

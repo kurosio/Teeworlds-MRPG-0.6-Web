@@ -40,6 +40,10 @@
                     ? Math.max(sequentialAt, quantize(component.at)) : quantize(component.at);
                 let length = quantize(component.execution_time_s ?? seconds(component.execution_time) / 50);
                 if (component.type === 'wait') length = Math.max(length, quantize(component.duration));
+                if (component.type === 'camera')
+                    length = Math.max(length, quantize(component.keys?.at(-1)?.t));
+                if (component.type === 'choice' && component.mode === 'vote')
+                    length = Math.max(length, quantize(component.timeout));
                 sequentialAt = start + Math.max(0.02, length);
                 durations.push(start + length);
                 const lane = laneFor(component.type);
@@ -55,6 +59,57 @@
             elapsed += duration;
         }
         return { rows, steps, elapsed };
+    }
+
+    const eases = {
+        linear: t => t,
+        ease_in: t => t * t,
+        ease_out: t => t * (2 - t),
+        ease_in_out: t => t * t * (3 - 2 * t)
+    };
+
+    function cameraError(camera) {
+        const bounded = value => Number.isFinite(value) && value >= 0 && value <= 86400;
+        if (camera.mode !== undefined && !['track', 'legacy'].includes(camera.mode))
+            return ['mode', 'Выберите режим камеры.'];
+        if (!bounded(camera.restore_seconds ?? 0.5))
+            return ['restore_seconds', 'Укажите время возврата в секундах.'];
+        if (camera.mode === 'legacy' && camera.keys === undefined) return null;
+        if (!Array.isArray(camera.keys) || !camera.keys.length || camera.keys.length > 128)
+            return ['keys', 'Добавьте от 1 до 128 ключей.'];
+        let last = -1;
+        for (const [i, key] of camera.keys.entries()) {
+            if (!bounded(key?.t) || key.t <= last)
+                return [`keys.${i}.t`, 'Время ключа должно быть больше времени предыдущего ключа.'];
+            if (!Number.isFinite(key.pos?.x) || !Number.isFinite(key.pos?.y))
+                return [`keys.${i}.pos`, 'Укажите координаты ключа.'];
+            if (!Object.hasOwn(eases, key.ease ?? 'linear'))
+                return [`keys.${i}.ease`, 'Выберите способ интерполяции.'];
+            last = key.t;
+        }
+        return null;
+    }
+
+    function cameraPosition(keys, time) {
+        const next = keys.findIndex(key => key.t > time);
+        if (next === 0) return keys[0].pos;
+        if (next < 0) return keys.at(-1).pos;
+        const from = keys[next - 1];
+        const to = keys[next];
+        const amount = (eases[to.ease] || eases.linear)((time - from.t) / (to.t - from.t));
+        return { x: from.pos.x + (to.pos.x - from.pos.x) * amount, y: from.pos.y + (to.pos.y - from.pos.y) * amount };
+    }
+
+    function mapTransform(shot) {
+        const { x0, y0, x1, y1 } = shot.viewport;
+        const { map_origin_img_x: left, map_origin_img_y: top, map_draw_width_px: width, map_draw_height_px: height } = shot.coordinate_mapping;
+        return {
+            toImage: ({ x, y }) => ({ x: left + (x - x0) * width / (x1 - x0), y: top + (y - y0) * height / (y1 - y0) }),
+            toWorld: ({ x, y }) => ({
+                x: Math.round(x0 + Math.max(0, Math.min(1, (x - left) / width)) * (x1 - x0)),
+                y: Math.round(y0 + Math.max(0, Math.min(1, (y - top) / height)) * (y1 - y0))
+            })
+        };
     }
 
     class CutsceneEditor {
@@ -84,6 +139,214 @@
             this.sound.play().catch(() => this.editor.showToast('Не удалось воспроизвести звук.', 'error'));
         }
 
+        bindChoicePreview(body) {
+            const panel = body.querySelector('[data-choice-preview]');
+            const votes = panel.querySelector('[data-choice-votes]');
+            const status = panel.querySelector('[data-choice-status]');
+            const voter = panel.querySelector('[data-choice-voter]');
+            const result = panel.querySelector('output');
+            const ballots = new Map();
+            const render = () => {
+                const choice = this.editor.collectModalFormData();
+                if (choice.options === undefined) return;
+                const mode = choice.mode || (choice.entire_group ? 'all' : 'first');
+                voter.parentElement.hidden = mode === 'first';
+                status.textContent = choice.options.some(option => !option.when)
+                    ? 'Есть безусловный вариант.' : 'Добавьте вариант без условия.';
+                votes.replaceChildren();
+                const counts = choice.options.map((_, option) => [...ballots.values()].filter(vote => vote === option).length);
+                choice.options.forEach((option, i) => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'editor-btn editor-btn-secondary';
+                    const count = mode === 'vote' ? ` (${counts[i]})` : mode === 'all' ? ` (${counts[i]}/4)` : '';
+                    button.textContent = `${i + 1}) ${option.label || '…'}${count}`;
+                    button.onclick = () => {
+                        ballots.set(Number(voter.value), i);
+                        render();
+                    };
+                    votes.append(button);
+                });
+                let winner;
+                const lead = Math.max(...counts);
+                const leaders = counts.flatMap((count, i) => count === lead ? [i] : []);
+                if (mode === 'first') winner = ballots.values().next().value;
+                if (mode === 'all' && lead === 4) winner = leaders[0];
+                if (mode === 'vote') {
+                    if ((lead === 0 || leaders.length > 1) && choice.tie_break === 'fail_step') {
+                        result.textContent = `При завершении таймера → ${choice.fail_step_id || '…'}`;
+                        return;
+                    }
+                    if (leaders.length > 1 && choice.tie_break === 'random') {
+                        result.textContent = `При завершении таймера: случайный вариант из ${leaders.map(i => i + 1).join(', ')}.`;
+                        return;
+                    }
+                    winner = leaders[0];
+                }
+                const option = choice.options[winner];
+                result.textContent = option
+                    ? `${mode === 'vote' ? 'При завершении таймера: ' : ''}${option.step_id || '…'} · ${option.variable || '…'} = ${option.value}`
+                    : '';
+            };
+            panel.querySelector('[data-choice-reset]').onclick = () => { ballots.clear(); render(); };
+            body.querySelector('form').addEventListener('input', render);
+            render();
+        }
+
+        actorPositions(step) {
+            const edit = this.editor;
+            const scope = edit.getStepEventKey(step.id);
+            const payload = edit.buildScenarioContent();
+            const positions = new Map();
+            for (const item of (scope ? payload[scope] : payload)?.steps || []) {
+                for (const component of item.components || []) {
+                    if (component.type === 'actor_create' && component.tag && component.position)
+                        positions.set(component.tag, component.position);
+                    if (component.type === 'actor_remove') positions.delete(component.tag);
+                }
+                if (item.id === step.id) break;
+            }
+            return positions;
+        }
+
+        async openCameraMap(camera, step) {
+            if (!camera.keys?.length) return;
+            const edit = this.editor;
+            const context = edit.modal.context;
+            const dialog = document.createElement('dialog');
+            dialog.className = 'editor-surface sc-cutscene-dialog sc-cutscene-timeline';
+            dialog.innerHTML = `
+                <h2>Трек камеры</h2>
+                <div class="sc-cutscene-actions">
+                    <label>Мир <select data-world class="form-input"></select></label>
+                    <label>Ключ <select data-key class="form-input"></select></label>
+                    <label>Актёр <select data-actor class="form-input"></select></label>
+                    <button type="button" class="editor-btn editor-btn-secondary" data-use-actor>Взять позицию актёра</button>
+                </div>
+                <p data-map-status role="status"></p>
+                <canvas aria-label="Карта и путь камеры" class="sc-camera-map" hidden></canvas>
+                <label>Предпросмотр интерполяции <input data-preview type="range" min="0" step="0.01"> <output></output></label>
+                <div class="sc-cutscene-actions">
+                    <button type="button" class="editor-btn editor-btn-secondary" data-cancel>Отмена</button>
+                    <button type="button" class="editor-btn editor-btn-primary" data-apply>Применить точки</button>
+                </div>`;
+            const find = selector => dialog.querySelector(selector);
+            const worlds = find('[data-world]');
+            const key = find('[data-key]');
+            const actor = find('[data-actor]');
+            const actors = this.actorPositions(step);
+            const anchor = actors.get(camera.follow_tag) || { x: 0, y: 0 };
+            const canvas = find('canvas');
+            const preview = find('[data-preview]');
+            const status = find('[data-map-status]');
+            let image, transform, controller;
+            const worldPos = pos => ({ x: pos.x + anchor.x, y: pos.y + anchor.y });
+
+            for (const [i, point] of camera.keys.entries()) key.add(new Option(`Ключ ${i + 1} · ${format(point.t)}`, i));
+            for (const tag of actors.keys()) actor.add(new Option(tag, tag));
+            preview.max = Math.max(0, ...camera.keys.map(point => point.t));
+            preview.value = 0;
+
+            const draw = () => {
+                find('output').textContent = format(Number(preview.value));
+                if (!image || !transform) return;
+                const ctx = canvas.getContext('2d');
+                const points = camera.keys.map(point => transform.toImage(worldPos(point.pos)));
+                ctx.drawImage(image, 0, 0);
+                ctx.beginPath();
+                for (const [i, point] of points.entries())
+                    i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y);
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#7ce9ff';
+                ctx.stroke();
+                const current = transform.toImage(worldPos(cameraPosition(camera.keys, Number(preview.value))));
+                for (const [i, point] of [...points, current].entries()) {
+                    ctx.beginPath();
+                    ctx.arc(point.x, point.y, i === Number(key.value) ? 7 : 5, 0, 2 * Math.PI);
+                    ctx.fillStyle = i === points.length ? '#fff' : i === Number(key.value) ? '#ffd465' : '#7ce9ff';
+                    ctx.fill();
+                }
+            };
+            const updatePoint = pos => {
+                camera.keys[Number(key.value)].pos = { x: pos.x - anchor.x, y: pos.y - anchor.y };
+                draw();
+            };
+            const load = async () => {
+                controller?.abort();
+                controller = new AbortController();
+                const { signal } = controller;
+                image = transform = null;
+                canvas.hidden = true;
+                if (worlds.value === '') {
+                    status.textContent = 'Выберите мир.';
+                    return;
+                }
+                status.textContent = 'Загрузка карты…';
+                try {
+                    const query = new URLSearchParams({ action: 'map_screenshot', world: worlds.value, mode: 'visual', show_grid: '0' });
+                    const response = await fetch(`api/ai.php?${query}`, { signal });
+                    const result = await response.json();
+                    const shot = result.screenshot;
+                    if (!response.ok || !shot?.data_uri?.startsWith('data:image/png;base64,'))
+                        throw new Error('map');
+                    const nextImage = new Image();
+                    nextImage.src = shot.data_uri;
+                    await nextImage.decode();
+                    if (signal.aborted) return;
+                    image = nextImage;
+                    transform = mapTransform(shot);
+                    canvas.width = shot.width_px;
+                    canvas.height = shot.height_px;
+                    canvas.hidden = false;
+                    status.textContent = 'Нажмите на карту, чтобы переместить выбранный ключ.';
+                    if (camera.follow_tag) status.textContent += ' Для слежения показана начальная позиция актёра.';
+                    draw();
+                } catch {
+                    if (!signal.aborted) status.textContent = 'Карта недоступна. Координаты можно задать в форме ключей.';
+                }
+            };
+            key.onchange = draw;
+            preview.oninput = draw;
+            worlds.onchange = () => {
+                core.MapWorlds.rememberWorld(worlds.value);
+                load();
+            };
+            canvas.onclick = event => {
+                if (!transform) return;
+                const rect = canvas.getBoundingClientRect();
+                updatePoint(transform.toWorld({
+                    x: (event.clientX - rect.left) * canvas.width / rect.width,
+                    y: (event.clientY - rect.top) * canvas.height / rect.height
+                }));
+            };
+            find('[data-use-actor]').disabled = !actors.size;
+            find('[data-use-actor]').onclick = () => {
+                const position = actors.get(actor.value);
+                if (position) updatePoint(position);
+            };
+            find('[data-cancel]').onclick = () => dialog.close();
+            find('[data-apply]').onclick = () => {
+                if (edit.modal.context === context) {
+                    context.data = camera;
+                    edit.renderModalForm(camera, step);
+                }
+                dialog.close();
+            };
+            dialog.addEventListener('close', () => { controller?.abort(); dialog.remove(); });
+            document.body.append(dialog);
+            dialog.showModal();
+            const available = await core.MapWorlds.list();
+            if (!dialog.open) return;
+            const world = edit.embed.worldId ?? core.MapWorlds.rememberedWorld();
+            worlds.add(new Option('Выберите мир', ''));
+            for (const option of available) worlds.add(new Option(option.name || String(option.id), option.id));
+            if (world !== null && world !== undefined && !available.some(option => option.id === world))
+                worlds.add(new Option(String(world), world));
+            worlds.value = world ?? '';
+            worlds.disabled = Number.isSafeInteger(edit.embed.worldId) && edit.embed.worldId >= 0;
+            load();
+        }
+
         openGroup(group) {
             const edit = this.editor;
             const form = this.dialog.querySelector('[data-cutscene-settings]');
@@ -105,8 +368,11 @@
             form.innerHTML = `
                 <label><input type="checkbox" name="skippable" ${group.skippable ? 'checked' : ''}> Можно пропустить</label>
                 <fieldset class="sc-cutscene-fields" ${group.skippable ? '' : 'hidden'}>
-                    <label>Режим<select name="skip_mode" disabled><option>personal</option></select></label>
-                    <label>Через, с<input type="number" name="skip_after" min="0" max="86400" step="any" value="${seconds(group.skip_after ?? 3)}"></label>
+                    <label>Режим<select name="skip_mode">${options([
+                        ['personal', 'Персональный'], ['vote', 'Голосование']
+                    ], group.skip_mode ?? 'personal')}</select></label>
+                    <p data-skip-vote>Пропуск требует большинства активных участников. Голос можно изменить командами /skip и /skip no.</p>
+                    <label>Через, с<input type="number" name="skip_after" required min="0" max="86400" step="any" value="${seconds(group.skip_after ?? 3)}"></label>
                     <label>Продолжить с шага<select name="skip_to">${options([
                         ['::end', 'Завершить сценарий'], ...targets.map(step => [step.id, step.id])
                     ], group.skip_to ?? next)}</select></label>
@@ -131,6 +397,7 @@
             const update = () => {
                 form.querySelector('fieldset').hidden = !form.elements.skippable.checked;
                 form.querySelector('fieldset').disabled = !form.elements.skippable.checked;
+                form.querySelector('[data-skip-vote]').hidden = readValue('skip_mode') !== 'vote';
                 form.querySelectorAll('[data-invoke]').forEach(node => {
                     node.hidden = node.dataset.invoke !== readValue('invoke');
                     node.querySelectorAll('input, select').forEach(input => { input.disabled = node.hidden; });
@@ -146,7 +413,7 @@
                 if (form.elements.skippable.checked) {
                     const invoke = readValue('invoke');
                     Object.assign(group, {
-                        skippable: true, skip_mode: 'personal', skip_after: Number(readValue('skip_after')),
+                        skippable: true, skip_mode: readValue('skip_mode'), skip_after: Number(readValue('skip_after')),
                         skip_to: readValue('skip_to'), invoke, awards: readValue('awards')
                     });
                     if (invoke === 'timer') group.invoke_after = Number(readValue('invoke_after'));
@@ -368,5 +635,5 @@
         }
     }
 
-    core.ScenarioCutscenes = { CutsceneEditor, runtimeGroups, mergeGroups, estimate, settings };
+    core.ScenarioCutscenes = { CutsceneEditor, runtimeGroups, mergeGroups, estimate, settings, cameraError, cameraPosition, mapTransform };
 })();

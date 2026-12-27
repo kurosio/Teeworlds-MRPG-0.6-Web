@@ -652,6 +652,26 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       })
     }
   };
+  componentSchemas.camera = {
+    name: 'Camera track', class: 'info', icon: 'fa-solid fa-video',
+    desc: 'Move the participant camera between map points, optionally following a tagged actor.',
+    fields: {
+      mode: createField('text', 'Режим камеры', 'track', { ui: { type: 'select', options: ['track', 'legacy'] } }),
+      keys: createField('list', 'Ключи камеры', [{ pos: { x: 0, y: 0 }, t: 0, ease: 'linear' }], {
+        optional: true,
+        itemFields: {
+          pos: createField('vec2', 'Точка или смещение относительно актёра', { x: 0, y: 0 }, { ui: { step: 0.01 } }),
+          t: createField('number', 'Время от начала трека, с', 0, { ui: { min: 0, max: 86400, step: 0.01 } }),
+          ease: createField('text', 'Интерполяция к ключу', 'linear', {
+            ui: { type: 'select', options: ['linear', 'ease_in', 'ease_out', 'ease_in_out'] }
+          })
+        }
+      }),
+      follow_tag: createField('text', 'Следить за актёром', '', { optional: true, ui: { datalist: 'sc-actor-tags', tagRole: 'read', tagKind: 'actor' } }),
+      restore_seconds: createField('number', 'Возврат к игроку, с', 0.5, { ui: { min: 0, max: 86400, step: 0.01 } })
+    }
+  };
+
   componentSchemas.choice = {
     name: 'Choice', icon: 'fa-solid fa-arrow-right-from-bracket', class: 'logic',
     desc: 'Ask the participants to pick one of 2–4 options in chat: store the choice into a variable and jump to the picked option\'s step.',
@@ -672,7 +692,18 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           step_id: createField('text', 'Step ID', '', { validate: { required: true } })
         }
       }),
-      entire_group: createField('boolean', 'Every participant has to pick', false, { optional: true }),
+      mode: createField('text', 'Режим выбора', '', { optional: true, ui: { type: 'select', options: [
+        { value: '', label: 'Как в сохранённом сценарии' },
+        { value: 'first', label: 'Первый ответ' },
+        { value: 'all', label: 'Все участники' },
+        { value: 'vote', label: 'Голосование' }
+      ] } }),
+      tie_break: createField('text', 'При ничьей', 'first', { optional: true, ui: {
+        type: 'select', options: ['first', 'random', 'fail_step'], showWhen: { path: 'mode', equals: 'vote' }
+      } }),
+      entire_group: createField('boolean', 'Every participant has to pick', false, { optional: true, ui: {
+        showWhen: data => !data.mode
+      } }),
       hidden: createField('boolean', 'Hide options in the broadcast', false, { optional: true })
     }
   };
@@ -1169,7 +1200,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     variables: ['set_variable', 'random_variable', 'branch_variable'],
     logic: ['branch_random', 'dynamic_condition', 'condition_movement', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers', 'choice', 'rank_ending'],
     mobs: ['defeat_mobs'], actors: ['actor_create', 'actor_action', 'actor_remove'],
-    messages: ['message', 'wait', 'follow_camera', 'emote', 'sound', 'cinematic'],
+    messages: ['message', 'wait', 'follow_camera', 'camera', 'emote', 'sound', 'cinematic'],
     player: ['teleport', 'character_restrictions', 'quest_action', 'restore_resources'],
     scenario: ['activate_point', 'door_control', 'scenario_complete'],
     settings: ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']
