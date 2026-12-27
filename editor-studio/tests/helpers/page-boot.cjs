@@ -21,8 +21,26 @@ async function boot({ files = {}, onPost } = {}) {
   const vc = new VirtualConsole();
   vc.on('error', (...a) => errors.push(a.map(x => (x && x.stack) || String(x)).join(' ')));
   vc.on('jsdomError', (e) => errors.push('jsdom: ' + (e.stack || e.message) + (e.detail ? ' ' + (e.detail.stack || e.detail) : '')));
-  let html = fs.readFileSync(path.join(ROOT, 'scenario-editor.html'), 'utf8').replace('<script type="module">', '<script>').replace('ScenarioApp.mount();', 'ScenarioApp.mount(); window.__app = ScenarioApp;');
+  // Маркеры загрузки: если структура scenario-editor.html изменится, тест
+  // должен падать здесь с понятной причиной, а не таймаутиться в ожидании
+  // редактора, который так и не поднялся.
+  const rawHtml = fs.readFileSync(path.join(ROOT, 'scenario-editor.html'), 'utf8');
+  for (const marker of ['<script type="module">', 'ScenarioApp.mount();']) {
+    if (!rawHtml.includes(marker)) {
+      throw new Error(`page-boot: scenario-editor.html не содержит маркер ${JSON.stringify(marker)} — обновите page-boot.cjs под новую структуру страницы`);
+    }
+  }
+  let html = rawHtml.replace('<script type="module">', '<script>').replace('ScenarioApp.mount();', 'ScenarioApp.mount(); window.__app = ScenarioApp;');
+  const loaderTag = /<script src="editor-core\/page-loader.js"[^>]*><\/script>/;
+  if (!loaderTag.test(rawHtml)) {
+    throw new Error('page-boot: scenario-editor.html не подключает editor-core/page-loader.js ожидаемым тегом');
+  }
   const loader = fs.readFileSync(path.join(ROOT, 'editor-core/page-loader.js'), 'utf8');
+  for (const anchor of ['const scriptTags = [', 'let reportedErrors', "if (document.readyState === 'loading')"]) {
+    if (!loader.includes(anchor)) {
+      throw new Error(`page-boot: якорь ${JSON.stringify(anchor)} не найден в page-loader.js — обновите page-boot.cjs под новую структуру лоадера`);
+    }
+  }
   const core = loader.slice(loader.indexOf('const scriptTags = ['));
   const srcs = [...core.matchAll(/'<script src="([^"]+)"><\/script>'/g)].map(m => m[1]);
   const map = ['editor-core/maps/map-worlds.js', 'editor-core/maps/point-map.js', 'editor-core/maps/position-picker.js'];
@@ -34,7 +52,7 @@ async function boot({ files = {}, onPost } = {}) {
   }
   const expanded = '<script>' + loader.slice(loader.indexOf('let reportedErrors'), loader.indexOf("  if (document.readyState === 'loading')")) + '</script>'
     + tags.map(t => `<script src="${t}"></script>`).join('') + '<script>window.EditorCore?.bootstrapEditor?.();</script>';
-  html = html.replace(/<script src="editor-core\/page-loader.js"[^>]*><\/script>/, () => expanded);
+  html = html.replace(loaderTag, () => expanded);
   const posts = [];
   const dom = new JSDOM(html, {
     url: 'http://localhost/scenario-editor.html', runScripts: 'dangerously', resources: new LocalLoader(),
@@ -75,7 +93,12 @@ async function bootEditor(t, options) {
   const page = await boot(options);
   // let the answers of the fake api and the UI timers finish before the window goes away
   if (t) t.after(async () => { await new Promise(resolve => setTimeout(resolve, 300)); page.w.close(); });
-  return { ...page, editor: page.w.__app?.state?.editor };
+  const editor = page.w.__app?.state?.editor;
+  if (!editor) {
+    const details = page.errors.slice(0, 3).join('\n');
+    throw new Error(`page-boot: ScenarioEditor не поднялся после загрузки страницы${details ? `\nПервые ошибки страницы:\n${details}` : ''}`);
+  }
+  return { ...page, editor };
 }
 
 module.exports = { boot, bootEditor };

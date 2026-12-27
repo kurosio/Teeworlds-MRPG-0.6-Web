@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- AI scenario contract: `ai-schema.php` and `ai-scenario-guide.php` now
+  document every registered component — `camera`, `sound` and `cinematic`
+  blocks (there was none), `choice` voting (`mode`, `tie_break`),
+  `message.actor_tag`, `dungeon_complete.successful`, the universal
+  `execution_time_s`/`at`/`pass_step_id` in the shared text, a `cutscene_groups`
+  section (skippable/invoke/awards) and `delay_s` in definitions. The new
+  node-only suite `tests/ai-schema-parity.test.cjs` proves the registry, the
+  guide, `scenario_known_component_types()` and the schema stay in sync
+  without needing PHP CLI, and `tests/helpers/page-boot.cjs` now fails fast
+  with a named missing marker instead of timing out when the scenario page
+  structure changes. `npm audit fix` cleared the moderate
+  `postcss-selector-parser` advisory; the high `parse5` one (via dev-only
+  jsdom) needs a breaking jsdom upgrade and remains open.
 - Editor Studio structure: `editor-core/` modules are now grouped into
   responsibility zones (`foundation/`, `forms/`, `data/`, `maps/`, `scenario/`,
   `tuning/`, `shell/`, `theme/`; `page-loader.js` stays at the root as the
