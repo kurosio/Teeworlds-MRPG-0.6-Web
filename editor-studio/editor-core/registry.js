@@ -32,7 +32,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       fields: {
         execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         text: createField('text', 'Text', 'New message', { textVars: true, ui: { placeholder: 'Enter the message text, e.g. Kills: ${kills}', format: 'textarea' } }),
-        actor_tag: createField('text', 'Актёр', '', { optional: true, ui: { tagRole: 'read', tagKind: 'actor', datalist: 'sc-actor-tags' } }),
+        actor_tag: createField('text', 'Actor', '', { optional: true, ui: { tagRole: 'read', tagKind: 'actor', datalist: 'sc-actor-tags' } }),
         mode: createField('text', 'Mode', 'full', {
           ui: { type: 'select', options: [{ value: '', label: 'Silent (send nothing)' }, 'full', 'broadcast', 'chat'] }
         })
@@ -244,7 +244,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
         radius: createField('number', 'Radius', 800, { group: 'advanced', ui: { min: 0, max: 99999 }, help: 'Spawn area radius around the position' }),
         activeradius: createField('number', 'Active radius (0 — default)', 0, { group: 'advanced', ui: { min: 0, max: 999999 }, help: 'Field of view radius in which mobs become active' }),
         wanderradius: createField('number', 'Wander radius (0 — off)', 0, { group: 'advanced', ui: { min: 0, max: 999999 }, help: 'Max distance from the spawn point; mobs are teleported back when crossed' }),
-        // Радиусы сцены рисуются массивом: зона спавна мобов и радиус их
+        // Radiusы сцены рисуются массивом: зона спавна мобов и радиус их
         // активности, у каждой окружности свой цвет и подпись.
         position: createField('vec2', 'Position', { x: 0, y: 0 }, {
           ui: {
@@ -656,19 +656,19 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     name: 'Camera track', class: 'info', icon: 'fa-solid fa-video',
     desc: 'Move the participant camera between map points, optionally following a tagged actor.',
     fields: {
-      mode: createField('text', 'Режим камеры', 'track', { ui: { type: 'select', options: ['track', 'legacy'] } }),
-      keys: createField('list', 'Ключи камеры', [{ pos: { x: 0, y: 0 }, t: 0, ease: 'linear' }], {
+      mode: createField('text', 'Camera mode', 'track', { ui: { type: 'select', options: ['track', 'legacy'] } }),
+      keys: createField('list', 'Camera keys', [{ pos: { x: 0, y: 0 }, t: 0, ease: 'linear' }], {
         optional: true,
         itemFields: {
-          pos: createField('vec2', 'Точка или смещение относительно актёра', { x: 0, y: 0 }, { ui: { step: 0.01 } }),
-          t: createField('number', 'Время от начала трека, с', 0, { ui: { min: 0, max: 86400, step: 0.01 } }),
-          ease: createField('text', 'Интерполяция к ключу', 'linear', {
+          pos: createField('vec2', 'Point or offset relative to the actor', { x: 0, y: 0 }, { ui: { step: 0.01 } }),
+          t: createField('number', 'Time from track start, s', 0, { ui: { min: 0, max: 86400, step: 0.01 } }),
+          ease: createField('text', 'Interpolation to key', 'linear', {
             ui: { type: 'select', options: ['linear', 'ease_in', 'ease_out', 'ease_in_out'] }
           })
         }
       }),
-      follow_tag: createField('text', 'Следить за актёром', '', { optional: true, ui: { datalist: 'sc-actor-tags', tagRole: 'read', tagKind: 'actor' } }),
-      restore_seconds: createField('number', 'Возврат к игроку, с', 0.5, { ui: { min: 0, max: 86400, step: 0.01 } })
+      follow_tag: createField('text', 'Follow actor', '', { optional: true, ui: { datalist: 'sc-actor-tags', tagRole: 'read', tagKind: 'actor' } }),
+      restore_seconds: createField('number', 'Return to player, s', 0.5, { ui: { min: 0, max: 86400, step: 0.01 } })
     }
   };
 
@@ -692,13 +692,13 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           step_id: createField('text', 'Step ID', '', { validate: { required: true } })
         }
       }),
-      mode: createField('text', 'Режим выбора', '', { optional: true, ui: { type: 'select', options: [
-        { value: '', label: 'Как в сохранённом сценарии' },
-        { value: 'first', label: 'Первый ответ' },
-        { value: 'all', label: 'Все участники' },
-        { value: 'vote', label: 'Голосование' }
+      mode: createField('text', 'Choice mode', '', { optional: true, ui: { type: 'select', options: [
+        { value: '', label: 'As in the saved scenario' },
+        { value: 'first', label: 'First answer' },
+        { value: 'all', label: 'All participants' },
+        { value: 'vote', label: 'Voting' }
       ] } }),
-      tie_break: createField('text', 'При ничьей', 'first', { optional: true, ui: {
+      tie_break: createField('text', 'On tie', 'first', { optional: true, ui: {
         type: 'select', options: ['first', 'random', 'fail_step'], showWhen: { path: 'mode', equals: 'vote' }
       } }),
       entire_group: createField('boolean', 'Every participant has to pick', false, { optional: true, ui: {
@@ -1180,15 +1180,15 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     name: 'Sound', class: 'info', icon: 'fa-solid fa-volume-high',
     desc: 'Play a sound effect from the server manifest at the selected time.',
     fields: {
-      id: createField('text', 'Эффект', '', { ui: { type: 'select', options: [''] } }),
-      mode: createField('text', 'Режим', 'player', { ui: { type: 'select', options: ['player', 'global'] } }),
-      position: createField('vec2', 'Позиция', { x: 0, y: 0 }, { optional: true, ui: { showWhen: { path: 'mode', equals: 'global' } } })
+      id: createField('text', 'Effect', '', { ui: { type: 'select', options: [''] } }),
+      mode: createField('text', 'Mode', 'player', { ui: { type: 'select', options: ['player', 'global'] } }),
+      position: createField('vec2', 'Position', { x: 0, y: 0 }, { optional: true, ui: { showWhen: { path: 'mode', equals: 'global' } } })
     }
   };
   componentSchemas.cinematic = {
     name: 'Cinematic mode', class: 'info', icon: 'fa-solid fa-film',
     desc: 'Enable or release cinematic restrictions on the participants.',
-    fields: { on: createField('boolean', 'Включить ограничения', true) }
+    fields: { on: createField('boolean', 'Enable constraints', true) }
   };
 
   const componentCategories = {
@@ -1304,9 +1304,9 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       };
     }
     schema.fields.execution_time.group = 'advanced';
-    schema.fields.execution_time_s = createField('number', 'Минимальное время, с', '',
+    schema.fields.execution_time_s = createField('number', 'Minimum time, s', '',
       { optional: true, group: 'advanced', ui: { min: 0, max: 86400, step: 0.01 } });
-    schema.fields.at = createField('number', 'Начало внутри шага, с', '',
+    schema.fields.at = createField('number', 'Start within step, s', '',
       { optional: true, group: 'advanced', ui: { min: 0, max: 86400, step: 0.01 } });
     if (schema.fields.check_once) schema.fields.check_once.group = 'advanced';
   });

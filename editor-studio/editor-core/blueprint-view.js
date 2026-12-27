@@ -3038,7 +3038,7 @@
       menu.innerHTML = `
         <button data-create="step"><i class="fa-solid fa-square-plus"></i> Step</button>
         <button data-create="group"><i class="fa-solid fa-layer-group"></i> Group</button>
-        ${this.selected.size ? '<button data-create="group-selection">Свернуть выделенные шаги в группу</button>' : ''}
+        ${this.selected.size ? '<button data-create="group-selection">Collapse the selected steps into a group</button>' : ''}
         ${this.hasSideFrames() ? `<button data-create="trigger" class="is-trigger"><i class="fa-solid fa-bolt"></i> Trigger step</button>
         <button data-create="variable" class="is-variable"><span class="sx-kind sx-kind-var">$</span> Variable</button>` : ''}
         <button data-create="comment"><i class="fa-solid fa-note-sticky"></i> Comment</button>`;

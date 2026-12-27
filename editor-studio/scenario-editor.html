@@ -989,7 +989,7 @@
                 </select>
             </div>
             <button id="sc-open-timeline" type="button" class="editor-btn editor-btn-secondary">
-                <i class="fa-solid fa-clock" aria-hidden="true"></i> Таймлайн
+                <i class="fa-solid fa-clock" aria-hidden="true"></i> Timeline
             </button>
             <button id="check-scenario" type="button" class="editor-btn editor-btn-secondary flex items-center gap-2" title="Check steps and links without saving">
                 <i class="fa-solid fa-list-check" aria-hidden="true"></i> <span>Check</span>
@@ -1033,7 +1033,7 @@
             </div>
         </div>
     </header>
-    <section id="sc-cutscene-report" class="editor-surface sc-cutscene-report" aria-label="Результаты проверки" hidden>
+    <section id="sc-cutscene-report" class="editor-surface sc-cutscene-report" aria-label="Validation results" hidden>
         <ul></ul>
     </section>
 
@@ -1186,23 +1186,23 @@
         <h2></h2>
         <form data-cutscene-settings id="sc-cutscene-form"></form>
         <div class="sc-cutscene-actions">
-            <button type="button" class="editor-btn editor-btn-secondary" data-cutscene-ungroup>Разобрать группу</button>
-            <button type="button" class="editor-btn editor-btn-secondary" onclick="this.closest('dialog').close()">Закрыть</button>
-            <button type="submit" form="sc-cutscene-form" class="editor-btn editor-btn-primary">Применить</button>
+            <button type="button" class="editor-btn editor-btn-secondary" data-cutscene-ungroup>Ungroup</button>
+            <button type="button" class="editor-btn editor-btn-secondary" onclick="this.closest('dialog').close()">Close</button>
+            <button type="submit" form="sc-cutscene-form" class="editor-btn editor-btn-primary">Apply</button>
         </div>
     </dialog>
     <dialog id="sc-cutscene-timeline" class="editor-surface sc-cutscene-dialog sc-cutscene-timeline">
         <header class="sc-cutscene-actions">
-            <h2>Таймлайн кат-сцены</h2>
-            <select class="form-input" aria-label="Блок сценария"></select>
+            <h2>Cutscene timeline</h2>
+            <select class="form-input" aria-label="Scenario block"></select>
             <output></output>
-            <button type="button" class="editor-btn editor-btn-secondary" onclick="this.closest('dialog').close()">Закрыть</button>
+            <button type="button" class="editor-btn editor-btn-secondary" onclick="this.closest('dialog').close()">Close</button>
         </header>
         <div data-cutscene-tracks></div>
         <div data-cutscene-preview-groups class="sc-cutscene-actions"></div>
         <div class="sc-cutscene-actions">
-            <button type="button" data-cutscene-play class="editor-btn editor-btn-primary">Воспроизвести</button>
-            <button type="button" data-cutscene-stop class="editor-btn editor-btn-secondary">Остановить</button>
+            <button type="button" data-cutscene-play class="editor-btn editor-btn-primary">Play</button>
+            <button type="button" data-cutscene-stop class="editor-btn editor-btn-secondary">Stop</button>
             <span data-cutscene-caption aria-live="polite"></span>
         </div>
     </dialog>
@@ -1215,7 +1215,7 @@
                 <input type="text" id="qp-id" class="form-input w-full text-sm" autocomplete="off">
             </div>
             <div>
-                <label for="qp-delay">Пауза, с</label>
+                <label for="qp-delay">Pause, s</label>
                 <input type="number" id="qp-delay" step="any" min="0" max="86400" class="form-input w-full text-sm" placeholder="0">
             </div>
         </div>
@@ -1321,7 +1321,7 @@
                         <input type="text" class="step-id-input editor-input form-input">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium editor-text mb-1">Пауза, с</label>
+                        <label class="block text-sm font-medium editor-text mb-1">Pause, s</label>
                         <input type="number" step="any" min="0" max="86400" class="step-delay-input editor-input form-input" placeholder="0">
                     </div>
                     <div>
@@ -3027,19 +3027,19 @@
                 }
                 if (component.type === 'choice') {
                     if (component.mode !== undefined && !['first', 'all', 'vote'].includes(component.mode))
-                        return ['mode', 'Выберите режим голосования.'];
+                        return ['mode', 'Choose a voting mode.'];
                     if (Array.isArray(component.options) && (component.options.length < 2 || component.options.length > 4))
-                        return ['options', 'Добавьте от 2 до 4 вариантов.'];
+                        return ['options', 'Add between 2 and 4 options.'];
                     if (component.mode === 'vote' && (!Number.isInteger(component.timeout) || component.timeout < 5))
-                        return ['timeout', 'Для голосования нужен таймаут от 5 секунд.'];
+                        return ['timeout', 'Voting needs a timeout of at least 5 seconds.'];
                     if (component.mode === 'vote' && component.tie_break === 'fail_step' && !component.fail_step_id)
-                        return ['fail_step_id', 'Укажите шаг для ничьей.'];
+                        return ['fail_step_id', 'Specify a step for a tie.'];
                 }
                 if (component.type === 'camera') {
                     const cameraError = EditorCore.ScenarioCutscenes.cameraError(component);
                     if (cameraError) return cameraError;
                     const tags = actorTagsByRun?.get(this.getStepEventKey(step.id)) || this.scenarioActorTags(this.getStepEventKey(step.id));
-                    if (component.follow_tag && !tags.has(component.follow_tag)) return ['follow_tag', 'Тег актёра не найден.'];
+                    if (component.follow_tag && !tags.has(component.follow_tag)) return ['follow_tag', 'Actor tag not found.'];
                 }
                 if (component.type === 'choice' && Array.isArray(component.options) && component.options.length &&
                     component.options.every(option => option?.when))
@@ -3470,7 +3470,7 @@
                 const params = new URLSearchParams(window.location.search || '');
                 this.embed.enabled = params.get('embed') === '1';
                 this.embed.mode = params.get('mode') || null;
-                // Мир записи, из которой открыт сценарий: по нему компоненты
+                // World записи, из которой открыт сценарий: по нему компоненты
                 // открывают карту в «Местоположении».
                 const rawWorldId = params.get('world');
                 const parsedWorldId = rawWorldId === null || rawWorldId.trim() === '' ? NaN : Number(rawWorldId);
@@ -3945,7 +3945,7 @@
                         const settings = document.createElement('button');
                         settings.type = 'button';
                         settings.className = 'editor-btn editor-btn-secondary';
-                        settings.textContent = group.skippable ? 'Пропуск кат-сцены включён' : 'Настроить пропуск';
+                        settings.textContent = group.skippable ? 'Cutscene skip is enabled' : 'Configure skip';
                         settings.onclick = () => this.cutscenes.openGroup(group);
                         groupWrapper.appendChild(settings);
                         groupWrapper.dataset.eventKey = eventStyle.key;
@@ -4483,7 +4483,7 @@
             updateStepDelayDisplay(stepCard, delay) {
                 const display = stepCard.querySelector('.step-delay-display');
                 if (delay > 0) {
-                    display.innerHTML = `<i class="fa-solid fa-stopwatch"></i> ${delay} с`;
+                    display.innerHTML = `<i class="fa-solid fa-stopwatch"></i> ${delay} s`;
                     display.classList.remove('hidden');
                     display.classList.add('flex');
                 } else {
@@ -4771,7 +4771,7 @@
                     const cutsceneSettings = document.createElement('button');
                     cutsceneSettings.type = 'button';
                     cutsceneSettings.className = 'editor-btn editor-btn-secondary editor-btn--icon';
-                    cutsceneSettings.title = 'Настройки кат-сцены';
+                    cutsceneSettings.title = 'Cutscene settings';
                     cutsceneSettings.setAttribute('aria-label', cutsceneSettings.title);
                     cutsceneSettings.innerHTML = '<i class="fa-solid fa-film" aria-hidden="true"></i>';
                     cutsceneSettings.onclick = event => {
@@ -5560,7 +5560,7 @@
                 // Форма перерисовывается после каждого добавления/удаления элемента
                 // списка: держим позицию прокрутки, иначе окно прыгает наверх.
                 const body = this.modal.formContainer;
-                // Мир записи для PositionPicker у компонентов без поля мира:
+                // World записи для PositionPicker у компонентов без поля мира:
                 // внешний контекст подхватывается карточкой позиции и картой.
                 if (Number.isSafeInteger(this.embed.worldId) && this.embed.worldId >= 0) body.dataset.mapWorldId = String(this.embed.worldId);
                 else delete body.dataset.mapWorldId;
@@ -5957,6 +5957,18 @@
                         }
                     });
                 });
+                // «Секундные» поля формы рендерятся с нулём по умолчанию: не записывать
+                // этот ноль туда, где значения не было (0 — то же, что отсутствие,
+                // как у timeout/execution_time при сохранении). Иначе открытие и
+                // закрытие окна каждой модалки добавляет at/execution_time_s: 0
+                // и ломает round-trip неизменённого сценария.
+                const modalSource = this.modal.context?.data || {};
+                for (const key of ['at', 'execution_time_s']) {
+                    if (!Object.hasOwn(modalSource, key) &&
+                        (editedData[key] === 0 || editedData[key] === '' || editedData[key] === null)) {
+                        delete editedData[key];
+                    }
+                }
                 if (editedData.execution_time_s !== undefined)
                     delete editedData.execution_time;
                 if (editedData.type === 'camera' && editedData.mode === 'legacy' && !editedData.keys?.length) delete editedData.keys;
@@ -5981,7 +5993,7 @@
                 if (currentData.type === 'choice' && listPath === 'options' &&
                     ((button.dataset.listAction === 'add' && listValue.length >= 4) ||
                      (button.dataset.listAction === 'remove' && listValue.length <= 2))) {
-                    this.showToast('Допустимо от 2 до 4 вариантов.', 'warning');
+                    this.showToast('Between 2 and 4 options are allowed.', 'warning');
                     return;
                 }
                 if (currentData.type === 'camera' && listPath === 'keys' &&
@@ -6121,7 +6133,7 @@
                     };
                 }
                 if (data.type === 'choice' && data.mode === 'vote' && visibleFields.timeout)
-                    visibleFields.timeout = { ...visibleFields.timeout, expr: false, label: 'Длительность голосования, с',
+                    visibleFields.timeout = { ...visibleFields.timeout, expr: false, label: 'Voting duration, s',
                         ui: { ...visibleFields.timeout.ui, min: 5, step: 1 } };
                 if (!data.execution_time) delete visibleFields.execution_time;
                 const fields = window.EditorCore.FieldRenderer.renderFields({
@@ -6166,7 +6178,7 @@
                     : data.type === 'set_variable' ? '<p class="editor-muted-text">Runs once per visit. Enter a number or choose another variable. To build a loop, set the branches below.</p>' : '';
                 const navHtml = navRows.length ? `<div class="sc-modal-nav">${navRows.join('')}</div>` : '';
                 const markerPreview = data.type === 'shootmarkers' ? '<p data-marker-progress aria-live="polite"></p>' : '';
-                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}${data.type === 'choice' ? '<details data-choice-preview><summary>Предпросмотр выбора</summary><p data-choice-status></p><label>Пробный участник <select data-choice-voter class="form-input"><option>1</option><option>2</option><option>3</option><option>4</option></select></label><div data-choice-votes></div><output></output> <button type="button" class="editor-btn editor-btn-secondary" data-choice-reset>Сбросить ответы</button></details>' : ''}${data.type === 'camera' ? '<button type="button" class="editor-btn editor-btn-secondary" data-camera-map>Открыть трек на карте</button>' : ''}${data.type === 'sound' ? '<button type="button" data-listen-scenario-sound class="editor-btn editor-btn-secondary">Прослушать</button>' : ''}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist><datalist id="sc-actor-tags"></datalist>${panel}</form>`;
+                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}${data.type === 'choice' ? '<details data-choice-preview><summary>Choice preview</summary><p data-choice-status></p><label>Test participant <select data-choice-voter class="form-input"><option>1</option><option>2</option><option>3</option><option>4</option></select></label><div data-choice-votes></div><output></output> <button type="button" class="editor-btn editor-btn-secondary" data-choice-reset>Reset answers</button></details>' : ''}${data.type === 'camera' ? '<button type="button" class="editor-btn editor-btn-secondary" data-camera-map>Open track on map</button>' : ''}${data.type === 'sound' ? '<button type="button" data-listen-scenario-sound class="editor-btn editor-btn-secondary">Preview</button>' : ''}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist><datalist id="sc-actor-tags"></datalist>${panel}</form>`;
             }
 
             async loadScenarioList() {

@@ -358,6 +358,8 @@ function ai_schema_scenario_component_fields(): array
             'radius' => 'float, default 800',
             'activeradius' => 'float',
             'wanderradius' => 'float',
+            'execution_time_s' => 'float seconds (editor field for execution_time ticks; stored only when set, 0 = default)',
+            'at' => 'float seconds from the step start (editor field; 0 = at step start, stored only when set)',
         ],
         'mob_control' => [
             'tag' => '*string',
@@ -379,6 +381,8 @@ function ai_schema_scenario_component_fields(): array
             'pass_step_id' => 'step id when the condition holds',
             'fail_step_id' => 'step id when timeout expires',
             'timeout' => 'int/expr seconds, 0 = wait forever',
+            'execution_time_s' => 'float seconds (editor field for execution_time ticks; stored only when set, 0 = default)',
+            'at' => 'float seconds from the step start (editor field; 0 = at step start, stored only when set)',
         ],
         'mob_distance' => ['tag' => '*source mob tag', 'target_mode' => 'participants|mob_tag, default participants', 'target_tag' => 'required for mob_tag, must differ from tag', 'ranges' => '*array 1..8 of {radius* int strictly increasing 1..99999, step_id*, label}', 'no_target_step_id' => 'string', 'out_of_range_step_id' => 'string', 'timeout/fail_step_id' => 'shared give-up route'],
         'mob_attack' => ['tag' => '*mob group tag', 'shape' => 'circle|ring|rect|line|cone, default circle', 'anchor' => 'mob|player|position|random, default mob', 'position' => 'vec2 (position/random anchors)', 'offset' => 'vec2 {x,y}', 'count' => 'int 1..32 (random anchor)', 'radius' => 'int/expr, default 100', 'inner_radius' => 'int/expr, ring only; 0 = half of radius, the center is safe', 'width/height' => 'int/expr (rect)', 'length' => 'int/expr (line)', 'angle' => 'int/expr degrees (direction: angle)', 'spread' => 'int/expr degrees 1..360, default 90 (cone)', 'direction' => 'target|angle, default target', 'target_range' => 'int/expr aim range, 0 = any', 'trigger_range' => 'int/expr; a round happens only with a participant in reach (default: the shape; position/random anchors need > 0, else no strikes)', 'prepare' => 'int/expr seconds of telegraph, default 2', 'damage' => 'int/expr, default 10; expressions are evaluated per hit participant with target_hp, target_max_hp, target_hp_pct, ${var} and pct(percent, base), e.g. "pct(25, target_max_hp)"', 'strikes' => 'int/expr rounds, 0 = until the component stops', 'interval' => 'int/expr seconds between rounds, default 1', 'simultaneous' => 'bool, default true', 'freeze' => 'bool: pin the mobs while telegraphing and striking (always for rect/line/cone)', 'invulnerable' => '""|true|false shield override for the component lifetime', 'effect' => 'hammer|explosion|blast, default explosion (blast detonates around the perimeter)'],
