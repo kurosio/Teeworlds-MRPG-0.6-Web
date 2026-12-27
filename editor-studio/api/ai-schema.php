@@ -113,6 +113,8 @@ function ai_schema_tables(): array
                 'ActiveRadius' => ['type' => 'int', 'nullable' => true, 'min' => 0],
                 'WanderRadius' => ['type' => 'int', 'nullable' => false, 'min' => 0, 'default' => 0],
                 'Boss' => ['type' => 'bool_int', 'nullable' => false, 'min' => 0, 'max' => 1, 'default' => 0],
+                'Profile' => ['type' => 'string', 'max_length' => 40, 'nullable' => false],
+                'Scale' => ['type' => 'int', 'min' => 1, 'max' => 1000, 'default' => 100, 'nullable' => false],
                 'it_drop_0' => ['type' => 'int', 'nullable' => true, 'min' => 0, 'ref' => 'tw_items_list'],
                 'it_drop_1' => ['type' => 'int', 'nullable' => true, 'min' => 0, 'ref' => 'tw_items_list'],
                 'it_drop_2' => ['type' => 'int', 'nullable' => true, 'min' => 0, 'ref' => 'tw_items_list'],

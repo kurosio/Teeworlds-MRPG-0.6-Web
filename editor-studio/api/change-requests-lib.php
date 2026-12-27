@@ -525,6 +525,9 @@ function cr_assert_guest_resources(array $ops): void
     $resources = editor_resources();
     foreach ($ops as $op) {
         $key = (string)($op['resource'] ?? '');
+        if (!empty($resources[$key]['tuning']) && editor_ai_token_actor() === null) {
+            throw new CrInputError('Настройка доступна гостю только для чтения.', 403);
+        }
         if (!in_array($key, $allowed, true)) {
             $title = $key === 'scenarios' ? 'Сценарии (файлы)' : ($resources[$key]['title'] ?? $key);
             throw new CrInputError('Раздел «' . $title . '» не включён для вашего гостевого аккаунта.', 403);
@@ -689,6 +692,13 @@ function cr_normalize_ops(mixed $rawOps, int $maxOps): array
 
         $R = cr_resource((string)($raw['resource'] ?? ''));
         $key = $R['key'];
+        if (!empty($R['tuning'])) {
+            $fields = is_array($raw['data'] ?? null) ? array_keys($raw['data']) : [];
+            sort($fields);
+            if ($type !== 'update' || ($fields !== ['Value'] && (!$fields || array_diff($fields,['Max','Min'])))) {
+                throw new CrInputError('Можно изменить только значение или обе границы существующей настройки.');
+            }
+        }
 
         if ($type === 'create') {
             $tempId = cr_parse_id($raw['tempId'] ?? null, 'временный ID');
@@ -1029,6 +1039,15 @@ function cr_temp_id_notes(string $resource, array $data, array $refs = []): arra
     return $notes;
 }
 
+function cr_tuning_installed(mysqli $db): bool
+{
+    $table = 'tw_balance';
+    $stmt = $db->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1');
+    $stmt->bind_param('s', $table);
+    $stmt->execute();
+    return (bool)$stmt->get_result()->fetch_assoc();
+}
+
 /**
  * Full analysis of normalized operations against the CURRENT database state.
  * Returns ['operations'=>[...], 'summary'=>[...], 'errors'=>[...], 'snapshots'=>[index=>row]]
@@ -1165,6 +1184,52 @@ function cr_analyze(mysqli $db, array $ops): array
             }
         }
 
+        if (!empty($R['tuning']) && $current) {
+            require_once __DIR__.'/tuning-lib.php';
+            try {
+                $tuningRows ??= tuning_rows($db);
+                $settings ??= tuning_values($tuningRows);
+                $proposed ??= $settings;
+                if (count($ops) > $settings['verify.max_ops']) throw new CrInputError('Превышен лимит операций');
+                $isAdmin = editor_session_role() === EDITOR_ROLE_ADMIN && editor_ai_token_actor() === null;
+                if (!$isAdmin) {
+                    if (!tuning_ai_key($current['Name'])) throw new CrInputError('Операция недоступна для этого ключа',403);
+                    $report ??= tuning_fingerprint($db,$tuningRows);
+                    if ($report['stale']) throw new CrInputError('Отчёт устарел. Пересчитайте его.');
+                }
+                tuning_change($current,$op['data'],$settings['verify.max_change'],$isAdmin);
+                if (isset($op['data']['Value'])) $proposed[$current['Name']] = json_decode($op['data']['Value'],true);
+            } catch (InvalidArgumentException $e) {
+                $errors[] = $entry['error'] = $e->getMessage();
+            }
+        }
+        if ($op['type'] !== 'delete' && in_array($op['resource'], ['items','bots_mobs','quests','crafts'], true)
+            && ($hasTuning ??= cr_tuning_installed($db))) {
+            require_once __DIR__.'/tuning-lib.php';
+            $settings ??= tuning_values(tuning_rows($db));
+            $fields = match ($op['resource']) {
+                'items'=>['InitialPrice','AT1','AT2','ATValue1','ATValue2'],
+                'crafts'=>['Price','RequiredItems','ItemValue'],
+                'quests'=>['Money','EstimatedMinutes','RecommendedLevel'],
+                'bots_mobs'=>['Power','Level','Boss','Profile','Scale','it_drop_0','it_drop_1','it_drop_2','it_drop_3','it_drop_4','it_drop_count','it_drop_chance'],
+            };
+            $changed = array_filter($fields,fn($key)=>array_key_exists($key,$op['data'])
+                && !editor_values_equal($op['data'][$key],$current[$key] ?? null));
+            if ($changed && $settings['verify.enabled']) {
+                try {
+                    $check = tuning_content($db, $settings, $op['resource'], array_replace($current ?? [], $op['data']));
+                } catch (InvalidArgumentException $e) {
+                    throw new CrInputError($e->getMessage());
+                }
+                if (isset($check['missing']) && (int)($op['data']['Money'] ?? $current['Money'] ?? 0) > 0) {
+                    $check['issues'][] = $check['missing'];
+                }
+                foreach ($check['issues'] as $issue) {
+                    $entry['warnings'][] = ['severity'=>'danger','text'=>$issue];
+                    if (editor_session_role() !== EDITOR_ROLE_ADMIN) $errors[] = $issue;
+                }
+            }
+        }
         $entry['label'] = $op['type'] === 'create' ? cr_row_label($R, $op['data']) : cr_row_label($R, $current);
         $name = $entry['label'] ? ' «' . $entry['label'] . '»' : '';
 
@@ -1242,6 +1307,7 @@ function cr_analyze(mysqli $db, array $ops): array
         $result[] = $entry;
     }
 
+    if (isset($proposed)) tuning_validate_pairs($proposed);
     return ['operations' => $result, 'summary' => $summary, 'errors' => $errors, 'snapshots' => $snapshots, 'generatedAt' => cr_now()];
 }
 
@@ -1519,14 +1585,32 @@ function cr_apply(mysqli $db, array $req, bool $force): array
             }
         }
 
+        $hasTuningWrites = array_intersect(['economy','balance'],array_column($dbOps,'resource'));
+        $structure = ($req['author']['guestId'] ?? '') === 'admin-tuning';
+        if ($hasTuningWrites) {
+            require_once __DIR__.'/tuning-lib.php';
+            $db->query('SELECT ID FROM tw_economy ORDER BY ID FOR UPDATE');
+            $db->query('SELECT ID FROM tw_balance ORDER BY ID FOR UPDATE');
+            $limits = tuning_values(tuning_rows($db));
+            if (count($ops) > $limits['verify.max_ops']) throw new CrInputError('Превышен лимит операций');
+        }
         $result = cr_apply_sequence(
             $dbOps,
             fn(array $R, array $data): int => crud_insert($db, $R, $data),
-            function (array $R, int $id, array $data) use ($db): void { crud_update($db, $R, $id, $data); },
+            function (array $R, int $id, array $data) use ($db, $structure): void {
+                if (!empty($R['tuning'])) {
+                    require_once __DIR__.'/tuning-lib.php';
+                    $row = crud_fetch_row($db,$R,$id,true);
+                    if (!$row) throw new CrInputError('Недопустимая операция');
+                    tuning_change($row,$data,tuning_values(tuning_rows($db))['verify.max_change'],$structure);
+                }
+                crud_update($db, $R, $id, $data);
+            },
             function (array $R, int $id) use ($db): void { crud_delete($db, $R, $id); },
             fn(array $R, int $id): ?array => crud_fetch_row($db, $R, $id, true),
             $dbMissing,
         );
+        if ($hasTuningWrites) tuning_validate_pairs(tuning_values(tuning_rows($db)));
         $idMap = $result['idMap'];
         $applied = $result['applied'];
         $skipped = $result['skipped'];

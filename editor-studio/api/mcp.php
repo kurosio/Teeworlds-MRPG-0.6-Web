@@ -4,7 +4,7 @@
 //
 // Supports MCP protocol 2024-11-05 / 2025-03-26 / 2025-06-18:
 //   - initialize, ping
-//   - tools/list, tools/call (24 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
+//   - tools/list, tools/call (28 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
 //   - resources/list, resources/templates/list, resources/read (dynamic schemas + cookbook + manifest + OpenAPI + llms.txt + entity context)
 //   - prompts/list, prompts/get (tailored model-agnostic MRPG workflow prompts)
 //
@@ -80,7 +80,18 @@ function mcp_tool_catalog(): array
         'openWorldHint' => false,
     ];
 
+    $tuning = [];
+    foreach ([
+        'tuning_read'=>['Настройка: read, help или propose через заявку', ['action'=>'string','changes'=>'object','message'=>'string']],
+        'tuning_report'=>['Отклонения дохода и худшие бои', []],
+        'tuning_content'=>['Проверить item, mob, quest или craft', ['type'=>'string','id'=>'integer','draft'=>'object']],
+        'tuning_solve'=>['Подбор или симуляция без записи', ['mode'=>'string','changes'=>'object','context'=>'string','level'=>'integer']],
+    ] as $name=>[$description,$fields]) {
+        $tuning[] = ['name'=>$name,'description'=>$description,'annotations'=>$name==='tuning_read'?$writeSafe:$ro,
+            'inputSchema'=>['type'=>'object','properties'=>(object)array_map(fn($type)=>['type'=>$type],$fields),'additionalProperties'=>false]];
+    }
     return [
+        ...(getenv('MRPG_TUNING_MCP') === '0' ? [] : $tuning),
         [
             'name' => 'bootstrap_editor',
             'description' => 'Initialize an AI authoring session once. Returns authenticated scopes, exact readable and writable resources, feature capabilities, permission-filtered task profiles, the shared content quality framework (purpose, dependencies, quests, scenarios, map placement and text) and the evidence-first balance framework. Does not scan content or load all schemas; fetch only target schemas and related context needed for the current task.',
@@ -945,6 +956,66 @@ try {
     $args = is_array($rpcParams['arguments'] ?? null) ? $rpcParams['arguments'] : [];
 
     // ── Tool handlers ───────────────────────────────────────────────────────
+    if (in_array($toolName, ['tuning_read','tuning_report','tuning_content','tuning_solve'], true)) {
+        if (getenv('MRPG_TUNING_MCP') === '0') {
+            mcp_respond_rpc($rpcId, mcp_tool_result(['error'=>'Инструменты настройки отключены'],true));
+        }
+        ai_require_scope('read');
+        require_once __DIR__.'/balance-solve.php';
+        if (!ai_can_read_resource('balance',$ROLE) || !ai_can_read_resource('economy',$ROLE)) {
+            mcp_respond_rpc($rpcId, mcp_tool_result(['error'=>'Нет доступа к настройке'],true));
+        }
+        if ($toolName === 'tuning_read' && ($args['action'] ?? '') === 'help') {
+            mcp_respond_rpc($rpcId, mcp_tool_result([
+                'units'=>'x100: 50 = 0.50. Проценты задаются целыми числами.',
+                'workflow'=>'Отчёт → гипотеза → simulate → одна заявка → одобрение человеком → сверка.',
+                'proposal'=>'changes: объект ключ → новое значение. Матрицы передаются целиком. В message укажите было → станет, причину, эффект и откат.',
+                'limits'=>'До 15% на координату. Цели и структура закрыты.'
+            ]));
+        }
+        $db = db_connect();
+        try {
+            $rows = tuning_rows($db);
+            $settings = tuning_values($rows);
+            if ($toolName === 'tuning_content') {
+                $resource = ['item'=>'items','mob'=>'bots_mobs','quest'=>'quests','craft'=>'crafts'][$args['type'] ?? ''] ?? '';
+                if (!$resource || !ai_can_read_resource($resource,$ROLE)
+                    || ($resource === 'crafts' && !ai_can_read_resource('items',$ROLE))) {
+                    throw new CrInputError('Нет доступа к контенту',403);
+                }
+                $row = isset($args['id']) ? crud_fetch_row($db,editor_resources()[$resource],(int)$args['id']) : [];
+                if ($row === null) throw new CrInputError('Запись не найдена');
+                $result = tuning_content($db,$settings,$resource,array_replace($row,$args['draft'] ?? []));
+                mcp_respond_rpc($rpcId,mcp_tool_result($result));
+            }
+            if ($toolName === 'tuning_report' || $toolName === 'tuning_solve') {
+                $report = tuning_fingerprint($db,$rows);
+                if ($toolName === 'tuning_solve') {
+                    mcp_respond_rpc($rpcId,mcp_tool_result(tuning_solve($rows,$report,$args)));
+                }
+                mcp_respond_rpc($rpcId,mcp_tool_result(tuning_summary($report)));
+            }
+            if (($args['action'] ?? 'read') !== 'propose') {
+                mcp_respond_rpc($rpcId,mcp_tool_result(['settings'=>$settings]));
+            }
+            $changes = $args['changes'] ?? [];
+            if (!is_array($changes) || !$changes || count($changes)>$settings['verify.max_ops']) throw new CrInputError('Неверное число правок');
+            $args['operations'] = [];
+            foreach ($changes as $name=>$value) {
+                if (!tuning_ai_key($name)) throw new CrInputError("Ключ недоступен: $name");
+                $row = $rows[$name];
+                $raw = json_encode($value,JSON_THROW_ON_ERROR);
+                tuning_validate($row,$raw,$settings['verify.max_change']);
+                $args['operations'][] = ['type'=>'update','resource'=>$row['resource'],'id'=>(int)$row['ID'],
+                    'expected_before'=>['Value'=>$row['Value']], 'data'=>['Value'=>$raw]];
+            }
+            // Reuse the existing scope checks, throttling, pending queue and audit trail.
+            $toolName = 'propose_changes';
+        } finally {
+            $db->close();
+        }
+    }
+
     if ($toolName === 'bootstrap_editor') {
         ai_require_scope('read');
         $boot = ai_build_bootstrap(

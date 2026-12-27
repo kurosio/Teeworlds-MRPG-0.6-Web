@@ -112,6 +112,7 @@
     </div>
   </div>
 
+  <script src="editor-core/tuning-check.js"></script>
   <script>
     const { fieldRenderOptions } = EditorCore.bootstrapEditor();
 
@@ -976,6 +977,7 @@
     filterType?.addEventListener('change', () => {
       editor.refresh();
     });
+    window.attachTuningCheck?.(document.querySelector('[data-editor-role="save"]'), 'items', () => editor.getModel());
   </script>
 </body>
 </html>

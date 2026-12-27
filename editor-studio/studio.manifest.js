@@ -22,6 +22,7 @@ window.STUDIO_MANIFEST = [
     id: 'content',
     title: 'Game content',
     items: [
+      { key: 'tuning', title: 'Tuning', icon: 'fa-sliders', src: 'tuning.html', hint: 'Economy, balance, mobs and report', keywords: 'tuning economy balance report' },
       { key: 'items', title: 'Items', icon: 'fa-cube', src: 'items-editor.html', hint: 'Item catalogue', keywords: 'items catalogue weapons armor loot things' },
       { key: 'crafts', title: 'Crafts', icon: 'fa-hammer', src: 'crafts-editor.html', hint: 'Recipes and ingredients', keywords: 'craft recipe ingredients forge create' },
       { key: 'vouchers', title: 'Vouchers', icon: 'fa-ticket', src: 'vouchers-editor.html', adminOnly: true, hint: 'Gift codes and rewards', keywords: 'voucher promo code gift reward coupon' },

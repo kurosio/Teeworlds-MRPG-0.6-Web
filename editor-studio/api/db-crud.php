@@ -46,6 +46,9 @@ try {
     }
   }
   $R = $RESOURCES[$resource];
+  if (!empty($R['tuning']) && !in_array($action, ['list','get'], true)) {
+    respond(['ok'=>false, 'error'=>'Изменения только через заявку'], 403);
+  }
   $table = $R['table'];
   $pk = $R['pk'];
   $cols = $R['columns'];
@@ -217,6 +220,9 @@ try {
   if ($action === 'create') {
     $body = read_json_body();
     $data = is_array($body['data'] ?? null) ? $body['data'] : [];
+    if ($resource === 'bots_mobs' && array_intersect(['Profile','Scale'], array_keys($data))) {
+      respond(['ok'=>false,'error'=>'Profile и Scale меняются только заявкой'],403);
+    }
     $data = sanitize_columns($data, $cols);
     $data = encode_json_cols($data, $jsonCols);
     if (!$data) respond(['ok' => false, 'error' => 'Пустые данные: нечего сохранять'], 400);
@@ -239,6 +245,9 @@ try {
     if ($iid === null) respond(['ok' => false, 'error' => 'Некорректный идентификатор записи'], 400);
     $body = read_json_body();
     $data = is_array($body['data'] ?? null) ? $body['data'] : [];
+    if ($resource === 'bots_mobs' && array_intersect(['Profile','Scale'], array_keys($data))) {
+      respond(['ok'=>false,'error'=>'Profile и Scale меняются только заявкой'],403);
+    }
     $data = sanitize_columns($data, $cols);
     $data = encode_json_cols($data, $jsonCols);
     if (!$data) respond(['ok' => false, 'error' => 'Пустые данные: нечего сохранять'], 400);

@@ -132,6 +132,7 @@ try {
                 'code' => 'history_resource_unknown',
             ], 409);
         }
+        if (!empty($R['tuning'])) respond(['ok'=>false, 'error'=>'Откат настройки только заявкой'], 403);
         $recordId = (int)$entry['record_id'];
         $db = db_connect();
         $plan = null;

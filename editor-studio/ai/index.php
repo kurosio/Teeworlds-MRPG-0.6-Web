@@ -93,6 +93,7 @@ $doc = [
             'bootstrap_editor', 'get_manifest', 'get_schema', 'search_editor', 'get_context',
             'list_records', 'get_record', 'get_references',
             'analyze_scenario', 'get_scenario_guide', 'analyze_map', 'get_map_screenshot', 'find_similar',
+            ...(getenv('MRPG_TUNING_MCP') === '0' ? [] : ['tuning_read', 'tuning_report', 'tuning_content', 'tuning_solve']),
             'validate_operations', 'preview_operations', 'apply_patch', 'propose_changes',
             'manage_change_request', 'copy_record', 'patch_json_record', 'get_history',
             'placement_check', 'check_points', 'audit_world_positions',

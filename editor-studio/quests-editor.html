@@ -1157,6 +1157,7 @@
   </div>
 
   <script src="vendor/sortable/Sortable.min.js"></script>
+  <script src="editor-core/tuning-check.js"></script>
   <script>
     'use strict';
 
@@ -1243,6 +1244,8 @@
       NextQuestID: { type: 'db_select', label: 'Next quest', ui: { dbKey: 'quest', placeholder: '— not set —' } },
       BoardID: { type: 'db_select', label: 'Quest board', ui: { dbKey: 'quest_board', placeholder: '— not from a board —', searchPlaceholder: 'Search a quest board…' } },
       Money: { type: 'number', label: 'Reward (money)', ui: { min: 0, step: 1, placeholder: '0' } },
+      EstimatedMinutes: { type: 'number', label: 'Estimated duration (minutes)', ui: { min: 0, step: 1, placeholder: '0' } },
+      RecommendedLevel: { type: 'number', label: 'Recommended level', ui: { min: 0, step: 1, placeholder: '0' } },
       Exp: { type: 'number', label: 'Reward (experience)', ui: { min: 0, step: 1, placeholder: '0' } },
       Flags: {
         type: 'text',
@@ -1619,6 +1622,8 @@
       quest.NextQuestID = toNum(data?.NextQuestID);
       quest.BoardID = toNum(data?.BoardID);
       quest.Money = toNum(data?.Money);
+      quest.EstimatedMinutes = toNum(data?.EstimatedMinutes);
+      quest.RecommendedLevel = toNum(data?.RecommendedLevel);
       quest.Exp = toNum(data?.Exp);
       quest.Flags = buildFlags(data?.Flags);
       updateQuestHeader(quest);
@@ -2835,6 +2840,8 @@
           NextQuestID: toNum(quest.NextQuestID),
           BoardID: toNum(quest.BoardID),
           Money: toNum(quest.Money),
+          EstimatedMinutes: toNum(quest.EstimatedMinutes),
+          RecommendedLevel: toNum(quest.RecommendedLevel),
           Exp: toNum(quest.Exp),
           Flags: parseFlags(quest.Flags)
         },
@@ -3043,6 +3050,8 @@
           Name: 'New quest',
           NextQuestID: null,
           Money: 0,
+          EstimatedMinutes: 0,
+          RecommendedLevel: 0,
           Exp: 0,
           Flags: QuestFlags.typeMain
         });
@@ -3218,6 +3227,8 @@
           BoardID: toNum(boardLinks.get(toNum(row.ID))?.DailyBoardID),
           BoardLinkID: toNum(boardLinks.get(toNum(row.ID))?.ID),
           Money: toNum(row.Money),
+          EstimatedMinutes: toNum(row.EstimatedMinutes),
+          RecommendedLevel: toNum(row.RecommendedLevel),
           Exp: toNum(row.Exp),
           Flags: row.Flags || QuestFlags.typeMain
         }));
@@ -3275,6 +3286,8 @@
               Name: quest.Name,
               NextQuestID: quest.NextQuestID || null,
               Money: quest.Money,
+              EstimatedMinutes: quest.EstimatedMinutes,
+              RecommendedLevel: quest.RecommendedLevel,
               Exp: quest.Exp,
               Flags: quest.Flags || QuestFlags.typeMain
             });
@@ -3439,6 +3452,7 @@
     EditorCore.Dirty.bindShellStatus(isDirty);
 
     loadData();
+    window.attachTuningCheck?.(DOM.save, 'quests', selectedQuest);
   </script>
 </body>
 </html>

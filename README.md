@@ -477,3 +477,7 @@ everyday commands, troubleshooting — is
 - [zoraxy/README.md](zoraxy/README.md) — route configuration.
 
 License: [LICENSE](LICENSE).
+
+## Economy and combat tuning
+
+See [Настройка и отчёт](editor-studio/TUNING.md) for the optional C++ evaluator, permissions and MCP tools.

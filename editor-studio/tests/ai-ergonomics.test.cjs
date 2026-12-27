@@ -394,7 +394,7 @@ test('End-to-End AI Ergonomics: bootstrap, llms.txt, search, 360° context, filt
 
   const aiJson = await execRoute(php, { urlPath: '/ai', method: 'GET', query: { format: 'json' } });
   assert.equal(aiJson.status, 200);
-  assert.equal(aiJson.json.mcp.tools.length, 24);
+  assert.equal(aiJson.json.mcp.tools.length, 28);
   assert.ok(aiJson.json.urls.bootstrap_api.includes('action=bootstrap'));
   assert.ok(aiJson.json.mcp.tools.includes('bootstrap_editor'));
   assert.ok(aiJson.json.mcp.resources.includes('mrpg://bootstrap'));
@@ -656,7 +656,7 @@ test('End-to-End AI Ergonomics: bootstrap, llms.txt, search, 360° context, filt
     urlPath: '/mcp', method: 'POST', headers: fullHeaders,
     body: { jsonrpc: '2.0', id: 103, method: 'tools/list' },
   });
-  assert.equal(toolsList.json.result.tools.length, 24);
+  assert.equal(toolsList.json.result.tools.length, 28);
   for (const t of toolsList.json.result.tools) {
     assert.ok(t.annotations && typeof t.annotations.readOnlyHint === 'boolean', `tool ${t.name} must have annotations`);
   }
