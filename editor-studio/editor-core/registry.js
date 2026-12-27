@@ -32,6 +32,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       fields: {
         execution_time: createField('number', 'Minimum completion time (ticks)', 0, { ui: { min: 0, max: 600000 } }),
         text: createField('text', 'Text', 'New message', { textVars: true, ui: { placeholder: 'Enter the message text, e.g. Kills: ${kills}', format: 'textarea' } }),
+        actor_tag: createField('text', 'Актёр', '', { optional: true, ui: { tagRole: 'read', tagKind: 'actor', datalist: 'sc-actor-tags' } }),
         mode: createField('text', 'Mode', 'full', {
           ui: { type: 'select', options: [{ value: '', label: 'Silent (send nothing)' }, 'full', 'broadcast', 'chat'] }
         })
@@ -1144,6 +1145,21 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     return changed;
   };
 
+  componentSchemas.sound = {
+    name: 'Sound', class: 'info', icon: 'fa-solid fa-volume-high',
+    desc: 'Play a sound effect from the server manifest at the selected time.',
+    fields: {
+      id: createField('text', 'Эффект', '', { ui: { type: 'select', options: [''] } }),
+      mode: createField('text', 'Режим', 'player', { ui: { type: 'select', options: ['player', 'global'] } }),
+      position: createField('vec2', 'Позиция', { x: 0, y: 0 }, { optional: true, ui: { showWhen: { path: 'mode', equals: 'global' } } })
+    }
+  };
+  componentSchemas.cinematic = {
+    name: 'Cinematic mode', class: 'info', icon: 'fa-solid fa-film',
+    desc: 'Enable or release cinematic restrictions on the participants.',
+    fields: { on: createField('boolean', 'Включить ограничения', true) }
+  };
+
   const componentCategories = {
     variables: 'Variables', logic: 'Logic & conditions', mobs: 'Mobs', actors: 'Actors',
     messages: 'Messages & presentation', player: 'Player & quests',
@@ -1153,7 +1169,7 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
     variables: ['set_variable', 'random_variable', 'branch_variable'],
     logic: ['branch_random', 'dynamic_condition', 'condition_movement', 'use_chat_code', 'item_condition', 'pick_item_task', 'shootmarkers', 'choice', 'rank_ending'],
     mobs: ['defeat_mobs'], actors: ['actor_create', 'actor_action', 'actor_remove'],
-    messages: ['message', 'wait', 'follow_camera', 'emote'],
+    messages: ['message', 'wait', 'follow_camera', 'emote', 'sound', 'cinematic'],
     player: ['teleport', 'character_restrictions', 'quest_action', 'restore_resources'],
     scenario: ['activate_point', 'door_control', 'scenario_complete'],
     settings: ['group_set_flags', 'group_set_lives', 'group_set_spawn', 'dungeon_complete']
@@ -1257,6 +1273,10 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
       };
     }
     schema.fields.execution_time.group = 'advanced';
+    schema.fields.execution_time_s = createField('number', 'Минимальное время, с', '',
+      { optional: true, group: 'advanced', ui: { min: 0, max: 86400, step: 0.01 } });
+    schema.fields.at = createField('number', 'Начало внутри шага, с', '',
+      { optional: true, group: 'advanced', ui: { min: 0, max: 86400, step: 0.01 } });
     if (schema.fields.check_once) schema.fields.check_once.group = 'advanced';
   });
 

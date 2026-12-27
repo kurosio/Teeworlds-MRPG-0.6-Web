@@ -66,7 +66,7 @@ function makeEditor(t) {
   const dom = new JSDOM('', {runScripts:'outside-only'});
   t.after(() => dom.window.close());
   const w = dom.window;
-  for (const f of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-events']) {
+  for (const f of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-events', 'scenario-cutscenes']) {
     w.eval(fs.readFileSync(path.join(root, 'editor-core', f + '.js'), 'utf8'));
   }
   const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');

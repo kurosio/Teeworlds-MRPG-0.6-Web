@@ -13,6 +13,8 @@
     <link rel="stylesheet" href="editor-core/blueprint-view.css">
     <script src="editor-core/scenario-links.js"></script>
     <script src="editor-core/scenario-events.js"></script>
+    <script src="editor-core/scenario-cutscenes.js"></script>
+    <link rel="stylesheet" href="editor-core/scenario-cutscenes.css">
     <script src="editor-core/scenario-actors-panel.js"></script>
     <script src="editor-core/scenario-expr.js"></script>
     <script src="editor-core/scenario-expr-input.js"></script>
@@ -986,6 +988,9 @@
                     <option value="world">World</option>
                 </select>
             </div>
+            <button id="sc-open-timeline" type="button" class="editor-btn editor-btn-secondary">
+                <i class="fa-solid fa-clock" aria-hidden="true"></i> Таймлайн
+            </button>
             <button id="check-scenario" type="button" class="editor-btn editor-btn-secondary flex items-center gap-2" title="Check steps and links without saving">
                 <i class="fa-solid fa-list-check" aria-hidden="true"></i> <span>Check</span>
             </button>
@@ -1028,6 +1033,9 @@
             </div>
         </div>
     </header>
+    <section id="sc-cutscene-report" class="editor-surface sc-cutscene-report" aria-label="Результаты проверки" hidden>
+        <ul></ul>
+    </section>
 
     <!-- One slim strip: counters, the current context and the triggers. -->
     <div class="sc-strip">
@@ -1174,6 +1182,30 @@
 
     <div id="add-component-menu" class="hidden absolute z-[1000] editor-panel-card border editor-hairline shadow-lg rounded-lg p-2 w-80 flex flex-col gap-1"></div>
 
+    <dialog id="sc-cutscene-dialog" class="editor-surface sc-cutscene-dialog">
+        <h2></h2>
+        <form data-cutscene-settings id="sc-cutscene-form"></form>
+        <div class="sc-cutscene-actions">
+            <button type="button" class="editor-btn editor-btn-secondary" data-cutscene-ungroup>Разобрать группу</button>
+            <button type="button" class="editor-btn editor-btn-secondary" onclick="this.closest('dialog').close()">Закрыть</button>
+            <button type="submit" form="sc-cutscene-form" class="editor-btn editor-btn-primary">Применить</button>
+        </div>
+    </dialog>
+    <dialog id="sc-cutscene-timeline" class="editor-surface sc-cutscene-dialog sc-cutscene-timeline">
+        <header class="sc-cutscene-actions">
+            <h2>Таймлайн кат-сцены</h2>
+            <select class="form-input" aria-label="Блок сценария"></select>
+            <output></output>
+            <button type="button" class="editor-btn editor-btn-secondary" onclick="this.closest('dialog').close()">Закрыть</button>
+        </header>
+        <div data-cutscene-tracks></div>
+        <div data-cutscene-preview-groups class="sc-cutscene-actions"></div>
+        <div class="sc-cutscene-actions">
+            <button type="button" data-cutscene-play class="editor-btn editor-btn-primary">Воспроизвести</button>
+            <button type="button" data-cutscene-stop class="editor-btn editor-btn-secondary">Остановить</button>
+            <span data-cutscene-caption aria-live="polite"></span>
+        </div>
+    </dialog>
     <!-- Quick step settings popover (double-click on step header / node header) -->
     <div id="step-quick-popover">
         <h4><i class="fa-solid fa-sliders text-accent"></i> Quick step settings</h4>
@@ -1183,8 +1215,8 @@
                 <input type="text" id="qp-id" class="form-input w-full text-sm" autocomplete="off">
             </div>
             <div>
-                <label>Delay (ticks)</label>
-                <input type="number" id="qp-delay" step="1" max="2147483647" class="form-input w-full text-sm" placeholder="0">
+                <label for="qp-delay">Пауза, с</label>
+                <input type="number" id="qp-delay" step="any" min="0" max="86400" class="form-input w-full text-sm" placeholder="0">
             </div>
         </div>
         <div class="qp-row">
@@ -1289,8 +1321,8 @@
                         <input type="text" class="step-id-input editor-input form-input">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium editor-text mb-1">Delay (ticks)</label>
-                        <input type="number" step="1" max="2147483647" class="step-delay-input editor-input form-input" placeholder="0">
+                        <label class="block text-sm font-medium editor-text mb-1">Пауза, с</label>
+                        <input type="number" step="any" min="0" max="86400" class="step-delay-input editor-input form-input" placeholder="0">
                     </div>
                     <div>
                         <label class="block text-sm font-medium editor-text mb-1" title="When this step completes, jump into the called step as a subroutine and return here afterwards">Call step ID (phase subroutine)</label>
@@ -1715,7 +1747,8 @@
                 qp.delay.addEventListener('input', () => {
                     const step = this.findStep(qp.stepId); if (!step) return;
                     const d = Number(qp.delay.value) || 0;
-                    if (d > 0) step.delay = d; else delete step.delay;
+                    delete step.delay;
+                    if (d > 0) step.delay_s = d; else delete step.delay_s;
                     this.syncStepCardFields(step);
                     this.dirty.markDirty();
                 });
@@ -1791,7 +1824,7 @@
                 if (!qp?.element || !step) return;
                 qp.stepId = stepId;
                 qp.id.value = step.id;
-                qp.delay.value = step.delay || '';
+                qp.delay.value = step.delay_s ?? (step.delay ? step.delay / 50 : '');
                 qp.call.value = step.call_step_id || '';
                 if (qp.timeout && qp.timeoutTarget) {
                     qp.timeout.value = step.timeout ?? '';
@@ -1831,8 +1864,8 @@
                 const msg = card.querySelector('.msg-info-input');
                 if (msg && msg !== document.activeElement) msg.value = step.msg_info || '';
                 const delay = card.querySelector('.step-delay-input');
-                if (delay && delay !== document.activeElement) delay.value = step.delay || '';
-                this.updateStepDelayDisplay(card, step.delay || 0);
+                if (delay && delay !== document.activeElement) delay.value = step.delay_s ?? (step.delay ? step.delay / 50 : '');
+                this.updateStepDelayDisplay(card, step.delay_s ?? (step.delay || 0) / 50);
                 const call = card.querySelector('.call-step-input');
                 if (call && call !== document.activeElement) call.value = step.call_step_id || '';
                 this.updateStepCallDisplay(card, step);
@@ -3565,12 +3598,13 @@
             }
 
             addEventListeners() {
+                this.cutscenes ||= new EditorCore.ScenarioCutscenes.CutsceneEditor(this);
                 this.previewJsonButton?.addEventListener('click', () => this.openJsonPreview());
                 this.importJsonButton?.addEventListener('click', () => this.openJsonImport());
                 document.getElementById('check-scenario')?.addEventListener('click', async () => {
                     // First the local checks (fast, no request); then the server validator,
                     // which applies the same rules as a save plus the database references.
-                    if (!this.validateAllStepIds(true) || !this.validateComponentsForSave()) return;
+                    this.flushPendingEdits();
                     if (!this.apiBase) {
                         await this.resolveApiBase();
                     }
@@ -3581,13 +3615,12 @@
                         const result = response.data || {};
                         const errors = Array.isArray(result.errors) ? result.errors : [];
                         const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+                        this.cutscenes.showIssues(errors, warnings);
                         if (errors.length) {
                             this.showToast(`Validation found ${errors.length} error(s).`, 'error');
-                            this.showValidationReport(errors, warnings);
                         } else {
                             const note = warnings.length ? `${warnings.length} warning(s).` : 'No problems found.';
                             this.showToast(`Scenario is valid. ${note}`, warnings.length ? 'warning' : 'success');
-                            if (warnings.length) this.showValidationReport([], warnings);
                         }
                     } catch (error) {
                         this.showToast(`Validation failed: ${error.message}`, 'error');
@@ -3773,8 +3806,9 @@
                         if (e.target.matches('.step-id-input')) this.debouncedUpdate(step, e.target.value);
                         else if (e.target.matches('.msg-info-input')) step.msg_info = e.target.value;
                         else if (e.target.matches('.step-delay-input')) {
-                            step.delay = Number(e.target.value) || 0;
-                            this.updateStepDelayDisplay(stepCard, step.delay);
+                            delete step.delay;
+                            step.delay_s = Number(e.target.value) || 0;
+                            this.updateStepDelayDisplay(stepCard, step.delay_s);
                         }
                         else if (e.target.matches('.call-step-input')) {
                             if (e.target.value.trim()) step.call_step_id = e.target.value.trim();
@@ -3892,6 +3926,12 @@
                         const countChip = `<span class="step-group-count" title="${EditorCore.utils.escapeHtml(this.translateText('{0} step(s) in this group', [group.steps.length]))}"><i class="fa-solid fa-layer-group" aria-hidden="true"></i>${group.steps.length}</span>`;
                         titleEl.innerHTML = `${eventChip}${EditorCore.utils.escapeHtml(group.name)}${countChip}`;
                         groupWrapper.appendChild(titleEl);
+                        const settings = document.createElement('button');
+                        settings.type = 'button';
+                        settings.className = 'editor-btn editor-btn-secondary';
+                        settings.textContent = group.skippable ? 'Пропуск кат-сцены включён' : 'Настроить пропуск';
+                        settings.onclick = () => this.cutscenes.openGroup(group);
+                        groupWrapper.appendChild(settings);
                         groupWrapper.dataset.eventKey = eventStyle.key;
                         if (eventStyle.isEvent) {
                             // Only event groups get the coloured edge: it marks the
@@ -3953,6 +3993,7 @@
                 requestAnimationFrame(() => this.drawConnections());
                 this.validateAllStepIds();
                 this.refreshBlueprint();
+                this.cutscenes?.highlight();
             }
 
             //==================================================
@@ -3974,6 +4015,7 @@
                     // leave the Graph tab "active" over a dead canvas.
                     if (bp.active) bp.render();
                     else bp.show();
+                    this.cutscenes?.highlight();
                 }
             }
 
@@ -4348,8 +4390,8 @@
                 stepCard.dataset.stepId = step.id;
                 stepCard.querySelector('.step-id-display').textContent = step.id;
                 stepCard.querySelector('.step-id-input').value = step.id;
-                stepCard.querySelector('.step-delay-input').value = step.delay || '';
-                this.updateStepDelayDisplay(stepCard, step.delay);
+                stepCard.querySelector('.step-delay-input').value = step.delay_s ?? (step.delay ? step.delay / 50 : '');
+                this.updateStepDelayDisplay(stepCard, step.delay_s ?? (step.delay || 0) / 50);
                 stepCard.querySelector('.msg-info-input').value = step.msg_info || '';
                 stepCard.querySelector('.call-step-input').value = step.call_step_id || '';
                 this.updateStepCallDisplay(stepCard, step);
@@ -4425,7 +4467,7 @@
             updateStepDelayDisplay(stepCard, delay) {
                 const display = stepCard.querySelector('.step-delay-display');
                 if (delay > 0) {
-                    display.innerHTML = `<i class="fa-solid fa-stopwatch"></i> ${delay} ticks`;
+                    display.innerHTML = `<i class="fa-solid fa-stopwatch"></i> ${delay} с`;
                     display.classList.remove('hidden');
                     display.classList.add('flex');
                 } else {
@@ -4710,6 +4752,17 @@
                         this.setGroupEventKey(group.id, e.target.value || null);
                     };
                     controls.appendChild(eventSelect);
+                    const cutsceneSettings = document.createElement('button');
+                    cutsceneSettings.type = 'button';
+                    cutsceneSettings.className = 'editor-btn editor-btn-secondary editor-btn--icon';
+                    cutsceneSettings.title = 'Настройки кат-сцены';
+                    cutsceneSettings.setAttribute('aria-label', cutsceneSettings.title);
+                    cutsceneSettings.innerHTML = '<i class="fa-solid fa-film" aria-hidden="true"></i>';
+                    cutsceneSettings.onclick = event => {
+                        event.stopPropagation();
+                        this.cutscenes.openGroup(group);
+                    };
+                    controls.appendChild(cutsceneSettings);
 
                     const copyBtn = document.createElement('button');
                     copyBtn.className = 'editor-muted-text hover:text-orange-500 w-6 h-6 rounded flex items-center justify-center';
@@ -5497,6 +5550,8 @@
                 else delete body.dataset.mapWorldId;
                 const scrollTop = body.scrollTop;
                 body.innerHTML = this.buildModalForm(data, step);
+                body.querySelector('[data-listen-scenario-sound]')?.addEventListener('click', () =>
+                    this.cutscenes.listen(body.querySelector('[name=id]')?.value));
                 // One-click reset of a transition back to its initial (empty)
                 // value — the same state deleting the target step produces.
                 body.querySelectorAll('[data-nav-reset]').forEach((button) => {
@@ -5863,6 +5918,10 @@
                     if (field.type === 'list' && (!renderedLists || renderedLists.has(key))) editedData[key] = [];
                 });
                 form.querySelectorAll('[name]').forEach((input) => {
+                    if (['at', 'execution_time_s'].includes(input.name) && input.value === '') {
+                        delete editedData[input.name];
+                        return;
+                    }
                     const value = window.EditorCore.FieldRenderer.getInputValue(input);
                     window.EditorCore.FieldRenderer.setValueAtPath(editedData, input.name, value);
                 });
@@ -5879,6 +5938,11 @@
                         }
                     });
                 });
+                if (editedData.execution_time_s !== undefined)
+                    delete editedData.execution_time;
+                if (editedData.type === 'message' && !editedData.actor_tag) delete editedData.actor_tag;
+                if (editedData.type === 'sound' && editedData.mode !== 'global')
+                    delete editedData.position;
                 return editedData;
             }
 
@@ -6018,6 +6082,7 @@
                             options: [{ value: false, label: 'Any' }, { value: true, label: 'All participants' }] }
                     };
                 }
+                if (!data.execution_time) delete visibleFields.execution_time;
                 const fields = window.EditorCore.FieldRenderer.renderFields({
                     fields: visibleFields, data, options: renderOptions,
                     wrapField: (html, field) => `<div class="sc-modal-field sc-modal-field--${this.modalFieldSize(field)}">${html}</div>`
@@ -6060,7 +6125,7 @@
                     : data.type === 'set_variable' ? '<p class="editor-muted-text">Runs once per visit. Enter a number or choose another variable. To build a loop, set the branches below.</p>' : '';
                 const navHtml = navRows.length ? `<div class="sc-modal-nav">${navRows.join('')}</div>` : '';
                 const markerPreview = data.type === 'shootmarkers' ? '<p data-marker-progress aria-live="polite"></p>' : '';
-                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist><datalist id="sc-actor-tags"></datalist>${panel}</form>`;
+                return `<form class="sc-modal-form" onsubmit="return false;">${outcomes}${navHtml}${markerPreview}${help}${data.type === 'sound' ? '<button type="button" data-listen-scenario-sound class="editor-btn editor-btn-secondary">Прослушать</button>' : ''}<div class="sc-modal-fields">${fields}</div><datalist id="sc-mob-tags"></datalist><datalist id="sc-actor-tags"></datalist>${panel}</form>`;
             }
 
             async loadScenarioList() {
@@ -6169,7 +6234,7 @@
                         baseIdMap.set(mapped.originalId, mapped.finalId);
                     });
 
-                    const baseGroups = Array.isArray(basePayload.editor_data?.groups) ? basePayload.editor_data.groups : [];
+                    const baseGroups = EditorCore.ScenarioCutscenes.mergeGroups(basePayload);
                     baseGroups.forEach((group) => {
                         const normalizedGroup = this.normalizeGroup(group);
                         if (!normalizedGroup) {
@@ -6202,13 +6267,14 @@
                         eventSteps.forEach(step => this.remapStepLinks(step, idMap));
 
                         const eventIds = new Set(eventSteps.map(step => step.id));
-                        const sourceGroups = Array.isArray(safeEventPayload.editor_data?.groups) ? safeEventPayload.editor_data.groups : [];
+                        const sourceGroups = EditorCore.ScenarioCutscenes.mergeGroups(safeEventPayload);
                         sourceGroups.forEach((group) => {
                             const normalizedGroup = this.normalizeGroup(group);
                             if (!normalizedGroup) {
                                 return;
                             }
                             normalizedGroup.event_key = eventKey;
+                            if (idMap.has(normalizedGroup.skip_to)) normalizedGroup.skip_to = idMap.get(normalizedGroup.skip_to);
                             normalizedGroup.steps = normalizedGroup.steps
                                 .map((stepId) => idMap.get(stepId) || stepId)
                                 .filter((stepId) => eventIds.has(stepId));
@@ -6250,7 +6316,7 @@
                     ...(Object.keys(eventTriggers).length ? { eventTriggers } : {}),
                     editor_data: {
                         ...(payload.editor_data || {}),
-                        groups: (Array.isArray(payload.editor_data?.groups) ? payload.editor_data.groups : [])
+                        groups: EditorCore.ScenarioCutscenes.mergeGroups(payload)
                             .map((group) => this.normalizeGroup(group))
                             .filter(Boolean)
                     }
@@ -6381,6 +6447,7 @@
                             if (!c.execution_time) {
                                 delete c.execution_time;
                             }
+                            if (c.type === 'message' && !c.actor_tag) delete c.actor_tag;
                             delete c.delay;
                         });
                         if (!step.delay) {
@@ -6438,13 +6505,16 @@
                     const { blueprint: _bpIgnored, ...edRest } = ed;
                     // the variable descriptions are stored once, with the main block
                     if (!includeUngrouped) delete edRest.variables;
+                    const runtimeGroups = EditorCore.ScenarioCutscenes.runtimeGroups(targetGroups);
                     return {
                         scenario_mode: this.currentMode,
+                        ...(runtimeGroups.length ? { groups: runtimeGroups } : {}),
                         editor_data: {
                             ...edRest,
                             groups: targetGroups.map((group) => {
                                 const cloned = { ...group };
                                 delete cloned.event_key;
+                                for (const key of EditorCore.ScenarioCutscenes.settings) delete cloned[key];
                                 return cloned;
                             }),
                             ungrouped_steps: orderedSteps.map((step) => step.id)
@@ -6674,8 +6744,10 @@
                 
                 try {
                     const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { filename, content: contentToSave } });
-                    if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
                     const result = response.data || {};
+                    if (Array.isArray(result.errors) && result.errors.length)
+                        this.cutscenes.showIssues(result.errors, result.warnings || []);
+                    if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
                     if (result.success) {
                         this.showToast(result.message, 'success');
                         const isNewFile = !Array.from(this.scenarioSelect.options).some(opt => opt.value === filename);
@@ -6920,10 +6992,11 @@
                         group.steps.forEach(id => grouped.add(id));
                         groups.push(group);
                     };
-                    if (Array.isArray(block.editor_data?.groups)) {
-                        for (const group of block.editor_data.groups) {
+                    {
+                        for (const group of EditorCore.ScenarioCutscenes.mergeGroups(block)) {
                             if (!group || !Array.isArray(group.steps)) continue;
-                            addGroup({ ...group, steps: group.steps.map(id => ids.get(id)).filter(Boolean) });
+                            addGroup({ ...group, ...(ids.has(group.skip_to) ? { skip_to: ids.get(group.skip_to) } : {}),
+                                steps: group.steps.map(id => ids.get(id)).filter(Boolean) });
                         }
                     }
                     if (block.scope) {
@@ -7650,11 +7723,14 @@
             }
             
             addNewGroup(options = {}) {
-                const groups = this.scenarioData.editor_data.groups;
+                const { groups, ungroupedSteps } = this.getCurrentViewState();
+                const chosen = this.blueprint?.collectMoveSet?.().stepIds;
+                const steps = options.selected && chosen ? ungroupedSteps.filter(id => chosen.has(id)) : [];
+                if (options.selected && !steps.length) return;
                 const newGroup = {
                     id: `group_${this.generateUUID()}`,
                     name: `New group ${groups.length + 1}`,
-                    steps: [],
+                    steps,
                     collapsed: false,
                 };
                 groups.push(newGroup);
@@ -7871,6 +7947,7 @@
                 }
                 const groups = this.scenarioData.editor_data.groups;
                 groups.forEach(g => {
+                    if (g.skip_to === oldId) g.skip_to = newId;
                     const index = g.steps.indexOf(oldId);
                     if (index > -1) {
                         g.steps[index] = newId;

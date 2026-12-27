@@ -7,6 +7,7 @@
   const tagOf = (value) => typeof value === 'string' ? value.trim() : '';
 
   function references(component) {
+    if (component?.type === 'message') return [[component, 'actor_tag']];
     if (!actorTypes.has(component?.type)) return [];
     const refs = [[component, 'tag']];
     if (component.target === 'actor') refs.push([component, 'target_tag']);

@@ -112,7 +112,7 @@ test('each action, target and role shows only its own fields', (t) => {
   const shown = (type, data) => Object.entries(schemas.componentSchemas[type].fields)
     .filter(([key, field]) => w.EditorCore.FieldRenderer.renderField({ path: key, field, data: { type, ...data }, options: {} }))
     .map(([key]) => key).sort();
-  const common = ['execution_time', 'tag', 'action', 'follow_camera'];
+  const common = ['at', 'execution_time', 'execution_time_s', 'tag', 'action', 'follow_camera'];
   const own = {
     move_to: ['target', 'position', 'run', 'wait', 'timeout', 'on_move_timeout'], wait_move: [], teleport: ['target', 'position'],
     look_at: ['target', 'position'], say: ['text'], talk: ['lines', 'interval'], emote: ['emote_type', 'duration'],
@@ -137,7 +137,7 @@ test('each action, target and role shows only its own fields', (t) => {
   assert.deepEqual(shown('actor_action', { action: 'behavior', behavior: 'follow', target: 'group', fight: true }),
     [...common, ...role, 'target', 'distance', 'catch_up', 'run', ...fighting].sort());
   assert.deepEqual(shown('actor_action', { action: 'behavior', behavior: 'idle', fight: true }), [...common, ...role, ...fighting].sort());
-  const create = ['execution_time', 'tag', 'bot_id', 'position', ...role, 'dialog', 'follow_camera'];
+  const create = ['at', 'execution_time', 'execution_time_s', 'tag', 'bot_id', 'position', ...role, 'dialog', 'follow_camera'];
   assert.deepEqual(shown('actor_create', {}), create.sort());
   assert.deepEqual(shown('actor_create', { behavior: 'follow', target: 'actor' }), [...create, 'target', 'target_tag', 'distance', 'catch_up', 'run'].sort());
   assert.deepEqual(shown('actor_create', { fight: true }), [...create, ...fighting].sort());
