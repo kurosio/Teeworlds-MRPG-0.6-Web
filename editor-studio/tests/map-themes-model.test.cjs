@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const window = { EditorCore: {} };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/map-themes.js'), 'utf8'), { window });
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/maps/map-themes.js'), 'utf8'), { window });
 const Core = window.EditorCore.MapThemes;
 
 test('themes normalize and validate ordered template plugins with insertion settings', () => {

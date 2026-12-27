@@ -2,8 +2,45 @@
 
 ## Unreleased
 
+- Editor Studio audit hardening: jsdom upgraded 26 → 31 (the `ResourceLoader`
+  API is gone; `tests/helpers/page-boot.cjs` now serves local files through
+  `requestInterceptor`) and `npm audit` is clean (0 vulnerabilities — the high
+  parse5 advisory is gone). Two new environment-independent guards:
+  `tests/pages-smoke.test.cjs` boots all 25 pages on the real loader scripts
+  and fails on any init error, and `tests/php-syntax.test.cjs` parses every
+  PHP file with `php-parser` so a syntax error is caught even where PHP CLI
+  is absent (previously 113 php-wasm tests silently skipped there).
+- AI scenario contract: `ai-schema.php` and `ai-scenario-guide.php` now
+  document every registered component — `camera`, `sound` and `cinematic`
+  blocks (there was none), `choice` voting (`mode`, `tie_break`),
+  `message.actor_tag`, `dungeon_complete.successful`, the universal
+  `execution_time_s`/`at`/`pass_step_id` in the shared text, a `cutscene_groups`
+  section (skippable/invoke/awards) and `delay_s` in definitions. The new
+  node-only suite `tests/ai-schema-parity.test.cjs` proves the registry, the
+  guide, `scenario_known_component_types()` and the schema stay in sync
+  without needing PHP CLI, and `tests/helpers/page-boot.cjs` now fails fast
+  with a named missing marker instead of timing out when the scenario page
+  structure changes. `npm audit fix` cleared the moderate
+  `postcss-selector-parser` advisory; the high `parse5` one (via dev-only
+  jsdom) needs a breaking jsdom upgrade and remains open.
+- Editor Studio structure: `editor-core/` modules are now grouped into
+  responsibility zones (`foundation/`, `forms/`, `data/`, `maps/`, `scenario/`,
+  `tuning/`, `shell/`, `theme/`; `page-loader.js` stays at the root as the
+  composition root), the scenario page styles moved from the inline `<style>`
+  block to `editor-core/scenario/scenario-editor.css`, and
+  `tools/check.mjs` now fails on a core module that no page or loader
+  includes. Tests resolve core files by name through
+  `tests/helpers/core-file.cjs`, so they do not depend on the zone a module
+  lives in.
+- Editor Studio fixes: all cutscene/scenario UI strings are English-source
+  again (108 strings moved to the RU dictionary, so `tools/check.mjs` and the
+  i18n suite pass), cutscene previews load through `EditorCore.Http` instead
+  of raw `fetch`, `ai-schema.php` documents `execution_time_s`/`at` for
+  `spawn_mobs` and `mob_condition`, and opening a component modal without
+  edits no longer injects `at: 0`/`execution_time_s: 0`, so an untouched
+  scenario round-trips with an identical sha256.
 - Scenarios (performance/refactor): link analysis is now a single-pass index in
-  the new pure module `editor-core/scenario-links.js` (`EditorCore.ScenarioLinks`
+  the new pure module `editor-core/scenario/scenario-links.js` (`EditorCore.ScenarioLinks`
   — inbound/outgoing/dangling/cross-event/problems per step), rebuilt with the
   editor indexes on every render. Step cards, component flags, collapsed
   previews, navigator counts, the overview warning and the list arrows read the
@@ -111,7 +148,7 @@
 - Map themes: **Apply** shows a short summary (world, theme, textures/rules, exclusions,
   baseline and a replaced-theme warning) before writing the map, and an edited preset is marked
   **Modified — not saved** until it is saved.
-- Accessibility: new `editor-core/a11y.js` turns `title` on icon-only controls into
+- Accessibility: new `editor-core/foundation/a11y.js` turns `title` on icon-only controls into
   `aria-label`, hides decorative icons from screen readers and does the same for dynamically
   rendered lists, cards and dialogs.
 - Warehouse, Vouchers and Mobs join the shared form sections (*Basic information*, *Placement*,

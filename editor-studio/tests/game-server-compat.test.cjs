@@ -68,7 +68,7 @@ mainRepoTest('game schema includes server-supported enum values', () => {
 
 mainRepoTest('editor can represent every registered server scenario component', () => {
   const context = { window: {} };
-  vm.runInNewContext(read('editor-core/registry.js'), context);
+  vm.runInNewContext(read('editor-core/forms/registry.js'), context);
   const { componentSchemas, scenarioModeSchemas, componentAliases } = context.window.EditorCore.schemas;
 
   // The server registry fills itself from these headers: the JSON `type` of a component is its
@@ -141,7 +141,7 @@ mainRepoTest('editor can represent every registered server scenario component', 
 
 mainRepoTest('scenario timing uses server ticks and saves execution_time for every component', () => {
   const html = read('scenario-editor.html');
-  const registry = read('editor-core/registry.js');
+  const registry = read('editor-core/forms/registry.js');
   const component = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/component.h'), 'utf8');
   const step = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_step.cpp'), 'utf8');
   assert.match(component, /m_ExecutionTimeTick--/);
@@ -173,7 +173,7 @@ mainRepoTest('scenario timing uses server ticks and saves execution_time for eve
 
 mainRepoTest('scenario branch components, component defaults, completion_logic, vouchers, and NPC roles match server C++', () => {
   const context = { window: {} };
-  vm.runInNewContext(read('editor-core/registry.js'), context);
+  vm.runInNewContext(read('editor-core/forms/registry.js'), context);
   const { componentSchemas } = context.window.EditorCore.schemas;
 
   for (const type of ['dynamic_condition', 'condition_movement']) {
@@ -212,7 +212,7 @@ mainRepoTest('scenario branch components, component defaults, completion_logic, 
   assert.deepEqual(plain(parsedVoucher), { ID: 1, Code: 'GIFT', Multiple: 1, ValidUntil: 1800000000, exp: 250, money: 500, items: [{ id: 1, value: 3 }] });
   assert.deepEqual(plain(toPayload(parsedVoucher)), { Code: 'GIFT', Multiple: 1, ValidUntil: 1800000000, Data: { items: [{ id: 1, value: 3 }], exp: 250, money: 500 } });
   assert.deepEqual(plain(toPayload({ Code: 'ONLY_ITEMS', Multiple: 0, ValidUntil: 0, exp: 0, money: 0, items: [] })), { Code: 'ONLY_ITEMS', Multiple: 0, ValidUntil: 0, Data: { items: [] } });
-  const refSchema = JSON.parse(read('editor-core/reference-schema.json'));
+  const refSchema = JSON.parse(read('editor-core/data/reference-schema.json'));
   assert.deepEqual(refSchema.vouchers, [{ column: 'Data', codec: 'json', paths: { 'items.*.id': 'items' } }]);
   assert.match(aiSchemaPhp, /'ValidUntil'\s*=>\s*\['type'\s*=>\s*'int'/);
   assert.match(aiSchemaPhp, /'Function'\s*=>\s*\['type'\s*=>\s*'int',\s*'nullable'\s*=>\s*false,\s*'min'\s*=>\s*-1,\s*'max'\s*=>\s*2/);
@@ -220,12 +220,12 @@ mainRepoTest('scenario branch components, component defaults, completion_logic, 
   const botsNpcHtml = read('bots-npc-editor.html');
   const npcOpts = literal(botsNpcHtml, 'FUNCTION_OPTIONS');
   assert.deepEqual(npcOpts.map(o => o.value), [-1, 0, 1, 2]);
-  assert.match(read('editor-core/field-renderer.js'), /ui\.valueType\s*\?\s*`data-value-type=/);
+  assert.match(read('editor-core/forms/field-renderer.js'), /ui\.valueType\s*\?\s*`data-value-type=/);
 });
 
 mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadcast wrap match server C++', () => {
   const context = { window: {} };
-  vm.runInNewContext(read('editor-core/registry.js'), context);
+  vm.runInNewContext(read('editor-core/forms/registry.js'), context);
   const { componentSchemas } = context.window.EditorCore.schemas;
 
   // The old movement-only editor name becomes the server's character_restrictions.
@@ -322,7 +322,7 @@ mainRepoTest('AI schema documents component fields and the editor covers actor f
   assert.match(read('api/scenario-files.php'), /call_step_id/);
 
   const context = { window: {} };
-  vm.runInNewContext(read('editor-core/registry.js'), context);
+  vm.runInNewContext(read('editor-core/forms/registry.js'), context);
   const { componentSchemas } = context.window.EditorCore.schemas;
   // actor_remove can keep the camera on the spot (the server reads follow_camera there too)
   assert.ok(componentSchemas.actor_remove.fields.follow_camera);

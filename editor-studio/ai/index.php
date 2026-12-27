@@ -123,11 +123,11 @@ header('Content-Type: text/html; charset=utf-8');
   <link rel="service-desc" type="application/json" title="OpenAPI 3.1.0" href="../api/ai.php?action=openapi" />
   <link rel="ai-plugin" type="application/json" href="../api/ai.php?action=discovery" />
   <link rel="stylesheet" href="../vendor/fontawesome/css/all.min.css" />
-  <link rel="stylesheet" href="../editor-core/editor-theme.css" />
-  <link rel="stylesheet" href="../editor-core/editor-template.css" />
-  <link rel="stylesheet" href="../editor-core/tailwind.css" />
-  <script src="../editor-core/tailwind-theme.js"></script>
-  <script src="../editor-core/ui.js"></script>
+  <link rel="stylesheet" href="../editor-core/theme/editor-theme.css" />
+  <link rel="stylesheet" href="../editor-core/theme/editor-template.css" />
+  <link rel="stylesheet" href="../editor-core/theme/tailwind.css" />
+  <script src="../editor-core/foundation/tailwind-theme.js"></script>
+  <script src="../editor-core/forms/ui.js"></script>
   <style>
     .ai-wrap { max-width: 1100px; margin: 0 auto; padding: 28px 18px 60px; }
     .ai-hero { border: 1px solid var(--editor-line); background: var(--editor-surface); border-radius: var(--editor-radius-lg); padding: 24px; }

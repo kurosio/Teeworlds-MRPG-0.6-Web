@@ -17,6 +17,7 @@ const { JSDOM } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const { listCoreModules } = require('./helpers/core-file.cjs');
 
 let loadNodeRuntime = null;
 let PHP = null;
@@ -29,7 +30,7 @@ try {
 
 test('HTML/CSS/JS контракты: без смешанных кавычек, потерянных токенов и copyToClipboard', () => {
   const htmlFiles = fs.readdirSync(ROOT).filter((f) => f.endsWith('.html'));
-  const jsFiles = fs.readdirSync(path.join(ROOT, 'editor-core')).filter((f) => f.endsWith('.js')).map((f) => `editor-core/${f}`);
+  const jsFiles = listCoreModules().map((f) => `editor-core/${f}`);
   for (const rel of [...htmlFiles, ...jsFiles]) {
     const src = read(rel);
     assert.ok(!/“[^”\n]*»/.test(src), `${rel}: не должно оставаться смешанных кавычек “...»`);
@@ -47,9 +48,9 @@ test('HTML/CSS/JS контракты: без смешанных кавычек, 
   const sshHtml = read('ssh-servers.html');
   assert.ok(!/\blet busy\b/.test(sshHtml), 'ssh-servers.html не должен содержать неиспользуемую переменную busy');
 
-  const tailwindCss = read('editor-core/tailwind.css');
+  const tailwindCss = read('editor-core/theme/tailwind.css');
   for (const cls of ['.mr-auto', '.pt-1', '.text-green-600', '.text-red-500']) {
-    assert.ok(tailwindCss.includes(cls), `editor-core/tailwind.css должен включать ${cls}`);
+    assert.ok(tailwindCss.includes(cls), `editor-core/theme/tailwind.css должен включать ${cls}`);
   }
 });
 
@@ -63,7 +64,7 @@ test('ChangeMarkers teardown: запланированный refreshNow не п�
   process.on('uncaughtException', onErr);
   try {
     dom.window.requestAnimationFrame = (cb) => dom.window.setTimeout(cb, 20);
-    dom.window.eval(read('editor-core/change-markers.js'));
+    dom.window.eval(read('editor-core/data/change-markers.js'));
     dom.window.EditorCore.ChangeMarkers.setRequest({ id: 'r1', operations: [] });
     // Закрываем окно до срабатывания запланированного refreshNow()
     dom.window.close();
@@ -86,7 +87,7 @@ test('I18n переводит новые и составные шаблоны {0
     for (const f of w.EditorCoreLocalization.files) {
       w.eval(read(`localization/${f}`));
     }
-    w.eval(read('editor-core/i18n.js'));
+    w.eval(read('editor-core/foundation/i18n.js'));
 
     const samples = [
       'ID 7 · Expires: 2026-12-31',
@@ -153,7 +154,7 @@ test('PHP-WASM: crud_update_plan + api/db.php lookup ACL для quest_boards/sce
     for (const f of fs.readdirSync(path.join(ROOT, 'api'))) {
       if (f.endsWith('.php')) php.writeFile(`/studio/api/${f}`, read(`api/${f}`));
     }
-    php.writeFile('/studio/editor-core/reference-schema.json', read('editor-core/reference-schema.json'));
+    php.writeFile('/studio/editor-core/data/reference-schema.json', read('editor-core/data/reference-schema.json'));
     php.writeFile('/studio/api/db-smoke.php', `<?php
 require_once '/studio/api/db-resources.php';
 require_once '/studio/api/ai-lib.php';
@@ -252,8 +253,8 @@ test('EditorCore.DB + редакторские HTML: WorldID=0, DeepLink, защ
   </body></html>`, { url: 'https://studio.test/worlds-editor.html', runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window;
-  w.eval(read('editor-core/utils.js'));
-  w.eval(read('editor-core/db.js'));
+  w.eval(read('editor-core/foundation/utils.js'));
+  w.eval(read('editor-core/data/db.js'));
   w.EditorCore.Http = {
     json: async (url) => {
       if (String(url).includes('source=worlds')) {
@@ -279,7 +280,7 @@ test('EditorCore.DB + редакторские HTML: WorldID=0, DeepLink, защ
   assert.match(read('settings.html'), /pushToServer\(p\);[\s\S]*?formWrite\(p\)/);
   assert.match(read('quests-editor.html'), /Page\.confirmDiscard\(isDirty\)/);
   assert.match(read('scenario-editor.html'), /applyBlueprintBlock[\s\S]*?positions/);
-  assert.match(read('editor-core/blueprint-view.js'), /findCommentEl\(/);
+  assert.match(read('editor-core/scenario/blueprint-view.js'), /findCommentEl\(/);
 });
 
 test('PHP-WASM + SQL: db-sync whitelist/ID=0, quest_board_links уникальность, примеры сценариев, MCP/REST и latin1=0', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async () => {
@@ -305,7 +306,7 @@ test('PHP-WASM + SQL: db-sync whitelist/ID=0, quest_board_links уникальн
     php.mkdir('/studio');
     php.mkdir('/studio/api');
     php.mkdir('/studio/editor-core');
-    php.writeFile('/studio/editor-core/reference-schema.json', read('editor-core/reference-schema.json'));
+    php.writeFile('/studio/editor-core/data/reference-schema.json', read('editor-core/data/reference-schema.json'));
     for (const f of fs.readdirSync(path.join(ROOT, 'api'))) {
       if (f.endsWith('.php')) php.writeFile(`/studio/api/${f}`, read(`api/${f}`));
     }
@@ -512,7 +513,7 @@ echo json_encode([
 });
 
 test('cross-iframe shared request cache isolates data via JSON, respects shell flag and clears cleanly', async () => {
-  const utilsSrc = read('editor-core/utils.js');
+  const utilsSrc = read('editor-core/foundation/utils.js');
   const shellTop = { __editorStudioShell: true };
   const makeFrame = (topObj) => {
     const win = { top: topObj };
@@ -569,8 +570,8 @@ test('EditorCore.DB.init loads distinct datasources concurrently and honors ensu
   </body></html>`, { url: 'https://studio.test/quests-editor.html', runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window;
-  w.eval(read('editor-core/utils.js'));
-  w.eval(read('editor-core/db.js'));
+  w.eval(read('editor-core/foundation/utils.js'));
+  w.eval(read('editor-core/data/db.js'));
 
   const inFlight = [];
   let releaseItems;
@@ -620,12 +621,12 @@ test('DbEditorRuntime: in-place selection preserves focus, local search fast-pat
   </body></html>`, { url: 'https://studio.test/worlds-editor.html', runScripts: 'outside-only' });
   t.after(() => d.window.close());
   const w = d.window;
-  w.eval(read('editor-core/utils.js'));
-  w.eval(read('editor-core/validation.js'));
-  w.eval(read('editor-core/field-renderer.js'));
-  w.eval(read('editor-core/ui-manager.js'));
-  w.eval(read('editor-core/form-runtime.js'));
-  w.eval(read('editor-core/db-editor-runtime.js'));
+  w.eval(read('editor-core/foundation/utils.js'));
+  w.eval(read('editor-core/forms/validation.js'));
+  w.eval(read('editor-core/forms/field-renderer.js'));
+  w.eval(read('editor-core/forms/ui-manager.js'));
+  w.eval(read('editor-core/forms/form-runtime.js'));
+  w.eval(read('editor-core/data/db-editor-runtime.js'));
 
   const serverRows = [
     { ID: 1, Name: 'Alpha Town', Path: 'alpha' },
@@ -700,7 +701,7 @@ test('DbEditorRuntime: in-place selection preserves focus, local search fast-pat
   </body></html>`, { url: 'https://studio.test/scenario-editor.html', runScripts: 'outside-only' });
   t.after(() => bpDom.window.close());
   const bw = bpDom.window;
-  bw.eval(read('editor-core/blueprint-view.js'));
+  bw.eval(read('editor-core/scenario/blueprint-view.js'));
   const flashed = [];
   const fakeEditor = {
     scenarioData: {

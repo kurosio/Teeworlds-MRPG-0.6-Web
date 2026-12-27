@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
-const source = (name) => fs.readFileSync(path.join(__dirname, '../editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 function harness() {
   const dom = new JSDOM(`<body><div class="editor-dbcombo" data-datasource="items" data-db-searchable="1" data-bind-input-path="ItemID" data-current-value="1">

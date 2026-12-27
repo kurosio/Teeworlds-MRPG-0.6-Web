@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const source = (name) => fs.readFileSync(path.join(__dirname, '..', 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 function harness({ request = null, guestOps = [], role = 'admin', respond } = {}) {
   const calls = [];

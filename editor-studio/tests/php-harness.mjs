@@ -43,7 +43,7 @@ for (const name of fs.readdirSync(path.join(ROOT, 'api'))) {
 }
 
 php.mkdir(`${VFS_ROOT}/editor-core`);
-php.writeFile(`${VFS_ROOT}/editor-core/reference-schema.json`, fs.readFileSync(path.join(ROOT, 'editor-core/reference-schema.json'), 'utf8'));
+php.writeFile(`${VFS_ROOT}/editor-core/data/reference-schema.json`, fs.readFileSync(path.join(ROOT, 'editor-core/data/reference-schema.json'), 'utf8'));
 
 async function syntaxCheck(file) {
   // token_get_all() compiles the source: a parse error shows up here.
@@ -81,7 +81,7 @@ console.log(`php syntax: ${checked}/${phpFiles.length} files`);
       foreignKeys.set(`${statement[1]}:${fk[1]}:${fk[2]}`, (fk[3] || 'RESTRICT').toLowerCase().replace(' ', '_'));
     }
   }
-  const referenceSchema = JSON.parse(fs.readFileSync(path.join(ROOT, 'editor-core/reference-schema.json'), 'utf8'));
+  const referenceSchema = JSON.parse(fs.readFileSync(path.join(ROOT, 'editor-core/data/reference-schema.json'), 'utf8'));
   for (const [key, resource] of Object.entries(resources)) {
     const columns = tables.get(resource.table);
     if (!columns) { errors.push(`schema: ${key} references missing table ${resource.table}`); continue; }

@@ -6,9 +6,9 @@ const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
-const source = name => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 const tick = () => new Promise(resolve => setTimeout(resolve, 25));
-const validation = require('../editor-core/validation.js');
+const validation = require('../editor-core/forms/validation.js');
 
 function dom(html = '<div id="root"></div>') {
   return new JSDOM(`<body>${html}</body>`, {

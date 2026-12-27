@@ -141,7 +141,7 @@ function createHarness() {
         guardUnsaved: () => {},
         report: () => {},
         confirmDiscard: async () => true,
-        // Общий помощник хранилища (editor-core/page-kit.js → utils.storage):
+        // Общий помощник хранилища (editor-core/shell/page-kit.js → utils.storage):
         // страница карточки шаблона держит размещение шаблона на слое в нём.
         storage: (() => {
           const memory = new Map();
@@ -168,9 +168,9 @@ function createHarness() {
   context.window.EditorCore = context.EditorCore;
 
   // Load the real model modules (only window.EditorCore is required).
-  vm.runInContext(read('editor-core/map-themes.js'), context);
-  vm.runInContext(read('editor-core/map-templates.js'), context);
-  vm.runInContext(read('editor-core/map-preview.js'), context);
+  vm.runInContext(read('editor-core/maps/map-themes.js'), context);
+  vm.runInContext(read('editor-core/maps/map-templates.js'), context);
+  vm.runInContext(read('editor-core/maps/map-preview.js'), context);
 
   // Read & run the page script (kept out of the HTML so the harness controls the env).
   const pageScript = extractPageScript(HTML);

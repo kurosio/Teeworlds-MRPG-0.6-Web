@@ -172,13 +172,16 @@ test('clicking the world screenshot commits four camera keys in world coordinate
   const step = editor.findStep('camera');
   editor.openEditModal(step.id, step.components[0].component_id);
   const oldFetch = w.fetch;
+  const screenshot = {
+    data_uri: 'data:image/png;base64,AAAA',
+    viewport: { x0: 640, y0: 960, x1: 1600, y1: 1440 },
+    width_px: 480, height_px: 240,
+    coordinate_mapping: { map_origin_img_x: 0, map_origin_img_y: 0, map_draw_width_px: 480, map_draw_height_px: 240 },
+  };
   w.fetch = (url, opts) => String(url).includes('action=map_screenshot') ? Promise.resolve({
-    ok: true, json: async () => ({ screenshot: {
-      data_uri: 'data:image/png;base64,AAAA',
-      viewport: { x0: 640, y0: 960, x1: 1600, y1: 1440 },
-      width_px: 480, height_px: 240,
-      coordinate_mapping: { map_origin_img_x: 0, map_origin_img_y: 0, map_draw_width_px: 480, map_draw_height_px: 240 },
-    } }),
+    ok: true, status: 200, headers: { get: () => null },
+    text: async () => JSON.stringify({ screenshot }),
+    json: async () => ({ screenshot }),
   }) : oldFetch(url, opts);
   editor.modal.formContainer.querySelector('[data-camera-map]').click();
   await new Promise(resolve => setTimeout(resolve, 20));

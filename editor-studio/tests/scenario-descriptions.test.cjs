@@ -9,7 +9,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 function catalogue() {
   const context = { window: {} };
-  vm.runInNewContext(read('editor-core/registry.js'), context);
+  vm.runInNewContext(read('editor-core/forms/registry.js'), context);
   return context.window.EditorCore.schemas.componentSchemas;
 }
 

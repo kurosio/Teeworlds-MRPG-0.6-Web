@@ -23,7 +23,7 @@ independent pages.
   the header (the state is also per role; when filtering they are temporarily expanded, in the
   rail they are ignored), and the width of the pinned panel can be dragged by its right edge,
   220–440px (a double click resets it). The `/` key puts the focus into the filter. Quick
-  navigation — the command palette **Ctrl+K** (`editor-core/studio-palette.js`): editors and
+  navigation — the command palette **Ctrl+K** (`editor-core/shell/studio-palette.js`): editors and
   shell actions in one list, open tabs first.
 
   Open editors are **keep-alive tabs**: the list of open tabs is saved per role
@@ -42,18 +42,18 @@ independent pages.
   reception — only from known frames in `index.html`). The appearance (theme mode, accent,
   density) is configured in the "Appearance" window and applied to all frames through
   `EditorCore.prefs`; the `?` key shows the help on hotkeys. The styles of the shell are in
-  `editor-core/studio-shell.css`.
+  `editor-core/shell/studio-shell.css`.
 - **studio.manifest.js** — the list of Studio editors grouped by category (files / DB /
   system). The `keywords` field of an item feeds the menu filter and the Ctrl+K palette.
 - **scenario-editor.html** — the scenario editor. The events of a scenario (`on_end`,
   `on_recieve_objectives`, …) are started by the server as separate, independent scenarios,
   so steps of different events are not linked: the graph and the arrows of the list do not
   cross the border of an event, and an attempt to create such a link is rejected with an
-  explanation. The palette of events (color + icon) is `editor-core/scenario-events.js`, the
-  legend of events and the focus on an event are in `editor-core/blueprint-view.js`, the
+  explanation. The palette of events (color + icon) is `editor-core/scenario/scenario-events.js`, the
+  legend of events and the focus on an event are in `editor-core/scenario/blueprint-view.js`, the
   showcase of the graph without a database is `tools/scenario-graph-preview.html`.
   All step→step link analysis (inbound/outgoing/dangling/cross-event) is one pure
-  single-pass index in `editor-core/scenario-links.js` (`EditorCore.ScenarioLinks`),
+  single-pass index in `editor-core/scenario/scenario-links.js` (`EditorCore.ScenarioLinks`),
   rebuilt with the editor indexes on every render, so cards, navigator, overview
   and arrows read it instead of re-scanning the document per step.
 - **settings.html** — the settings tab (connection to the DB + viewing the sources of lists +
@@ -127,7 +127,7 @@ independent pages.
 - **vendor/fontawesome/**, **vendor/sortable/** — local icons Font Awesome 6 (only solid +
   regular) and SortableJS. The studio does not go to a CDN: it works offline. There are no web
   fonts: the interface uses the system font stack of the platform.
-- **editor-core/position-picker.js + position-picker.css** — the single position UI element
+- **editor-core/maps/position-picker.js + position-picker.css** — the single position UI element
   for all editors (`type: 'vec2'` and custom fields of quest tasks). The card shows the pinned
   point, the world, the coordinates and the active map flags; the buttons open `PointMap` or
   manual input of X/Y. The world is set by `ui.mapWorldPath` (saving into an existing form
@@ -138,9 +138,9 @@ independent pages.
   `ui.radii: [{ path | value, label, color, dash, lineWidth, fill }]` — every circle has its
   own dash color and label; the single `radiusPath` / `activeRadiusPath` / `radius` /
   `radiusActive` were removed. The element requires no new DB columns.
-- **editor-core/map-worlds.js** — the shared cache of the list of worlds, parsing of IDs
+- **editor-core/maps/map-worlds.js** — the shared cache of the list of worlds, parsing of IDs
   (world 0 is valid) and the "last selected world" for the position card and the map window.
-- **editor-core/point-map.js** — only the map dialog (iframe, the list of worlds when the
+- **editor-core/maps/point-map.js** — only the map dialog (iframe, the list of worlds when the
   record has no world, writing X/Y, `editor-map:*` events). It gets the world policy and the
   flags from `PositionPicker`; it does not read the DB or localStorage directly.
 - **api/store.php** — the Editor Studio storage on SQLite: settings, guest accounts, counters
@@ -187,9 +187,36 @@ a translation: the source of the interface is English, the dictionaries are in
 `tools/dialog-preview.html` — a showcase of the dialog module without a database: the panel of
 formats, the popup list of records and the substitution chips. It is enough to open the file
 through any static server (`python3 -m http.server` in this folder) — convenient for a manual
-check after changes in `editor-core/dialog-editor.js`.
+check after changes in `editor-core/forms/dialog-editor.js`.
 
 ## 2) editor-core/ — the single set of UI components and utilities
+
+### Zones of responsibility
+
+`editor-core/` is split into folders by responsibility. `page-loader.js` at the
+root is the composition root: it loads the zones in dependency order (the
+folder says *what* a module is responsible for, the loader's layer list says
+*when* it loads).
+
+| Zone | Owns |
+| --- | --- |
+| `foundation/` | HTTP layer, utilities, language engine, accessibility, save indicator, system notifications |
+| `forms/` | schemas registry, field rendering, form runtime, dialogs, shared UI widgets, defaults, validation |
+| `data/` | DB selects/CRUD/sync/history, reference schema, guest drafts, change requests, related-record navigation |
+| `maps/` | world lists, point map, position picker, map previews/optimizer/templates/themes |
+| `scenario/` | blueprint graph, cutscenes, actors panel, expressions, links index, and all scenario styles (including `scenario-editor.css`) |
+| `tuning/` | game-rules tuning page |
+| `shell/` | page bootstrap/page-kit, studio command palette, editor help, shell styles |
+| `theme/` | design tokens/templates and the compiled Tailwind stylesheet |
+
+Rules for a new module: put it in its zone folder and register it in
+`page-loader.js` (or include it from the page that owns it). Every module must
+stay reachable that way — `tools/check.mjs` fails on a core module that neither
+the loader nor any page includes. `page-loader.js` and `EDITOR_GUIDE.md` stay
+at the root on purpose: the loader is the composition root every page points
+at, and the guide describes the whole core. Tests resolve core files by name
+through `tests/helpers/core-file.cjs`, so they do not depend on the zone a
+module lives in.
 
 ### Initialization
 
@@ -463,7 +490,7 @@ same function: `const { fieldRenderOptions } = EditorCore.bootstrapEditor();` �
 
 `title` and `hint` are what the user sees: a short name and one line of explanation under it
 in the side menu. Internal keys are not shown in the interface. Every editor behaves the same:
-the "?" button with an instruction and `Ctrl+S` for saving (`editor-core/help.js`, pages with
+the "?" button with an instruction and `Ctrl+S` for saving (`editor-core/shell/help.js`, pages with
 their own handler mark `<body data-own-save-shortcut="1">`).
 
 To make the tab available to guests, add its `key` to the catalog
@@ -505,7 +532,7 @@ of both databases and runs the operations in one transaction. The tables that ta
 synchronization are set by the map in settings.html (both directions / download only / not
 synchronized).
 
-Where the code is: `api/db-sync.php` (server), `editor-core/db-sync.js` (history and UI),
+Where the code is: `api/db-sync.php` (server), `editor-core/data/db-sync.js` (history and UI),
 `db-crud.js` (recording of the operations), `editor-theme.css` (the modal).
 
 The full guide — profiles, the synchronization map, reverse loading, the limits and the
@@ -756,7 +783,7 @@ sending it stores the snapshot of the operations in the request. Therefore:
 
 Every operation and every changed field in the diff has a link to the record. The address is
 built by `RequestWorkbench.recordLinkAttrs()` — one code for both the "Requests" page and the
-request editing window (`editor-core/request-workbench.js`). Two modes:
+request editing window (`editor-core/data/request-workbench.js`). Two modes:
 
 - **`mode: 'request'`** (administrator) —
   `items-editor.html?request=…&resource=items&record=…&field=…`; for a pending request `edit=1`
@@ -772,7 +799,7 @@ Inside `index.html` the link is passed through a same-origin `postMessage` to th
 works as a normal URL. For `quest_bots` the common `quests-editor.html` is used; the temporary
 ID of a created record is resolved after acceptance through `review.idMap` into the real ID.
 
-Following `?record=…&field=…` is done by `editor-core/deep-link.js`: it waits until the list
+Following `?record=…&field=…` is done by `editor-core/data/deep-link.js`: it waits until the list
 draws the row `data-id`, presses it (the same path as the user's — so both simple CRUD editors
 and the quest tree work) and highlights the field (`.field-link-target`). If the row is not in
 the loaded part of the list, `DbEditor` reads the record by ID through `DBCrud.get`. With
@@ -783,11 +810,11 @@ field are managed by `request-context.js`.
 
 A field that the guest changed and saved to the draft is marked with a short "changed" label
 (hard-coded as the `content` of the pseudo-element of `[data-field-path]` in
-`editor-core/editor-template.css`). Next to the label is a small revert button
-(`guest-field-revert`, `editor-core/editor-template.css`): it removes this field from the
+`editor-core/theme/editor-template.css`). Next to the label is a small revert button
+(`guest-field-revert`, `editor-core/theme/editor-template.css`): it removes this field from the
 operation of the draft and returns the value from the database.
 
-- The click is handled by `DbEditor` (`editor-core/db-editor-runtime.js`): `DBCrud.rawRow()`
+- The click is handled by `DbEditor` (`editor-core/data/db-editor-runtime.js`): `DBCrud.rawRow()`
   reads the row **without** the draft, `Guest.Draft.revertField()` removes the column from the
   operation (and deletes the operation entirely if no changed fields are left), then the value
   of `rowToModel()` is put into the form — the other unsaved edits of the form are not lost.
@@ -821,7 +848,7 @@ behave and look the same.
   values (`all_of`, `sequential`) and tab keys are not shown to the user — clear labels are
   shown instead.
 - **One "?" button** in the header opens the instruction for the current tab
-  (`editor-core/help.js`). `Ctrl+S` saves in any editor, `Esc` closes windows.
+  (`editor-core/shell/help.js`). `Ctrl+S` saves in any editor, `Esc` closes windows.
 - **Clear empty states.** Instead of an empty screen — what happened and what to press next
   ("No data — press "New item"").
 - **Errors are visible.** The server returns `{ error: "…" }` with a clear text, the toast
@@ -830,9 +857,9 @@ behave and look the same.
   and `data-modal-close` for close controls; do not duplicate Escape, backdrop or focus
   handling in page scripts. Use `EditorCore.UI.mountTabs()` for tab groups and status filters.
   Keep page-specific content and actions in the page, while shared behavior stays in
-  `editor-core/ui.js`.
+  `editor-core/forms/ui.js`.
 - **Text from the DB is escaped.** Lists and headers are built through `escapeHtml()`
-  (`editor-core/utils.js`) — the name of an item or a nickname cannot inject markup.
+  (`editor-core/foundation/utils.js`) — the name of an item or a nickname cannot inject markup.
 - **The number of actions is minimal.** The list on the left, the form on the right, three
   buttons: "New …", "Save", "Delete". The rest is in the "?" hint.
 - **A guest sees their own.** Values from the request draft are shown with a mark that the
@@ -840,7 +867,7 @@ behave and look the same.
 
 ### Design system (color, typography, rhythm)
 
-The appearance is defined by **one** set of variables in `editor-core/editor-theme.css` (the
+The appearance is defined by **one** set of variables in `editor-core/theme/editor-theme.css` (the
 first `:root` block is the dark theme, the second is the light one). A page or a component
 does not choose a color itself: it takes a token, and identical blocks in all 18 tabs look the
 same in both themes.
@@ -904,9 +931,9 @@ separate layout for every table any more.
   `picker-map.js`, the byte write of the gameplay and switch layer — in `picker-map-edit.js`,
   the labels of the panel — in `picker-text.js`. The full list is in
   `editor-core/EDITOR_GUIDE.md` and `vendor/ddnet-map/PICKER.md`.
-- **Three modules instead of duplicates.** `editor-core/position-picker.js` — the element
-  itself and the only point of opening the map; `editor-core/point-map.js` — only the dialog
-  with the iframe; `editor-core/map-worlds.js` — the shared cache of the list of worlds,
+- **Three modules instead of duplicates.** `editor-core/maps/position-picker.js` — the element
+  itself and the only point of opening the map; `editor-core/maps/point-map.js` — only the dialog
+  with the iframe; `editor-core/maps/map-worlds.js` — the shared cache of the list of worlds,
   parsing of IDs (world 0 is valid) and the "last selected world". Earlier the card and the
   map window loaded worlds and parsed IDs independently — now there is one point of truth.
 - **The map window.** It is moved with the mouse, zoomed with the wheel (`+`/`−`, `F` — the
@@ -937,7 +964,7 @@ separate layout for every table any more.
 ### Layout and responsiveness
 
 All tabs are built from one frame — pages have no own grids and "magic" margins. The sizes
-live in `editor-core/editor-template.css`, so changing one token fixes the whole editor.
+live in `editor-core/theme/editor-template.css`, so changing one token fixes the whole editor.
 
 - **Page frame.** `.editor-page` (width `--editor-page-max`, margins `--editor-page-pad`) →
   `.editor-page-header` (title, subtitle, buttons) → `.editor-page-body`. The full-screen tab
@@ -1010,7 +1037,7 @@ localization/
   The manifest `files` lists which files to connect: a browser cannot read the list of files
   of a folder (especially when opened from disk), so a new language is added in two steps —
   the file + a line in the manifest.
-- **`editor-core/i18n.js`** — the engine: `EditorCore.I18n.t(text, vars)`, `.set(lang)`,
+- **`editor-core/foundation/i18n.js`** — the engine: `EditorCore.I18n.t(text, vars)`, `.set(lang)`,
   `.toggle()`, `.locale()`, `.plural(n, one, many)`, `.onChange(fn)`. It translates the text
   of nodes, attributes (`title`, `placeholder`, `aria-label`, `alt`, `data-tooltip`),
   `<title>`, native `alert/confirm/prompt` and — through a `MutationObserver` — any node that
@@ -1142,16 +1169,16 @@ What is already done on the application side:
 
 ### Building CSS
 
-Tailwind is shipped locally in `editor-core/tailwind.css` (the file is stored in Git). Node.js
+Tailwind is shipped locally in `editor-core/theme/tailwind.css` (the file is stored in Git). Node.js
 is not required on the server. After changing classes in HTML/JS run from the directory
 `web-tools/editor-studio`: `npm ci && npm run build:css`. The configuration of the theme and
 of the forms plugin: `tailwind.config.cjs`.
 
 ## Typed references and replacement of temporary IDs
 
-`editor-core/reference-schema.json` describes **which exactly** values in a record are
+`editor-core/data/reference-schema.json` describes **which exactly** values in a record are
 references to other sections. One schema is read by both the browser
-(`editor-core/reference-data.js`) and the server (`api/reference-data.php`), so the rules do
+(`editor-core/data/reference-data.js`) and the server (`api/reference-data.php`), so the rules do
 not diverge:
 
 - `codec: 'id'` — an ordinary reference field (`ItemID`, `WorldID`, `SlotHammer`,
@@ -1202,6 +1229,12 @@ not allow "dangling" references.
 - `npm test` — tests of the core and of the pages on `node:test` (`tests/*.test.cjs`),
   including `tests/value-comparison.test.cjs` (the rule "NULL = '' = 0 = no changes" in the
   guest draft, in the edit of a request and when saving a form).
+- `tests/pages-smoke.test.cjs` — every `*-editor.html` page boots in jsdom on the real
+  `page-loader.js` scripts and a generic fake API and must not throw during init
+  (the scenario page is covered deeper by `tests/helpers/page-boot.cjs`).
+- `tests/php-syntax.test.cjs` — every `.php` file parses with the pure-JS `php-parser`,
+  no PHP CLI needed (the 113 php-wasm tests still skip without PHP, but a syntax error
+  can no longer pass silently in a PHP-less environment).
 - `node tools/check.mjs` — the syntax of modules, the rules of the project and the languages:
   it checks `localization/*.js` (manifest ↔ files, the code and the `locale` of a language,
   Cyrillic in keys), fails on an English interface string without a Russian translation and
@@ -1214,8 +1247,7 @@ not allow "dangling" references.
   to the source, including composite strings, templates, substituted values and plurals.
 - `node tools/i18n-audit.mjs <pages>` — a run of the rendered pages in jsdom in two modes: in
   EN it looks for Cyrillic, in RU — labels that stayed English, and shows how many labels were
-  rendered at all (0/0 — the page was not built, the check is empty). jsdom is installed
-  separately: `npm install --no-save jsdom`.
+  rendered at all (0/0 — the page was not built, the check is empty).
 - `tests/db-history.test.cjs` — the history tab: the labels of sections and of the author, the
   differences by column for creation, change and deletion (including the rule
   "NULL = '' = 0 = no value"), the reasons why a record cannot be reverted, the confirmation
@@ -1241,7 +1273,7 @@ not allow "dangling" references.
 `nodes-collecting-editor.html` edits `tw_nodes_collecting` through the shared CRUD runtime
 (`DbEditor.mount`, the resource in `api/db-resources.php`). The row is `SwitchID` (the map
 switch the node is drawn on, 1–255), `Type` (`ore` / `plant` / `fish` → the tiles 199/200/201
-of `editor-core/collecting-properties.js`), `Level`, `Health` and `Properties` — the drops in
+of `editor-core/data/collecting-properties.js`), `Level`, `Health` and `Properties` — the drops in
 the text format `[item_id/amount/chance,...]`, where `amount` 0 keeps the legacy random 1–2.
 "Preview linked nodes on map" opens the point map of the world with the tile of the type and
 the switch highlighted.
@@ -1283,7 +1315,7 @@ changes of the game DB and allows reverting any of them.
 
 ## Related records and safe return
 
-`editor-core/related-records.js` — the common module of transitions from fields. The icon ↗
+`editor-core/data/related-records.js` — the common module of transitions from fields. The icon ↗
 next to the selected ID opens the record in a modal workspace. The forms of the source and of
 the previous levels are **not reloaded**: values, selection, scroll and the state of dynamic
 lists stay in the source documents. The button "Return to editing" (or Alt+← inside the

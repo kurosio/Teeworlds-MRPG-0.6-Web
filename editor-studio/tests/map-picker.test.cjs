@@ -736,7 +736,7 @@ test('editors declare their map layer so resource markers are not stolen by swit
     ['aethers-editor.html', 'highlightTiles: [28]', 'аэтры: 28 = TILE_AETHER_TELEPORT'],
     ['warehouse-editor.html', 'highlightTiles: [29]', 'склады: 29 = TILE_SHOP_ZONE'],
     ['quest-boards-editor.html', 'highlightTiles:[21]', 'доски квестов: 21 = TILE_QUEST_BOARD'],
-    ['editor-core/registry.js', 'highlightTiles: [209]', 'сценарии: точка спавна мобов'],
+    ['editor-core/forms/registry.js', 'highlightTiles: [209]', 'сценарии: точка спавна мобов'],
   ];
   for (const [file, needle, why] of expectations) {
     const code = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');

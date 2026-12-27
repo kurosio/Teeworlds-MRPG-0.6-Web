@@ -312,7 +312,7 @@ function ai_schema_lookups(): array
  * Поля компонентов сценариев: что принимает каждый type на сервере.
  * asset: '*' в начале описания поля = обязательное поле. Значения int/expr — целое
  * число или строковое выражение над переменными сценария (см. cookbook > scenarios).
- * Соответствует конструкторам в impl/components/*.h и editor-core/registry.js.
+ * Соответствует конструкторам в impl/components/*.h и editor-core/forms/registry.js.
  */
 function ai_schema_scenario_component_fields(): array
 {
@@ -321,9 +321,12 @@ function ai_schema_scenario_component_fields(): array
         return $cache;
     }
     $cache = [
-        'shared' => 'every component may carry execution_time (int ticks, the step stays open at least this long after the work is done), next_step_id (step to jump to), entire_group (bool: one participant or all), and variable routing: route_variable + route_value|route_source with less_step_id/equal_step_id/greater_step_id, execution_time_variable.',
-        'message' => ['mode' => 'chat|broadcast|full|"" (silent), default full', 'text' => 'string, ${var} expanded'],
+        'shared' => 'every component may carry execution_time (int ticks, the step stays open at least this long after the work is done), execution_time_s (float seconds, the editor alias of execution_time — never both), at (float seconds from the step start; stored only when set), next_step_id (step to jump to), pass_step_id (timed objectives: step when the objective succeeds), entire_group (bool: one participant or all), and variable routing: route_variable + route_value|route_source with less_step_id/equal_step_id/greater_step_id, execution_time_variable.',
+        'message' => ['mode' => 'chat|broadcast|full|"" (silent), default full', 'text' => 'string, ${var} expanded', 'actor_tag' => 'actor tag of the speaker (cutscenes): must name an actor_create tag in the same run'],
         'emote' => ['emote_type' => 'int, default 0 (normal)', 'emoticon_type' => 'int, default -1 (none)'],
+        'camera' => ['mode' => 'track|legacy, default track', 'keys' => '*array 1..128 of {pos* vec2, t* float seconds from the component start (strictly increasing), ease linear|ease_in|ease_out|ease_in_out, default linear} (legacy: optional, holds the first key)', 'follow_tag' => 'actor tag: key positions become offsets from this actor', 'restore_seconds' => 'float, default 0.5: camera return time after the track'],
+        'sound' => ['id' => '*string name from the server sound.manifest (SOUND_...)', 'mode' => 'player|global, default player (player: only step participants hear it)', 'position' => 'vec2 anchor (global mode)'],
+        'cinematic' => ['on' => 'bool, default true (true adds a control/damage restriction level, false removes one level)'],
         'follow_camera' => ['position' => '*vec2 {x,y}', 'smooth' => 'bool, default true', 'execution_time' => 'lock duration in ticks'],
         'teleport' => ['position' => '*vec2 {x,y} (waits until every participant has a character)'],
         'character_restrictions' => ['movement_disabled' => 'bool, default true (legacy name: state)', 'incoming_damage_disabled' => 'bool, default false', 'outgoing_damage_disabled' => 'bool, default false', 'fire_disabled' => 'bool, default false (blocks firing from every weapon: hammer, gun, shotgun, grenade, laser, ninja; always true during a cutscene)'],
@@ -334,7 +337,7 @@ function ai_schema_scenario_component_fields(): array
         'group_set_lives' => ['action' => 'set|add|sub, default set', 'value' => 'int, default 0'],
         'group_set_spawn' => ['position' => 'vec2 {x,y}', 'enable_spawn' => 'bool, default true (false resets)'],
         'scenario_complete' => ['successful' => 'bool, default true (sound + completion rewards)'],
-        'dungeon_complete' => ['silent scenario_complete: no sound, no rewards (the mode awards)'],
+        'dungeon_complete' => ['successful' => 'bool, always true (preset of scenario_complete; the dungeon completion itself stays silent)'],
         'wait' => ['duration' => 'int/expr seconds, default 0'],
         'random_variable' => ['variable' => '*string name', 'minimum' => 'int/expr, default 0', 'maximum' => 'int/expr, default 0'],
         'set_variable' => ['variable' => '*string name', 'operation' => 'set|add|sub|min|max, default set', 'value' => 'int/expr, default 0', 'source_variable' => 'copy instead of value'],
@@ -344,7 +347,7 @@ function ai_schema_scenario_component_fields(): array
         'condition_movement' => ['position' => '*vec2 {x,y}; radius 128 (any) or 256 (entire_group)', 'pass_step_id/fail_step_id/timeout/check_once' => 'branch fields'],
         'check' => ['expr' => '*expression string over variables, @tag alive counts and hp(@tag)', 'pass_step_id/fail_step_id/timeout' => 'branch fields'],
         'use_chat_code' => ['code' => '*exact chat text', 'hidden' => 'bool, default true (hide the objective line)', 'entire_group' => 'bool', 'timeout/fail_step_id' => 'give-up timer'],
-        'choice' => ['options' => '*array 2..4 of {label*, variable*, value int, step_id*, when expr optional}; at least one option without when', 'entire_group' => 'bool, default false', 'hidden' => 'bool, default false', 'timeout/fail_step_id' => 'give-up timer'],
+        'choice' => ['options' => '*array 2..4 of {label*, variable*, value int, step_id*, when expr optional}; at least one option without when', 'mode' => 'first|all|vote, default first (absent = server default); vote lets participants change their vote until timeout', 'tie_break' => 'first|random|fail_step, default first (vote only; fail_step jumps to fail_step_id)', 'entire_group' => 'bool, default false', 'hidden' => 'bool, default false', 'timeout/fail_step_id' => 'give-up timer (vote timeout is a whole number of seconds >= 5)'],
         'item_condition' => ['item_id' => '*int', 'required' => 'int, default 1 (at least one)', 'remove' => 'bool: take the items on success', 'show_progress' => 'bool', 'entire_group' => 'bool, default true', 'pass_step_id/fail_step_id/timeout' => 'branch fields'],
         'pick_item_task' => ['position' => '*vec2 {x,y}', 'item' => '*{id int, value int} personal drop per participant', 'chat' => 'string', 'broadcast' => 'string', 'entire_group' => 'bool, default true', 'timeout/fail_step_id' => 'give-up timer'],
         'shootmarkers' => ['markers' => '*array of {position vec2, health int >= 1}', 'timeout/fail_step_id' => 'give-up timer'],
@@ -358,6 +361,8 @@ function ai_schema_scenario_component_fields(): array
             'radius' => 'float, default 800',
             'activeradius' => 'float',
             'wanderradius' => 'float',
+            'execution_time_s' => 'float seconds (editor field for execution_time ticks; stored only when set, 0 = default)',
+            'at' => 'float seconds from the step start (editor field; 0 = at step start, stored only when set)',
         ],
         'mob_control' => [
             'tag' => '*string',
@@ -379,6 +384,8 @@ function ai_schema_scenario_component_fields(): array
             'pass_step_id' => 'step id when the condition holds',
             'fail_step_id' => 'step id when timeout expires',
             'timeout' => 'int/expr seconds, 0 = wait forever',
+            'execution_time_s' => 'float seconds (editor field for execution_time ticks; stored only when set, 0 = default)',
+            'at' => 'float seconds from the step start (editor field; 0 = at step start, stored only when set)',
         ],
         'mob_distance' => ['tag' => '*source mob tag', 'target_mode' => 'participants|mob_tag, default participants', 'target_tag' => 'required for mob_tag, must differ from tag', 'ranges' => '*array 1..8 of {radius* int strictly increasing 1..99999, step_id*, label}', 'no_target_step_id' => 'string', 'out_of_range_step_id' => 'string', 'timeout/fail_step_id' => 'shared give-up route'],
         'mob_attack' => ['tag' => '*mob group tag', 'shape' => 'circle|ring|rect|line|cone, default circle', 'anchor' => 'mob|player|position|random, default mob', 'position' => 'vec2 (position/random anchors)', 'offset' => 'vec2 {x,y}', 'count' => 'int 1..32 (random anchor)', 'radius' => 'int/expr, default 100', 'inner_radius' => 'int/expr, ring only; 0 = half of radius, the center is safe', 'width/height' => 'int/expr (rect)', 'length' => 'int/expr (line)', 'angle' => 'int/expr degrees (direction: angle)', 'spread' => 'int/expr degrees 1..360, default 90 (cone)', 'direction' => 'target|angle, default target', 'target_range' => 'int/expr aim range, 0 = any', 'trigger_range' => 'int/expr; a round happens only with a participant in reach (default: the shape; position/random anchors need > 0, else no strikes)', 'prepare' => 'int/expr seconds of telegraph, default 2', 'damage' => 'int/expr, default 10; expressions are evaluated per hit participant with target_hp, target_max_hp, target_hp_pct, ${var} and pct(percent, base), e.g. "pct(25, target_max_hp)"', 'strikes' => 'int/expr rounds, 0 = until the component stops', 'interval' => 'int/expr seconds between rounds, default 1', 'simultaneous' => 'bool, default true', 'freeze' => 'bool: pin the mobs while telegraphing and striking (always for rect/line/cone)', 'invulnerable' => '""|true|false shield override for the component lifetime', 'effect' => 'hammer|explosion|blast, default explosion (blast detonates around the perimeter)'],
@@ -386,13 +393,13 @@ function ai_schema_scenario_component_fields(): array
         'rank_ending' => ['score_variable' => 'string, default "score"', 'ranks' => '*array >= 1 of {min_score int, step_id*, label} — the highest met min_score wins', 'result_variable' => 'winning rank index (0-based) is stored here', 'default_step_id' => 'jump when no rank matches'],
         'activate_point' => ['position' => '*vec2 {x,y}, radius 128', 'duration' => 'int seconds of holding, 0 = instant', 'action_text' => 'string', 'entire_group' => 'bool', 'timeout/fail_step_id' => 'give-up timer'],
         'actor_create' => ['tag' => '*string', 'bot_id' => '*int database bot template', 'position' => 'vec2 {x,y}', 'follow_camera' => 'bool', 'camera_smooth' => 'bool, default true', 'dialog' => 'array of {speaker actor|player|author, tag, text}', 'behavior' => 'idle|patrol|follow|fight, default idle', 'points' => 'patrol: array of {position vec2, wait seconds}', 'loop' => 'bool, default true', 'run' => 'bool', 'target' => 'follow: group|player|actor', 'target_tag' => 'follow actor tag', 'distance' => 'follow distance, default 64', 'catch_up' => 'teleport-catch distance, 0 = never', 'fight' => 'bool: fight scenario mobs on top of the role', 'fight_tag' => 'mob tag to fight, empty = all', 'radius' => 'fight radius, default 400', 'power' => 'int/expr fight strength'],
-        'actor_action' => ['tag' => '*string', 'action' => '*move_to|wait_move|teleport|look_at|say|talk|emote|emoticon|dialog|hammer_dialog|behavior', 'target/position/target_tag' => 'move_to/teleport/look_at (+ behavior follow): point|group|player|actor', 'distance' => 'stop distance, default 64', 'run' => 'bool', 'wait' => 'move_to holds (default) or walks in background (false)', 'timeout' => 'int/expr seconds for move_to', 'on_move_timeout' => 'teleport|stop, default teleport', 'text' => 'say text', 'lines' => 'talk: array of {tag, text, emoticon}', 'interval' => 'talk seconds between lines, default 3', 'dialog' => 'dialog/hammer_dialog lines (see actor_create)', 'emote_type' => 'int 0..6', 'duration' => 'emote seconds', 'emoticon_type' => 'int', 'behavior + points/loop/target/distance/catch_up/fight/fight_tag/radius/power' => 'role fields, see actor_create'],
+        'actor_action' => ['tag' => '*string', 'action' => '*move_to|wait_move|teleport|look_at|say|talk|emote|emoticon|dialog|hammer_dialog|behavior', 'target' => 'move_to/teleport/look_at (+ behavior follow): point|group|player|actor', 'position' => 'vec2 point for target point / teleport / look_at', 'target_tag' => 'actor or mob tag for target actor|group', 'distance' => 'stop distance, default 64', 'run' => 'bool', 'wait' => 'move_to holds (default) or walks in background (false)', 'timeout' => 'int/expr seconds for move_to', 'on_move_timeout' => 'teleport|stop, default teleport', 'text' => 'say text', 'lines' => 'talk: array of {tag, text, emoticon}', 'interval' => 'talk seconds between lines, default 3', 'dialog' => 'dialog/hammer_dialog lines of {speaker actor|player|author, tag, text} (see actor_create)', 'emote_type' => 'int 0..6', 'duration' => 'emote seconds', 'emoticon_type' => 'int', 'follow_camera' => 'bool: camera follows the actor while the component runs (see actor_create)', 'camera_smooth' => 'bool, default true: smooth camera follow (see actor_create)', 'behavior' => 'idle|patrol|follow|fight (role fields — see actor_create)', 'points' => 'patrol waypoints (see actor_create)', 'loop' => 'patrol loop (see actor_create)', 'catch_up' => 'follow teleport distance (see actor_create)', 'fight' => 'bool: fight scenario mobs on top of the role (see actor_create)', 'fight_tag' => 'mob tag to fight (see actor_create)', 'radius' => 'fight radius (see actor_create)', 'power' => 'fight strength (see actor_create)'],
         'actor_remove' => ['tag' => '*string', 'follow_camera' => 'bool: camera stays on the spot for execution_time', 'camera_smooth' => 'bool, default true'],
     ];
     return $cache;
 }
 
-/** Схемы сценариев и доступных компонентов (соответствует editor-core/registry.js). */
+/** Схемы сценариев и доступных компонентов (соответствует editor-core/forms/registry.js). */
 function ai_schema_scenario_definitions(): array
 {
     static $cache = null;
@@ -440,6 +447,7 @@ function ai_schema_scenario_definitions(): array
             'id' => '*unique non-empty string per run (::end is reserved)',
             'msg_info' => 'objective text broadcast every second while the step runs, ${var} expanded',
             'delay' => 'int ticks, an additional minimum run time (absent = no timer)',
+            'delay_s' => 'float seconds (editor alias of delay — never both)',
             'timeout' => 'int/expr seconds, then timeout_step_id or the next step',
             'timeout_step_id' => 'step id on step timeout',
             'call_step_id' => 'phase subroutine: after this step completes the called step runs once, then the run continues with this step\'s own successor (its link, else the next step). timeout_step_id and trigger goto skip the call; an explicit link, timeout_step_id or goto inside the phase leaves it without returning. A phase may call another phase; recursive calls are refused. Keep phase steps out of the ordinary order (after a step that links away), or they also run in line',
@@ -453,11 +461,23 @@ function ai_schema_scenario_definitions(): array
             'min_ratio' => 'number 0..1, or 0..100 read as percent (50 = 0.5)',
             'semantics' => 'before the deadline entire_group needs everyone; afterwards it needs max(min_participants, ceil(roster*min_ratio)) living passers, clamped to the current roster — a smaller roster than planned still finishes when everyone present passes',
         ],
+        'cutscene_groups' => [
+            'where' => 'top level next to steps; runtime form {id, title, steps, ...settings}, each step in at most one group',
+            'skippable' => 'bool: only skippable groups are written to the runtime groups block; skipping needs skip_to',
+            'skip_mode' => 'personal|vote, default personal (vote: /skip and /skip no, needs a majority of active participants)',
+            'skip_after' => 'float seconds: personal — the skip is offered after this delay; vote — voting opens after it (required for vote)',
+            'skip_to' => '*step id outside the group (or ::end) where the run continues after a skip; required when skippable',
+            'invoke' => 'immediately|enter_area|timer|interact|event, default immediately: how the group run starts',
+            'invoke_after' => 'float seconds (timer invoke)',
+            'area' => '{x, y, radius} circle for enter_area invoke (radius > 0)',
+            'tag' => 'actor tag for interact invoke (must name a created actor)',
+            'awards' => 'none|grant, default none: completion awards granted when the group is skipped',
+        ],
         'legacy_components' => scenario_legacy_component_types(),
         // старое имя => компонент, который его заменил (редактор переименовывает при загрузке)
         'component_aliases' => scenario_component_aliases(),
         'component_scope' => 'Mode lists are recommended editor palettes; all registered components remain valid in every scenario mode.',
-        'timing_unit' => 'ticks (50 ticks ≈ 1 second) for execution_time and step delay; seconds for wait.duration, timeout and activate_point.duration',
+        'timing_unit' => 'ticks (50 ticks ≈ 1 second) for execution_time and step delay; seconds for wait.duration, timeout, activate_point.duration, at, execution_time_s and delay_s (the *_s fields are editor aliases — never stored together with their tick twins)',
         'trigger_events' => array_keys(scenario_trigger_id_filters()),
         'variable_operations' => ai_scenario_guide_triggers()['operations'],
         'expression_names' => ['players', 'alive', 'avg_level', 'max_level', 'step_time', '${var}', '@tag', 'hp(@tag)', 'target_hp', 'target_max_hp', 'target_hp_pct', 'pct(percent, base)', 'min/max/clamp/rand', 'event_value (triggers only)'],

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
-const uiSource = fs.readFileSync(path.join(__dirname, '../editor-core/ui.js'), 'utf8');
+const uiSource = fs.readFileSync(path.join(__dirname, '../editor-core/forms/ui.js'), 'utf8');
 
 function createUI(markup) {
   const dom = new JSDOM(markup || '<main></main>', { runScripts: 'outside-only', url: 'https://editor.test/' });

@@ -57,8 +57,8 @@ function loadRegistryAndEvents() {
   const window = { EditorCore: {} };
   const context = vm.createContext({ window, console, Map, Set });
   context.window.window = context.window;
-  vm.runInContext(read('editor-core/registry.js'), context);
-  vm.runInContext(read('editor-core/scenario-events.js'), context);
+  vm.runInContext(read('editor-core/forms/registry.js'), context);
+  vm.runInContext(read('editor-core/scenario/scenario-events.js'), context);
   return {
     Schemas: context.window.EditorCore.schemas,
     ScenarioEvents: context.window.EditorCore.ScenarioEvents,
@@ -141,7 +141,7 @@ test('клиентская интеграция scenarios: db-history, request-w
   const dbHistWin = { addEventListener() {}, dispatchEvent() {} };
   const dbHistCtx = vm.createContext({ window: dbHistWin, console, setTimeout, clearTimeout });
   dbHistCtx.window.window = dbHistCtx.window;
-  vm.runInContext(read('editor-core/db-history.js'), dbHistCtx);
+  vm.runInContext(read('editor-core/data/db-history.js'), dbHistCtx);
   const H = dbHistCtx.window.EditorCore.DbHistory;
   const scEntry = {
     id: 42, resource: 'scenarios', resource_title: 'Сценарии (файлы)', record_id: 0,
@@ -159,15 +159,15 @@ test('клиентская интеграция scenarios: db-history, request-w
     EditorCore: {},
   };
   const wbCtx = vm.createContext({ window: wbWin, document: { readyState: 'loading', addEventListener() {} }, URLSearchParams, console });
-  vm.runInContext(read('editor-core/utils.js'), wbCtx);
-  vm.runInContext(read('editor-core/change-markers.js'), wbCtx);
-  vm.runInContext(read('editor-core/request-workbench.js'), wbCtx);
+  vm.runInContext(read('editor-core/foundation/utils.js'), wbCtx);
+  vm.runInContext(read('editor-core/data/change-markers.js'), wbCtx);
+  vm.runInContext(read('editor-core/data/request-workbench.js'), wbCtx);
   const RW = wbCtx.window.EditorCore.RequestWorkbench;
   assert.equal(RW.recordLinkAttrs({
     op: { type: 'update', resource: 'scenarios', filename: 'quest_intro.json', id: null },
     requestId: 'CR-1',
   }), '');
-  const wbSrc = read('editor-core/request-workbench.js');
+  const wbSrc = read('editor-core/data/request-workbench.js');
   assert.ok(wbSrc.includes('filename: op.filename ?? null'));
   assert.ok(wbSrc.includes('baseHash: op.baseHash ?? null'));
 
@@ -221,7 +221,7 @@ async function createPhpSandbox(withSqliteMocks = false) {
   php.writeFile('/studio/api/ai-openapi.json', read('api/ai-openapi.json'));
   php.writeFile('/studio/api.php', read('api.php'));
   php.writeFile('/studio/router.php', read('router.php'));
-  php.writeFile('/studio/editor-core/reference-schema.json', read('editor-core/reference-schema.json'));
+  php.writeFile('/studio/editor-core/data/reference-schema.json', read('editor-core/data/reference-schema.json'));
   for (const sc of fs.readdirSync(path.join(ROOT, 'scenarios'))) {
     if (!sc.endsWith('.json')) continue;
     php.writeFile(`/studio/scenarios/${sc}`, fs.readFileSync(path.join(ROOT, 'scenarios', sc)));

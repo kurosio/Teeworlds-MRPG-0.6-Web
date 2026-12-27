@@ -187,7 +187,7 @@ async function createModernSandbox() {
   php.writeFile('/studio/api.php', read('api.php'));
   php.writeFile('/studio/router.php', read('router.php'));
   php.writeFile('/studio/index.html', read('index.html'));
-  php.writeFile('/studio/editor-core/reference-schema.json', read('editor-core/reference-schema.json'));
+  php.writeFile('/studio/editor-core/data/reference-schema.json', read('editor-core/data/reference-schema.json'));
   for (const sc of fs.readdirSync(path.join(ROOT, 'scenarios'))) {
     if (!sc.endsWith('.json')) continue;
     php.writeFile(`/studio/scenarios/${sc}`, fs.readFileSync(path.join(ROOT, 'scenarios', sc)));

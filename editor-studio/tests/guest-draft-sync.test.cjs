@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 const DRAFT_KEY = 'editorStudio.guestDraft.v2:a1';
 const ACCOUNT = { id: 'a1', login: 'guest', name: 'Guest', pages: ['items', 'crafts'] };

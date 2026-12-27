@@ -22,7 +22,7 @@ let role = 'admin';
 let guestPages = ['items', 'bots_info', 'worlds', 'crafts', 'quests', 'quest_boards'];
 const dbWrites = [];
 const requests = [];
-const referenceSchema = JSON.parse(await fs.readFile(path.join(root, 'editor-core', 'reference-schema.json'), 'utf8'));
+const referenceSchema = JSON.parse(await fs.readFile(path.join(root, 'editor-core', 'data', 'reference-schema.json'), 'utf8'));
 const guestResources = {
   items: { title: 'Items', pk: 'ID', label: 'Name', json: ['Data'], refs: {}, columns: ['Comment', 'Name', 'Description', 'Group', 'Type', 'Flags', 'ScenarioMode', 'ScenarioData', 'InitialPrice', 'RequiresProducts', 'AT1', 'AT2', 'ATValue1', 'ATValue2', 'Data'] },
   bots_info: { title: 'Bots', pk: 'ID', label: 'Name', json: [], refs: { SlotHammer: 'tw_items_list' }, columns: ['Name', 'JsonTeeInfo', 'EquippedModules', 'SlotHammer', 'SlotGun', 'SlotShotgun', 'SlotGrenade', 'SlotRifle', 'SlotArmor'] },

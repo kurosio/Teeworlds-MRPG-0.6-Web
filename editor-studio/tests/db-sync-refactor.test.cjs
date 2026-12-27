@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
-const source = name => fs.readFileSync(path.join(__dirname, '../editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 const plain = value => JSON.parse(JSON.stringify(value));
 
 function harness(t) {

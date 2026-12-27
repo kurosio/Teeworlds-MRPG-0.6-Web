@@ -6,7 +6,7 @@ const test = require('node:test');
 const cases = require('./fixtures/scenario/expr_cases.json');
 
 const context = { window: {} };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/scenario-expr.js'), 'utf8'), context);
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/scenario/scenario-expr.js'), 'utf8'), context);
 const { ScenarioExpr } = context.window.EditorCore;
 
 for (const row of cases) {

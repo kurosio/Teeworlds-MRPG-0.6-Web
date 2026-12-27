@@ -8,7 +8,7 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8');
 
 test('conditional decision defaults to the compatible waiting mode and exposes both links', () => {
   const context = {window: {}};
-  vm.runInNewContext(read('editor-core/registry.js'), context);
+  vm.runInNewContext(read('editor-core/forms/registry.js'), context);
   const schemas = context.window.EditorCore.schemas;
   const schema = schemas.componentSchemas.dynamic_condition;
   const defaults = schemas.buildDefaults(schema.fields);
@@ -19,7 +19,7 @@ test('conditional decision defaults to the compatible waiting mode and exposes b
 
 test('picker groups are searchable and preserve input focus when clearing search', () => {
   const html = read('scenario-editor.html');
-  const registry = read('editor-core/registry.js');
+  const registry = read('editor-core/forms/registry.js');
   assert.match(registry, /Logic & conditions/);
   assert.match(registry, /Messages & presentation/);
   assert.match(html, /Object\.entries\(EditorCore\.schemas\.componentCategories\)/);

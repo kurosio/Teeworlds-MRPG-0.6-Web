@@ -17,7 +17,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function loadSchemas() {
   const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' });
   const w = dom.window;
-  for (const file of ['localization/index.js', 'localization/lang_ru.js', 'editor-core/registry.js', 'editor-core/utils.js', 'editor-core/defaults.js', 'editor-core/scenario-expr.js', 'editor-core/field-renderer.js']) {
+  for (const file of ['localization/index.js', 'localization/lang_ru.js', 'editor-core/forms/registry.js', 'editor-core/foundation/utils.js', 'editor-core/forms/defaults.js', 'editor-core/scenario/scenario-expr.js', 'editor-core/forms/field-renderer.js']) {
     w.eval(read(file));
   }
   return { w, schemas: w.EditorCore.schemas, ru: w.EditorCoreLocalization.strings('ru') };

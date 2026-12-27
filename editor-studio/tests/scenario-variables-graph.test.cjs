@@ -15,7 +15,7 @@ const plain = value => JSON.parse(JSON.stringify(value));
 // ---- the editor class without a page ------------------------------------
 const html = read('scenario-editor.html');
 const registry = { window: {} };
-vm.runInNewContext(read('editor-core/registry.js'), registry);
+vm.runInNewContext(read('editor-core/forms/registry.js'), registry);
 const schemas = registry.window.EditorCore.schemas;
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
 const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, {
@@ -132,7 +132,7 @@ test('only the main block exports the variable descriptions and the column place
   assert.match(html, /frames/);
   const fields = ['random_variable', 'set_variable'].map(type => schemas.componentSchemas[type]?.fields?.variable);
   fields.forEach(field => assert.equal(field?.varName, true));
-  const fr = read('editor-core/field-renderer.js');
+  const fr = read('editor-core/forms/field-renderer.js');
   assert.match(fr, /data-scenario-var-name="true"/);
 });
 
@@ -202,8 +202,8 @@ function renderGraph() {
   const { window } = dom;
   window.requestAnimationFrame = cb => { cb(); return 0; };
   window.localStorage.clear();
-  window.eval(read('editor-core/registry.js'));
-  window.eval(read('editor-core/blueprint-view.js'));
+  window.eval(read('editor-core/forms/registry.js'));
+  window.eval(read('editor-core/scenario/blueprint-view.js'));
   const ed = graphEditor();
   const view = new window.EditorCore.BlueprintView(ed, window.document.getElementById('bp-canvas'));
   ed.view = view;

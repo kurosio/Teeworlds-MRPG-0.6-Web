@@ -16,7 +16,7 @@ can be applied to the target DB after checking the compatibility of the structur
    - management of connection profiles
    - validation and transactions
 
-2. **`editor-core/db-sync.js`** — the client module:
+2. **`editor-core/data/db-sync.js`** — the client module:
    - recording of the change history in localStorage
    - UI for the synchronization button and the modal
    - API for the interaction with the server
@@ -164,7 +164,7 @@ gives their meaning.
 3. Add the resource to `get_resource_whitelist()` in `api/db-sync.php` with the key
    `'editor' => 'my-editor.html'`. This list is duplicated on purpose (see the comment in the
    file).
-4. (Optional) add the label of the resource to `RESOURCE_LABELS` in `editor-core/db-sync.js`.
+4. (Optional) add the label of the resource to `RESOURCE_LABELS` in `editor-core/data/db-sync.js`.
 
 The table "Both directions" / "Load only" in the settings updates itself: the new editor
 moves the table from "load only" to "both directions".

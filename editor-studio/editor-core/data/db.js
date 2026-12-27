@@ -5,7 +5,7 @@
 
   /**
    * Ответ сервера в форме, привычной этому модулю: `{ ok, error, ...поля }`.
-   * Сеть, таймаут и 401 обрабатывает editor-core/http.js.
+   * Сеть, таймаут и 401 обрабатывает editor-core/foundation/http.js.
    */
   const fetchJson = async (url, options = {}) => {
     const res = await window.EditorCore.Http.json(url, options);

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = name => fs.readFileSync(path.join(__dirname, '../editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 function http(fetch, overrides = {}) {
   const context = vm.createContext({ window: {}, fetch, AbortController, AbortSignal,
     URLSearchParams, setTimeout, clearTimeout, ...overrides });
@@ -367,10 +367,10 @@ test('dynamic page loader awaits every dependency and runs inline bootstrap last
   // The map modules are plain literals defined above the script list (kept for
   // static checks) but execute after db-editor-runtime.js — splice them into
   // their real position so the expected sequence matches the loader contract.
-  const mapRequested = ['editor-core/map-worlds.js', 'editor-core/point-map.js', 'editor-core/position-picker.js', 'editor-core/map-preview.js'];
+  const mapRequested = ['editor-core/maps/map-worlds.js', 'editor-core/maps/point-map.js', 'editor-core/maps/position-picker.js', 'editor-core/maps/map-preview.js'];
   const expectedAll = [...loaderSource.matchAll(/'<script src="([^"]+)"><\/script>'/g)].map(match => match[1]);
   const expectedStatic = expectedAll.filter(src => !mapRequested.includes(src));
-  const splitAt = expectedStatic.indexOf('editor-core/db-editor-runtime.js') + 1;
+  const splitAt = expectedStatic.indexOf('editor-core/data/db-editor-runtime.js') + 1;
   const expected = [...expectedStatic.slice(0, splitAt), ...mapRequested, ...expectedStatic.slice(splitAt)];
   const executions = [];
   let bootstrapDone;
@@ -449,9 +449,9 @@ test('dynamic page loader awaits every dependency and runs inline bootstrap last
 
 test('compiled utilities follow component styles in both page entry points', () => {
   for (const text of [source('page-loader.js'), fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8')]) {
-    const utilities = text.indexOf('href="editor-core/tailwind.css"');
-    assert.ok(utilities > text.indexOf('href="editor-core/editor-theme.css"'));
-    assert.ok(utilities > text.indexOf('href="editor-core/editor-template.css"'));
+    const utilities = text.indexOf('href="editor-core/theme/tailwind.css"');
+    assert.ok(utilities > text.indexOf('href="editor-core/theme/editor-theme.css"'));
+    assert.ok(utilities > text.indexOf('href="editor-core/theme/editor-template.css"'));
   }
   const css = source('editor-theme.css');
   assert.match(css, /\.editor-modal-backdrop\.hidden,\s*#editor-sync-modal\.hidden\s*\{\s*display:\s*none\s*!important;/);

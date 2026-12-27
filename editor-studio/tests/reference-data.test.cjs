@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const refs = require('../editor-core/reference-data.js');
-const schema = require('../editor-core/reference-schema.json');
+const refs = require('../editor-core/data/reference-data.js');
+const schema = require('../editor-core/data/reference-schema.json');
 const { fixtures, idMap, I } = require('./reference-fixtures.cjs');
 
 for (const [index, fixture] of fixtures.entries()) {

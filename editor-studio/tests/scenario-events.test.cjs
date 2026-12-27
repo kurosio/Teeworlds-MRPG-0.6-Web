@@ -15,7 +15,7 @@ const read = (name) => fs.readFileSync(path.join(ROOT, name), 'utf8');
 
 /** Методы графа, отвечающие за топологию, без DOM и без камеры. */
 const graphTopology = () => {
-  const js = read('editor-core/blueprint-view.js');
+  const js = read('editor-core/scenario/blueprint-view.js');
   const start = js.indexOf('    // ---- event scopes');
   const end = js.indexOf('    // ---- auto layout');
   assert.ok(start > 0 && end > start, 'не найдены helpers событий в blueprint-view.js');
@@ -106,7 +106,7 @@ test('a link inside one event is accepted', () => {
 });
 
 test('creating a cross-event link is refused with an explanation', () => {
-  const js = read('editor-core/blueprint-view.js');
+  const js = read('editor-core/scenario/blueprint-view.js');
   const applyStart = js.indexOf('    applyLink(stepId, componentId, field, targetId) {');
   const applyBody = js.slice(applyStart, applyStart + 900);
   assert.match(applyBody, /if \(!this\.stepsShareEvent\(stepId, targetId\)\)/);
@@ -128,8 +128,8 @@ test('the step list also draws no arrow between different events', () => {
   assert.match(html, /getEventStyle\(eventKey\) \{/);
   assert.match(html, /getStepEventKey\(stepId\) \{/);
   // Палитра событий — один общий модуль (его же использует превью графа).
-  assert.match(html, /editor-core\/scenario-events\.js/);
-  const palette = read('editor-core/scenario-events.js');
+  assert.match(html, /editor-core\/(?:[a-z]+\/)?scenario-events\.js/);
+  const palette = read('editor-core/scenario/scenario-events.js');
   Object.keys({
     on_recieve_objectives: 1, on_complete_objectives: 1, on_end: 1,
     on_got: 1, on_lost: 1, on_equip: 1, on_unequip: 1, on_use: 1,
@@ -137,20 +137,20 @@ test('the step list also draws no arrow between different events', () => {
 });
 
 test('the graph explains its events and can focus one of them', () => {
-  const js = read('editor-core/blueprint-view.js');
+  const js = read('editor-core/scenario/blueprint-view.js');
   assert.match(js, /renderEventLegend\(\)/);
   assert.match(js, /focusEvent\(eventKey\)/);
   assert.match(js, /bp-event-chip/);
   const html = read('scenario-editor.html');
   assert.match(html, /id="bp-event-legend"/);
-  const css = read('editor-core/blueprint-view.css');
+  const css = read('editor-core/scenario/blueprint-view.css');
   assert.match(css, /\.bp-event-legend \{/);
   // On a phone the chips stay reachable (they scroll inside the canvas).
   assert.match(css, /@media \(max-width: 767px\) \{[\s\S]{0,400}?\.bp-event-legend \{/);
 });
 
 test('groups show which event runs them', () => {
-  const js = read('editor-core/blueprint-view.js');
+  const js = read('editor-core/scenario/blueprint-view.js');
   // Рамка группы получает цвет события, а иконка в шапке — иконку события.
   assert.match(js, /frame\.style\.setProperty\('--bp-event-color', eventStyle\.color\)/);
   assert.match(js, /bp-group-flag \$\{eventStyle\.icon\}/);
@@ -162,8 +162,8 @@ test('groups show which event runs them', () => {
 test('the graph preview page stays in sync with the editor palette', () => {
   const preview = read('tools/scenario-graph-preview.html');
   // Витрина грузит тот же движок и ту же палитру событий, что и редактор.
-  assert.match(preview, /editor-core\/scenario-events\.js/);
-  assert.match(preview, /editor-core\/blueprint-view\.js/);
+  assert.match(preview, /editor-core\/(?:[a-z]+\/)?scenario-events\.js/);
+  assert.match(preview, /editor-core\/(?:[a-z]+\/)?blueprint-view\.js/);
   assert.match(preview, /new window\.EditorCore\.BlueprintView/);
   assert.match(preview, /on_recieve_objectives/);
   assert.match(preview, /on_end/);

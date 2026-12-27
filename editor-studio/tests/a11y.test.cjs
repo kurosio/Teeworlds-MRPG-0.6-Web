@@ -8,7 +8,7 @@ const { JSDOM } = require('jsdom');
 // элементы (списки, карточки, диалоги) получают подписи автоматически.
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 function harness(body) {
   const dom = new JSDOM(`<body>${body}</body>`, { url: 'https://studio.test/items-editor.html', runScripts: 'outside-only' });
@@ -56,7 +56,7 @@ test('a11y: динамически добавленные кнопки тоже 
 });
 
 test('a11y: модуль подключён на страницах редакторов и в оболочке', () => {
-  assert.match(source('page-loader.js'), /editor-core\/a11y\.js/);
+  assert.match(source('page-loader.js'), /editor-core\/(?:[a-z]+\/)?a11y\.js/);
   const shell = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.match(shell, /editor-core\/a11y\.js/);
+  assert.match(shell, /editor-core\/(?:[a-z]+\/)?a11y\.js/);
 });

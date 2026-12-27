@@ -127,7 +127,7 @@ function renderGraph(extraLinks) {
   window.requestAnimationFrame = (cb) => { cb(); return 0; };
   window.localStorage.clear();
   // blueprint-view.js — обычный IIFE, который вешает класс на window.
-  window.eval(read('editor-core/blueprint-view.js'));
+  window.eval(read('editor-core/scenario/blueprint-view.js'));
   const editor = buildEditor(extraLinks);
   const canvas = window.document.getElementById('bp-canvas');
   const view = new window.EditorCore.BlueprintView(editor, canvas);
@@ -258,7 +258,7 @@ test('graph shows and edits the call target on the step', { skip: SKIP }, () => 
 // ── Перетаскивание: одно измерение смещения на все жесты ───────────────────
 
 test('graph drags share one offset helper instead of a copy per handler', () => {
-  const js = read('editor-core/blueprint-view.js');
+  const js = read('editor-core/scenario/blueprint-view.js');
   // Точка захвата и перевод в мировые координаты — один помощник.
   assert.match(js, /dragOrigin\(e\) \{/);
   assert.match(js, /isMoved: \(\) => moved/);
@@ -317,7 +317,7 @@ test('switching back to the list clears fullscreen at the editor level too', () 
 });
 
 test('graph cards have depth and node actions stay reachable on touch', () => {
-  const css = read('editor-core/blueprint-view.css');
+  const css = read('editor-core/scenario/blueprint-view.css');
   assert.match(css, /--bp-node-bg: linear-gradient/);
   assert.match(css, /@media \(pointer: coarse\) \{\s*\.bp-node-actions \{ opacity: \.65; \}/);
   assert.match(css, /\.bp-comp:hover \.bp-pin::after/);

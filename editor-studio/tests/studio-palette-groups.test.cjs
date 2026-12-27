@@ -8,7 +8,7 @@ const path = require('node:path');
 // редакторы по группам, действия), а поиск понимает переведённые названия.
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreFilePath, coreSource: source } = require('./helpers/core-file.cjs');
 
 function palette(extra = {}) {
   const context = vm.createContext({ window: { ...extra }, console });
@@ -65,6 +65,6 @@ test('оболочка передаёт палитре группы, недав�
   assert.match(shell, /hotkey: 'Ctrl Shift T'/);
   assert.match(shell, /hotkey: 'Alt\+Left'/);
   assert.match(shell, /hotkey: 'Alt\+Right'/);
-  const css = fs.readFileSync(path.join(root, 'editor-core', 'studio-shell.css'), 'utf8');
+  const css = fs.readFileSync(coreFilePath('studio-shell.css'), 'utf8');
   assert.match(css, /\.studio-palette-group\s*\{/);
 });

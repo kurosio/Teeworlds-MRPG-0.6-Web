@@ -1,5 +1,5 @@
 /**
- * editor-core/position-picker.js — единый UI-элемент позиции для всех редакторов.
+ * editor-core/maps/position-picker.js — единый UI-элемент позиции для всех редакторов.
  *
  * Один элемент заменяет старые строки X/Y + «Местоположение»:
  *   • карточка показывает, закреплена ли точка, её мир и координаты;
@@ -29,7 +29,7 @@
 (() => {
   const namespace = (window.EditorCore = window.EditorCore || {});
   if (namespace.PositionPicker) return; // повторное подключение не дублирует слушатели
-  // Экранирование — только из editor-core/utils.js (он подключается раньше
+  // Экранирование — только из editor-core/foundation/utils.js (он подключается раньше
   // этого модуля в page-loader.js): второй копии карты символов нет.
   const esc = (value) => window.EditorCore.utils.escapeHtml(value ?? '');
   const t = (text, vars) => {

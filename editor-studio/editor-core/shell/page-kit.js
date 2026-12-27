@@ -1,5 +1,5 @@
 /**
- * editor-core/page-kit.js — то, что нужно каждой странице редактора.
+ * editor-core/shell/page-kit.js — то, что нужно каждой странице редактора.
  *
  * Страницы исторически заводили свои `esc`, `fmtDate`, `toast` и `plural`
  * (по одному набору на файл, с разным поведением). Здесь они собраны в одном
@@ -8,7 +8,7 @@
  *   const esc = EditorCore.Page.esc;
  *   const fmtDate = (iso) => EditorCore.Page.fmtDate(iso);
  *
- * Зависимости: editor-core/utils.js (экранирование, toasts), editor-core/i18n.js
+ * Зависимости: editor-core/foundation/utils.js (экранирование, toasts), editor-core/foundation/i18n.js
  * (язык и формы слов). Оба подключаются раньше этого файла.
  */
 (() => {

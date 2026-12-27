@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const zlib = require('node:zlib');
-const codec = require('../editor-core/collecting-properties.js');
+const codec = require('../editor-core/data/collecting-properties.js');
 const overlays = require('../vendor/ddnet-map/picker-overlays.js');
 const root = path.join(__dirname, '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');

@@ -1,5 +1,5 @@
 <?php
-// Карты миров и их текстуры для окна выбора точки (editor-core/point-map.js).
+// Карты миров и их текстуры для окна выбора точки (editor-core/maps/point-map.js).
 //
 // Endpoint: api/map.php
 //   GET ?action=file&world=<ID>   — файл карты мира (tw_worlds.Path) для рендера

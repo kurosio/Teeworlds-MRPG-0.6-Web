@@ -10,6 +10,7 @@ const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+const { coreSource } = require('./helpers/core-file.cjs');
 const html = read('scenario-editor.html');
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
 
@@ -18,7 +19,7 @@ function editor(t) {
   t.after(() => dom.window.close());
   const w = dom.window;
   for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links', 'scenario-expr']) {
-    w.eval(read(`editor-core/${file}.js`));
+    w.eval(coreSource(file + '.js'));
   }
   const Editor = w.eval(source + '\nScenarioEditor');
   const e = Object.create(Editor.prototype);

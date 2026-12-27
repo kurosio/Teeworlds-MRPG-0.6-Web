@@ -1,5 +1,5 @@
 /**
- * editor-core/map-templates.js — model of server-stored map templates.
+ * editor-core/maps/map-templates.js — model of server-stored map templates.
  *
  * A template is a server-stored snapshot of a world's map (see
  * api/map-template.php). It can be applied to another world's map in the theme

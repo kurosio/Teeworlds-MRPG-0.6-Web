@@ -1,5 +1,5 @@
 /**
- * editor-core/point-map.js — окно карты мира с точкой для PositionPicker.
+ * editor-core/maps/point-map.js — окно карты мира с точкой для PositionPicker.
  *
  * Модуль отвечает только за диалог: iframe с локальным рендером
  * (vendor/ddnet-map), список миров (когда мир не задан записью), запись X/Y
@@ -7,7 +7,7 @@
  *
  * Вся «политика» (мир записи, флаги тайлов, параметры слоёв) решается в
  * PositionPicker.openMap() и приходит сюда как `options`. Список миров и его
- * кэш — общий модуль editor-core/map-worlds.js, поэтому БД запрашивается один
+ * кэш — общий модуль editor-core/maps/map-worlds.js, поэтому БД запрашивается один
  * раз и карточка с окном всегда показывают одни и те же миры.
  *
  * Открытие карты — единая точка `PointMap.open(row, options)`. Кнопку карты
@@ -22,7 +22,7 @@
     const i18n = window.EditorCore?.I18n;
     return i18n?.t ? i18n.t(text, vars) : String(text ?? '').replace(/\{(\d+)\}/g, (m, i) => (Array.isArray(vars) ? vars[Number(i)] : vars) ?? m);
   };
-  // Экранирование — только из editor-core/utils.js (он подключается раньше
+  // Экранирование — только из editor-core/foundation/utils.js (он подключается раньше
   // этого модуля в page-loader.js): второй копии карты символов нет.
   const esc = (value) => window.EditorCore.utils.escapeHtml(value ?? '');
 

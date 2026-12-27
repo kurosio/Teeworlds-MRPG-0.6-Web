@@ -5,7 +5,7 @@ declare(strict_types=1);
 function editor_reference_schema(): array
 {
     static $schema;
-    return $schema ??= json_decode(file_get_contents(__DIR__ . '/../editor-core/reference-schema.json'), true, 512, JSON_THROW_ON_ERROR);
+    return $schema ??= json_decode(file_get_contents(__DIR__ . '/../editor-core/data/reference-schema.json'), true, 512, JSON_THROW_ON_ERROR);
 }
 
 function editor_transform_references(string $resource, array $data, callable $visit): array

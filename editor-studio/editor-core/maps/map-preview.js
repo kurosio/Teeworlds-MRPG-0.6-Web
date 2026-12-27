@@ -1,5 +1,5 @@
 /*
- * editor-core/map-preview.js — reusable read-only map preview component.
+ * editor-core/maps/map-preview.js — reusable read-only map preview component.
  *
  * Mount with EditorCore.MapPreview.mount(host, options), then call setMap().
  * The compact view deliberately keeps only its title and map-view controls;

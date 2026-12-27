@@ -116,8 +116,10 @@ routes are preserved. Upstreams come from `*_UPSTREAM` in `.env`.
 
 ## Editor Studio (`editor-studio/`)
 
-- page per tab (`*-editor.html`) + `editor-core/` — one set of components loaded
-  by `editor-core/page-loader.js` in a fixed layer order;
+- page per tab (`*-editor.html`) + `editor-core/` — one set of components,
+  grouped into responsibility zones (`foundation/`, `forms/`, `data/`,
+  `maps/`, `scenario/`, `tuning/`, `shell/`, `theme/`) and loaded by
+  `editor-core/page-loader.js` in a fixed layer order;
 - `api/` — PHP endpoints, one per resource group; shared helpers in `db-core.php`
   (CRUD, roles, security), `ai-lib.php` (AI API), `change-requests-lib.php`
   (guest requests);

@@ -62,33 +62,33 @@ const loadModule = () => {
   };
   context.window.EditorCore.I18n = { onChange: () => {} };
   vm.createContext(context);
-  vm.runInContext(read('editor-core/map-worlds.js'), context, { filename: 'map-worlds.js' });
-  vm.runInContext(read('editor-core/position-picker.js'), context, { filename: 'position-picker.js' });
+  vm.runInContext(read('editor-core/maps/map-worlds.js'), context, { filename: 'map-worlds.js' });
+  vm.runInContext(read('editor-core/maps/position-picker.js'), context, { filename: 'position-picker.js' });
   return context.window.EditorCore.PositionPicker;
 };
 
 test('PositionPicker is wired into the editor core and every quest position', () => {
   const loader = read('editor-core/page-loader.js');
-  const field = read('editor-core/field-renderer.js');
+  const field = read('editor-core/forms/field-renderer.js');
   const quests = read('quests-editor.html');
-  const pointMap = read('editor-core/point-map.js');
-  const positionPicker = read('editor-core/position-picker.js');
+  const pointMap = read('editor-core/maps/point-map.js');
+  const positionPicker = read('editor-core/maps/position-picker.js');
   const ru = read('localization/lang_ru.js');
 
-  assert.match(loader, /editor-core\/position-picker\.js/);
-  assert.match(loader, /editor-core\/position-picker\.css/);
-  assert.match(loader, /editor-core\/map-worlds\.js/);
+  assert.match(loader, /editor-core\/(?:[a-z]+\/)?position-picker\.js/);
+  assert.match(loader, /editor-core\/(?:[a-z]+\/)?position-picker\.css/);
+  assert.match(loader, /editor-core\/(?:[a-z]+\/)?map-worlds\.js/);
   assert.match(field, /PositionPicker\.render/);
   assert.match(field, /safeTiles: ui\.safeTiles/);
   assert.match(field, /linkedTiles: ui\.linkedTiles === true/);
   assert.match(field, /showTiles: ui\.showTiles/);
   assert.match(field, /grid: ui\.grid/);
-  assert.match(read('editor-core/form-runtime.js'), /PositionPicker\?\.scan/);
+  assert.match(read('editor-core/forms/form-runtime.js'), /PositionPicker\?\.scan/);
   assert.match(read('scenario-editor.html'), /PositionPicker\?\.scan/);
   // Scenario components have no world column: their positions open the map of the
   // record, and the server only reads `position`.
-  assert.match(read('editor-core/registry.js'), /linkedTiles: true/);
-  assert.doesNotMatch(read('editor-core/registry.js'), /world_id/);
+  assert.match(read('editor-core/forms/registry.js'), /linkedTiles: true/);
+  assert.doesNotMatch(read('editor-core/forms/registry.js'), /world_id/);
   assert.match(pointMap, /editor-map:applied/);
   assert.match(pointMap, /editor-map:world/);
   assert.match(pointMap, /editor-map:closed/);
@@ -104,7 +104,7 @@ test('PositionPicker is wired into the editor core and every quest position', ()
   assert.match(read('vendor/ddnet-map/picker.js'), /editor-map:validity/);
   assert.match(read('vendor/ddnet-map/picker-overlays.js'), /blockedTile/);
   assert.match(read('vendor/ddnet-map/picker.html'), /pk-validity/);
-  assert.match(read('editor-core/point-map.js'), /params\.set\('linkedTiles', '1'\)/);
+  assert.match(read('editor-core/maps/point-map.js'), /params\.set\('linkedTiles', '1'\)/);
   assert.match(pointMap, /params\.set\('prefs', mapOptions\.preferenceKey/);
   assert.match(positionPicker, /preferenceKey: \[/);
   assert.match(read('vendor/ddnet-map/picker-workbench.js'), /findHighlightedTiles/);
@@ -142,7 +142,7 @@ test('all position editors declare the map flags they need', () => {
     ['warehouse-editor.html', 'linkedTiles: true'],
     ['quest-boards-editor.html', 'highlightTiles:[21]'],
     ['quest-boards-editor.html', 'linkedTiles:true'],
-    ['editor-core/registry.js', 'linkedTiles: true'],
+    ['editor-core/forms/registry.js', 'linkedTiles: true'],
     ['quests-editor.html', 'taskPositionMapUi'],
     ['quests-editor.html', 'mapUi = {}'],
     ['quests-editor.html', 'linkedTiles: pickerUi.linkedTiles'],
@@ -335,8 +335,8 @@ test('PositionPicker saves manual coordinates, world and map result', { skip: do
     PointMap: { open: (root, options) => { opened = root; openedOptions = options; } },
     I18n: { onChange: () => {} },
   };
-  window.eval(read('editor-core/map-worlds.js'));
-  window.eval(read('editor-core/position-picker.js'));
+  window.eval(read('editor-core/maps/map-worlds.js'));
+  window.eval(read('editor-core/maps/position-picker.js'));
   const api = window.EditorCore.PositionPicker;
 
   const picker = api.create({
@@ -435,8 +435,8 @@ test('a cancelled map world change rolls back even without a bound world field',
     utils: { escapeHtml }, Page: { t: tr }, UI: { toast: () => {} },
     MapWorlds: mw, PointMap: { open: () => {} }, I18n: { onChange: () => {} },
   };
-  window.eval(read('editor-core/map-worlds.js'));
-  window.eval(read('editor-core/position-picker.js'));
+  window.eval(read('editor-core/maps/map-worlds.js'));
+  window.eval(read('editor-core/maps/position-picker.js'));
   const api = window.EditorCore.PositionPicker;
   const picker = api.create({
     xPath: 'x', yPath: 'y', worldId: 2,
@@ -471,8 +471,8 @@ test('invalid tile is highlighted but never resets the coordinates', { skip: dom
     utils: { escapeHtml }, Page: { t: tr }, UI: { toast: () => {} },
     MapWorlds: mapWorlds(), PointMap: { open: () => {} }, I18n: { onChange: () => {} },
   };
-  window.eval(read('editor-core/map-worlds.js'));
-  window.eval(read('editor-core/position-picker.js'));
+  window.eval(read('editor-core/maps/map-worlds.js'));
+  window.eval(read('editor-core/maps/position-picker.js'));
   const api = window.EditorCore.PositionPicker;
   const picker = api.create({
     xPath: 'x', yPath: 'y', safeTiles: true,

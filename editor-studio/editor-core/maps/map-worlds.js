@@ -1,5 +1,5 @@
 /**
- * editor-core/map-worlds.js — одна точка правды о мирах для выбора позиции.
+ * editor-core/maps/map-worlds.js — одна точка правды о мирах для выбора позиции.
  *
  * Раньше `position-picker.js` и `point-map.js` независимо:
  *   • парсили ID мира (и по-разному относились к миру 0 — Tutorilishe);

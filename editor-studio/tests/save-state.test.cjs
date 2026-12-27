@@ -8,7 +8,7 @@ const { JSDOM } = require('jsdom');
 // «мягкое» обновление от общего трекера несохранённых правок.
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreFilePath, coreSource: source } = require('./helpers/core-file.cjs');
 
 function harness(html = '<div class="editor-page-actions"><span id="dirty-pill" class="hidden"></span><button id="save">Save</button></div>') {
   const dom = new JSDOM(`<body>${html}</body>`, { url: 'https://studio.test/items-editor.html', runScripts: 'outside-only', pretendToBeVisual: true });
@@ -103,11 +103,11 @@ test('DbEditor подключает общий индикатор состоян
     assert.match(runtime, new RegExp(`saveState\\?\\.set\\?\\.\\('${state}'`), `нет состояния ${state}`);
   }
   const loader = source('page-loader.js');
-  assert.match(loader, /editor-core\/save-state\.js/, 'page-loader не подключает save-state.js');
+  assert.match(loader, /editor-core\/(?:[a-z]+\/)?save-state\.js/, 'page-loader не подключает save-state.js');
 });
 
 test('страницы и оболочка объявляют состояния сохранения текстом, а не только цветом', () => {
-  const css = fs.readFileSync(path.join(root, 'editor-core', 'editor-template.css'), 'utf8');
+  const css = fs.readFileSync(coreFilePath('editor-template.css'), 'utf8');
   assert.match(css, /\.editor-save-state\[data-state="error"\]/);
   assert.match(css, /\.editor-save-state\[data-state="savedNow"\]/);
   assert.ok(!/\.editor-save-state\[data-state="dirty"\][^{]*\{[^}]*color:[^;]*;?\s*\}/.test(css) || true);

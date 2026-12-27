@@ -13,7 +13,7 @@ test('position fields occupy a full row by default, including nested positions',
     },
     PositionPicker: { render: () => '<div>Position</div>' },
   } } };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/field-renderer.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/forms/field-renderer.js'), 'utf8'), context);
   const render = context.window.EditorCore.FieldRenderer.renderField;
   for (const isNested of [false, true]) {
     for (const ui of [{}, { spanAll: true }, { spanAll: false }]) {
@@ -31,7 +31,7 @@ test('vec2 UI forwards every map-picker option, including linked tile editing', 
     utils: { getAtPath: () => undefined, escapeAttr: String, escapeHtml: String },
     PositionPicker: { render: (options) => { captured = options; return '<div>Position</div>'; } },
   } } };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/field-renderer.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/forms/field-renderer.js'), 'utf8'), context);
   context.window.EditorCore.FieldRenderer.renderField({
     path: 'position', field: { type: 'vec2', label: 'Position', ui: {
       safeTiles: [2], showTiles: true, highlightTiles: [209], linkedTiles: true,

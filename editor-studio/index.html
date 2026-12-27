@@ -12,20 +12,20 @@
   <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css" />
 
   <!-- Shared theme (CSS vars) -->
-  <link rel="stylesheet" href="editor-core/editor-theme.css" />
-  <link rel="stylesheet" href="editor-core/system-notifications.css" />
-  <link rel="stylesheet" href="editor-core/editor-template.css" />
-  <link rel="stylesheet" href="editor-core/tailwind.css" />
-  <link rel="stylesheet" href="editor-core/studio-shell.css" />
+  <link rel="stylesheet" href="editor-core/theme/editor-theme.css" />
+  <link rel="stylesheet" href="editor-core/foundation/system-notifications.css" />
+  <link rel="stylesheet" href="editor-core/theme/editor-template.css" />
+  <link rel="stylesheet" href="editor-core/theme/tailwind.css" />
+  <link rel="stylesheet" href="editor-core/shell/studio-shell.css" />
 
   <!-- Shared theme preferences -->
-  <script src="editor-core/tailwind-theme.js"></script>
+  <script src="editor-core/foundation/tailwind-theme.js"></script>
 
-  <script src="editor-core/http.js"></script>
-  <script src="editor-core/utils.js"></script>
+  <script src="editor-core/foundation/http.js"></script>
+  <script src="editor-core/foundation/utils.js"></script>
   <script src="studio.manifest.js"></script>
-  <script src="editor-core/reference-data.js"></script>
-  <script src="editor-core/guest-mode.js"></script>
+  <script src="editor-core/data/reference-data.js"></script>
+  <script src="editor-core/data/guest-mode.js"></script>
   <!-- Языки интерфейса: манифест папки localization/ и сами языковые файлы -->
   <script src="localization/index.js"></script>
   <script>
@@ -33,11 +33,11 @@
       .map(function (file) { return '<script src="localization/' + file + '"><\/script>'; })
       .join(''));
   </script>
-  <script src="editor-core/i18n.js"></script>
-  <script src="editor-core/system-notifications.js"></script>
-  <script src="editor-core/page-kit.js"></script>
-  <script src="editor-core/a11y.js"></script>
-  <script src="editor-core/studio-palette.js"></script>
+  <script src="editor-core/foundation/i18n.js"></script>
+  <script src="editor-core/foundation/system-notifications.js"></script>
+  <script src="editor-core/shell/page-kit.js"></script>
+  <script src="editor-core/foundation/a11y.js"></script>
+  <script src="editor-core/shell/studio-palette.js"></script>
 
 </head>
 
@@ -432,7 +432,7 @@
       }
     };
 
-    // Сеть, таймаут и разбор ответа — в editor-core/http.js.
+    // Сеть, таймаут и разбор ответа — в editor-core/foundation/http.js.
     const studioBasePath = () => {
       const p = String(location.pathname || '/');
       return p.endsWith('/') ? p : (p.slice(0, p.lastIndexOf('/') + 1) || '/');
@@ -1050,7 +1050,7 @@
     };
 
     // Память оболочки (активный редактор, избранное, ширина панели) — через
-    // общий помощник editor-core/utils.js: он сам гасит приватный режим и
+    // общий помощник editor-core/foundation/utils.js: он сам гасит приватный режим и
     // переполнение квоты, поэтому оболочка продолжает работать в памяти.
     const storageGet = (key) => EditorCore.utils.storage.readText(key, '');
     const storageSet = (key, value) => EditorCore.utils.storage.writeText(key, value);

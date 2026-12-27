@@ -1,5 +1,5 @@
 /**
- * editor-core/deep-link.js — переход к конкретной записи в редакторе.
+ * editor-core/data/deep-link.js — переход к конкретной записи в редакторе.
  *
  * Ссылка вида `items-editor.html?resource=items&record=42&field=Comment`
  * открывает вкладку сразу на нужной записи и подсвечивает поле. Такие ссылки

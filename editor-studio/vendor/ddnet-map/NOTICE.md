@@ -2,7 +2,7 @@
 
 `web-tools/editor-studio/vendor/ddnet-map/` holds a reduced copy of the DDNet map renderer.
 It is needed to pick coordinates "right on the map" in the editors
-(`editor-core/point-map.js`).
+(`editor-core/maps/point-map.js`).
 
 Source: <https://github.com/Djahmo/DDNet-Web-Map-Preview> (branch `master`), directory `core/`.
 The original renderer is `twwebgl.js` from the DDNet/Teeworlds client (the same `.map`

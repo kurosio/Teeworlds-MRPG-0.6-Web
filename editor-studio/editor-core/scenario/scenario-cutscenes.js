@@ -5,10 +5,10 @@
     const seconds = value => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
     const quantize = value => Math.round(seconds(value) * 50) / 50;
     const lanes = new Map([
-        ['camera', 'Камера'], ['message', 'Сообщения'], ['sound', 'Звук'], ['actor', 'Актёры'], ['wait', 'Пауза']
+        ['camera', 'Camera'], ['message', 'Messages'], ['sound', 'Sound'], ['actor', 'Actors'], ['wait', 'Pause']
     ]);
     const laneFor = type => type?.startsWith('actor_') ? 'actor' : type === 'follow_camera' ? 'camera' : type;
-    const format = value => `${Number(value.toFixed(2))} с`;
+    const format = value => `${Number(value.toFixed(2))} s`;
 
     function runtimeGroups(groups) {
         return groups.filter(group => group.skippable === true).map(group => ({
@@ -71,20 +71,20 @@
     function cameraError(camera) {
         const bounded = value => Number.isFinite(value) && value >= 0 && value <= 86400;
         if (camera.mode !== undefined && !['track', 'legacy'].includes(camera.mode))
-            return ['mode', 'Выберите режим камеры.'];
+            return ['mode', 'Choose a camera mode.'];
         if (!bounded(camera.restore_seconds ?? 0.5))
-            return ['restore_seconds', 'Укажите время возврата в секундах.'];
+            return ['restore_seconds', 'Specify the return time in seconds.'];
         if (camera.mode === 'legacy' && camera.keys === undefined) return null;
         if (!Array.isArray(camera.keys) || !camera.keys.length || camera.keys.length > 128)
-            return ['keys', 'Добавьте от 1 до 128 ключей.'];
+            return ['keys', 'Add between 1 and 128 keys.'];
         let last = -1;
         for (const [i, key] of camera.keys.entries()) {
             if (!bounded(key?.t) || key.t <= last)
-                return [`keys.${i}.t`, 'Время ключа должно быть больше времени предыдущего ключа.'];
+                return [`keys.${i}.t`, 'A key time must be greater than the previous key time.'];
             if (!Number.isFinite(key.pos?.x) || !Number.isFinite(key.pos?.y))
-                return [`keys.${i}.pos`, 'Укажите координаты ключа.'];
+                return [`keys.${i}.pos`, 'Specify the key coordinates.'];
             if (!Object.hasOwn(eases, key.ease ?? 'linear'))
-                return [`keys.${i}.ease`, 'Выберите способ интерполяции.'];
+                return [`keys.${i}.ease`, 'Choose an interpolation method.'];
             last = key.t;
         }
         return null;
@@ -118,7 +118,7 @@
             this.skipped = new Set();
             this.diagnostics = [];
             this.sound = new Audio();
-            this.sound.onerror = () => editor.showToast('Звук недоступен.', 'error');
+            this.sound.onerror = () => editor.showToast('Sound is unavailable.', 'error');
             this.dialog = document.getElementById('sc-cutscene-dialog');
             this.timeline = document.getElementById('sc-cutscene-timeline');
             this.report = document.getElementById('sc-cutscene-report');
@@ -128,7 +128,8 @@
                 this.renderTimeline();
                 this.timeline.showModal();
             };
-            fetch(audioUrl).then(response => response.ok ? response.json() : []).then(ids => {
+            core.Http.json(audioUrl).then(response => {
+                const ids = response.data;
                 if (Array.isArray(ids)) core.schemas.componentSchemas.sound.fields.id.ui.options = ['', ...ids];
             }).catch(() => {});
         }
@@ -136,7 +137,7 @@
         listen(id) {
             if (!id) return;
             this.sound.src = `${audioUrl}?id=${encodeURIComponent(id)}`;
-            this.sound.play().catch(() => this.editor.showToast('Не удалось воспроизвести звук.', 'error'));
+            this.sound.play().catch(() => this.editor.showToast('Failed to play the sound.', 'error'));
         }
 
         bindChoicePreview(body) {
@@ -152,7 +153,7 @@
                 const mode = choice.mode || (choice.entire_group ? 'all' : 'first');
                 voter.parentElement.hidden = mode === 'first';
                 status.textContent = choice.options.some(option => !option.when)
-                    ? 'Есть безусловный вариант.' : 'Добавьте вариант без условия.';
+                    ? 'There is an unconditional option.' : 'Add an option without a condition.';
                 votes.replaceChildren();
                 const counts = choice.options.map((_, option) => [...ballots.values()].filter(vote => vote === option).length);
                 choice.options.forEach((option, i) => {
@@ -174,18 +175,18 @@
                 if (mode === 'all' && lead === 4) winner = leaders[0];
                 if (mode === 'vote') {
                     if ((lead === 0 || leaders.length > 1) && choice.tie_break === 'fail_step') {
-                        result.textContent = `При завершении таймера → ${choice.fail_step_id || '…'}`;
+                        result.textContent = `When the timer ends → ${choice.fail_step_id || '…'}`;
                         return;
                     }
                     if (leaders.length > 1 && choice.tie_break === 'random') {
-                        result.textContent = `При завершении таймера: случайный вариант из ${leaders.map(i => i + 1).join(', ')}.`;
+                        result.textContent = `When the timer ends: a random option of ${leaders.map(i => i + 1).join(', ')}.`;
                         return;
                     }
                     winner = leaders[0];
                 }
                 const option = choice.options[winner];
                 result.textContent = option
-                    ? `${mode === 'vote' ? 'При завершении таймера: ' : ''}${option.step_id || '…'} · ${option.variable || '…'} = ${option.value}`
+                    ? `${mode === 'vote' ? 'When the timer ends: ' : ''}${option.step_id || '…'} · ${option.variable || '…'} = ${option.value}`
                     : '';
             };
             panel.querySelector('[data-choice-reset]').onclick = () => { ballots.clear(); render(); };
@@ -216,19 +217,19 @@
             const dialog = document.createElement('dialog');
             dialog.className = 'editor-surface sc-cutscene-dialog sc-cutscene-timeline';
             dialog.innerHTML = `
-                <h2>Трек камеры</h2>
+                <h2>Camera track</h2>
                 <div class="sc-cutscene-actions">
-                    <label>Мир <select data-world class="form-input"></select></label>
-                    <label>Ключ <select data-key class="form-input"></select></label>
-                    <label>Актёр <select data-actor class="form-input"></select></label>
-                    <button type="button" class="editor-btn editor-btn-secondary" data-use-actor>Взять позицию актёра</button>
+                    <label>World <select data-world class="form-input"></select></label>
+                    <label>Key <select data-key class="form-input"></select></label>
+                    <label>Actor <select data-actor class="form-input"></select></label>
+                    <button type="button" class="editor-btn editor-btn-secondary" data-use-actor>Take actor position</button>
                 </div>
                 <p data-map-status role="status"></p>
-                <canvas aria-label="Карта и путь камеры" class="sc-camera-map" hidden></canvas>
-                <label>Предпросмотр интерполяции <input data-preview type="range" min="0" step="0.01"> <output></output></label>
+                <canvas aria-label="Map and camera path" class="sc-camera-map" hidden></canvas>
+                <label>Interpolation preview <input data-preview type="range" min="0" step="0.01"> <output></output></label>
                 <div class="sc-cutscene-actions">
-                    <button type="button" class="editor-btn editor-btn-secondary" data-cancel>Отмена</button>
-                    <button type="button" class="editor-btn editor-btn-primary" data-apply>Применить точки</button>
+                    <button type="button" class="editor-btn editor-btn-secondary" data-cancel>Cancel</button>
+                    <button type="button" class="editor-btn editor-btn-primary" data-apply>Apply points</button>
                 </div>`;
             const find = selector => dialog.querySelector(selector);
             const worlds = find('[data-world]');
@@ -242,7 +243,7 @@
             let image, transform, controller;
             const worldPos = pos => ({ x: pos.x + anchor.x, y: pos.y + anchor.y });
 
-            for (const [i, point] of camera.keys.entries()) key.add(new Option(`Ключ ${i + 1} · ${format(point.t)}`, i));
+            for (const [i, point] of camera.keys.entries()) key.add(new Option(`Key ${i + 1} · ${format(point.t)}`, i));
             for (const tag of actors.keys()) actor.add(new Option(tag, tag));
             preview.max = Math.max(0, ...camera.keys.map(point => point.t));
             preview.value = 0;
@@ -278,15 +279,15 @@
                 image = transform = null;
                 canvas.hidden = true;
                 if (worlds.value === '') {
-                    status.textContent = 'Выберите мир.';
+                    status.textContent = 'Choose a world.';
                     return;
                 }
-                status.textContent = 'Загрузка карты…';
+                status.textContent = 'Loading map…';
                 try {
                     const query = new URLSearchParams({ action: 'map_screenshot', world: worlds.value, mode: 'visual', show_grid: '0' });
-                    const response = await fetch(`api/ai.php?${query}`, { signal });
-                    const result = await response.json();
-                    const shot = result.screenshot;
+                    // Рендер большой карты медленнее обычных ответов API — таймаут Http по умолчанию мал.
+                    const response = await core.Http.json(`api/ai.php?${query}`, { signal, timeout: 60000 });
+                    const shot = response.data?.screenshot;
                     if (!response.ok || !shot?.data_uri?.startsWith('data:image/png;base64,'))
                         throw new Error('map');
                     const nextImage = new Image();
@@ -298,11 +299,11 @@
                     canvas.width = shot.width_px;
                     canvas.height = shot.height_px;
                     canvas.hidden = false;
-                    status.textContent = 'Нажмите на карту, чтобы переместить выбранный ключ.';
-                    if (camera.follow_tag) status.textContent += ' Для слежения показана начальная позиция актёра.';
+                    status.textContent = 'Click the map to move the selected key.';
+                    if (camera.follow_tag) status.textContent += ' Showing the initial actor position for tracking.';
                     draw();
                 } catch {
-                    if (!signal.aborted) status.textContent = 'Карта недоступна. Координаты можно задать в форме ключей.';
+                    if (!signal.aborted) status.textContent = 'Map unavailable. Coordinates can be set in the key form.';
                 }
             };
             key.onchange = draw;
@@ -338,7 +339,7 @@
             const available = await core.MapWorlds.list();
             if (!dialog.open) return;
             const world = edit.embed.worldId ?? core.MapWorlds.rememberedWorld();
-            worlds.add(new Option('Выберите мир', ''));
+            worlds.add(new Option('Choose a world', ''));
             for (const option of available) worlds.add(new Option(option.name || String(option.id), option.id));
             if (world !== null && world !== undefined && !available.some(option => option.id === world))
                 worlds.add(new Option(String(world), world));
@@ -366,31 +367,31 @@
             const last = Math.max(...group.steps.map(id => ordered.indexOf(id)));
             const next = ordered[last + 1] || '::end';
             form.innerHTML = `
-                <label><input type="checkbox" name="skippable" ${group.skippable ? 'checked' : ''}> Можно пропустить</label>
+                <label><input type="checkbox" name="skippable" ${group.skippable ? 'checked' : ''}> Can be skipped</label>
                 <fieldset class="sc-cutscene-fields" ${group.skippable ? '' : 'hidden'}>
-                    <label>Режим<select name="skip_mode">${options([
-                        ['personal', 'Персональный'], ['vote', 'Голосование']
+                    <label>Mode<select name="skip_mode">${options([
+                        ['personal', 'Personal'], ['vote', 'Voting']
                     ], group.skip_mode ?? 'personal')}</select></label>
-                    <p data-skip-vote>Пропуск требует большинства активных участников. Голос можно изменить командами /skip и /skip no.</p>
-                    <label>Через, с<input type="number" name="skip_after" required min="0" max="86400" step="any" value="${seconds(group.skip_after ?? 3)}"></label>
-                    <label>Продолжить с шага<select name="skip_to">${options([
-                        ['::end', 'Завершить сценарий'], ...targets.map(step => [step.id, step.id])
+                    <p data-skip-vote>Skipping needs a majority of active participants. Change your vote with /skip and /skip no.</p>
+                    <label>After, s<input type="number" name="skip_after" required min="0" max="86400" step="any" value="${seconds(group.skip_after ?? 3)}"></label>
+                    <label>Continue from step<select name="skip_to">${options([
+                        ['::end', 'Finish the scenario'], ...targets.map(step => [step.id, step.id])
                     ], group.skip_to ?? next)}</select></label>
-                    <label>Вызов<select name="invoke">${options([
-                        ['immediately', 'Сразу'], ['enter_area', 'Вход в область'], ['timer', 'Таймер'],
-                        ['interact', 'Взаимодействие с актёром'], ['event', 'Событие сценария']
+                    <label>Invoke<select name="invoke">${options([
+                        ['immediately', 'Immediately'], ['enter_area', 'Enter area'], ['timer', 'Timer'],
+                        ['interact', 'Actor interaction'], ['event', 'Scenario event']
                     ], group.invoke ?? 'immediately')}</select></label>
-                    <label>Награды<select name="awards">${options([['none', 'Не выдавать'], ['grant', 'Выдать']], group.awards ?? 'none')}</select></label>
-                    <label data-invoke="timer">Ожидание, с<input type="number" name="invoke_after" min="0" max="86400" step="any" value="${seconds(group.invoke_after ?? 3)}"></label>
-                    <label data-invoke="interact">Актёр<select name="tag">${options([['', 'Выберите актёра'], ...tags.map(tag => [tag, tag])], group.tag || '')}</select></label>
-                    <p data-invoke="interact">Игрок вызывает сцену командой /scene_interact рядом с актёром.</p>
-                    <p data-invoke="event">Добавьте событие с переходом на первый шаг группы.</p>
+                    <label>Rewards<select name="awards">${options([['none', 'Do not award'], ['grant', 'Award']], group.awards ?? 'none')}</select></label>
+                    <label data-invoke="timer">Wait, s<input type="number" name="invoke_after" min="0" max="86400" step="any" value="${seconds(group.invoke_after ?? 3)}"></label>
+                    <label data-invoke="interact">Actor<select name="tag">${options([['', 'Choose an actor'], ...tags.map(tag => [tag, tag])], group.tag || '')}</select></label>
+                    <p data-invoke="interact">The player invokes the scene with /scene_interact near the actor.</p>
+                    <p data-invoke="event">Add an event that jumps to the first step of the group.</p>
                     <div data-invoke="enter_area" data-cutscene-area>
                         ${core.FieldRenderer.renderField({
-                            path: 'point', field: { label: 'Центр области', type: 'vec2', default: { x: 0, y: 0 }, ui: { step: 0.01 } },
+                            path: 'point', field: { label: 'Area center', type: 'vec2', default: { x: 0, y: 0 }, ui: { step: 0.01 } },
                             data: { point: group.area || { x: 0, y: 0 } }, options: core.defaults.getFieldRenderOptions()
                         })}
-                        <label>Радиус<input type="number" name="radius" min="1" max="32768" step="any" value="${seconds(group.area?.radius ?? 128)}"></label>
+                        <label>Radius<input type="number" name="radius" min="1" max="32768" step="any" value="${seconds(group.area?.radius ?? 128)}"></label>
                     </div>
                 </fieldset>`;
             if (Number.isSafeInteger(edit.embed.worldId)) form.dataset.mapWorldId = String(edit.embed.worldId);
@@ -449,7 +450,7 @@
             const scopes = [['', payload], ...Object.entries(payload).filter(([key, block]) => key.startsWith('on_') && Array.isArray(block?.steps))];
             const selector = this.timeline.querySelector('select');
             if (!scopes.some(([scope]) => scope === this.scope)) this.scope = scopes[0][0];
-            selector.replaceChildren(...scopes.map(([scope]) => new Option(scope || 'Основной сценарий', scope)));
+            selector.replaceChildren(...scopes.map(([scope]) => new Option(scope || 'Main scenario', scope)));
             selector.value = this.scope;
             selector.onchange = () => {
                 this.scope = selector.value;
@@ -472,7 +473,7 @@
                 else { linear.push(step); index++; }
             }
             const { rows, steps, elapsed } = estimate({ steps: linear });
-            this.timeline.querySelector('output').textContent = `Расчётное время ${format(elapsed)}`;
+            this.timeline.querySelector('output').textContent = `Estimated time ${format(elapsed)}`;
             const trackHost = this.timeline.querySelector('[data-cutscene-tracks]');
             trackHost.replaceChildren();
             const addTrack = label => {
@@ -490,7 +491,7 @@
                 node.style.left = `${start / Math.max(elapsed, 0.02) * 100}%`;
                 node.style.width = `${length / Math.max(elapsed, 0.02) * 100}%`;
             };
-            const chapterTrack = addTrack('Группы');
+            const chapterTrack = addTrack('Groups');
             const previewGroups = this.timeline.querySelector('[data-cutscene-preview-groups]');
             previewGroups.replaceChildren();
             for (const group of mergeGroups(block)) {
@@ -507,7 +508,7 @@
                 button.type = 'button';
                 button.className = 'editor-btn editor-btn-secondary';
                 const skipped = this.skipped.has(group.id);
-                button.textContent = skipped ? `Вернуть «${group.name}»` : `Пропустить «${group.name}»`;
+                button.textContent = skipped ? `Restore "${group.name}"` : `Skip "${group.name}"`;
                 const rawSpans = group.steps.map(id => duration.steps.get(id)).filter(Boolean);
                 button.disabled = !skipped && (!spans.length || (rawSpans.at(-1)?.end ?? 0) - (rawSpans[0]?.start ?? 0) <= (group.skip_after ?? 3));
                 button.onclick = () => {
@@ -607,7 +608,7 @@
             this.diagnostics = [...errors, ...warnings];
             const list = this.report.querySelector('ul');
             list.replaceChildren();
-            for (const [issues, prefix] of [[errors, 'Ошибка'], [warnings, 'Предупреждение']]) {
+            for (const [issues, prefix] of [[errors, 'Error'], [warnings, 'Warning']]) {
                 for (const issue of issues) {
                     const row = document.createElement('li');
                     const label = `${prefix} · ${issue.message}`;

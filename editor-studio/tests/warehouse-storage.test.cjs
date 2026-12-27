@@ -90,7 +90,7 @@ test('storage section fields exist and are gated by the storage mode flag', () =
     PositionPicker: { render: (o) => `<div data-position-picker="1" data-position-label="${o.label}">${o.xInputHtml}${o.yInputHtml}</div>` },
   } } };
   vm.createContext(frContext);
-  vm.runInContext(read('editor-core/field-renderer.js'), frContext);
+  vm.runInContext(read('editor-core/forms/field-renderer.js'), frContext);
   const { renderFields } = frContext.window.EditorCore.FieldRenderer;
 
   const mfEnd = html.indexOf('const mountMainForm =');

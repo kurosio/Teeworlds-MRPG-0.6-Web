@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const context = { window: {} };
-vm.runInNewContext(read('editor-core/registry.js'), context);
+vm.runInNewContext(read('editor-core/forms/registry.js'), context);
 const { componentSchemas, scenarioModeSchemas, componentAliases } = context.window.EditorCore.schemas;
 const html = read('scenario-editor.html');
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));

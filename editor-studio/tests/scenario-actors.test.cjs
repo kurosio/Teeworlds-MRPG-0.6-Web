@@ -9,6 +9,7 @@ const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+const { coreSource } = require('./helpers/core-file.cjs');
 const html = read('scenario-editor.html');
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -18,7 +19,7 @@ function editor(t) {
   t.after(() => dom.window.close());
   const w = dom.window;
   for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links', 'scenario-expr']) {
-    w.eval(read(`editor-core/${file}.js`));
+    w.eval(coreSource(file + '.js'));
   }
   const Editor = w.eval(source + '\nScenarioEditor');
   const e = Object.create(Editor.prototype);
@@ -305,7 +306,7 @@ test('actor timeout policy, formula and camera survive the form without leaking 
 
 test('the actor directory lists re-creations, references and missing declarations in its block', (t) => {
   const { w } = editor(t);
-  w.eval(read('editor-core/scenario-actors-panel.js'));
+  w.eval(read('editor-core/scenario/scenario-actors-panel.js'));
   const directory = w.EditorCore.ScenarioActorsPanel;
   const creation = { type: 'actor_create', tag: 'guide' };
   const walk = { type: 'actor_action', tag: 'guard', action: 'move_to', target: 'actor', target_tag: 'guide' };
@@ -321,7 +322,7 @@ test('the actor directory lists re-creations, references and missing declaration
 
 test('renaming updates actor-specific references without changing an identically tagged mob or other run', (t) => {
   const { w, e } = editor(t);
-  w.eval(read('editor-core/scenario-actors-panel.js'));
+  w.eval(read('editor-core/scenario/scenario-actors-panel.js'));
   const directory = w.EditorCore.ScenarioActorsPanel;
   const [main, walk, event] = e.scenarioData.steps;
   event.components[0].tag = 'guide';
@@ -424,7 +425,7 @@ test('Ctrl+S in the actors dialog closes it and saves the scenario', (t) => {
 
 test('the actors dialog opens where the author is and keeps the choice until they move on', (t) => {
   const { w, e } = editor(t);
-  w.eval(read('editor-core/scenario-actors-panel.js'));
+  w.eval(read('editor-core/scenario/scenario-actors-panel.js'));
   const from = html.indexOf('<dialog id="sc-actors-dialog"');
   w.document.body.innerHTML = html.slice(from, html.indexOf('</dialog>', from) + 9) + '<button></button>';
   const dialog = w.document.querySelector('dialog');
@@ -506,7 +507,7 @@ test('the save API rejects exactly what the server would skip', (t) => {
 function cast(t) {
   const context = editor(t);
   const { w, e } = context;
-  w.eval(read('editor-core/scenario-actors-panel.js'));
+  w.eval(read('editor-core/scenario/scenario-actors-panel.js'));
   e.scenarioData.steps = [
     { id: 'intro', components: [
       { type: 'actor_create', tag: 'guide', bot_id: 12 }, { type: 'actor_create', tag: 'elder', bot_id: 4 }

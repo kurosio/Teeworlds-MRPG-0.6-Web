@@ -137,7 +137,7 @@ function createHarness({ layers = THREE_LAYERS, templates = [TEMPLATE_A], failLi
         guardUnsaved: () => {},
         report: () => {},
         confirmDiscard: async () => true,
-        // Общий помощник хранилища (editor-core/page-kit.js → utils.storage):
+        // Общий помощник хранилища (editor-core/shell/page-kit.js → utils.storage):
         // страница карточки шаблона держит размещение шаблона на слое в нём.
         storage: (() => {
           const memory = new Map();
@@ -160,8 +160,8 @@ function createHarness({ layers = THREE_LAYERS, templates = [TEMPLATE_A], failLi
     },
   });
   context.window.EditorCore = context.EditorCore;
-  vm.runInContext(read('editor-core/map-themes.js'), context);
-  vm.runInContext(read('editor-core/map-templates.js'), context);
+  vm.runInContext(read('editor-core/maps/map-themes.js'), context);
+  vm.runInContext(read('editor-core/maps/map-templates.js'), context);
   const pageScript = extractPageScript(HTML);
   vm.runInContext(pageScript, context);
 

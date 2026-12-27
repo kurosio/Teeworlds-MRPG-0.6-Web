@@ -43,7 +43,7 @@ const loadPrefs = () => {
     CustomEvent: class CustomEvent {},
     console,
   });
-  vm.runInContext(read('editor-core/tailwind-theme.js'), context);
+  vm.runInContext(read('editor-core/foundation/tailwind-theme.js'), context);
   return { prefs: win.EditorCore.prefs, storage };
 };
 
@@ -63,7 +63,7 @@ test('каталог акцентов: один список для предпо
 });
 
 test('все производные цвета редактора считаются от выбранного акцента', () => {
-  const css = read('editor-core/editor-theme.css');
+  const css = read('editor-core/theme/editor-theme.css');
   assert.match(css, /--editor-tag-bg:color-mix\(in srgb, var\(--editor-primary\)/, 'теги не следуют за акцентом');
   assert.match(css, /--editor-bg-gradient-1:color-mix\(in srgb, var\(--editor-primary\)/, 'градиент не следует за акцентом');
   assert.match(css, /--studio-accent-dark:#38bdf8/, 'нет пресета sky');
@@ -72,7 +72,7 @@ test('все производные цвета редактора считают
 });
 
 test('образцы акцентов видны до выбора и не перерисовываются галочкой', () => {
-  const css = read('editor-core/studio-shell.css');
+  const css = read('editor-core/shell/studio-shell.css');
   assert.ok(!css.includes('[data-accent="indigo"]'), 'остался старый селектор, из-за которого цвета были невидны');
   assert.match(css, /\.studio-swatch-dot\s*\{[\s\S]*?var\(--swatch-color/, 'точка образца не берёт цвет из каталога');
   assert.match(css, /\.studio-swatch\.active \.studio-swatch-check/, 'галочка должна управляться классом active');

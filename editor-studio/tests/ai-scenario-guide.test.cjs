@@ -13,9 +13,10 @@ const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+const { coreSource } = require('./helpers/core-file.cjs');
 
 const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' });
-for (const file of ['registry', 'utils', 'defaults']) dom.window.eval(read(`editor-core/${file}.js`));
+for (const file of ['registry', 'utils', 'defaults']) dom.window.eval(coreSource(file + '.js'));
 const schemas = dom.window.EditorCore.schemas;
 
 /** Runs PHP code with the guide loaded and returns the decoded JSON it echoes (null without PHP CLI). */

@@ -1,4 +1,5 @@
 'use strict';
+const { coreFilePath } = require('./helpers/core-file.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -6,11 +7,14 @@ const path = require('node:path');
 const vm = require('node:vm');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');
+// Стили страницы сценариев вынесены в зону scenario/: тесты про CSS читают их оттуда.
+const pageCss = fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-editor.css'), 'utf8');
+const htmlWithCss = html + '\n' + pageCss;
 const registry = { window: {} };
-vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/registry.js'), 'utf8'), registry);
+vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/forms/registry.js'), 'utf8'), registry);
 const schemas = registry.window.EditorCore.schemas;
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
-vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/scenario-cutscenes.js'), 'utf8'), registry);
+vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-cutscenes.js'), 'utf8'), registry);
 const sandbox = { EditorCore: { schemas, ScenarioCutscenes: registry.window.EditorCore.ScenarioCutscenes, utils: { cloneData: x => JSON.parse(JSON.stringify(x)) }, Page: { confirm: async () => true } } };
 const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, sandbox);
 function editor() {
@@ -259,7 +263,7 @@ test('renaming and deleting a step update nested and call links without touching
 
 test('indexed delete warnings include nested choices and calls and reset their targets', () => {
   const moduleSandbox = {window:{}};
-  vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/scenario-links.js'), 'utf8'), moduleSandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-links.js'), 'utf8'), moduleSandbox);
   const e = editor();
   e.scenarioLinksModule = () => moduleSandbox.window.EditorCore.ScenarioLinks;
   const option = {label:'route', variable:'v', value:1, step_id:'b'};
@@ -373,7 +377,7 @@ test('participant controls show Any/All only for group scenarios and round-trip 
   const w = dom.window;
   try {
     for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links']) {
-      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+      w.eval(fs.readFileSync(coreFilePath(file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
     const e = Object.create(Editor.prototype);
@@ -407,7 +411,7 @@ test('shootmarker preview counts targets and updates their required hits', () =>
   const w = dom.window;
   try {
     for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links']) {
-      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+      w.eval(fs.readFileSync(coreFilePath(file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
     const e = Object.create(Editor.prototype), sc = w.EditorCore.schemas;
@@ -561,7 +565,7 @@ function withComponentForm(testForm) {
   const w = dom.window;
   try {
     for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links']) {
-      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+      w.eval(fs.readFileSync(coreFilePath(file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
     const e = Object.create(Editor.prototype);
@@ -748,7 +752,7 @@ test('outcome form flags a missing target and resets it in one click', () => {
   const w = dom.window;
   try {
     for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links']) {
-      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+      w.eval(fs.readFileSync(coreFilePath(file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
     const e = Object.create(Editor.prototype);
@@ -788,7 +792,7 @@ function withScenarioDom(testFn) {
   const w = dom.window;
   try {
     for (const file of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-links', 'ui']) {
-      w.eval(fs.readFileSync(path.join(root, 'editor-core', file + '.js'), 'utf8'));
+      w.eval(fs.readFileSync(coreFilePath(file + '.js'), 'utf8'));
     }
     const Editor = w.eval(source + '\nScenarioEditor');
     const e = Object.create(Editor.prototype);
@@ -921,20 +925,20 @@ test('scroll state is captured and restored around full re-renders', () => {
 });
 
 test('editor markup carries bulk buttons, overview icons and sticky group headings', () => {
-  assert.match(html, /id="collapse-all-steps-btn"/);
-  assert.match(html, /id="expand-all-steps-btn"/);
-  assert.match(html, /scenario-overview-icon/);
-  assert.match(html, /\.step-group-heading\{[^}]*position:sticky/);
-  assert.match(html, /observeStepsForNavigator/);
+  assert.match(htmlWithCss, /id="collapse-all-steps-btn"/);
+  assert.match(htmlWithCss, /id="expand-all-steps-btn"/);
+  assert.match(htmlWithCss, /scenario-overview-icon/);
+  assert.match(htmlWithCss, /\.step-group-heading\{[^}]*position:sticky/);
+  assert.match(htmlWithCss, /observeStepsForNavigator/);
 });
 
 test('component modal fields use an adaptive two-column grid', () => {
-  assert.match(html, /\.sc-modal-fields \{\s*display: grid;/);
-  assert.match(html, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
-  assert.match(html, /\.sc-modal-field--wide \{ grid-column: 1 \/ -1; \}/);
-  assert.match(html, /@media \(max-width: 720px\) \{\s*\.sc-modal-fields \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(htmlWithCss, /\.sc-modal-fields \{\s*display: grid;/);
+  assert.match(htmlWithCss, /grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+  assert.match(htmlWithCss, /\.sc-modal-field--wide \{ grid-column: 1 \/ -1; \}/);
+  assert.match(htmlWithCss, /@media \(max-width: 720px\) \{\s*\.sc-modal-fields \{ grid-template-columns: minmax\(0, 1fr\); \}/);
   // The old flex-wrap packing (ragged rows, misaligned labels) is gone.
-  assert.equal(/\.sc-modal-fields \{\s*display: flex;/u.test(html), false);
+  assert.equal(/\.sc-modal-fields \{\s*display: flex;/u.test(htmlWithCss), false);
 });
 
 test('saving mob modes removes stale settings from the stored component', () => {
@@ -1010,7 +1014,7 @@ test('legacy blueprint export is stable with the advanced fields collapsed', () 
 
 test('expression controls show inline errors and preserve numbers as JSON integers', () => {
   withComponentForm(({w,e,body,show}) => {
-    w.eval(fs.readFileSync(path.join(root, 'editor-core/scenario-expr.js'), 'utf8'));
+    w.eval(fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-expr.js'), 'utf8'));
     show({type:'wait', duration:'1 + players'});
     const input = body.querySelector('[name="duration"]');
     assert.equal(input.type, 'text');
@@ -1029,7 +1033,7 @@ test('expression controls show inline errors and preserve numbers as JSON intege
 
 test('trigger form switches actions and keeps compatible item and quest filters', () => {
   withComponentForm(({w,e}) => {
-    w.eval(fs.readFileSync(path.join(root, 'editor-core/scenario-expr.js'), 'utf8'));
+    w.eval(fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-expr.js'), 'utf8'));
     w.document.body.innerHTML = '<details id="sc-trigger-panel" open><div id="sc-trigger-body"></div></details>';
     e.dirty = {markDirty() {}};
     e.scenarioEvents = {general:'General'};
@@ -1118,7 +1122,7 @@ test('replacing a blueprint removes trigger routes from the previous document', 
 
 test('expression errors and scenario validation display in Russian', () => {
   withComponentForm(({w,e}) => {
-    for (const file of ['localization/index.js', 'localization/lang_en.js', 'localization/lang_ru.js', 'editor-core/i18n.js', 'editor-core/scenario-expr.js']) {
+    for (const file of ['localization/index.js', 'localization/lang_en.js', 'localization/lang_ru.js', 'editor-core/foundation/i18n.js', 'editor-core/scenario/scenario-expr.js']) {
       w.eval(fs.readFileSync(path.join(root, file), 'utf8'));
     }
     const fields = w.EditorCore.FieldRenderer;
@@ -1165,7 +1169,7 @@ test('new triggers and goto→do switches use one default action', () => {
 test('scenario editor markup keeps the visual polish invariants', () => {
   assert.equal(/<div class="bp-sep"><\/div>\s*<div class="bp-sep"><\/div>/.test(html), false, 'no doubled toolbar separator');
   assert.equal(html.includes('component-delay-input'), false, 'no handler for the removed per-card input');
-  const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
+  const style = pageCss;
   for (const category of Object.keys(schemas.componentCategories)) {
     assert.ok(style.includes(`:is(.sc-category, .component-item)[data-category="${category}"]`), category);
     assert.ok(style.includes(`--sc-cat-${category}:`), category);

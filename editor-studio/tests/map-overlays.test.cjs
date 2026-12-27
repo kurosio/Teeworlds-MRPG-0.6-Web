@@ -71,7 +71,7 @@ test('scenario mob positions enable mob highlightTiles and bind the radius field
   const path = require('node:path');
   const vm = require('node:vm');
   const context = {window: {EditorCore: {}}};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/registry.js'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../editor-core/forms/registry.js'), 'utf8'), context);
   const schemas = context.window.EditorCore.schemas.componentSchemas;
   const ui = schemas.defeat_mobs.fields.position.ui;
   assert.deepEqual(schemas.spawn_mobs.fields.position.ui, ui);

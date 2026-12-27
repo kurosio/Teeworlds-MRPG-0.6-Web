@@ -11,14 +11,15 @@ const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
+const { coreSource } = require('./helpers/core-file.cjs');
 const dir = path.join(root, 'scenarios');
 const files = fs.readdirSync(dir).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name)).sort();
 
 const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' });
-for (const file of ['registry', 'utils', 'defaults']) dom.window.eval(read(`editor-core/${file}.js`));
+for (const file of ['registry', 'utils', 'defaults']) dom.window.eval(coreSource(file + '.js'));
 const schemas = dom.window.EditorCore.schemas;
 const exprContext = { window: {} };
-vm.runInNewContext(read('editor-core/scenario-expr.js'), exprContext);
+vm.runInNewContext(read('editor-core/scenario/scenario-expr.js'), exprContext);
 const { ScenarioExpr } = exprContext.window.EditorCore;
 
 const EVENTS = ['on_recieve_objectives', 'on_complete_objectives', 'on_end', 'on_equip', 'on_got', 'on_lost', 'on_use', 'on_unequip'];

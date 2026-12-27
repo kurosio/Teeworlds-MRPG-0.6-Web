@@ -69,7 +69,7 @@ test('http.js does not emit auth-required on 401 from auth login/guest_login', a
     }),
   });
   ctx.window.EditorCore = {};
-  vm.runInContext(read('editor-core/http.js'), ctx);
+  vm.runInContext(read('editor-core/foundation/http.js'), ctx);
   const Http = ctx.window.EditorCore.Http;
   Http.csrf.set('a'.repeat(64));
 
@@ -117,7 +117,7 @@ test('guest-mode.js setStatus populates cache without fetching status', async ()
     setTimeout,
     clearTimeout,
   });
-  vm.runInContext(read('editor-core/guest-mode.js'), ctx);
+  vm.runInContext(read('editor-core/data/guest-mode.js'), ctx);
   const Guest = ctx.window.EditorCore.Guest;
 
   const role = Guest.setStatus({ ok: true, authorized: true, role: 'admin', user: 'admin' });
