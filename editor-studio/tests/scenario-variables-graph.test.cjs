@@ -13,14 +13,17 @@ const read = name => fs.readFileSync(path.join(ROOT, name), 'utf8');
 const plain = value => JSON.parse(JSON.stringify(value));
 
 // ---- the editor class without a page ------------------------------------
-const html = read('scenario-editor.html');
+const { scenarioEditorClassSource, scenarioEditorSource } = require('./helpers/core-file.cjs');
+const html = scenarioEditorSource();
 const registry = { window: {} };
 vm.runInNewContext(read('editor-core/forms/registry.js'), registry);
 const schemas = registry.window.EditorCore.schemas;
-const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
-const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, {
+const source = scenarioEditorClassSource();
+const variablesSandbox = {
   EditorCore: { schemas, utils: { cloneData: x => JSON.parse(JSON.stringify(x)) }, Page: { confirm: async () => true } }
-});
+};
+variablesSandbox.window = variablesSandbox;
+const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, variablesSandbox);
 
 function editor(data = {}) {
   const e = Object.create(ScenarioEditor.prototype);

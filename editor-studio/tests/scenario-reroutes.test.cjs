@@ -9,6 +9,7 @@ const { JSDOM } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
 const plain = value => JSON.parse(JSON.stringify(value));
 
 function makeView(t, extra = {}) {
@@ -142,7 +143,7 @@ test('a wire released on empty space opens a menu: a new step or any step of the
 });
 
 test('the saved blueprint block keeps knots of known steps and a renamed step keeps its place and knots', () => {
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.match(html, /if \(Object\.keys\(reroutes\)\.length\) block\.reroutes = reroutes;/);
   assert.match(html, /ed\.blueprint = \{ positions, groupRects, comments, frames, reroutes \};/);
   assert.match(html, /layout\.positions\[newId\] = layout\.positions\[oldId\];/);

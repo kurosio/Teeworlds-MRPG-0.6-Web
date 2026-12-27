@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
 const path = require('node:path');
 const vm = require('node:vm');
 
@@ -120,8 +121,8 @@ test('creating a cross-event link is refused with an explanation', () => {
 });
 
 test('the step list also draws no arrow between different events', () => {
-  const html = read('scenario-editor.html');
-  const draw = html.slice(html.indexOf('            drawConnections() {'), html.indexOf('            detectNavigatorStacked() {'));
+  const html = scenarioEditorSource();
+  const draw = html.slice(html.indexOf('        drawConnections() {'), html.indexOf('        detectNavigatorStacked() {'));
   assert.match(draw, /this\.getStepEventKey\(step\.id\)/);
   assert.match(draw, /this\.getStepEventKey\(link\.targetId\) === fromEvent/);
   // Every event has a colour/icon shared by both views.
@@ -141,7 +142,7 @@ test('the graph explains its events and can focus one of them', () => {
   assert.match(js, /renderEventLegend\(\)/);
   assert.match(js, /focusEvent\(eventKey\)/);
   assert.match(js, /bp-event-chip/);
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.match(html, /id="bp-event-legend"/);
   const css = read('editor-core/scenario/blueprint-view.css');
   assert.match(css, /\.bp-event-legend \{/);
@@ -154,7 +155,7 @@ test('groups show which event runs them', () => {
   // Рамка группы получает цвет события, а иконка в шапке — иконку события.
   assert.match(js, /frame\.style\.setProperty\('--bp-event-color', eventStyle\.color\)/);
   assert.match(js, /bp-group-flag \$\{eventStyle\.icon\}/);
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.match(html, /step-group-event-chip/);
   assert.match(html, /nav-event-badge/);
 });
@@ -168,7 +169,7 @@ test('the graph preview page stays in sync with the editor palette', () => {
   assert.match(preview, /on_recieve_objectives/);
   assert.match(preview, /on_end/);
   // Палитра — единственный источник цветов: в редакторе её больше нет.
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.match(html, /window\.EditorCore\?\.ScenarioEvents\?\.COLORS/);
 });
 

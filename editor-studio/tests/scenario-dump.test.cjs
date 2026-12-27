@@ -1,5 +1,5 @@
 'use strict';
-const { coreFilePath } = require('./helpers/core-file.cjs');
+const { coreFilePath, scenarioEditorClassSource } = require('./helpers/core-file.cjs');
 // SCENARIO_SQL_DUMP=/path/to/mrpg_shared.sql node --test tests/scenario-dump.test.cjs
 // Read-only audit of a MySQL dump. No database or user data is written by this test.
 const {test} = require('node:test');
@@ -70,8 +70,7 @@ function makeEditor(t) {
   for (const f of ['registry', 'utils', 'defaults', 'field-renderer', 'scenario-events', 'scenario-cutscenes']) {
     w.eval(fs.readFileSync(coreFilePath(f + '.js'), 'utf8'));
   }
-  const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');
-  const Editor = w.eval(html.slice(html.indexOf('class ScenarioEditor {'), html.indexOf('const ScenarioApp =')) + '\nScenarioEditor');
+  const Editor = w.eval(scenarioEditorClassSource() + '\nScenarioEditor');
   const schemas = w.EditorCore.schemas;
   return mode => {
     const editor = Object.create(Editor.prototype);

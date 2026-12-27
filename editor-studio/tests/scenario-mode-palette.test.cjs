@@ -9,9 +9,12 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const context = { window: {} };
 vm.runInNewContext(read('editor-core/forms/registry.js'), context);
 const { componentSchemas, scenarioModeSchemas, componentAliases } = context.window.EditorCore.schemas;
-const html = read('scenario-editor.html');
-const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
-const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, { EditorCore: { schemas: context.window.EditorCore.schemas, utils: { cloneData: value => JSON.parse(JSON.stringify(value)), escapeHtml: value => String(value) } } });
+const { scenarioEditorClassSource, scenarioEditorSource } = require('./helpers/core-file.cjs');
+const html = scenarioEditorSource();
+const source = scenarioEditorClassSource();
+const paletteSandbox = { EditorCore: { schemas: context.window.EditorCore.schemas, utils: { cloneData: value => JSON.parse(JSON.stringify(value)), escapeHtml: value => String(value) } } };
+paletteSandbox.window = paletteSandbox;
+const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, paletteSandbox);
 function editor() {
   const instance = Object.create(ScenarioEditor.prototype);
   instance.allComponentTypes = componentSchemas;

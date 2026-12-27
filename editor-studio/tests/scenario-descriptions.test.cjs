@@ -2,6 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.join(__dirname, '..');
@@ -29,6 +30,6 @@ test('every scenario component has a full description, Russian translation, and 
 });
 
 test('component picker does not truncate the description', () => {
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.match(html, /editor-muted-text whitespace-normal">\$\{escape\(info\.desc/);
 });

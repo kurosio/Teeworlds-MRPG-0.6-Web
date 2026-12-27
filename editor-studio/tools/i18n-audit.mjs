@@ -31,7 +31,7 @@ try {
   console.error('Нужен jsdom: npm install --no-save jsdom');
   process.exit(2);
 }
-const { JSDOM, VirtualConsole, ResourceLoader } = jsdomPkg;
+const { JSDOM, VirtualConsole, requestInterceptor } = jsdomPkg;
 
 const CYRILLIC = /[А-Яа-яЁё]/;
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'KBD']);
@@ -68,32 +68,29 @@ const ACTIVATORS = [
   '.editor-list-item', 'tbody tr', '[data-id]', '.editor-row', '[role="tab"]', '[data-tab]',
 ];
 
-class StudioResourceLoader extends ResourceLoader {
-  fetch(urlString, options) {
+// jsdom 31 убрал ResourceLoader: файлы студии раздаём через requestInterceptor
+// (синтетические Response), внешние хосты и пропущенные файлы — пустым ответом.
+const resources = {
+  interceptors: [requestInterceptor(async (request) => {
     let url;
-    try { url = new URL(urlString); } catch {
-      const p = Promise.resolve(Buffer.alloc(0));
-      p.abort = () => {};
-      return p;
-    }
-    if (url.protocol === 'data:') return super.fetch(urlString, options);
-    const wrap = (promise) => { promise.abort = () => {}; return promise; };
-    if (!['localhost', '127.0.0.1'].includes(url.hostname)) {
-      return wrap(Promise.resolve(Buffer.alloc(0)));
-    }
+    try { url = new URL(request.url); } catch { return new Response(''); }
+    if (url.protocol === 'data:') return undefined;
+    if (!['localhost', '127.0.0.1'].includes(url.hostname)) return new Response('');
     const rel = (url.pathname === '/' ? '/index.html' : url.pathname).replace(/^\/+/, '');
-    if (rel.startsWith('api/')) {
-      return wrap(Promise.resolve(Buffer.from(EMPTY_API)));
-    }
+    if (rel.startsWith('api/')) return new Response(EMPTY_API, { headers: { 'Content-Type': 'application/json' } });
     const resolved = path.resolve(ROOT, rel);
-    if (!resolved.startsWith(ROOT + path.sep)) {
-      return wrap(Promise.resolve(Buffer.alloc(0)));
+    if (!resolved.startsWith(ROOT + path.sep)) return new Response('');
+    try {
+      const data = await fs.promises.readFile(resolved);
+      const type = rel.endsWith('.js') ? 'application/javascript'
+        : rel.endsWith('.css') ? 'text/css'
+        : rel.endsWith('.json') ? 'application/json' : 'text/plain';
+      return new Response(data, { headers: { 'Content-Type': type } });
+    } catch {
+      return new Response('');
     }
-    return wrap(fs.promises.readFile(resolved).catch(() => Buffer.alloc(0)));
-  }
-}
-
-const resources = new StudioResourceLoader();
+  })],
+};
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

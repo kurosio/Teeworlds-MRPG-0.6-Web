@@ -148,10 +148,12 @@ const html = read('scenario-editor.html');
 const registry = { window: {} };
 vm.runInNewContext(read('editor-core/forms/registry.js'), registry);
 const schemas = registry.window.EditorCore.schemas;
-const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
+const { scenarioEditorClassSource } = require('./helpers/core-file.cjs');
+const source = scenarioEditorClassSource();
 
 function editor(extra = {}) {
   const sandbox = { EditorCore: { schemas, utils: { cloneData: x => JSON.parse(JSON.stringify(x)) }, Page: { confirm: async () => true }, ...extra } };
+  sandbox.window = sandbox;
   const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, sandbox);
   const e = Object.create(ScenarioEditor.prototype);
   e.allComponentTypes = schemas.componentSchemas;

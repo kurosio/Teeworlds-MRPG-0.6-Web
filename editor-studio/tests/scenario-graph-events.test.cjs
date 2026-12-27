@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
 const path = require('node:path');
 
 // Настоящий рендер графа в jsdom: проверяем, что провода между событиями
@@ -304,8 +305,8 @@ test('hide() and show() always clear the graph fullscreen class', { skip: SKIP }
 });
 
 test('switching back to the list clears fullscreen at the editor level too', () => {
-  const html = read('scenario-editor.html').replace(/\r\n/g, '\n');
-  assert.ok(html.includes('this.clearGraphFullscreen();\n                    this.blueprint?.hide();'),
+  const html = scenarioEditorSource().replace(/\r\n/g, '\n');
+  assert.match(html, /this\.clearGraphFullscreen\(\);\s*\n\s*this\.blueprint\?\.hide\(\);/,
     'list-ветка switchViewMode не чистит bp-fullscreen перед hide()');
   // Повторный клик по вкладке Graph при рассинхроне обязан оживить канвас.
   assert.match(html, /if \(bp\.active\) bp\.render\(\);\s*\n\s*else bp\.show\(\);/);

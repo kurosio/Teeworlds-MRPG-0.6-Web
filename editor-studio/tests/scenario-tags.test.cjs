@@ -10,9 +10,9 @@ const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
 const read = rel => fs.readFileSync(path.join(root, rel), 'utf8');
-const { coreSource } = require('./helpers/core-file.cjs');
+const { coreSource, scenarioEditorClassSource } = require('./helpers/core-file.cjs');
 const html = read('scenario-editor.html');
-const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
+const source = scenarioEditorClassSource();
 
 function editor(t) {
   const dom = new JSDOM('<main></main>', { runScripts: 'outside-only' });
