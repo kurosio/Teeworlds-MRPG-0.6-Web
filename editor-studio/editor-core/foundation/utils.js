@@ -656,7 +656,7 @@
 
   /**
    * JSON-запрос с исключением при ошибке. Таймаут, 401 и разбор ответа —
-   * в editor-core/http.js; здесь только привычное для старых вызовов поведение.
+   * в editor-core/foundation/http.js; здесь только привычное для старых вызовов поведение.
    */
   const fetchJson = async (url, options = {}) => {
     const { body, ...rest } = options;

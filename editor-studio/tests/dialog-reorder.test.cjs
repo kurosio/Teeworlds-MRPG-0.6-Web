@@ -1,7 +1,7 @@
 /**
  * tests/dialog-reorder.test.cjs — перестановка реплик диалога.
  *
- * Проверяется настоящий `DialogEditor` (editor-core/dialog-editor.js) в DOM:
+ * Проверяется настоящий `DialogEditor` (editor-core/forms/dialog-editor.js) в DOM:
  * порядок реплик меняют кнопки ↑/↓, клавиатура на рукоятке и перетаскивание.
  * Ни `window.Sortable`, ни сеть не нужны: на странице NPC-редактора внешняя
  * библиотека не подключена, и раньше из-за этого реплики не двигались.
@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 let JSDOM = null;
 try { ({ JSDOM } = require('jsdom')); } catch { JSDOM = null; }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Map themes</title>
-  <link rel="stylesheet" href="editor-core/map-themes-layout.css">
+  <link rel="stylesheet" href="editor-core/maps/map-themes-layout.css">
   <script src="editor-core/page-loader.js" data-map-modules="map-preview.js"></script>
 </head>
 <body class="editor-theme" data-editor="map-themes">
@@ -76,14 +76,14 @@
       </div>
     </section>
   </main>
-<script src="editor-core/map-themes.js"></script>
-<script src="editor-core/map-templates.js"></script>
+<script src="editor-core/maps/map-themes.js"></script>
+<script src="editor-core/maps/map-templates.js"></script>
 <script>
 (() => {
   const Page = EditorCore.Page;
   const $ = Page.byId;
   const Core = EditorCore.MapThemes;
-  if (!Core) throw new Error('Map themes module failed to load; check editor-core/map-themes.js and its <script> tag.');
+  if (!Core) throw new Error('Map themes module failed to load; check editor-core/maps/map-themes.js and its <script> tag.');
   const BASE_THEME_ID = '__base__';
   let worlds = [], themes = [], current = Core.emptyTheme(), baseHash = '', mapInfo = null, baseSelected = true, activeThemeId = '';
   let exclusions = {groups: [], layers: [], assets: {images: [], sounds: [], animations: []}};

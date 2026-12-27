@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const studio = path.join(__dirname, '..');
 const context = { window: {} };
-vm.runInNewContext(fs.readFileSync(path.join(studio, 'editor-core/scenario-expr.js'), 'utf8'), context);
+vm.runInNewContext(fs.readFileSync(path.join(studio, 'editor-core/scenario/scenario-expr.js'), 'utf8'), context);
 const E = context.window.EditorCore.ScenarioExpr;
 
 test('pct evaluates integer percentage formulas', () => {

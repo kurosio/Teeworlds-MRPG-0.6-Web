@@ -3,7 +3,7 @@
 /**
  * tests/db-history.test.cjs — вкладка «История изменений».
  *
- * Проверяется модель вкладки (editor-core/db-history.js) и связка страницы с
+ * Проверяется модель вкладки (editor-core/data/db-history.js) и связка страницы с
  * остальной студией:
  *
  *  1. подписи разделов, заголовок записи и автор изменения;
@@ -29,7 +29,7 @@ function historyHarness() {
   const window = { addEventListener() {}, dispatchEvent() {} };
   const context = vm.createContext({ window, console, setTimeout, clearTimeout });
   context.window.window = context.window;
-  vm.runInContext(read('editor-core/db-history.js'), context);
+  vm.runInContext(read('editor-core/data/db-history.js'), context);
   return context.window.EditorCore.DbHistory;
 }
 
@@ -210,7 +210,7 @@ test('каждую запись истории можно открыть в её
   const context = vm.createContext({ window, console, setTimeout, clearTimeout });
   context.window.window = context.window;
   vm.runInContext(read('studio.manifest.js'), context);
-  vm.runInContext(read('editor-core/db-history.js'), context);
+  vm.runInContext(read('editor-core/data/db-history.js'), context);
   const model = context.window.EditorCore.DbHistory;
   const manifest = context.window.STUDIO_MANIFEST;
 
@@ -256,7 +256,7 @@ test('страница использует общее ядро и не пише
   assert.ok(html.includes('api/db-history.php'));
   assert.ok(html.includes("method: 'POST'"), 'отмена должна идти POST-запросом');
   assert.ok(html.includes('Page.confirm('), 'отмена подтверждается общим диалогом');
-  assert.ok(html.includes('editor-core/db-history.js') || read('editor-core/page-loader.js').includes('editor-core/db-history.js'),
+  assert.ok(html.includes('editor-core/data/db-history.js') || read('editor-core/page-loader.js').includes('editor-core/data/db-history.js'),
     'модуль истории должен подключаться загрузчиком страниц');
   assert.ok(!/(?<![\w.$])fetch\s*\(/.test(html), 'на странице не должно быть прямого fetch');
   assert.ok(!/(?<![\w.$])confirm\s*\(/.test(html), 'на странице не должно быть нативного confirm');

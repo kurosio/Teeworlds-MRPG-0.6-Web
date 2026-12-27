@@ -2,7 +2,7 @@
  * tests/db-editor-guest-revert.test.cjs — кнопка «вернуть как в базе» у поля,
  * помеченного «изм.», в гостевом черновике.
  *
- * Проверяется настоящий `DbEditor` (editor-core/db-editor-runtime.js) в DOM:
+ * Проверяется настоящий `DbEditor` (editor-core/data/db-editor-runtime.js) в DOM:
  * метки изменённых полей, наличие/отсутствие кнопки, клик по ней и значение,
  * которое попадает в форму. Форма подменена минимальной реализацией
  * `FormRuntime` — у рантайма с ней маленький контракт (mount/setData).
@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 let JSDOM = null;
 try { ({ JSDOM } = require('jsdom')); } catch { JSDOM = null; }

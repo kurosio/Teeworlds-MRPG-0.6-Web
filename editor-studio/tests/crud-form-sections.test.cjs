@@ -9,7 +9,7 @@ const { JSDOM } = require('jsdom');
 // полей (`ui.section`), рендерер общий — страницы не рисуют заголовки сами.
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 const page = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 
 function renderer() {

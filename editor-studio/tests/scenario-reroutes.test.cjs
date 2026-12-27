@@ -1,5 +1,5 @@
 'use strict';
-// Reroute knots on graph wires (editor-core/blueprint-view.js) and the menu
+// Reroute knots on graph wires (editor-core/scenario/blueprint-view.js) and the menu
 // that a wire released on empty space opens.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,7 +18,7 @@ function makeView(t, extra = {}) {
   </body></html>`, { url: 'https://studio.test/scenario-editor.html', runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window;
-  w.eval(read('editor-core/blueprint-view.js'));
+  w.eval(read('editor-core/scenario/blueprint-view.js'));
   let dirty = 0;
   const linked = [];
   const editor = {

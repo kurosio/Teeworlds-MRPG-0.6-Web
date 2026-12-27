@@ -144,7 +144,7 @@ Example:
 QuestID: { type: 'db_select', label: 'Quest', ui: { dbKey: 'quest' }, validate: { required: true } }
 ```
 
-The map of keys is stored in `editor-core/db-map.js`.
+The map of keys is stored in `editor-core/data/db-map.js`.
 
 ## Tags (tags / chips)
 
@@ -340,7 +340,7 @@ selected in the map return to the form without additional code.
 Architecture: `PositionPicker` is the only UI element and the only point of opening the map
 (`PointMap.open()`). `PointMap` is only the dialog with an iframe; it does not look for world
 fields and does not load the DB. The shared cache of the list of worlds, the parsing of IDs
-(including world 0) and the "last selected world" live in `editor-core/map-worlds.js`. The map
+(including world 0) and the "last selected world" live in `editor-core/maps/map-worlds.js`. The map
 button is handled by the element itself — there is no second global click listener.
 
 ## MapPreview (read-only map viewer)
@@ -451,7 +451,7 @@ The linter fails if the following appears in a page again:
 
 ## Editor Template (layout) — the single responsive layout
 
-`editor-core/editor-template.css` holds a thin layer of markup/layout:
+`editor-core/theme/editor-template.css` holds a thin layer of markup/layout:
 
 - `.editor-page` — the common container of a page
 - `.editor-shell` — the Sidebar + Main grid (collapses on mobile)
@@ -486,7 +486,7 @@ This gives even columns on the desktop and a neat stack on a phone.
 
 ## Save state — one status line for every editor
 
-`editor-core/save-state.js` keeps the "where am I with saving?" answer in one place. Do not
+`editor-core/foundation/save-state.js` keeps the "where am I with saving?" answer in one place. Do not
 invent a new badge per page; use the shared states:
 
 | State | Meaning |
@@ -533,7 +533,7 @@ needed for schema text — the i18n observer translates rendered nodes).
 
 ## Accessibility helpers
 
-`editor-core/a11y.js` runs on every page and in the shell:
+`editor-core/foundation/a11y.js` runs on every page and in the shell:
 
 - a `title` on a control without `aria-label` becomes its accessible name;
 - decorative `<i class="fa-…">` inside a labelled button gets `aria-hidden="true"`;
@@ -549,7 +549,7 @@ is not a good screen-reader phrase. Never rely on `title` alone for destructive 
 Keep the user's workflow in mind when deciding a group, not the database layout — content
 first, then creatures, progression, world and administration.
 
-The Ctrl+K palette (`editor-core/studio-palette.js`) groups results into meaningful blocks
+The Ctrl+K palette (`editor-core/shell/studio-palette.js`) groups results into meaningful blocks
 (open tabs → *Recent*, editor groups, *Actions*) and searches both the English source and the
 active translation, so `предметы` finds *Items*. Add `keywords` to a manifest item when a
 plain title is not enough, and `hotkey` to a palette action so the shortcut is visible.

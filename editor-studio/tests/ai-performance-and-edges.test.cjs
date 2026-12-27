@@ -40,8 +40,8 @@ function mountStudio(php, extraMaps = []) {
   php.mkdir('/studio/scenarios');
   php.mkdir('/studio/maps');
   php.writeFile(
-    '/studio/editor-core/reference-schema.json',
-    fs.readFileSync(path.join(ROOT, 'editor-core/reference-schema.json'))
+    '/studio/editor-core/data/reference-schema.json',
+    fs.readFileSync(path.join(ROOT, 'editor-core/data/reference-schema.json'))
   );
   for (const name of fs.readdirSync(path.join(ROOT, 'api'))) {
     const full = path.join(ROOT, 'api', name);

@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const source = (name) => fs.readFileSync(path.join(__dirname, '..', 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 // Model the quest tree's full DOM replacement on selection. The observer and
 // animation frames are driven explicitly so navigation races are reproducible.

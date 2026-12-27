@@ -143,7 +143,8 @@ test('в разметке и коде страниц не осталось ру�
       }
     }
   }
-  const coreModules = fs.readdirSync(CORE_DIR).filter((name) => name.endsWith('.js'));
+  const { listCoreModules } = require('./helpers/core-file.cjs');
+  const coreModules = listCoreModules();
   for (const name of coreModules) {
     const code = stripComments(read(path.join(CORE_DIR, name)));
     for (const literal of code.matchAll(/'([^'\\\n]{2,200})'|"([^"\\\n]{2,200})"/g)) {

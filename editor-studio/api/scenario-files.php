@@ -296,7 +296,7 @@ function scenario_remap_references(mixed $content, array $idMap): mixed
 }
 
 /**
- * Канонический перечень типов компонентов сценария (из editor-core/registry.js).
+ * Канонический перечень типов компонентов сценария (из editor-core/forms/registry.js).
  * Сервер регистрирует каждый компонент один раз, а доступность решает по двум осям:
  * вид сценария (kind) и вид участников (form) — см. scenario_kind.h. Перечень совпадает с
  * componentSchemas редактора один в один, а раскладка по режимам — с scenarioModeSchemas.
@@ -646,7 +646,7 @@ function scenario_component_has_step_target(mixed $component, bool $nested = fal
 }
 
 /**
- * Синтаксическая проверка выражения сценария — зеркало editor-core/scenario-expr.js
+ * Синтаксическая проверка выражения сценария — зеркало editor-core/scenario/scenario-expr.js
  * и серверного ScenarioExpr (имена, функции, операторы, ${переменные}).
  * Возвращает null для корректного выражения или текст ошибки с позицией.
  * Значение не вычисляется: значения имён известны только игровому серверу.

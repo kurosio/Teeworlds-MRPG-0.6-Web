@@ -25,12 +25,12 @@ async function boot({ files = {}, onPost } = {}) {
   const loader = fs.readFileSync(path.join(ROOT, 'editor-core/page-loader.js'), 'utf8');
   const core = loader.slice(loader.indexOf('const scriptTags = ['));
   const srcs = [...core.matchAll(/'<script src="([^"]+)"><\/script>'/g)].map(m => m[1]);
-  const map = ['editor-core/map-worlds.js', 'editor-core/point-map.js', 'editor-core/position-picker.js'];
+  const map = ['editor-core/maps/map-worlds.js', 'editor-core/maps/point-map.js', 'editor-core/maps/position-picker.js'];
   const tags = [];
   for (const src of srcs) {
     tags.push(src);
     if (src === 'localization/index.js') tags.push('localization/lang_ru.js');
-    if (src === 'editor-core/db-editor-runtime.js') tags.push(...map);
+    if (src === 'editor-core/data/db-editor-runtime.js') tags.push(...map);
   }
   const expanded = '<script>' + loader.slice(loader.indexOf('let reportedErrors'), loader.indexOf("  if (document.readyState === 'loading')")) + '</script>'
     + tags.map(t => `<script src="${t}"></script>`).join('') + '<script>window.EditorCore?.bootstrapEditor?.();</script>';

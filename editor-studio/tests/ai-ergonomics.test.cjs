@@ -180,7 +180,7 @@ async function bootStudioPhp() {
   }
   php.writeFile('/studio/ai/index.php', read('ai/index.php'));
   php.writeFile('/studio/router.php', read('router.php'));
-  php.writeFile('/studio/editor-core/reference-schema.json', read('editor-core/reference-schema.json'));
+  php.writeFile('/studio/editor-core/data/reference-schema.json', read('editor-core/data/reference-schema.json'));
 
   php.writeFile('/studio/scenarios/sunfire_intro.json', JSON.stringify({
     scenario_mode: 'default',
@@ -342,7 +342,7 @@ test('статическая согласованность AI ergonomics: OpenA
   assert.ok(aiIndex.includes('tools_count: tools?.tools?.length'), 'Проверка соединения должна подтверждать список инструментов MCP');
   assert.ok(aiIndex.includes('Authenticated bootstrap check failed.'), 'Проверка соединения должна явно отклонять неуспешную аутентификацию');
   assert.ok(aiIndex.includes('EditorCore.UI.mountTabs'), 'ai/index.php must use the shared tab renderer');
-  assert.ok(aiIndex.includes('../editor-core/ui.js'), 'ai/index.php loads only the shared UI primitives');
+  assert.ok(aiIndex.includes('../editor-core/forms/ui.js'), 'ai/index.php loads only the shared UI primitives');
   for (const tab of ['mcp-http', 'mcp-stdio', 'chat-prompt', 'curl']) {
     assert.ok(aiIndex.includes(`id: '${tab}'`), `ai/index.php must configure the ${tab} tab`);
   }

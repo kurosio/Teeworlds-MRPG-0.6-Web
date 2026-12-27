@@ -40,10 +40,25 @@ const rel = (file) => path.relative(ROOT, file).split(path.sep).join('/');
 
 const read = (file) => fs.readFileSync(file, 'utf8');
 const list = (dir, ext) => fs.readdirSync(dir).filter((name) => name.endsWith(ext)).sort();
+// editor-core разложен по зонам ответственности (foundation/, forms/, data/,
+// maps/, scenario/, tuning/, shell/, theme/): список модулей рекурсивный,
+// имена — относительные пути с папкой зоны (`forms/registry.js`).
+const listRecursive = (dir, ext) => {
+  const found = [];
+  const walk = (current, prefix) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path.join(current, entry.name), rel);
+      else if (entry.name.endsWith(ext)) found.push(rel);
+    }
+  };
+  walk(dir, '');
+  return found.sort();
+};
 
 // ── 1. Синтаксис ─────────────────────────────────────────────────────────────
 
-for (const file of [...list(CORE_DIR, '.js').map((n) => path.join(CORE_DIR, n)), path.join(ROOT, 'studio.manifest.js')]) {
+for (const file of [...listRecursive(CORE_DIR, '.js').map((n) => path.join(CORE_DIR, n)), path.join(ROOT, 'studio.manifest.js')]) {
   try {
     new vm.Script(read(file), { filename: rel(file) });
   } catch (error) {
@@ -69,10 +84,10 @@ for (const page of list(ROOT, '.html')) {
 
 // ── 2. Запрещённые приёмы ────────────────────────────────────────────────────
 
-const HTTP_MODULE = 'editor-core/http.js';
-const PAGE_KIT = 'editor-core/page-kit.js';
+const HTTP_MODULE = 'editor-core/foundation/http.js';
+const PAGE_KIT = 'editor-core/shell/page-kit.js';
 const sources = [
-  ...list(CORE_DIR, '.js').map((n) => path.join(CORE_DIR, n)),
+  ...listRecursive(CORE_DIR, '.js').map((n) => path.join(CORE_DIR, n)),
   ...list(ROOT, '.html').map((n) => path.join(ROOT, n)),
 ];
 
@@ -148,8 +163,8 @@ for (const file of sources) {
   // Своя карта экранирования в модуле ядра — дубль utils.escapeHtml.
   // save-state.js — самостоятельный индикатор, он работает и без utils.js.
   if (name.startsWith('editor-core/')
-    && name !== 'editor-core/utils.js'
-    && name !== 'editor-core/save-state.js'
+    && name !== 'editor-core/foundation/utils.js'
+    && name !== 'editor-core/foundation/save-state.js'
     && /\.replace\(\/&\/g, '&amp;'\)/.test(codeOnly)) {
     problems.push(`${name}: своя функция экранирования — используйте EditorCore.utils.escapeHtml`);
   }
@@ -177,18 +192,37 @@ for (const page of list(ROOT, '.html')) {
   }
 }
 
+// Модуль в зоне без точки входа — мёртвый код: каждый JS-файл ядра обязан
+// подключаться лоадером страницы или самой страницей. Зоны при этом не
+// нужны перечислять здесь: правило срабатывает на любой новый файл.
+{
+  const referenced = new Set(loaderModules);
+  for (const page of list(ROOT, '.html')) {
+    const html = read(path.join(ROOT, page));
+    for (const m of html.matchAll(/<script[^>]+src="([^"]+)"/g)) referenced.add(m[1].replace(/^\.\//, ''));
+  }
+  for (const rel of listRecursive(CORE_DIR, '.js')) {
+    if (!referenced.has(`editor-core/${rel}`)) {
+      problems.push(`editor-core/${rel}: модуль не подключён ни лоадером, ни страницами`);
+    }
+  }
+}
+
 // ── 2.1. Окно компонента ────────────────────────────────────────────────────
 //
 // У окна редактирования компонента одна шапка, прокручиваемое тело и подвал с
 // кнопками. Форма — сетка карточек, а не одна длинная колонка: на широком
 // экране половина окна иначе оставалась пустой.
 
-const uiModule = read(path.join(CORE_DIR, 'ui.js'));
+const uiModule = read(path.join(CORE_DIR, 'forms', 'ui.js'));
 for (const token of ['editor-modal-shell', 'editor-modal-head', 'editor-modal-title', 'editor-modal-body', 'editor-modal-foot', 'data-modal-close']) {
-  if (!uiModule.includes(token)) problems.push(`editor-core/ui.js: окно компонента без ${token}`);
+  if (!uiModule.includes(token)) problems.push(`editor-core/forms/ui.js: окно компонента без ${token}`);
 }
 
-const scenarioPage = read(path.join(ROOT, 'scenario-editor.html'));
+// Стили страницы сценариев живут в зоне scenario/, а разметка и JS — в самой
+// странице: проверяем оба источника как единое целое.
+const scenarioPage = read(path.join(ROOT, 'scenario-editor.html'))
+  + '\n' + read(path.join(CORE_DIR, 'scenario', 'scenario-editor.css'));
 for (const token of ['sc-modal-fields', 'sc-modal-field--wide', 'sc-modal-field--narrow', 'sc-modal-nav', 'sc-modal-nav-row', 'sc-modal-nav-label', 'isWideModalField', 'modalFieldSize', 'pushNavRow']) {
   if (!scenarioPage.includes(token)) problems.push(`scenario-editor.html: форма компонента без ${token}`);
 }
@@ -205,13 +239,13 @@ if (buildModal) {
 }
 
 // Без комментариев: иначе упоминание в пояснении «засчитывается» за код.
-const fieldCode = read(path.join(CORE_DIR, 'field-renderer.js'))
+const fieldCode = read(path.join(CORE_DIR, 'forms', 'field-renderer.js'))
   .replace(/\/\*[^]*?\*\//g, '')
   .replace(/\/\/[^\n]*/g, '');
 for (const [type, render] of [['boolean', 'renderCheckbox'], ['toggle', 'renderToggle']]) {
   const block = fieldCode.match(new RegExp(`field\\.type === '${type}'[^]*?${render}\\(\\)`));
   if (block && !block[0].includes('data-field-path')) {
-    problems.push(`editor-core/field-renderer.js: поле ${type} без data-field-path (ломает пометки и валидацию)`);
+    problems.push(`editor-core/forms/field-renderer.js: поле ${type} без data-field-path (ломает пометки и валидацию)`);
   }
 }
 
@@ -221,10 +255,10 @@ for (const [type, render] of [['boolean', 'renderCheckbox'], ['toggle', 'renderT
 // карты и кнопка ручного ввода. Карта рендерится локально
 // (vendor/ddnet-map): ни один адрес не должен уходить в интернет.
 
-const positionPickerPath = path.join(CORE_DIR, 'position-picker.js');
+const positionPickerPath = path.join(CORE_DIR, 'maps', 'position-picker.js');
 const positionPickerCode = fs.existsSync(positionPickerPath) ? read(positionPickerPath) : '';
 if (!positionPickerCode) {
-  problems.push('editor-core/position-picker.js: нет единого UI-элемента позиции');
+  problems.push('editor-core/maps/position-picker.js: нет единого UI-элемента позиции');
 } else {
   for (const token of [
     'data-position-picker', 'data-position-axis', 'data-position-manual',
@@ -232,35 +266,35 @@ if (!positionPickerCode) {
     'openMap', 'setWorldId',
   ]) {
     if (!positionPickerCode.includes(token)) {
-      problems.push(`editor-core/position-picker.js: элемент позиции потерял ${token}`);
+      problems.push(`editor-core/maps/position-picker.js: элемент позиции потерял ${token}`);
     }
   }
 }
-if (!fs.existsSync(path.join(CORE_DIR, 'position-picker.css'))) {
-  problems.push('editor-core/position-picker.css: нет оформления единого элемента позиции');
+if (!fs.existsSync(path.join(CORE_DIR, 'maps', 'position-picker.css'))) {
+  problems.push('editor-core/maps/position-picker.css: нет оформления единого элемента позиции');
 }
 if (!fieldCode.includes('PositionPicker.render')) {
-  problems.push('editor-core/field-renderer.js: vec2 должен рендериться через PositionPicker.render');
+  problems.push('editor-core/forms/field-renderer.js: vec2 должен рендериться через PositionPicker.render');
 }
 if (/grid-cols-2[^`]*vecFields|vecFields[^`]*grid-cols-2/.test(fieldCode)) {
-  problems.push('editor-core/field-renderer.js: X и Y снова в двух колонках вместо карточки позиции');
+  problems.push('editor-core/forms/field-renderer.js: X и Y снова в двух колонках вместо карточки позиции');
 }
 
 const loaderCode = read(path.join(CORE_DIR, 'page-loader.js'));
-if (!loaderCode.includes('editor-core/point-map.js')) {
-  problems.push('editor-core/page-loader.js: не подключено окно карты (editor-core/point-map.js)');
+if (!loaderCode.includes('editor-core/maps/point-map.js')) {
+  problems.push('editor-core/page-loader.js: не подключено окно карты (editor-core/maps/point-map.js)');
 }
-if (!loaderCode.includes('editor-core/map-worlds.js')) {
-  problems.push('editor-core/page-loader.js: не подключён общий модуль миров (editor-core/map-worlds.js)');
+if (!loaderCode.includes('editor-core/maps/map-worlds.js')) {
+  problems.push('editor-core/page-loader.js: не подключён общий модуль миров (editor-core/maps/map-worlds.js)');
 }
-if (!loaderCode.includes('editor-core/position-picker.js') || !loaderCode.includes('editor-core/position-picker.css')) {
+if (!loaderCode.includes('editor-core/maps/position-picker.js') || !loaderCode.includes('editor-core/maps/position-picker.css')) {
   problems.push('editor-core/page-loader.js: не подключён PositionPicker (JS + CSS)');
 }
-const pointMapPath = path.join(CORE_DIR, 'point-map.js');
+const pointMapPath = path.join(CORE_DIR, 'maps', 'point-map.js');
 if (!fs.existsSync(pointMapPath)) {
-  problems.push('editor-core/point-map.js: нет модуля окна «Местоположение»');
+  problems.push('editor-core/maps/point-map.js: нет модуля окна «Местоположение»');
 } else if (!read(pointMapPath).includes('document.baseURI')) {
-  problems.push('editor-core/point-map.js: адрес api/map.php должен считаться от страницы (document.baseURI), иначе 404 в подкаталоге');
+  problems.push('editor-core/maps/point-map.js: адрес api/map.php должен считаться от страницы (document.baseURI), иначе 404 в подкаталоге');
 }
 
 const pickerDir = path.join(ROOT, 'vendor', 'ddnet-map');
@@ -338,11 +372,11 @@ if (/class="editor-vec2"/.test(questsPage)) {
 
 for (const token of ['data-map-options', 'safeTiles', 'highlightTiles', 'radii', 'showTiles', 'editor-map:validity']) {
   if (!positionPickerCode.includes(token)) {
-    problems.push(`editor-core/position-picker.js: потерян флаг/событие карты ${token}`);
+    problems.push(`editor-core/maps/position-picker.js: потерян флаг/событие карты ${token}`);
   }
 }
 if (!fieldCode.includes('safeTiles: ui.safeTiles')) {
-  problems.push('editor-core/field-renderer.js: флаги карты не проброшены из ui в PositionPicker.render');
+  problems.push('editor-core/forms/field-renderer.js: флаги карты не проброшены из ui в PositionPicker.render');
 }
 for (const [page, token] of [
   ['mobs-editor.html', 'safeTiles: false'],
@@ -362,14 +396,14 @@ for (const [page, token] of [
     problems.push(`${page}: не используется флаг карты ${token}`);
   }
 }
-if (!read(path.join(CORE_DIR, 'point-map.js')).includes("params.set('safe'")) {
-  problems.push('editor-core/point-map.js: флаг safeTiles не передаётся в окно карты');
+if (!read(path.join(CORE_DIR, 'maps', 'point-map.js')).includes("params.set('safe'")) {
+  problems.push('editor-core/maps/point-map.js: флаг safeTiles не передаётся в окно карты');
 }
 // Одиночные ключи радиусов удалены из конфига: возвращать их нельзя.
 for (const [file, code] of [
-  ['editor-core/position-picker.js', positionPickerCode],
-  ['editor-core/field-renderer.js', fieldCode],
-  ['editor-core/point-map.js', read(path.join(CORE_DIR, 'point-map.js'))],
+  ['editor-core/maps/position-picker.js', positionPickerCode],
+  ['editor-core/forms/field-renderer.js', fieldCode],
+  ['editor-core/maps/point-map.js', read(path.join(CORE_DIR, 'maps', 'point-map.js'))],
   ...list(ROOT, '.html').map((page) => [page, read(path.join(ROOT, page))]),
 ]) {
   for (const legacy of ['radiusPath', 'activeRadiusPath', 'radiusActive']) {
@@ -381,8 +415,8 @@ for (const [file, code] of [
     problems.push(`${file}: удалённый ключ ui.radius — объявляйте радиусы массивом radii`);
   }
 }
-if (!read(path.join(CORE_DIR, 'point-map.js')).includes("params.set('radii'")) {
-  problems.push('editor-core/point-map.js: массив радиусов не передаётся в окно карты');
+if (!read(path.join(CORE_DIR, 'maps', 'point-map.js')).includes("params.set('radii'")) {
+  problems.push('editor-core/maps/point-map.js: массив радиусов не передаётся в окно карты');
 }
 if (fs.existsSync(pickerDir)) {
   const pickerJsCode = read(path.join(pickerDir, 'picker.js'));
@@ -493,35 +527,35 @@ if (fs.existsSync(pickerDir)) {
 
 // World 0 (Tutorilishe) is a real tw_worlds row. Never confuse it with the
 // absence of a selected world in the picker or map API.
-const pointMapCode = read(path.join(CORE_DIR, 'point-map.js'));
-const mapWorldsPath = path.join(CORE_DIR, 'map-worlds.js');
+const pointMapCode = read(path.join(CORE_DIR, 'maps', 'point-map.js'));
+const mapWorldsPath = path.join(CORE_DIR, 'maps', 'map-worlds.js');
 const mapWorldsCode = fs.existsSync(mapWorldsPath) ? read(mapWorldsPath) : '';
 if (!mapWorldsCode) {
-  problems.push('editor-core/map-worlds.js: нет общего модуля миров (карточка и окно карты должны делить список)');
+  problems.push('editor-core/maps/map-worlds.js: нет общего модуля миров (карточка и окно карты должны делить список)');
 } else if (!mapWorldsCode.includes('Number.isSafeInteger(n) && n >= 0')) {
-  problems.push('editor-core/map-worlds.js: world ID 0 должен оставаться валидным');
+  problems.push('editor-core/maps/map-worlds.js: world ID 0 должен оставаться валидным');
 }
 if (!pointMapCode.includes('parseWorldId(worldId) !== null')) {
-  problems.push('editor-core/point-map.js: world ID 0 должен оставаться валидным при открытии карты');
+  problems.push('editor-core/maps/point-map.js: world ID 0 должен оставаться валидным при открытии карты');
 }
 for (const token of ['editor-map:applied', 'editor-map:world', 'editor-map:closed', 'editor-map:validity', 'data-map-x-path', 'mapOptions']) {
   if (!pointMapCode.includes(token)) {
-    problems.push(`editor-core/point-map.js: нет связи с PositionPicker (${token})`);
+    problems.push(`editor-core/maps/point-map.js: нет связи с PositionPicker (${token})`);
   }
 }
 // Две точки открытия карты (глобальный слушатель + PositionPicker) были
 // источником рассинхрона мира. Оставляем одну — у элемента позиции.
 if (/data-map-pick/.test(pointMapCode)) {
-  problems.push('editor-core/point-map.js: кнопку карты открывает PositionPicker, второй слушатель клика не нужен');
+  problems.push('editor-core/maps/point-map.js: кнопку карты открывает PositionPicker, второй слушатель клика не нужен');
 }
 if (!positionPickerCode.includes("action === 'map'") || !positionPickerCode.includes('PointMap.open')) {
-  problems.push('editor-core/position-picker.js: кнопка карты должна вызывать PointMap.open');
+  problems.push('editor-core/maps/position-picker.js: кнопка карты должна вызывать PointMap.open');
 }
 const mapApiCode = read(path.join(ROOT, 'api', 'map.php'));
 if (!mapApiCode.includes('$hasWorldId') || mapApiCode.includes('$worldId <= 0')) {
   problems.push('api/map.php: world ID 0 должен передаваться в map-api и разрешаться из tw_worlds');
 }
-const dbComboCode = read(path.join(CORE_DIR, 'db.js'));
+const dbComboCode = read(path.join(CORE_DIR, 'data', 'db.js'));
 if (!fieldCode.includes('data-allow-zero') || !dbComboCode.includes("source.toLowerCase() === 'worlds'")) {
   problems.push('db_select: мир с ID 0 должен отображаться и выбираться как обычный мир');
 }
@@ -632,7 +666,7 @@ for (const page of list(ROOT, '.html')) {
 // палитры Tailwind. Иначе в светлой теме появляется «белое на белом».
 
 const LEGACY_PALETTE = /\b(?:text|bg|border|ring|divide)-(?:slate|indigo|zinc|neutral|stone|gray)-\d{2,3}(?:\/\d+)?\b/;
-const paletteFiles = [...list(ROOT, '.html').map((f) => ['', f]), ...list(CORE_DIR, '.js').map((f) => ['editor-core/', f])];
+const paletteFiles = [...list(ROOT, '.html').map((f) => ['', f]), ...listRecursive(CORE_DIR, '.js').map((f) => ['editor-core/', f])];
 for (const [dir, file] of paletteFiles) {
   const body = read(path.join(ROOT, dir, file));
   const hit = body.match(LEGACY_PALETTE);
@@ -641,16 +675,16 @@ for (const [dir, file] of paletteFiles) {
   }
 }
 
-const themeCss = read(path.join(CORE_DIR, 'editor-theme.css'));
+const themeCss = read(path.join(CORE_DIR, 'theme', 'editor-theme.css'));
 for (const token of ['--editor-surface-2', '--editor-line', '--editor-text-muted', '--editor-radius-md', '--editor-gap-3']) {
   if (!themeCss.includes(token + ':')) {
-    problems.push(`editor-core/editor-theme.css: пропал токен ${token} — на нём держится оформление всех вкладок`);
+    problems.push(`editor-core/theme/editor-theme.css: пропал токен ${token} — на нём держится оформление всех вкладок`);
   }
 }
 // Тени — только у «парящих» слоёв (модалки, выпадашки, тосты). Статичная
 // карточка с тенью возвращает «решётку из рамок», от которой мы ушли.
 if (/\.editor-card\{[^}]*box-shadow:\s*(?!none)/.test(themeCss)) {
-  problems.push('editor-core/editor-theme.css: .editor-card снова с тенью — карточки живут на волосяной рамке');
+  problems.push('editor-core/theme/editor-theme.css: .editor-card снова с тенью — карточки живут на волосяной рамке');
 }
 
 // ── 4.2. Оболочка студии: рельс меню, фильтр и палитра команд ────────────────
@@ -659,11 +693,11 @@ if (/\.editor-card\{[^}]*box-shadow:\s*(?!none)/.test(themeCss)) {
 // фокусе. Панель вынесена из потока, поэтому раскрытие не пересобирает iframe
 // редакторов (их теперь несколько — keep-alive вкладки). Навигацию дополняют
 // встроенный фильтр списка (navFilter) и палитра команд Ctrl+K
-// (editor-core/studio-palette.js); стили оболочки лежат в
-// editor-core/studio-shell.css, поэтому токены ищем в обоих файлах.
+// (editor-core/shell/studio-palette.js); стили оболочки лежат в
+// editor-core/shell/studio-shell.css, поэтому токены ищем в обоих файлах.
 
 const studioShell = read(path.join(ROOT, 'index.html'))
-  + '\n' + read(path.join(ROOT, 'editor-core', 'studio-shell.css'));
+  + '\n' + read(path.join(CORE_DIR, 'shell', 'studio-shell.css'));
 for (const token of [
   '--studio-rail-w', '--studio-panel-w', '.studio-sidebar__panel',
   '.studio-sidebar.is-rail', '.studio-sidebar.is-open',
@@ -671,7 +705,7 @@ for (const token of [
   'pinSidebarBtn', 'id="navFilter"', 'studio-palette.js', 'id="studioFrames"',
 ]) {
   if (!studioShell.includes(token)) {
-    problems.push(`оболочка студии потеряла ${token} — проверьте index.html и editor-core/studio-shell.css`);
+    problems.push(`оболочка студии потеряла ${token} — проверьте index.html и editor-core/shell/studio-shell.css`);
   }
 }
 for (const token of ['id="studioSearch"', 'id="mobileSearch"', 'studio-search-block', 'studio-sidebar-collapsed']) {
@@ -1123,8 +1157,8 @@ for (const page of list(ROOT, '.html')) {
     for (const text of codeTexts(stripComments(match[1]))) checkText(text, page);
   }
 }
-for (const name of list(CORE_DIR, '.js')) {
-  if (name === 'i18n.js') continue;
+for (const name of listRecursive(CORE_DIR, '.js')) {
+  if (name === 'foundation/i18n.js') continue;
   for (const text of codeTexts(stripComments(read(path.join(CORE_DIR, name))))) {
     checkText(text, `editor-core/${name}`);
   }
@@ -1142,7 +1176,7 @@ for (const [text, where] of [...untranslated].sort((a, b) => a[0].localeCompare(
 
 // ── Отчёт ────────────────────────────────────────────────────────────────────
 
-console.log(`editor-core: ${list(CORE_DIR, '.js').length} модулей, страниц: ${list(ROOT, '.html').length}`);
+console.log(`editor-core: ${listRecursive(CORE_DIR, '.js').length} модулей, страниц: ${list(ROOT, '.html').length}`);
 console.log(`языки: ${Object.keys(languages).join(', ') || '—'} · русский словарь: ${dict.size} строк`);
 
 if (untranslated.size) {

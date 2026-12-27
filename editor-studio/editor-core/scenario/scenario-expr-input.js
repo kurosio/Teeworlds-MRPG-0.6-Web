@@ -1,5 +1,5 @@
 /**
- * editor-core/scenario-expr-input.js — formulas you can see.
+ * editor-core/scenario/scenario-expr-input.js — formulas you can see.
  *
  * 1. `highlight(text, { event })` / `highlightText(text)` colour scenario
  *    formulas for read-only places (component summaries, graph rows, timers).

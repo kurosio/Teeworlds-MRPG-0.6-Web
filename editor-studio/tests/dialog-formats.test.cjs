@@ -1,7 +1,7 @@
 /**
  * tests/dialog-formats.test.cjs — форматы реплики в редакторе диалогов.
  *
- * Проверяется настоящий `DialogEditor` (editor-core/dialog-editor.js) в DOM:
+ * Проверяется настоящий `DialogEditor` (editor-core/forms/dialog-editor.js) в DOM:
  * панель форматов над полем, всплывающий выбор записи, чипы подстановок под
  * полем и счётчик длины. Подстановки — те, что заменяет игровой сервер:
  * `<bot_12>`, `<item_31>`, `<world_3>`, `<player>`, `<time>`, `<here>`,
@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 let JSDOM = null;
 try { ({ JSDOM } = require('jsdom')); } catch { JSDOM = null; }

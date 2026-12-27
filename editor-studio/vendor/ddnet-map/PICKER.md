@@ -58,7 +58,7 @@ in a browser.
 
 ## Editor flags (address parameters)
 
-`editor-core/point-map.js` passes the flags from the declaration of the position UI element
+`editor-core/maps/point-map.js` passes the flags from the declaration of the position UI element
 (`EditorCore.PositionPicker`) into the address of `picker.html`. They enable exactly the dynamic
 layers a specific editor needs.
 

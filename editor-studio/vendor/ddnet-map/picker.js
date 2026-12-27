@@ -1,6 +1,6 @@
 /* Средство просмотра карты DDNet с выбором точки.
  *
- * Страница открывается в модальном окне редактора (editor-core/point-map.js).
+ * Страница открывается в модальном окне редактора (editor-core/maps/point-map.js).
  * Параметры адреса:
  *   map      — адрес .map (api/map-file.php?world=N)
  *   mapres   — база для внешних текстур (api/map-asset.php?name=)

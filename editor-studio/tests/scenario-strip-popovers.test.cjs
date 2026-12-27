@@ -11,7 +11,7 @@ const { JSDOM } = require('jsdom');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
-const css = fs.readFileSync(path.join(root, 'editor-core/scenario-studio.css'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-studio.css'), 'utf8');
 
 function setup(t) {
   const dom = new JSDOM(`<div class="sc-strip">

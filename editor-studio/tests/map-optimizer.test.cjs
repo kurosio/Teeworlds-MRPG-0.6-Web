@@ -136,7 +136,7 @@ test('Map optimizer is registered as an administrator-only map editor and expose
   assert.match(read('api/map-optimizer.php'), /\$action === 'upload'/);
   assert.match(read('api/map-optimizer.php'), /\$action === 'download'/);
   assert.match(read('api/map-optimizer.php'), /\$action === 'source'/);
-  assert.match(read('editor-core/map-optimizer.js'), /action=download/);
+  assert.match(read('editor-core/maps/map-optimizer.js'), /action=download/);
   assert.match(page, /<progress[^>]*id="progress"[^>]*max="100"[^>]*aria-labelledby/);
   assert.match(page, /data-i18n="Optimize"/);
   assert.match(page, /data-i18n="Apply changes"/);
@@ -145,7 +145,7 @@ test('Map optimizer is registered as an administrator-only map editor and expose
   assert.match(page, /base map only/);
   assert.match(page, /data-map-modules="map-preview\.js"/);
   assert.match(page, /editor-table-wrap map-optimizer-table-wrap/);
-  assert.match(read('editor-core/bootstrap.js'), /editorName === 'map-optimizer'/);
+  assert.match(read('editor-core/shell/bootstrap.js'), /editorName === 'map-optimizer'/);
 });
 
 test('DDNet preview parser reads map images and valid zero-length raw blocks', () => {
@@ -433,8 +433,8 @@ function uiHarness(responder) {
   const api = async (endpoint, action, options = {}) => { const call = { endpoint, action, options }; calls.push(call); return responder(call); };
   w.EditorCore = { Page: { api, t: translate, locale: () => 'en-US', toast: (message, kind) => toasts.push({ message, kind }) }, theme: { get: () => 'dark' } };
   const context = vm.createContext({ window: w, document: w.document, console, sessionStorage: w.sessionStorage, setTimeout, clearTimeout, AbortController, Intl, URL: w.URL, EditorCore: w.EditorCore, File: w.File, FileReader: w.FileReader });
-  vm.runInContext(read('editor-core/map-preview.js'), context);
-  vm.runInContext(read('editor-core/map-optimizer.js'), context);
+  vm.runInContext(read('editor-core/maps/map-preview.js'), context);
+  vm.runInContext(read('editor-core/maps/map-optimizer.js'), context);
   w.EditorCore.MapOptimizer.init();
   return { dom, w, calls, toasts, close: () => w.close() };
 }
@@ -1417,7 +1417,7 @@ test('Structural cleanup is an opt-in optimizer feature with explicit safety gua
   const page = read('map-optimizer-editor.html');
   assert.match(page, /id="structural-cleanup"/);
   assert.match(page, /id="result-structural"/);
-  const js = read('editor-core/map-optimizer.js');
+  const js = read('editor-core/maps/map-optimizer.js');
   assert.match(js, /cleanup: state\.cleanup/);
   assert.match(js, /storedCleanup/);
   const ru = read('localization/lang_ru.js');

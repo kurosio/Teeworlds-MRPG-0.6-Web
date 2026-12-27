@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 function harness({ guest = false, pages = [], reply = true } = {}) {
   const dom = new JSDOM('<body><input id="draft" value="unsaved"><button id="trigger">link</button></body>', {

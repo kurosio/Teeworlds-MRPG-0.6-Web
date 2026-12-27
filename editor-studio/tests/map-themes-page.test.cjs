@@ -8,8 +8,8 @@ const api = fs.readFileSync(path.join(root, 'api/map-theme.php'), 'utf8');
 const dbCore = fs.readFileSync(path.join(root, 'api/db-core.php'), 'utf8');
 const lib = fs.readFileSync(path.join(root, 'api/map-theme-lib.php'), 'utf8');
 const templateLib = fs.readFileSync(path.join(root, 'api/map-template-lib.php'), 'utf8');
-const styles = fs.readFileSync(path.join(root, 'editor-core/editor-template.css'), 'utf8');
-const layoutStyles = fs.readFileSync(path.join(root, 'editor-core/map-themes-layout.css'), 'utf8');
+const styles = fs.readFileSync(path.join(root, 'editor-core/theme/editor-template.css'), 'utf8');
+const layoutStyles = fs.readFileSync(path.join(root, 'editor-core/maps/map-themes-layout.css'), 'utf8');
 
 test('new rules survive normalization and quad vertex color alpha controls serialize', () => {
   assert.match(page, /current\.rules\.push\(\{type:'tiles'\}\)/);
@@ -138,7 +138,7 @@ test('map preview sticks only inside the workspace and the template block remain
 
 test('map themes page loads the shared editor model and theme', () => {
   assert.match(page, /<body class="editor-theme" data-editor="map-themes">/);
-  assert.match(page, /<script src="editor-core\/map-themes\.js"><\/script>(?:\s*<script src="editor-core\/map-templates\.js"><\/script>)?\s*<script>/);
+  assert.match(page, /<script src="editor-core\/(?:[a-z]+\/)?map-themes\.js"><\/script>(?:\s*<script src="editor-core\/(?:[a-z]+\/)?map-templates\.js"><\/script>)?\s*<script>/);
   assert.match(page, /EditorCore\.MapThemes/);
 });
 
@@ -281,8 +281,8 @@ test('standalone base-map editor returns Apply and Cancel to its same-origin ope
 
 test('stale applied themes generate persistent universal editor notices from baseline hashes', () => {
   const loader = fs.readFileSync(path.join(root, 'editor-core/page-loader.js'), 'utf8');
-  const notifications = fs.readFileSync(path.join(root, 'editor-core/system-notifications.js'), 'utf8');
-  assert.match(loader, /editor-core\/system-notifications\.js/);
+  const notifications = fs.readFileSync(path.join(root, 'editor-core/foundation/system-notifications.js'), 'utf8');
+  assert.match(loader, /editor-core\/(?:[a-z]+\/)?system-notifications\.js/);
   assert.match(api, /function map_theme_refresh_pending[\s\S]*?hash_file\('sha256', \$file\)[\s\S]*?appliedBaselineSha256/);
   assert.match(api, /'appliedBaselineSha256' => hash\('sha256', \(string\)\$baseline\)/);
   assert.match(api, /\$action === 'notifications'[\s\S]*?map_theme_notifications_payload/);
@@ -301,7 +301,7 @@ test('stale applied themes generate persistent universal editor notices from bas
   assert.match(notifications, /window\.top !== window\.self/);
   assert.match(notifications, /has-system-notices/);
   assert.match(notifications, /--system-notices-h/);
-  const noticesCss = fs.readFileSync(path.join(root, 'editor-core/system-notifications.css'), 'utf8');
+  const noticesCss = fs.readFileSync(path.join(root, 'editor-core/foundation/system-notifications.css'), 'utf8');
   assert.match(noticesCss, /body\.has-system-notices \.studio-app/);
 });
 

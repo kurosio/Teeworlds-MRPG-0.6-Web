@@ -3,13 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { coreFilePath } = require('./helpers/core-file.cjs');
 
 // Чистый модуль индекса ссылок: загружаем в vm-песочницу с фейковым window,
 // DOM не нужен — модуль зависит только от инжектируемых хуков.
 const ROOT = path.join(__dirname, '..');
 const sandbox = { window: {} };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(ROOT, 'editor-core', 'scenario-links.js'), 'utf8'), sandbox);
+vm.runInContext(fs.readFileSync(coreFilePath('scenario-links.js'), 'utf8'), sandbox);
 const SL = sandbox.window.EditorCore.ScenarioLinks;
 assert.ok(SL, 'ScenarioLinks не зарегистрирован');
 

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 
 function guestHarness({ seed, onJson } = {}) {

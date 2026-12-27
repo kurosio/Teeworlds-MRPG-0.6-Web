@@ -312,7 +312,7 @@ function ai_schema_lookups(): array
  * Поля компонентов сценариев: что принимает каждый type на сервере.
  * asset: '*' в начале описания поля = обязательное поле. Значения int/expr — целое
  * число или строковое выражение над переменными сценария (см. cookbook > scenarios).
- * Соответствует конструкторам в impl/components/*.h и editor-core/registry.js.
+ * Соответствует конструкторам в impl/components/*.h и editor-core/forms/registry.js.
  */
 function ai_schema_scenario_component_fields(): array
 {
@@ -396,7 +396,7 @@ function ai_schema_scenario_component_fields(): array
     return $cache;
 }
 
-/** Схемы сценариев и доступных компонентов (соответствует editor-core/registry.js). */
+/** Схемы сценариев и доступных компонентов (соответствует editor-core/forms/registry.js). */
 function ai_schema_scenario_definitions(): array
 {
     static $cache = null;

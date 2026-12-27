@@ -7,8 +7,8 @@ const root = path.join(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'map-themes-editor.html'), 'utf8');
 const endpoint = fs.readFileSync(path.join(root, 'api/map-template.php'), 'utf8');
 const mergeLib = fs.readFileSync(path.join(root, 'api/map-template-lib.php'), 'utf8');
-const modelSource = fs.readFileSync(path.join(root, 'editor-core/map-templates.js'), 'utf8');
-const styles = fs.readFileSync(path.join(root, 'editor-core/editor-template.css'), 'utf8');
+const modelSource = fs.readFileSync(path.join(root, 'editor-core/maps/map-templates.js'), 'utf8');
+const styles = fs.readFileSync(path.join(root, 'editor-core/theme/editor-template.css'), 'utf8');
 
 function loadModel() {
   const context = vm.createContext({ window: {} });
@@ -106,7 +106,7 @@ test('template card is wired into the themes page', () => {
   assert.doesNotMatch(page, /id="template-preview"|id="template-apply"/);
   assert.doesNotMatch(page, /template-create-form|template-update-form|id="template-delete"/);
   assert.match(page, /data\/templates/);
-  assert.match(page, /editor-core\/map-templates\.js/);
+  assert.match(page, /editor-core\/(?:[a-z]+\/)?map-templates\.js/);
   assert.match(page, /EditorCore\.MapTemplates/);
 });
 

@@ -14,10 +14,10 @@
   // лишний CSS позиции. Сами теги остаются строковыми константами, чтобы их
   // можно было сопоставить статически.
   const MAP_MODULE_TAGS = {
-    'map-worlds.js': '<script src="editor-core/map-worlds.js"></script>',
-    'point-map.js': '<script src="editor-core/point-map.js"></script>',
-    'position-picker.js': '<script src="editor-core/position-picker.js"></script>',
-    'map-preview.js': '<script src="editor-core/map-preview.js"></script>',
+    'map-worlds.js': '<script src="editor-core/maps/map-worlds.js"></script>',
+    'point-map.js': '<script src="editor-core/maps/point-map.js"></script>',
+    'position-picker.js': '<script src="editor-core/maps/position-picker.js"></script>',
+    'map-preview.js': '<script src="editor-core/maps/map-preview.js"></script>',
   };
   const MAP_MODULE_DEPENDENCIES = {
     'point-map.js': ['map-worlds.js'],
@@ -25,8 +25,8 @@
   };
   const MAP_MODULE_ORDER = ['map-worlds.js', 'point-map.js', 'position-picker.js', 'map-preview.js'];
   const MAP_MODULE_STYLES = {
-    'position-picker.js': '<link rel="stylesheet" href="editor-core/position-picker.css">',
-    'map-preview.js': '<link rel="stylesheet" href="editor-core/map-preview.css">',
+    'position-picker.js': '<link rel="stylesheet" href="editor-core/maps/position-picker.css">',
+    'map-preview.js': '<link rel="stylesheet" href="editor-core/maps/map-preview.css">',
   };
 
   const requestedMapModules = () => {
@@ -51,11 +51,11 @@
 
   const linkTags = [
     '<link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">',
-    '<link rel="stylesheet" href="editor-core/editor-theme.css">',
+    '<link rel="stylesheet" href="editor-core/theme/editor-theme.css">',
     ...mapLinks,
-    '<link rel="stylesheet" href="editor-core/system-notifications.css">',
-    '<link rel="stylesheet" href="editor-core/editor-template.css">',
-    '<link rel="stylesheet" href="editor-core/tailwind.css">'
+    '<link rel="stylesheet" href="editor-core/foundation/system-notifications.css">',
+    '<link rel="stylesheet" href="editor-core/theme/editor-template.css">',
+    '<link rel="stylesheet" href="editor-core/theme/tailwind.css">'
   ];
 
   /**
@@ -80,6 +80,12 @@
    * следующий может пользоваться предыдущими. Добавляя модуль, ставьте его в
    * свой слой, а не в конец списка.
    *
+   * Папки внутри editor-core/ — зоны ответственности (foundation, forms, data,
+   * maps, scenario, tuning, shell, theme): папка отвечает за «что», а этот
+   * список — за «когда». Новый модуль кладётся в свою зону и регистрируется
+   * здесь (или подключается самой страницей-владельцем); check.mjs падает,
+   * если модуль не подключён нигде.
+   *
    *   1. Основа       — тема, сеть, утилиты
    *   2. Справочники  — манифест, словари значений, гостевые правки, диплинки
    *   3. Каркас       — реестр, поля, формы, диалоги
@@ -88,62 +94,62 @@
    */
   const scriptTags = [
     // ── 1. Основа ────────────────────────────────────────────────────────────
-    '<script src="editor-core/tailwind-theme.js"></script>',
+    '<script src="editor-core/foundation/tailwind-theme.js"></script>',
     // Сетевой слой подключается первым: им пользуются все остальные модули.
-    '<script src="editor-core/http.js"></script>',
-    '<script src="editor-core/utils.js"></script>',
+    '<script src="editor-core/foundation/http.js"></script>',
+    '<script src="editor-core/foundation/utils.js"></script>',
 
     // ── 2. Справочники и гостевые правки ─────────────────────────────────────
     '<script src="studio.manifest.js"></script>',
-    '<script src="editor-core/reference-data.js"></script>',
-    '<script src="editor-core/guest-mode.js"></script>',
-    '<script src="editor-core/change-markers.js"></script>',
-    '<script src="editor-core/request-context.js"></script>',
+    '<script src="editor-core/data/reference-data.js"></script>',
+    '<script src="editor-core/data/guest-mode.js"></script>',
+    '<script src="editor-core/data/change-markers.js"></script>',
+    '<script src="editor-core/data/request-context.js"></script>',
     // Ссылки «открыть запись» из вкладки «Запросы» (?record=&field=).
-    '<script src="editor-core/deep-link.js"></script>',
+    '<script src="editor-core/data/deep-link.js"></script>',
 
     // ── 3. Каркас: реестр, поля, формы, диалоги ──────────────────────────────
-    '<script src="editor-core/registry.js"></script>',
-    '<script src="editor-core/core.js"></script>',
-    '<script src="editor-core/field-renderer.js"></script>',
-    '<script src="editor-core/dependent-select.js"></script>',
-    '<script src="editor-core/form-runtime.js"></script>',
-    '<script src="editor-core/dialog-editor.js"></script>',
+    '<script src="editor-core/forms/registry.js"></script>',
+    '<script src="editor-core/forms/core.js"></script>',
+    '<script src="editor-core/forms/field-renderer.js"></script>',
+    '<script src="editor-core/forms/dependent-select.js"></script>',
+    '<script src="editor-core/forms/form-runtime.js"></script>',
+    '<script src="editor-core/forms/dialog-editor.js"></script>',
 
     // ── 4. Данные: селекты из БД, CRUD и общий UI ────────────────────────────
-    '<script src="editor-core/db-map.js"></script>',
-    '<script src="editor-core/related-records.js"></script>',
-    '<script src="editor-core/db.js"></script>',
-    '<script src="editor-core/db-crud.js"></script>',
-    '<script src="editor-core/ui.js"></script>',
-    '<script src="editor-core/validation.js"></script>',
-    '<script src="editor-core/ui-manager.js"></script>',
-    '<script src="editor-core/defaults.js"></script>',
+    '<script src="editor-core/data/db-map.js"></script>',
+    '<script src="editor-core/data/related-records.js"></script>',
+    '<script src="editor-core/data/db.js"></script>',
+    '<script src="editor-core/data/db-crud.js"></script>',
+    '<script src="editor-core/forms/ui.js"></script>',
+    '<script src="editor-core/forms/validation.js"></script>',
+    '<script src="editor-core/forms/ui-manager.js"></script>',
+    '<script src="editor-core/forms/defaults.js"></script>',
     // Единый индикатор «сохранено / есть правки / сохранение / ошибка».
-    '<script src="editor-core/save-state.js"></script>',
+    '<script src="editor-core/foundation/save-state.js"></script>',
     // ── 5. Из чего собирается страница ──────────────────────────────────────
     // Языки интерфейса: манифест папки `localization/` (какие файлы грузить и
     // какой язык по умолчанию), затем сами языковые файлы из манифеста, затем
     // движок перевода. Новый язык = файл `lang_xx.js` + строка в манифесте.
     '<script src="localization/index.js"></script>',
     LANGUAGE_PLACEHOLDER,
-    '<script src="editor-core/i18n.js"></script>',
-    '<script src="editor-core/system-notifications.js"></script>',
-    '<script src="editor-core/page-kit.js"></script>',
-    '<script src="editor-core/help.js"></script>',
-    '<script src="editor-core/bootstrap.js"></script>',
+    '<script src="editor-core/foundation/i18n.js"></script>',
+    '<script src="editor-core/foundation/system-notifications.js"></script>',
+    '<script src="editor-core/shell/page-kit.js"></script>',
+    '<script src="editor-core/shell/help.js"></script>',
+    '<script src="editor-core/shell/bootstrap.js"></script>',
     // Доступность: подписи icon-only кнопок и декоративные иконки.
-    '<script src="editor-core/a11y.js"></script>',
-    '<script src="editor-core/db-editor-runtime.js"></script>',
+    '<script src="editor-core/foundation/a11y.js"></script>',
+    '<script src="editor-core/data/db-editor-runtime.js"></script>',
     // Выбор позиции: общие данные о мирах, окно карты и единый UI-элемент.
     // Загружаются только на страницах с data-map-modules (см. linkTags выше);
     // map-themes.js / map-templates.js подключает сама страница темы —
     // loader подключает их сюда не должен (сейчас они встроены в саму страницу).
     ...mapScripts,
-    '<script src="editor-core/db-sync.js"></script>',
+    '<script src="editor-core/data/db-sync.js"></script>',
     // История изменений БД: модель вкладки «История» (подписи, различия, отмена).
-    '<script src="editor-core/db-history.js"></script>',
-    '<script src="editor-core/request-workbench.js"></script>',
+    '<script src="editor-core/data/db-history.js"></script>',
+    '<script src="editor-core/data/request-workbench.js"></script>',
     // Единая точка входа — EditorCore.bootstrapEditor(): она идемпотентна,
     // поэтому страницы зовут её напрямую и не держат глобальную копию.
     '<script>window.EditorCore?.bootstrapEditor?.();</script>'

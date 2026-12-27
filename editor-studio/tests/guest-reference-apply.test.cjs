@@ -5,8 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
-const SCHEMA = require('../editor-core/reference-schema.json');
+const { coreSource: source } = require('./helpers/core-file.cjs');
+const SCHEMA = require('../editor-core/data/reference-schema.json');
 const { I, W, B } = require('./reference-fixtures.cjs');
 
 const DRAFT_KEY = 'editorStudio.guestDraft.v2:a1';

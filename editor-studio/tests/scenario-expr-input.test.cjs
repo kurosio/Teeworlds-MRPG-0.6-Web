@@ -1,5 +1,5 @@
 'use strict';
-// Formula colouring and completion (editor-core/scenario-expr-input.js) and
+// Formula colouring and completion (editor-core/scenario/scenario-expr-input.js) and
 // the editor helpers that feed it: what is offered where, and that every
 // field the server evaluates is marked in the forms and the reference card.
 const { test } = require('node:test');
@@ -15,8 +15,8 @@ function loadInput() {
   const context = {};
   context.window = context;
   vm.createContext(context);
-  vm.runInContext(read('editor-core/scenario-expr.js'), context);
-  vm.runInContext(read('editor-core/scenario-expr-input.js'), context);
+  vm.runInContext(read('editor-core/scenario/scenario-expr.js'), context);
+  vm.runInContext(read('editor-core/scenario/scenario-expr-input.js'), context);
   const api = context.EditorCore.ScenarioExprInput;
   api.setVariableProvider(() => new Map([['kills', { writes: 2, reads: 1 }], ['ghost', { writes: 0, reads: 1 }]]));
   return api;
@@ -146,7 +146,7 @@ test('@tag and hp(@tag): colours, completion and tag pickers', () => {
 // ---- editor side -------------------------------------------------------------
 const html = read('scenario-editor.html');
 const registry = { window: {} };
-vm.runInNewContext(read('editor-core/registry.js'), registry);
+vm.runInNewContext(read('editor-core/forms/registry.js'), registry);
 const schemas = registry.window.EditorCore.schemas;
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
 
@@ -218,7 +218,7 @@ test('only the texts the server expands carry ${var} expansion', () => {
   ]);
   assert.match(html, /class="msg-info-input[^"]*" data-scenario-text-vars="true"/);
   assert.match(html, /id="qp-msg" data-scenario-text-vars="true"/);
-  assert.match(read('editor-core/field-renderer.js'), /field\?\.textVars\) attrs\.push\('data-scenario-text-vars="true"'\)/);
+  assert.match(read('editor-core/forms/field-renderer.js'), /field\?\.textVars\) attrs\.push\('data-scenario-text-vars="true"'\)/);
 });
 
 test('compact header: secondary actions live in the «⋯» menu, the IDs stay', () => {
@@ -230,8 +230,8 @@ test('compact header: secondary actions live in the «⋯» menu, the IDs stay',
     assert.doesNotMatch(menu, new RegExp(`id="${id}"`), `${id} stays in the toolbar`);
     assert.match(html, new RegExp(`id="${id}"`));
   }
-  assert.match(html, /<link rel="stylesheet" href="editor-core\/scenario-studio\.css">\s*<\/head>/);
-  assert.match(html, /<script src="editor-core\/scenario-expr-input\.js"><\/script>/);
+  assert.match(html, /<link rel="stylesheet" href="editor-core\/(?:[a-z]+\/)?scenario-studio\.css">\s*<\/head>/);
+  assert.match(html, /<script src="editor-core\/(?:[a-z]+\/)?scenario-expr-input\.js"><\/script>/);
 });
 
 test('variable name fields offer described variables first, with their description', () => {

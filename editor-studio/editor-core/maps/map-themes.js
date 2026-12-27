@@ -1,5 +1,5 @@
 /**
- * editor-core/map-themes.js — model of map appearance themes.
+ * editor-core/maps/map-themes.js — model of map appearance themes.
  *
  * A theme is a plain object stored by `api/map-theme.php`:
  *   { id, name, description, images: [{ name, file, data? }], rules: [ ... ] }

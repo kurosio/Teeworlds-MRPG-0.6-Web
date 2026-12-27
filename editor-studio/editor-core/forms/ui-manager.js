@@ -556,7 +556,7 @@
           }
         }
 
-        // Ctrl+S живёт в одном месте — editor-core/help.js (единый список
+        // Ctrl+S живёт в одном месте — editor-core/shell/help.js (единый список
         // кнопок сохранения и учёт data-own-save-shortcut).
         if (e.altKey && !ctrl && key === 'n') {
           if (clickIfEnabled(actions.newItem)) e.preventDefault();

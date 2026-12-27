@@ -34,7 +34,7 @@ async function load(role,reply=()=>null) {
   }}};
   window.HTMLDialogElement.prototype.showModal=function(){ this.open=true; };
   window.HTMLDialogElement.prototype.close=function(){ this.open=false; };
-  window.eval(read('editor-core/tuning.js'));
+  window.eval(read('editor-core/tuning/tuning.js'));
   await new Promise(resolve=>setImmediate(resolve));
   return {window,document:window.document,calls};
 }
@@ -337,7 +337,7 @@ test('tuning content check reports network errors and re-enables the button', as
     Http:{json:async () => { throw new Error('offline'); }},
     UI:{toast:(message,severity) => toasts.push([message,severity])}
   };
-  window.eval(read('editor-core/tuning-check.js'));
+  window.eval(read('editor-core/tuning/tuning-check.js'));
   window.attachTuningCheck(window.document.querySelector('#save'), 'items', () => ({ID:1, InitialPrice:10}));
   const check = window.document.querySelectorAll('button')[0];
   check.click();

@@ -9,7 +9,7 @@
 // of a concrete file in analyze_scenario.
 //
 // Facts come from the server (src/game/server/core/scenarios, impl/components/*.h), the editor
-// registry (editor-core/registry.js) and SCENARIO_LOGIC.md; tests/ai-scenario-guide.test.cjs
+// registry (editor-core/forms/registry.js) and SCENARIO_LOGIC.md; tests/ai-scenario-guide.test.cjs
 // keeps the component catalogue in step with the registry and the example index with the files.
 
 declare(strict_types=1);
@@ -297,7 +297,7 @@ function ai_scenario_guide_actors(): array
 
 /**
  * Component catalogue: purpose, the fields that matter and the outputs. Every registered
- * component has an entry (tests/ai-scenario-guide.test.cjs compares with editor-core/registry.js).
+ * component has an entry (tests/ai-scenario-guide.test.cjs compares with editor-core/forms/registry.js).
  */
 function ai_scenario_guide_components(): array
 {

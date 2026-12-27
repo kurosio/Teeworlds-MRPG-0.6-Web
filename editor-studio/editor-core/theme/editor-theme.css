@@ -2184,14 +2184,14 @@ html.editor-map-open{overflow:hidden;}
 
 /* =============================================================
    Акцентные пресеты (data-editor-accent) и плотность интерфейса
-   (data-editor-density). Атрибуты ставит editor-core/tailwind-theme.js
+   (data-editor-density). Атрибуты ставит editor-core/foundation/tailwind-theme.js
    на <html> и <body class="editor-theme">; indigo/comfortable — значения
    по умолчанию из блоков выше.
 
    Пресет задаёт только цвет для тёмной и светлой темы. Производные токены
    (теги, активная строка, градиент, фокус, иконки) считаются от
    --editor-primary в базовых блоках, поэтому новый акцент не требует
-   копирования всего набора правил. Список — editor-core/tailwind-theme.js.
+   копирования всего набора правил. Список — editor-core/foundation/tailwind-theme.js.
    ============================================================= */
 
 :root[data-editor-accent="indigo"],  .editor-theme[data-editor-accent="indigo"]  { --studio-accent-dark:#818cf8; --studio-accent-light:#4f46e5; }

@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const studio = path.join(__dirname, '..');
 const context = { window: {} };
-vm.runInNewContext(fs.readFileSync(path.join(studio, 'editor-core/registry.js'), 'utf8'), context);
+vm.runInNewContext(fs.readFileSync(path.join(studio, 'editor-core/forms/registry.js'), 'utf8'), context);
 const { componentSchemas, scenarioModeSchemas, normalizeComponent, applyDefaults, triggerEventIdFields } = context.window.EditorCore.schemas;
 
 test('legacy dynamic condition fields survive form defaults', () => {

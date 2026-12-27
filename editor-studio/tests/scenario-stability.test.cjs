@@ -7,6 +7,7 @@ const { JSDOM } = require('jsdom');
 const fs = require('node:fs');
 const path = require('node:path');
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+const { coreSource } = require('./helpers/core-file.cjs');
 const { bootEditor } = require('./helpers/page-boot.cjs');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -30,7 +31,7 @@ async function page(t, files = { 'base.json': BASE }) {
 function utilsWindow(t) {
   const dom = new JSDOM('<main><input id="doc"><input id="filter" data-dirty-ignore><select id="pick" class="picker"></select></main>', { runScripts: 'outside-only' });
   t.after(() => dom.window.close());
-  dom.window.eval(read('editor-core/utils.js'));
+  dom.window.eval(read('editor-core/foundation/utils.js'));
   return dom.window;
 }
 
@@ -70,7 +71,7 @@ test('a select whose options are all numbers reads back a number', (t) => {
   const dom = new JSDOM('<form></form>', { runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const w = dom.window;
-  for (const file of ['utils', 'registry', 'field-renderer']) w.eval(read(`editor-core/${file}.js`));
+  for (const file of ['utils', 'registry', 'field-renderer']) w.eval(coreSource(file + '.js'));
   const field = w.EditorCore.schemas.componentSchemas.actor_action.fields.emote_type;
   const form = w.document.querySelector('form');
   form.innerHTML = w.EditorCore.FieldRenderer.renderField({ path: 'emote_type', field, data: { action: 'emote', emote_type: 3 }, options: {} });

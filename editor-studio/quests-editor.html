@@ -1157,7 +1157,7 @@
   </div>
 
   <script src="vendor/sortable/Sortable.min.js"></script>
-  <script src="editor-core/tuning-check.js"></script>
+  <script src="editor-core/tuning/tuning-check.js"></script>
   <script>
     'use strict';
 
@@ -1333,7 +1333,7 @@
     // Безопасное приведение к числу — общий помощник студии (с запасным значением).
     const toNum = EditorCore.utils.toFiniteNumber;
     const norm = (v) => String(v ?? '').toLowerCase();
-    // Экранирование — общее для всех страниц (editor-core/page-kit.js):
+    // Экранирование — общее для всех страниц (editor-core/shell/page-kit.js):
     // старый вариант через innerHTML медленнее и не экранирует кавычки.
     const esc = EditorCore.Page.esc;
     const t = EditorCore.Page.t;

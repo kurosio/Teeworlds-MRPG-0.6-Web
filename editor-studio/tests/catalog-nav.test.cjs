@@ -4,7 +4,7 @@
  *
  * Крафты: вместо селектов-фильтров и сворачиваемого трёхэтажного дерева —
  * хлебные крошки категории, чипсы следующего уровня и плоский список.
- * Чистая логика пути живёт в editor-core/utils.js (craftNav*) и проверяется
+ * Чистая логика пути живёт в editor-core/foundation/utils.js (craftNav*) и проверяется
  * здесь напрямую.
  *
  * Квесты: выбранный квест больше не «прыгает» в начало дерева со сбросом
@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 const readRoot = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 
 

@@ -13,7 +13,7 @@ const root = path.join(__dirname, '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 
 test('graph interactions go through pointer events, not mouse-only handlers', () => {
-  const js = read('editor-core/blueprint-view.js');
+  const js = read('editor-core/scenario/blueprint-view.js');
   // Ни одного «ручного» mousemove/mouseup вне общего помощника.
   assert.doesNotMatch(js, /document\.addEventListener\('mousemove'/);
   assert.doesNotMatch(js, /document\.addEventListener\('mouseup'/);
@@ -33,14 +33,14 @@ test('graph interactions go through pointer events, not mouse-only handlers', ()
 });
 
 test('pinch-to-zoom works even when a finger starts on a node', () => {
-  const js = read('editor-core/blueprint-view.js');
+  const js = read('editor-core/scenario/blueprint-view.js');
   assert.match(js, /beginPinch\(/);
   assert.match(js, /capture: true/);
   assert.match(js, /this\.canvas\.addEventListener\('pointermove', onPinchMove, \{ capture: true, passive: false \}\)/);
 });
 
 test('graph canvas never collapses to zero height on a phone', () => {
-  const css = read('editor-core/blueprint-view.css');
+  const css = read('editor-core/scenario/blueprint-view.css');
   assert.match(css, /height: max\(320px, calc\(100dvh - var\(--scenario-top-h, 126px\)\)\)/);
   // На телефоне граф занимает весь экран, а действия — внизу под большой палец.
   assert.match(css, /body\.bp-mode #bp-canvas \{[^}]*position: fixed;/);
@@ -53,13 +53,13 @@ test('graph canvas never collapses to zero height on a phone', () => {
 });
 
 test('graph keeps readable nodes on touch screens', () => {
-  const css = read('editor-core/blueprint-view.css');
+  const css = read('editor-core/scenario/blueprint-view.css');
   // Тач-цели больше, действия узла появляются у выбранного узла (иначе
   // идентификатор шага сжимался до одной буквы).
   assert.match(css, /@media \(pointer: coarse\) \{/);
   assert.match(css, /\.bp-node\.is-selected \.bp-node-actions \{[^}]*display: flex;/);
   assert.match(css, /\.bp-drag-zone \{ width: 26px; height: 26px;/);
-  const js = read('editor-core/blueprint-view.js');
+  const js = read('editor-core/scenario/blueprint-view.js');
   // Первый показ графа кадрируется, а на телефоне зум не падает до 20 %.
   assert.match(js, /if \(!restored\) requestAnimationFrame\(\(\) => this\.fitToView\(\)\)/);
   assert.match(js, /if \(compact\) scale = Math\.max\(scale, 0\.44\)/);

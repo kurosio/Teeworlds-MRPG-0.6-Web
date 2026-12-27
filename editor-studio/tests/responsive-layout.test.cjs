@@ -10,9 +10,11 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
+// Разметка/JS страницы сценариев + её стили из зоны scenario/.
+const readScenarioPage = () => read('scenario-editor.html') + '\n' + read('editor-core/scenario/scenario-editor.css');
 
 test('studio shell shows exactly one header bar per viewport width', () => {
-  const css = read('editor-core/studio-shell.css');
+  const css = read('editor-core/shell/studio-shell.css');
   // Базовое состояние — мобильная панель; десктопная выключена, иначе её
   // display:flex (файл подключён после tailwind.css) перебивает hidden.
   assert.match(css, /\.studio-workbar \{[^}]*display: none;/);
@@ -23,7 +25,7 @@ test('studio shell shows exactly one header bar per viewport width', () => {
 });
 
 test('page actions wrap as flex on phones instead of the 140px grid', () => {
-  const css = read('editor-core/editor-template.css');
+  const css = read('editor-core/theme/editor-template.css');
   const gridRule = css.indexOf('grid-template-columns:repeat(auto-fit, minmax(140px, 1fr))');
   const flexRule = css.lastIndexOf('.editor-page-actions{\n    display:flex;');
   assert.ok(gridRule > 0, 'не найдено старое grid-правило действий страницы');
@@ -33,7 +35,7 @@ test('page actions wrap as flex on phones instead of the 140px grid', () => {
 });
 
 test('scenario header stacks compactly and does not stick on phones', () => {
-  const html = read('scenario-editor.html');
+  const html = readScenarioPage();
   assert.doesNotMatch(html, /controls editor-page-actions flex flex-nowrap/);
   assert.match(html, /controls editor-page-actions flex flex-wrap/);
   assert.match(html, /@media \(max-width: 767px\) \{[\s\S]*?#scenario-top-chrome\{ position: static; \}/);
@@ -45,7 +47,7 @@ test('scenario header stacks compactly and does not stick on phones', () => {
 });
 
 test('phone header keeps only the essentials, the rest lives behind "⋯"', () => {
-  const html = read('scenario-editor.html');
+  const html = readScenarioPage();
   // Кнопка «⋯» существует и скрыта на десктопе.
   assert.match(html, /id="scenario-more-btn"/);
   assert.match(html, /#scenario-more-btn\{ display: none; \}/);
@@ -58,20 +60,20 @@ test('phone header keeps only the essentials, the rest lives behind "⋯"', () =
 });
 
 test('scenario overview collapses to a single strip on phones', () => {
-  const html = read('scenario-editor.html');
+  const html = readScenarioPage();
   assert.match(html, /@media \(max-width: 767px\) \{[\s\S]*?\.scenario-overview\{[\s\S]*?flex-wrap: nowrap;/);
   assert.match(html, /\.scenario-overview-card\.is-wide \.label\{ display: none; \}/);
 });
 
 test('structure tree is collapsible on phones', () => {
-  const html = read('scenario-editor.html');
+  const html = readScenarioPage();
   assert.match(html, /id="navigator-toggle"/);
   assert.match(html, /#navigator\.is-collapsed \.navigator-header \.editor-search/);
   assert.match(html, /this\.setNavigatorCollapsed\(true\)/);
 });
 
 test('step card and component rows use the phone width without clipping', () => {
-  const html = read('scenario-editor.html');
+  const html = readScenarioPage();
   // Действия компонента переезжают на свою строку, текст не рвётся по слогам.
   assert.match(html, /\.component-item\{\s+flex-wrap: wrap;/);
   assert.match(html, /\.component-item \.component-info\{ flex: 1 1 100%;/);
@@ -83,7 +85,7 @@ test('step card and component rows use the phone width without clipping', () => 
 // через шапку колонок, но на телефоне шапка скрыта — раньше поля оставались
 // без подписей и два числовых поля было не различить.
 test('table-mode lists keep per-field captions that appear on phones', () => {
-  const css = read('editor-core/editor-template.css');
+  const css = read('editor-core/theme/editor-template.css');
   // Подписи вложенных полей существуют в разметке всегда, но скрыты, пока
   // колонки называет шапка таблицы.
   assert.match(css, /\.editor-list-table \.editor-nested-label\{display:none;\}/);
@@ -120,7 +122,7 @@ test('table-mode list rows render nested labels for every cell', () => {
     },
     DB: { resolveSource: () => '' },
   } } };
-  vm.runInNewContext(read('editor-core/field-renderer.js'), context);
+  vm.runInNewContext(read('editor-core/forms/field-renderer.js'), context);
   const html = context.window.EditorCore.FieldRenderer.renderField({
     path: 'drops',
     field: {
@@ -221,7 +223,7 @@ test('map picker keeps iOS from zooming into inputs and shrinks the canvas to dv
 });
 
 test('map dialog gives the whole phone screen to the map and wraps the world row', () => {
-  const css = read('editor-core/editor-theme.css');
+  const css = read('editor-core/theme/editor-theme.css');
   const start = css.indexOf('@media (max-width:640px){\n  .editor-map-dialog{padding:0;}');
   assert.ok(start > 0, 'нет мобильного блока окна карты');
   const block = css.slice(start, css.indexOf('\n}\n', start) + 3);

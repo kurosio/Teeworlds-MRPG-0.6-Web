@@ -5,13 +5,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
-const source = (name) => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 
 const DRAFT_KEY = 'editorStudio.guestDraft.v2:a1';
 const SUBMIT_KEY = 'editorStudio.guestSubmitKey:a1';
 const ACCOUNT = { id: 'a1', login: 'guest', name: 'Guest', pages: ['items', 'crafts'] };
 const CONFIG = {
-  reference_schema: require('../editor-core/reference-schema.json'), resources: { items: { title: 'Items' }, crafts: { title: 'Crafts' } } };
+  reference_schema: require('../editor-core/data/reference-schema.json'), resources: { items: { title: 'Items' }, crafts: { title: 'Crafts' } } };
 
 const seedDraft = (ops = [], nextTemp = 2000000001) => JSON.stringify({
   v: 2, accountId: 'a1', nextTemp, ops,

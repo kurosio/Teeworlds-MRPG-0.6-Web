@@ -41,7 +41,7 @@ point).
 - Every POST requires the header `X-Editor-CSRF` with the session token (synchronizer token,
   compared with `hash_equals`). The token is issued by `GET api/auth.php?action=csrf` and by the
   status/login/logout responses; it is rotated on login and logout. The client
-  (`editor-core/http.js`) caches the token in `sessionStorage`, refreshes it on
+  (`editor-core/foundation/http.js`) caches the token in `sessionStorage`, refreshes it on
   `403 csrf_token` and repeats the request once (the server rejects such a request before
   processing, the repeat is safe). Parallel requests share the token refresh; the cancellation
   of one client does not break the others. A late 403 does not erase an already rotated token,

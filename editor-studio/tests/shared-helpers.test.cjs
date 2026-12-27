@@ -5,7 +5,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
-const source = name => fs.readFileSync(path.join(root, 'editor-core', name), 'utf8');
+const { coreSource: source } = require('./helpers/core-file.cjs');
 /** Значения приходят из другого realm — сравниваем простые данные. */
 const plain = value => JSON.parse(JSON.stringify(value));
 
