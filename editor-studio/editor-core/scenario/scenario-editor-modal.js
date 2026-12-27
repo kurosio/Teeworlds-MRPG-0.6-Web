@@ -646,6 +646,8 @@
             }
             if (editedData.execution_time_s !== undefined)
                 delete editedData.execution_time;
+            if (editedData.type === 'camera' && Array.isArray(editedData.keys))
+                editedData.keys = [...editedData.keys].sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
             if (editedData.type === 'camera' && editedData.mode === 'legacy' && !editedData.keys?.length) delete editedData.keys;
             if (editedData.type === 'choice') {
                 if (!editedData.mode) delete editedData.mode;

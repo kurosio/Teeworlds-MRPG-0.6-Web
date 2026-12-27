@@ -46,4 +46,8 @@
 .sc-cutscene-invalid { outline: 2px solid #e48a58; outline-offset: -2px; }
 
 .sc-camera-map { display: block; max-width: 100%; max-height: 60vh; object-fit: contain; cursor: crosshair; }
+.sc-camera-timeline { position: relative; height: 2rem; margin: .4rem 0; background: color-mix(in srgb, currentColor 8%, transparent); border-radius: .3rem; }
+.sc-camera-tl-key { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%; border: 2px solid transparent; background: #245786; color: #fff; font-size: .72rem; font-weight: 600; cursor: grab; }
+.sc-camera-tl-key[aria-pressed="true"] { background: #ffd465; color: #20180a; border-color: #7ce9ff; }
+.sc-camera-keytick { position: absolute; bottom: 1px; width: 3px; height: 5px; background: #ffd465; border-radius: 1px; transform: translateX(-50%); pointer-events: none; }
 [data-choice-votes] { display: flex; flex-wrap: wrap; gap: .4rem; }

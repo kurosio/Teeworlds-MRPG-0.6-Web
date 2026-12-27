@@ -198,3 +198,121 @@ test('clicking the world screenshot commits four camera keys in world coordinate
     { x: 680, y: 1000 }, { x: 720, y: 1020 }, { x: 760, y: 1040 }, { x: 800, y: 1060 },
   ]);
 });
+
+test('camera track helpers insert, retime, duplicate and reverse keys', async t => {
+  const { w } = await bootEditor(t);
+  const { cameraError, cameraPosition, cameraInsertKey, cameraAddAtTime, cameraClampTime, cameraDuplicateKey, cameraReversed } =
+    w.EditorCore.ScenarioCutscenes;
+  const track = () => ([
+    { pos: { x: 0, y: 0 }, t: 0, ease: 'linear' },
+    { pos: { x: 100, y: 0 }, t: 2, ease: 'ease_in' },
+    { pos: { x: 100, y: 100 }, t: 4, ease: 'ease_out' },
+  ]);
+
+  // Insert on a segment: time by the fraction along the segment, ease of the incoming key.
+  const inserted = track();
+  const key = cameraInsertKey(inserted, 0, { x: 32, y: 0 });
+  assert.deepEqual(plain(key), { pos: { x: 32, y: 0 }, t: 0.64, ease: 'ease_in' });
+  assert.equal(cameraError({ keys: inserted }), null);
+
+  // Retiming is clamped between the neighbors (and at 0 for the first key).
+  const clamped = track();
+  assert.equal(cameraClampTime(clamped, 1, 99), 3.98);
+  assert.equal(cameraClampTime(clamped, 1, -5), 0.02);
+  assert.equal(cameraClampTime(clamped, 0, -1), 0);
+  assert.equal(cameraClampTime(clamped, 2, 99), 99);
+
+  // Duplicate sits between the source and the next key; add-at-time inserts sorted.
+  const duplicated = track();
+  const copy = cameraDuplicateKey(duplicated, 0);
+  assert.equal(copy.t, 1);
+  assert.deepEqual(plain(copy.pos), { x: 0, y: 0 });
+  const added = cameraAddAtTime(duplicated, 3, { x: 50, y: 50 });
+  assert.equal(added.t, 3);
+  assert.equal(added.ease, 'linear');
+  assert.deepEqual(duplicated.map(item => item.t), [0, 1, 2, 3, 4]);
+  assert.equal(cameraError({ keys: duplicated }), null);
+
+  // Reversed track plays the same positions backwards: the easing of a
+  // segment becomes its mirror (ease_in <-> ease_out) on the incoming key.
+  const forward = [
+    { pos: { x: 0, y: 0 }, t: 0, ease: 'linear' },
+    { pos: { x: 10, y: 0 }, t: 1, ease: 'ease_in' },
+    { pos: { x: 20, y: 0 }, t: 3, ease: 'ease_in_out' },
+  ];
+  const reversed = cameraReversed(forward);
+  assert.deepEqual(reversed.map(item => item.t), [0, 2, 3]);
+  assert.deepEqual(reversed.map(item => item.ease), ['linear', 'ease_in_out', 'ease_out']);
+  assert.deepEqual(plain(reversed.map(item => item.pos)), [{ x: 20, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 0 }]);
+  assert.deepEqual(plain(cameraPosition(reversed, 0.5)), plain(cameraPosition(forward, 2.5)));
+  assert.equal(cameraError({ keys: reversed }), null);
+});
+
+test('camera map dialog inserts on the path, retimes, duplicates, deletes, reverses — and cancel discards', async t => {
+  const { w, editor } = await bootEditor(t);
+  w.HTMLDialogElement.prototype.showModal ||= function () { this.setAttribute('open', ''); };
+  w.HTMLDialogElement.prototype.close ||= function () { this.removeAttribute('open'); };
+  w.HTMLCanvasElement.prototype.getContext = () => ({
+    drawImage() {}, beginPath() {}, lineTo() {}, moveTo() {}, arc() {}, stroke() {}, fill() {},
+  });
+  w.Image.prototype.decode = async () => {};
+  w.EditorCore.MapWorlds.list = async () => [{ id: 0, name: 'Test' }];
+  editor.embed.worldId = 0;
+  const camera = { type: 'camera', keys: [
+    { pos: { x: 640, y: 960 }, t: 0, ease: 'linear' },
+    { pos: { x: 1600, y: 960 }, t: 2, ease: 'linear' },
+  ] };
+  editor.loadScenarioData({ ...plain(scene), steps: [
+    { id: 'camera', components: [camera] }, { id: 'after', components: [] },
+  ] }, 'camera-edit.json');
+  const step = editor.findStep('camera');
+  editor.openEditModal(step.id, step.components[0].component_id);
+  const oldFetch = w.fetch;
+  const screenshot = {
+    data_uri: 'data:image/png;base64,AAAA',
+    viewport: { x0: 640, y0: 960, x1: 1600, y1: 1440 },
+    width_px: 480, height_px: 240,
+    coordinate_mapping: { map_origin_img_x: 0, map_origin_img_y: 0, map_draw_width_px: 480, map_draw_height_px: 240 },
+  };
+  w.fetch = (url, opts) => String(url).includes('action=map_screenshot') ? Promise.resolve({
+    ok: true, status: 200, headers: { get: () => null },
+    text: async () => JSON.stringify({ screenshot }),
+    json: async () => ({ screenshot }),
+  }) : oldFetch(url, opts);
+  const openDialog = async () => {
+    editor.modal.formContainer.querySelector('[data-camera-map]').click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const dialog = w.document.querySelector('dialog[open]');
+    dialog.querySelector('canvas').getBoundingClientRect = () => ({ left: 10, top: 20, width: 240, height: 120 });
+    return dialog;
+  };
+  // Path midpoint in image coords is (240, 0) -> client (130, 20) at 2x scale.
+  const clickPathMidpoint = canvas =>
+    canvas.dispatchEvent(new w.MouseEvent('pointerdown', { clientX: 130, clientY: 20, bubbles: true }));
+
+  let dialog = await openDialog();
+  clickPathMidpoint(dialog.querySelector('canvas'));
+  assert.equal(dialog.querySelectorAll('[data-key] option').length, 3, 'click on the path inserts a key');
+  dialog.querySelector('[data-cancel]').click();
+  assert.equal(editor.collectModalFormData().keys.length, 2, 'cancel discards the inserted key');
+
+  dialog = await openDialog();
+  const canvas = dialog.querySelector('canvas');
+  clickPathMidpoint(canvas);
+  assert.equal(dialog.querySelectorAll('[data-key] option').length, 3);
+  const timeInput = dialog.querySelector('[data-key-time]');
+  timeInput.value = '1.5';
+  timeInput.dispatchEvent(new w.Event('change'));
+  assert.match([...dialog.querySelectorAll('[data-key] option')].map(option => option.textContent).join(','), /1\.5 s/);
+  dialog.querySelector('[data-duplicate-key]').click();
+  assert.equal(dialog.querySelectorAll('[data-key] option').length, 4, 'duplicate adds a key');
+  dialog.querySelector('[data-delete-key]').click();
+  assert.equal(dialog.querySelectorAll('[data-key] option').length, 3, 'delete removes the duplicated key');
+  dialog.querySelector('[data-reverse]').click();
+  dialog.querySelector('[data-apply]').click();
+  const applied = editor.collectModalFormData().keys;
+  assert.deepEqual(plain(applied.map(key => key.t)), [0, 0.5, 2]);
+  assert.deepEqual(plain(applied.map(key => key.pos)), [
+    { x: 1600, y: 960 }, { x: 1120, y: 960 }, { x: 640, y: 960 },
+  ]);
+});

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Camera track editor (map dialog) is now a full keyframe editor: keys can be
+  dragged directly on the map, clicking the drawn path inserts a key on that
+  segment (time by position along the segment, easing inherited), a timeline
+  strip under the map retimes keys by dragging (clamped to stay strictly
+  increasing) or with arrow keys, and the selected key has numeric time/X/Y
+  and easing controls. New actions: play/pause animated preview along the
+  eased path (the path is now drawn sampled through the actual easing, with
+  key numbers and the follow-actor anchor marker), add a key at the preview
+  point, duplicate, delete and reverse the whole track (segment easings are
+  mirrored). Edits happen on a working copy, so Cancel now truly discards.
+  Pure helpers (`cameraInsertKey`, `cameraClampTime`, `cameraAddAtTime`,
+  `cameraDuplicateKey`, `cameraReversed`, `cameraSortKeys`) are exported from
+  `EditorCore.ScenarioCutscenes` and unit-tested; saving a camera component
+  from the modal form sorts its keys by time, and the cutscene timeline
+  draws key ticks inside camera segments.
 - Scenario editor modularized: the ~6900-line inline `<script type="module">` of
   `scenario-editor.html` (244 methods of one `ScenarioEditor` class) moved verbatim
   into the `scenario/` zone — `scenario-editor-core.js` (class shell: binding,
