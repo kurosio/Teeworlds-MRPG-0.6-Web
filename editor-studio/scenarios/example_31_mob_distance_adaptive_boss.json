@@ -5,22 +5,34 @@
       {
         "id": "g_setup",
         "name": "Setup",
-        "steps": ["start"]
+        "steps": [
+          "start"
+        ]
       },
       {
         "id": "g_distance",
         "name": "Distance routing",
-        "steps": ["distance_gate", "wait_target", "approach"]
+        "steps": [
+          "distance_gate",
+          "wait_target",
+          "approach"
+        ]
       },
       {
         "id": "g_attacks",
         "name": "Adaptive attack patterns",
-        "steps": ["close_attack", "medium_attack", "far_attack"]
+        "steps": [
+          "close_attack",
+          "medium_attack",
+          "far_attack"
+        ]
       },
       {
         "id": "g_end",
         "name": "Outcome",
-        "steps": ["victory"]
+        "steps": [
+          "victory"
+        ]
       }
     ],
     "variables": []
@@ -28,7 +40,9 @@
   "triggers": [
     {
       "event": "BossDeath",
-      "filter": { "tag": "boss" },
+      "filter": {
+        "tag": "boss"
+      },
       "once": true,
       "goto": "victory"
     }
@@ -42,7 +56,10 @@
           "type": "spawn_mobs",
           "tag": "boss",
           "keep": "scenario",
-          "position": { "x": 500, "y": 220 },
+          "position": {
+            "x": 500,
+            "y": 220
+          },
           "radius": 80,
           "mobs": [
             {
@@ -68,9 +85,21 @@
           "tag": "boss",
           "target_mode": "participants",
           "ranges": [
-            { "label": "Near range", "radius": 150, "step_id": "close_attack" },
-            { "label": "Mid range", "radius": 320, "step_id": "medium_attack" },
-            { "label": "Far range", "radius": 520, "step_id": "far_attack" }
+            {
+              "label": "Near range",
+              "radius": 150,
+              "step_id": "close_attack"
+            },
+            {
+              "label": "Mid range",
+              "radius": 320,
+              "step_id": "medium_attack"
+            },
+            {
+              "label": "Far range",
+              "radius": 520,
+              "step_id": "far_attack"
+            }
           ],
           "no_target_step_id": "wait_target",
           "out_of_range_step_id": "approach"
@@ -81,14 +110,22 @@
       "id": "wait_target",
       "msg_info": "The boss waits until a living target is available.",
       "components": [
-        { "type": "wait", "duration": "1", "next_step_id": "distance_gate" }
+        {
+          "type": "wait",
+          "duration": "1",
+          "next_step_id": "distance_gate"
+        }
       ]
     },
     {
       "id": "approach",
       "msg_info": "The target is beyond the boss's attack envelope. Recheck distance before choosing a pattern.",
       "components": [
-        { "type": "wait", "duration": "1", "next_step_id": "distance_gate" }
+        {
+          "type": "wait",
+          "duration": "1",
+          "next_step_id": "distance_gate"
+        }
       ]
     },
     {
@@ -178,7 +215,10 @@
           "mode": "broadcast",
           "text": "The adaptive boss encounter is complete."
         },
-        { "type": "dungeon_complete", "successful": true }
+        {
+          "type": "dungeon_complete",
+          "successful": true
+        }
       ]
     }
   ]

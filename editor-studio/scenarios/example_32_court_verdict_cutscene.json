@@ -1,0 +1,316 @@
+{
+  "scenario_mode": "world",
+  "steps": [
+    {
+      "id": "title",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "cinematic",
+          "on": true,
+          "component_id": "cmp_cine_on"
+        },
+        {
+          "type": "character_restrictions",
+          "movement_disabled": true,
+          "fire_disabled": true,
+          "component_id": "cmp_restrict_open"
+        },
+        {
+          "type": "message",
+          "mode": "full",
+          "text": "The Hollow Court",
+          "execution_time": 150,
+          "component_id": "cmp_title"
+        },
+        {
+          "type": "camera",
+          "mode": "track",
+          "restore_seconds": 1,
+          "keys": [
+            {
+              "pos": {
+                "x": 1024,
+                "y": 512
+              },
+              "t": 0,
+              "ease": "ease_out"
+            },
+            {
+              "pos": {
+                "x": 1408,
+                "y": 640
+              },
+              "t": 3,
+              "ease": "ease_in_out"
+            },
+            {
+              "pos": {
+                "x": 1792,
+                "y": 576
+              },
+              "t": 6,
+              "ease": "ease_in"
+            }
+          ],
+          "component_id": "cmp_camera_title"
+        }
+      ]
+    },
+    {
+      "id": "tour",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "camera",
+          "mode": "track",
+          "restore_seconds": 0.5,
+          "keys": [
+            {
+              "pos": {
+                "x": 1792,
+                "y": 576
+              },
+              "t": 0,
+              "ease": "linear"
+            },
+            {
+              "pos": {
+                "x": 2176,
+                "y": 704
+              },
+              "t": 2,
+              "ease": "ease_in_out"
+            },
+            {
+              "pos": {
+                "x": 2432,
+                "y": 640
+              },
+              "t": 4,
+              "ease": "ease_out"
+            }
+          ],
+          "component_id": "cmp_camera_tour"
+        },
+        {
+          "type": "wait",
+          "duration": 1,
+          "component_id": "cmp_wait_tour"
+        }
+      ]
+    },
+    {
+      "id": "herald",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_create",
+          "tag": "herald",
+          "bot_id": 1108,
+          "position": {
+            "x": 2432,
+            "y": 736
+          },
+          "component_id": "cmp_herald"
+        },
+        {
+          "type": "camera",
+          "mode": "track",
+          "follow_tag": "herald",
+          "restore_seconds": 0.8,
+          "keys": [
+            {
+              "pos": {
+                "x": -192,
+                "y": 32
+              },
+              "t": 0,
+              "ease": "ease_out"
+            },
+            {
+              "pos": {
+                "x": 192,
+                "y": -16
+              },
+              "t": 2,
+              "ease": "ease_in"
+            }
+          ],
+          "component_id": "cmp_camera_herald"
+        },
+        {
+          "type": "actor_action",
+          "tag": "herald",
+          "action": "talk",
+          "interval": 3,
+          "follow_camera": true,
+          "lines": [
+            {
+              "tag": "herald",
+              "text": "The court is watching. Speak your verdict, travellers."
+            }
+          ],
+          "component_id": "cmp_herald_talk"
+        }
+      ]
+    },
+    {
+      "id": "vote",
+      "components": [
+        {
+          "type": "choice",
+          "mode": "vote",
+          "tie_break": "fail_step",
+          "timeout": 15,
+          "fail_step_id": "tie",
+          "component_id": "cmp_vote",
+          "options": [
+            {
+              "label": "Open the gate",
+              "variable": "verdict",
+              "value": 1,
+              "step_id": "gate_open"
+            },
+            {
+              "label": "Bar the gate",
+              "variable": "verdict",
+              "value": 2,
+              "step_id": "gate_shut"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gate_open",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "cinematic",
+          "on": false,
+          "component_id": "cmp_cine_off_open"
+        },
+        {
+          "type": "character_restrictions",
+          "movement_disabled": false,
+          "fire_disabled": false,
+          "incoming_damage_disabled": false,
+          "outgoing_damage_disabled": false,
+          "component_id": "cmp_restrict_clear_open"
+        },
+        {
+          "type": "sound",
+          "id": "SOUND_EXPLOSION",
+          "mode": "global",
+          "position": {
+            "x": 2432,
+            "y": 736
+          },
+          "component_id": "cmp_sound_open"
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The gate rumbles open.",
+          "component_id": "cmp_msg_open"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true,
+          "component_id": "cmp_complete_open"
+        }
+      ]
+    },
+    {
+      "id": "gate_shut",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "cinematic",
+          "on": false,
+          "component_id": "cmp_cine_off_shut"
+        },
+        {
+          "type": "character_restrictions",
+          "movement_disabled": false,
+          "fire_disabled": false,
+          "incoming_damage_disabled": false,
+          "outgoing_damage_disabled": false,
+          "component_id": "cmp_restrict_clear_shut"
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The gate grinds shut. The court disperses.",
+          "component_id": "cmp_msg_shut"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false,
+          "component_id": "cmp_complete_shut"
+        }
+      ]
+    },
+    {
+      "id": "tie",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "cinematic",
+          "on": false,
+          "component_id": "cmp_cine_off_tie"
+        },
+        {
+          "type": "character_restrictions",
+          "movement_disabled": false,
+          "fire_disabled": false,
+          "incoming_damage_disabled": false,
+          "outgoing_damage_disabled": false,
+          "component_id": "cmp_restrict_clear_tie"
+        },
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "The court cannot agree. No verdict.",
+          "component_id": "cmp_msg_tie"
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false,
+          "component_id": "cmp_complete_tie"
+        }
+      ]
+    }
+  ],
+  "editor_data": {
+    "groups": [
+      {
+        "id": "group_cutscene",
+        "name": "Opening cutscene (skippable)",
+        "steps": [
+          "title",
+          "tour",
+          "herald"
+        ],
+        "collapsed": false,
+        "skippable": true,
+        "skip_to": "vote",
+        "skip_mode": "personal",
+        "skip_after": 3,
+        "awards": "none"
+      },
+      {
+        "id": "group_outcome",
+        "name": "Verdict",
+        "steps": [
+          "vote",
+          "gate_open",
+          "gate_shut",
+          "tie"
+        ],
+        "collapsed": false
+      }
+    ]
+  }
+}

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- AI scenario contract refreshed to guide 1.5: new `cutscenes` guide section
+  (camera tracks with strictly increasing key times, `at`/`execution_time_s`
+  timing, manifest sounds, cinematic level balancing, skippable editor groups,
+  group-vote choice), three new design recipes (`camera_tour`,
+  `skippable_cutscene`, `group_vote`), four new pitfalls, and two new
+  `analyze_scenario` design hints (`camera_keys_order`,
+  `cinematic_unbalanced`). The example library grows to 32 scenarios:
+  `example_32_court_verdict_cutscene.json` demonstrates the modern cutscene
+  toolkit end-to-end (cinematic + fire-disabled opening, point and actor
+  camera tracks, a global sound, a skippable group, a vote with a tie route),
+  `example_06` is modernized the same way, and every example is stored in the
+  canonical editor format. A new guard test fails if any registered component
+  type loses its example, so all 41 types stay demonstrated.
 - Camera track editor (map dialog) is now a full keyframe editor: keys can be
   dragged directly on the map, clicking the drawn path inserts a key on that
   segment (time by position along the segment, easing inherited), a timeline

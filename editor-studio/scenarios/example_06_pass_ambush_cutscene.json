@@ -65,8 +65,15 @@
       "id": "freeze",
       "components": [
         {
+          "type": "cinematic",
+          "on": true,
+          "component_id": "cmp_cine_on"
+        },
+        {
           "type": "character_restrictions",
-          "movement_disabled": true
+          "movement_disabled": true,
+          "fire_disabled": true,
+          "component_id": "cmp_restrict_freeze"
         },
         {
           "type": "message",
@@ -172,6 +179,39 @@
           "target": "group"
         },
         {
+          "type": "camera",
+          "mode": "track",
+          "follow_tag": "captain",
+          "restore_seconds": 0.8,
+          "keys": [
+            {
+              "pos": {
+                "x": -160,
+                "y": 40
+              },
+              "t": 0,
+              "ease": "ease_out"
+            },
+            {
+              "pos": {
+                "x": 120,
+                "y": -20
+              },
+              "t": 2.5,
+              "ease": "ease_in_out"
+            },
+            {
+              "pos": {
+                "x": 220,
+                "y": 60
+              },
+              "t": 5,
+              "ease": "ease_in"
+            }
+          ],
+          "component_id": "cmp_camera_brief"
+        },
+        {
           "type": "actor_action",
           "tag": "captain",
           "action": "talk",
@@ -263,7 +303,10 @@
       "components": [
         {
           "type": "character_restrictions",
-          "movement_disabled": false
+          "movement_disabled": false,
+          "fire_disabled": false,
+          "incoming_damage_disabled": false,
+          "outgoing_damage_disabled": false
         },
         {
           "type": "actor_action",
@@ -450,7 +493,8 @@
         },
         {
           "type": "character_restrictions",
-          "movement_disabled": true
+          "movement_disabled": true,
+          "fire_disabled": true
         },
         {
           "type": "actor_action",
@@ -525,7 +569,10 @@
         },
         {
           "type": "character_restrictions",
-          "movement_disabled": false
+          "movement_disabled": false,
+          "fire_disabled": false,
+          "incoming_damage_disabled": false,
+          "outgoing_damage_disabled": false
         },
         {
           "type": "actor_action",
@@ -544,6 +591,11 @@
         {
           "type": "scenario_complete",
           "successful": true
+        },
+        {
+          "type": "cinematic",
+          "on": false,
+          "component_id": "cmp_cine_off"
         }
       ]
     },
@@ -557,13 +609,19 @@
           "despawn": true
         },
         {
+          "type": "cinematic",
+          "on": false,
+          "component_id": "cmp_cine_off_overrun"
+        },
+        {
           "type": "mob_control",
           "tag": "alpha",
           "despawn": true
         },
         {
           "type": "character_restrictions",
-          "movement_disabled": false
+          "movement_disabled": false,
+          "fire_disabled": false
         },
         {
           "type": "actor_action",
