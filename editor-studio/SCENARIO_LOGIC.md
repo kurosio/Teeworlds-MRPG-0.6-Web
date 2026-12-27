@@ -101,6 +101,7 @@ not necessarily end its step: the step completion logic, other components and st
 | Component | Behaviour |
 | --- | --- |
 | `message` | Sends text to participants in chat, broadcast, or both. The broadcast lasts at least one second or the configured `execution_time`, whichever is longer. |
+| `camera` | Путь по ключам `{pos, t, ease}`, слежение за `follow_tag` со смещением и возврат за `restore_seconds`. |
 | `sound` | Эффект из `sound.manifest` в момент `at`. Режим `player` слышат участники, `global` привязан к позиции. |
 | `cinematic` | `on: true` добавляет ограничения управления и урона, `on: false` снимает один уровень. |
 | `emote` | Sets an emote and optionally sends an emoticon for participants with a character. |
@@ -577,3 +578,12 @@ Open an example JSON file from the scenario editor. The coordinates are illustra
 ### Звуки в таймлайне
 
 Editor Studio читает манифест и эффекты из соседнего репозитория сервера. Для отдельной установки передайте PHP путь к существующему каталогу `server_data/sounds` в `MRPG_SOUNDS_DIR`. В контейнере этот каталог можно подключить только для чтения. В редакторе и на сервере используйте один манифест.
+
+
+### Голосование и трек камеры
+
+У `choice` есть режимы `first`, `all` и `vote`. В `vote` игрок может менять ответ до конца таймера. `timeout` задаётся целыми секундами от 5. При равном счёте `tie_break` выбирает первый вариант, случайный из лидеров или переход на `fail_step_id`. Для одного участника выбор срабатывает на первый ответ.
+
+Группа с `skip_mode: "vote"` требует явного `skip_after`. После открытия голосования команды `/skip` и `/skip no` записывают голос за или против. Для пропуска нужно больше половины активных участников.
+
+В `camera` время ключей `t` отсчитывается от запуска компонента. `ease` задаёт движение от предыдущего ключа к текущему. При указанном `follow_tag` координаты ключей становятся смещениями от актёра. Для предпросмотра таких ключей редактор использует начальную позицию актёра на карте. Режим `legacy` удерживает камеру на первом ключе по правилам `follow_camera`.

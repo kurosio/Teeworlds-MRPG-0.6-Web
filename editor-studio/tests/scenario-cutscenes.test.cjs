@@ -32,7 +32,7 @@ test('group settings round-trip, projection disappears when skip is unchecked, a
   const settings = form.elements;
   settings.skippable.checked = true;
   settings.skippable.dispatchEvent(new w.Event('change', { bubbles: true }));
-  assert.ok(settings.skip_mode.disabled);
+  assert.equal(settings.skip_mode.disabled, false);
   assert.equal(settings.skip_to.value, 'after');
   form.dispatchEvent(new w.Event('submit', { cancelable: true }));
   const withSkip = plain(editor.buildScenarioContent());
@@ -92,4 +92,106 @@ test('PHP validator accepts the cutscene and identifies invalid sound, seconds a
     'group_skip_inside', 'cutscene_delay', 'cutscene_seconds', 'sound_manifest',
   ]);
   assert.ok(invalid.errors.every(issue => issue.step_id === 'arrival'));
+});
+
+test('camera map coordinates round-trip and the easing preview uses the incoming key', async t => {
+  const { w } = await bootEditor(t);
+  const { cameraError, cameraPosition, mapTransform } = w.EditorCore.ScenarioCutscenes;
+  const keys = [
+    { pos: { x: 640, y: 960 }, t: 0 },
+    { pos: { x: 960, y: 960 }, t: 1, ease: 'ease_in' },
+    { pos: { x: 960, y: 1280 }, t: 2, ease: 'linear' },
+    { pos: { x: 1280, y: 1280 }, t: 3, ease: 'ease_in_out' },
+  ];
+  assert.equal(cameraError({ keys }), null);
+  const transform = mapTransform({
+    viewport: { x0: 640, y0: 960, x1: 1600, y1: 1440 },
+    coordinate_mapping: { map_origin_img_x: 42, map_origin_img_y: 24, map_draw_width_px: 480, map_draw_height_px: 240 },
+  });
+  for (const { pos } of keys) assert.deepEqual(plain(transform.toWorld(transform.toImage(pos))), pos);
+  assert.deepEqual(plain(cameraPosition(keys, 0.5)), { x: 720, y: 960 });
+  assert.deepEqual(plain(cameraPosition(keys, 1)), keys[1].pos);
+  keys[3].t = 2;
+  assert.equal(cameraError({ keys })[0], 'keys.3.t');
+});
+
+test('export and PHP validation keep the two voting time gates and a four-key camera track', { skip: !php }, async t => {
+  const { editor } = await bootEditor(t);
+  const data = plain(scene);
+  data.steps[0].components = [
+    { type: 'camera', keys: [0, 1, 2, 3].map(t => ({ pos: { x: t * 32, y: 0 }, t, ease: 'linear' })), restore_seconds: 1 },
+    { type: 'choice', mode: 'vote', tie_break: 'fail_step', timeout: 5, fail_step_id: 'after', options: [
+      { label: 'A', variable: 'pick', value: 1, step_id: 'after' },
+      { label: 'B', variable: 'pick', value: 2, step_id: 'after' },
+    ] },
+  ];
+  data.groups = [{ id: 'intro', steps: ['arrival'], skippable: true, skip_mode: 'vote', skip_after: 2, skip_to: 'after' }];
+  editor.loadScenarioData(data, 'vote.json');
+  const exported = plain(editor.buildScenarioContent());
+  assert.equal(exported.groups[0].skip_mode, 'vote');
+  assert.equal(exported.steps[0].components[0].keys.length, 4);
+  assert.equal(exported.steps[0].components[1].tie_break, 'fail_step');
+  editor.openEditModal('arrival', editor.findStep('arrival').components[1].component_id);
+  const preview = editor.modal.formContainer.querySelector('[data-choice-preview]');
+  const choices = () => [...preview.querySelectorAll('[data-choice-votes] button')];
+  choices()[0].click();
+  choices()[1].click();
+  assert.deepEqual(choices().map(button => button.textContent), ['1) A (0)', '2) B (1)']);
+  preview.querySelector('[data-choice-voter]').value = '2';
+  choices()[0].click();
+  assert.match(preview.querySelector('output').textContent, /→ after/);
+  const validate = body => {
+    const script = 'require "api/scenario-files.php"; echo json_encode(scenario_validate_content(json_decode($argv[1], true)));';
+    const result = spawnSync('php', ['-r', script, JSON.stringify(body)], {
+      cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).errors.map(issue => issue.code);
+  };
+  assert.deepEqual(validate(exported), []);
+  delete exported.groups[0].skip_after;
+  exported.steps[0].components[1].timeout = 4;
+  assert.deepEqual(validate(exported), ['group_vote_skip_after', 'choice_vote_timeout']);
+});
+
+test('clicking the world screenshot commits four camera keys in world coordinates', async t => {
+  const { w, editor } = await bootEditor(t);
+  w.HTMLDialogElement.prototype.showModal ||= function () { this.setAttribute('open', ''); };
+  w.HTMLDialogElement.prototype.close ||= function () { this.removeAttribute('open'); };
+  w.HTMLCanvasElement.prototype.getContext = () => ({
+    drawImage() {}, beginPath() {}, lineTo() {}, moveTo() {}, arc() {}, stroke() {}, fill() {},
+  });
+  w.Image.prototype.decode = async () => {};
+  w.EditorCore.MapWorlds.list = async () => [{ id: 0, name: 'Test' }];
+  editor.embed.worldId = 0;
+  const point = i => ({ pos: { x: 0, y: 0 }, t: i, ease: 'linear' });
+  const camera = { type: 'camera', keys: Array.from({ length: 4 }, (_, i) => point(i)) };
+  editor.loadScenarioData({ ...plain(scene), steps: [
+    { id: 'camera', components: [camera] }, { id: 'after', components: [] },
+  ] }, 'camera.json');
+  const step = editor.findStep('camera');
+  editor.openEditModal(step.id, step.components[0].component_id);
+  const oldFetch = w.fetch;
+  w.fetch = (url, opts) => String(url).includes('action=map_screenshot') ? Promise.resolve({
+    ok: true, json: async () => ({ screenshot: {
+      data_uri: 'data:image/png;base64,AAAA',
+      viewport: { x0: 640, y0: 960, x1: 1600, y1: 1440 },
+      width_px: 480, height_px: 240,
+      coordinate_mapping: { map_origin_img_x: 0, map_origin_img_y: 0, map_draw_width_px: 480, map_draw_height_px: 240 },
+    } }),
+  }) : oldFetch(url, opts);
+  editor.modal.formContainer.querySelector('[data-camera-map]').click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const map = w.document.querySelector('dialog[open] [data-key]').closest('dialog');
+  const canvas = map.querySelector('canvas');
+  assert.equal(canvas.hidden, false);
+  canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: 240, height: 120 });
+  for (let i = 0; i < 4; i++) {
+    map.querySelector('[data-key]').value = String(i);
+    canvas.dispatchEvent(new w.MouseEvent('click', { clientX: 20 + i * 10, clientY: 30 + i * 5 }));
+  }
+  map.querySelector('[data-apply]').click();
+  assert.deepEqual(plain(editor.collectModalFormData().keys.map(key => key.pos)), [
+    { x: 680, y: 1000 }, { x: 720, y: 1020 }, { x: 760, y: 1040 }, { x: 800, y: 1060 },
+  ]);
 });

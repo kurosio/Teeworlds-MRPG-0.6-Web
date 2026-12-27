@@ -323,6 +323,7 @@ function scenario_known_component_types(): array
         'cinematic',
         'wait',
         'follow_camera',
+        'camera',
         'dynamic_condition',
         'condition_movement',
         'teleport',
