@@ -85,6 +85,8 @@ window.EditorCoreLocalization.register({
     "Estimated duration (minutes)": "Ожидаемая длительность в минутах",
     "Drop share vs limit · neutral map reference by level": "Доля дропа и предел · эталонный бой на карте по уровням",
     "Manual scale exceeds 10% of mobs ·": "Ручной масштаб задан более чем у 10% мобов ·",
+    "Min": "Минимум",
+    "Max": "Максимум",
     "Request limits": "Заявка на изменение границ",
     "Structure": "Структура",
     "Add profile": "Добавить профиль",
