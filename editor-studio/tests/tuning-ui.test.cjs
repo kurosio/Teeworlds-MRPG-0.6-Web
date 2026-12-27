@@ -283,6 +283,53 @@ test('report shows the solver note when no candidate is feasible', async () => {
   window.close();
 });
 
+test('specific range messages and percent hint explain invalid edits', async () => {
+  const {window,document} = await load('admin');
+  const get = selector => document.querySelector(selector);
+  const el = get('article input');
+  const problem = () => get('article .problem').textContent;
+  edit(el,'20');
+  assert.match(problem(),/Above the allowed maximum/);
+  edit(el,'1');
+  assert.match(problem(),/Below the allowed minimum/);
+  edit(el,'11.5');
+  assert.match(problem(),/whole number/);
+  edit(el,'');
+  assert.match(problem(),/Enter a number/);
+  edit(el,'13');
+  assert.equal(get('article .problem').hidden,true);
+  assert.match(get('article .values small:last-child').textContent,/\+8\.3%/);
+  window.close();
+});
+
+test('slash focuses the settings search from anywhere outside inputs', async () => {
+  const {window,document} = await load('admin');
+  const search = document.querySelector('input[type=search]');
+  document.body.dispatchEvent(new window.KeyboardEvent('keydown',{key:'/',bubbles:true}));
+  assert.equal(document.activeElement,search);
+  window.close();
+});
+
+test('report grid shows deviation, formats numbers and highlights outside rows', async () => {
+  const {window,document} = await load('admin',url=>url.includes('action=report') && {
+    ok:true,hash:'abc',summary:{axes:{context:{map:{mean:0.2534,spread:0.1},quest:{mean:-0.05,spread:0.02}}}},
+    cells:[{context:'map',level:60,gear:1,build:1,hp:1234.567,dps:10,ttk:9.5,ttd:15,
+      gold:10,threat:20,gold_per_hour:123456.7,target:100,deviation:0.2534,outside:true}]
+  });
+  document.querySelector('nav button:last-child').click();
+  await tick();
+  const row = document.querySelector('tbody tr, table tr:nth-child(2)') || document.querySelectorAll('tr')[1];
+  assert.ok(row.classList.contains('outside'));
+  const cells = [...row.querySelectorAll('td')];
+  assert.equal(cells[4].textContent,'1235');
+  assert.equal(cells[8].textContent,'123457');
+  assert.equal(cells.at(-1).textContent,'25.3%');
+  assert.ok(document.querySelector('.axis-bars .axis-fill.pos'));
+  assert.ok(document.querySelector('.axis-bars .axis-fill.neg'));
+  assert.ok(document.querySelector('svg circle'));
+  window.close();
+});
+
 test('tuning content check reports network errors and re-enables the button', async () => {
   const {window} = new JSDOM('<!doctype html><body><button id="save">Save</button></body>', {runScripts:'outside-only'});
   const toasts = [];

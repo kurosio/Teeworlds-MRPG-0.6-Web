@@ -214,7 +214,10 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
         $low = ceil($ecu * $settings['targets.price_min'] / 100);
         $high = floor($ecu * $settings['targets.price_max'] / 100);
         $metrics = compact('price','ecu','low','high');
-        if ($ecu > 0 && ($price < $low || $price > $high)) $issues[] = "Цена $price при ECU $ecu, допустимо {$low}–{$high}";
+        if ($ecu > 0 && ($price < $low || $price > $high)) {
+            $issues[] = 'Цена ' . tuning_fmt_num($price) . ' при ECU ' . tuning_fmt_num((float)$ecu)
+                . ', допустимо ' . tuning_fmt_num((float)$low) . '–' . tuning_fmt_num((float)$high);
+        }
     } elseif ($resource === 'bots_mobs') {
         $scale = $row['Scale'] ?? 100;
         if (is_float($scale) && floor($scale) === $scale) $scale = (int)$scale;
@@ -249,9 +252,19 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
         $hour = (float)($row['Money'] ?? $row['money'] ?? 0) * 60 / $minutes;
         $target = tuning_simulate($settings, ['level'=>$level])[0]['target'];
         $metrics = compact('hour','target');
-        if (abs($hour / $target - 1) > $settings['targets.tolerance']/100) $issues[] = "Доход $hour в час при цели $target";
+        if (abs($hour / $target - 1) > $settings['targets.tolerance']/100) {
+            $issues[] = sprintf('Доход %.0f в час при цели %.0f', $hour, $target);
+        }
     } else throw new InvalidArgumentException('Неизвестный тип контента');
     return compact('metrics','issues');
+}
+
+// Compact exact number for user-facing messages: integers without decimals,
+// fractions trimmed (120.0 -> "120", 12.50 -> "12.5") instead of raw float tails.
+function tuning_fmt_num(float $value): string
+{
+    if (floor($value) === $value && abs($value) < 1e15) return sprintf('%.0f', $value);
+    return rtrim(rtrim(sprintf('%.2f', $value), '0'), '.');
 }
 
 function tuning_ai_key(string $name): bool

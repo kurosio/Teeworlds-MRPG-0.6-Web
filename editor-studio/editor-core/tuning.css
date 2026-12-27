@@ -70,3 +70,12 @@ body[data-editor="tuning"] {
 [data-editor="tuning"] main[aria-busy="true"] { opacity:.65; }
 [data-editor="tuning"] .editor-page-title { font-size:24px; font-weight:700; letter-spacing:-.02em; }
 [data-editor="tuning"] .values input:read-only { color:var(--editor-text-muted); background-color:var(--editor-surface); }
+[data-editor="tuning"] tr.outside td { background-color:color-mix(in srgb, var(--editor-danger) 7%, transparent); }
+[data-editor="tuning"] :is(td.dev-pos,td.dev-neg) { font-weight:650; }
+[data-editor="tuning"] .axis-bars { display:grid; gap:6px; margin-bottom:12px; }
+[data-editor="tuning"] .axis-row { display:grid; grid-template-columns:90px minmax(0,1fr) 70px; gap:10px; align-items:center; font-variant-numeric:tabular-nums; }
+[data-editor="tuning"] .axis-track { height:10px; background:var(--editor-surface-2); border:var(--border); border-radius:6px; overflow:hidden; }
+[data-editor="tuning"] .axis-fill { height:100%; }
+[data-editor="tuning"] .axis-fill.pos { background:#ffca81; }
+[data-editor="tuning"] .axis-fill.neg { background:#72dcce; }
+[data-editor="tuning"] svg circle { cursor:pointer; }

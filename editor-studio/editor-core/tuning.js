@@ -23,21 +23,47 @@
     el.onclick = safe(action);
     return el;
   };
-  const chart = (root, series, axis) => {
+  // Adaptive number formatting: integers stay exact, large values round to
+  // whole units, small fractions keep enough digits to stay meaningful.
+  const fmt = v => {
+    if (!Number.isFinite(v)) return '—';
+    if (Number.isInteger(v)) return String(v);
+    const a = Math.abs(v);
+    if (a >= 1000) return v.toFixed(0);
+    if (a >= 100) return v.toFixed(1);
+    if (a >= 1) return v.toFixed(2);
+    return v.toFixed(4).replace(/0+$/,'').replace(/\.$/,'');
+  };
+  const chart = (root, series, axis, labels) => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 480 120');
     svg.setAttribute('width',480);
+    svg.setAttribute('role','img');
+    if (labels) svg.setAttribute('aria-label',labels.join(' / '));
     const max = series.reduce((max,values)=>values.reduce((m,v)=>Math.max(m,Number.isFinite(v)?v:0),max),1);
     const span = axis && axis.length>1 ? (axis.at(-1)-axis[0]) : 0;
     const position = (i,n) => axis && span ? (axis[i]-axis[0])/span : i/Math.max(1,n-1);
+    const point = (values,x) => [5+470*position(x,values.length),115-Math.min(Math.max(Number.isFinite(values[x])?values[x]:0,0),max)*110/max];
     series.forEach((values,i) => {
       const line = document.createElementNS(svg.namespaceURI,'polyline');
-      line.setAttribute('points',values.map((y,x)=>[5+470*position(x,values.length),115-Math.min(Math.max(Number.isFinite(y)?y:0,0),max)*110/max].join(',')).join(' '));
+      line.setAttribute('points',values.map((y,x)=>point(values,x).join(',')).join(' '));
       line.setAttribute('stroke',i ? '#ffca81' : '#72dcce');
       line.setAttribute('stroke-width',2);
       if (i) line.setAttribute('stroke-dasharray','6 4');
       line.setAttribute('fill','none');
       svg.append(line);
+      // Exact-value markers (hover tooltip per point). Skipped for long
+      // series (prices/drops) where dots would clutter and bloat the DOM.
+      if (values.length <= 60) values.forEach((y,x) => {
+        const [cx,cy] = point(values,x);
+        const dot = document.createElementNS(svg.namespaceURI,'circle');
+        dot.setAttribute('cx',cx); dot.setAttribute('cy',cy); dot.setAttribute('r',3);
+        dot.setAttribute('fill',i ? '#ffca81' : '#72dcce');
+        const title = document.createElementNS(svg.namespaceURI,'title');
+        title.textContent = (labels && labels[i] ? labels[i]+' ' : '')+(axis?axis[x]:x)+': '+fmt(y);
+        dot.append(title);
+        svg.append(dot);
+      });
     });
     root.append(svg);
   };
@@ -91,6 +117,16 @@
   };
   window.addEventListener('beforeunload',event=>{
     if (drafts.size) { event.preventDefault(); event.returnValue = true; }
+  });
+  window.addEventListener('keydown',event=>{
+    if (event.key!=='/' || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+      || event.target instanceof HTMLSelectElement) return;
+    const search = main.querySelector('input[type="search"]');
+    if (!search) return;
+    event.preventDefault();
+    search.focus();
+    search.select?.();
   });
   const reviewBatch = async entries => {
     verified = false;
@@ -188,6 +224,9 @@
       syncReview();
       render();
       filter();
+      // Re-rendering destroys the Undo button that had focus; restore a
+      // sensible focus target inside the same card instead of dropping to body.
+      card.querySelector('input,select')?.focus({preventScroll:true});
     };
     function render() {
       card.replaceChildren();
@@ -215,8 +254,19 @@
           const show = x=>Number.isNaN(x)?'—':r.Type==='bool'?tr(+x?'On':'Off'):labelFor(String(x));
           const diff = (before===undefined?'+':show(before))+' → '+show(after);
           if (changed) lines.push(name+' · '+diff);
-          if (!el.validity.valid) error = tr('Check the allowed range and step.');
+          if (!el.validity.valid) {
+            const v = el.validity;
+            error = v.rangeUnderflow ? tr('Below the allowed minimum.') :
+              v.rangeOverflow ? tr('Above the allowed maximum.') :
+              v.stepMismatch ? tr('Use a whole number.') :
+              v.badInput || v.valueMissing ? tr('Enter a number.') :
+              tr('Check the allowed range and step.');
+          }
           hint.textContent = changed ? diff : '';
+          if (changed && typeof before==='number' && Number.isFinite(before) && before!==0 && Number.isFinite(after)) {
+            const pct = (after-before)/Math.abs(before)*100;
+            hint.textContent += ' ('+(pct>0?'+':'')+pct.toFixed(1)+'%)';
+          }
           if (r.Units==='x100' && Number.isFinite(after)) hint.textContent += (changed?' · ':'')+'× '+after/100;
           hint.hidden = !hint.textContent;
         }
@@ -230,7 +280,7 @@
         }
         if (preview) {
           preview.replaceChildren();
-          chart(preview,[value.data.map(p=>Number.isFinite(p[1])?p[1]:0),original.map(p=>p[1])],original.map(p=>p[0]));
+          chart(preview,[value.data.map(p=>Number.isFinite(p[1])?p[1]:0),original.map(p=>p[1])],original.map(p=>p[0]),[tr('Draft'),tr('Current values')]);
         }
         problem.textContent=error;
         problem.hidden=!error;
@@ -466,11 +516,18 @@
   const grid = (root,cells) => {
     const table = node(node(root,'div',undefined,'table-wrap'),'table');
     const head = node(table,'tr');
-    ['Level','Readiness','Build','Context','HP','DPS','TTK','TTD','Gold/h','Target'].forEach(x=>node(head,'th',x));
+    ['Level','Readiness','Build','Context','HP','DPS','TTK','TTD','Gold/h','Target','Deviation'].forEach(x=>node(head,'th',x));
     for (const c of cells) {
       const tr = node(table,'tr');
+      if (c.outside) tr.className='outside';
       for (const key of ['level','gear','build','context','hp','dps','ttk','ttd','gold_per_hour','target']) {
-        node(tr,'td',typeof c[key]==='number'? +c[key].toFixed(2):labelFor(c[key]));
+        node(tr,'td',typeof c[key]==='number'?fmt(c[key]):labelFor(c[key]));
+      }
+      const dev = node(tr,'td',Number.isFinite(c.deviation)?(c.deviation*100).toFixed(1)+'%':'—');
+      if (Number.isFinite(c.deviation)) {
+        dev.className = c.deviation>=0?'dev-pos':'dev-neg';
+        const alpha = Math.min(.45,Math.abs(c.deviation));
+        dev.style.backgroundColor = c.deviation>=0 ? 'rgba(255,202,129,'+alpha+')' : 'rgba(114,220,206,'+alpha+')';
       }
     }
   };
@@ -527,7 +584,7 @@
     const plot=(title,series,labels,axis)=>{
       const box=node(plots,'div',undefined,'plot');
       node(box,'h3',title);
-      chart(box,series,axis);
+      chart(box,series,axis,labels);
       const legend=node(box,'div',undefined,'legend');
       node(legend,'span',labels[0]);
       node(legend,'span',labels[1]);
@@ -549,8 +606,17 @@
       if (overrides>drops.length/10) node(box,'p',tr('Manual scale exceeds 10% of mobs ·')+' '+overrides+' / '+drops.length);
     }
     node(main,'h2','Income spread by context');
-    for (const [context,stats] of Object.entries(summary.axes.context)) {
+    const contextAxes = summary?.axes?.context ?? {};
+    const maxAbsDeviation = Math.max(...Object.values(contextAxes).map(s=>Math.abs(s.mean||0)),0.01);
+    const bars = node(main,'div',undefined,'axis-bars');
+    for (const [context,stats] of Object.entries(contextAxes)) {
       node(main,'p',labelFor(context)+' '+tr('· mean deviation')+' '+(stats.mean*100).toFixed(1)+'% · σ '+(stats.spread*100).toFixed(1)+'%');
+      const row = node(bars,'div',undefined,'axis-row');
+      node(row,'span',labelFor(context));
+      const track = node(row,'div',undefined,'axis-track');
+      const fill = node(track,'div',undefined,'axis-fill '+(stats.mean>=0?'pos':'neg'));
+      fill.style.width = (Math.abs(stats.mean)/maxAbsDeviation*100).toFixed(1)+'%';
+      node(row,'span',(stats.mean*100).toFixed(1)+'%');
     }
     node(main,'h2','Top 10 income deviations');
     grid(main,cells.sort((a,b)=>Math.abs(b.deviation)-Math.abs(a.deviation)).slice(0,10));

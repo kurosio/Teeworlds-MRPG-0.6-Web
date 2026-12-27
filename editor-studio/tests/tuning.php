@@ -59,6 +59,7 @@ check(abs(tuning_simulate($values,$request+['party'=>3])[6]['hp']/$cells[6]['hp'
 check(abs(tuning_simulate(array_replace($values,['ctx.ttk'=>$ttk]),$request)[6]['ttk']-9)<1e-6,'matrix');
 $item = tuning_content($db,$values,'items',['AT1'=>1,'ATValue1'=>80,'InitialPrice'=>120]);
 check($item['metrics']['ecu']===400.0 && count($item['issues'])===1,'item gate');
+check(str_contains($item['issues'][0],'Цена 120 при ECU 400'),'item message format');
 $quest = tuning_content($db,$values,'quests',['Money'=>10000,'EstimatedMinutes'=>10,'RecommendedLevel'=>17]);
 check($quest['metrics']['target']==1700 && count($quest['issues'])===1,'quest gate');
 $mob = tuning_content($db,$values,'bots_mobs',['Level'=>17,'it_drop_0'=>1,'it_drop_chance'=>'|100|','it_drop_count'=>'|100000|']);
@@ -123,6 +124,7 @@ check(abs(tuning_simulate($values, $request + ['scale' => 150.0])[6]['ttk'] - 12
 // Quest drafts without Money are flagged with a zero hourly rate instead of a warning.
 $questNoMoney = tuning_content($db, $values, 'quests', ['EstimatedMinutes' => 10, 'RecommendedLevel' => 17]);
 check($questNoMoney['metrics']['hour'] == 0.0 && count($questNoMoney['issues']) === 1, 'quest without money');
+check(str_contains($questNoMoney['issues'][0], 'Доход 0 в час при цели'), 'quest message format');
 // Solver rejects an unparseable level clearly, and AI keys include the point levers
 // while tolerance (the goalpost) stays closed.
 rejected(fn() => tuning_solve($rows, $report, ['level' => 'abc']), 'level');
