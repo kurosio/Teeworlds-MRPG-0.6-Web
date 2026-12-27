@@ -106,19 +106,10 @@ DOCKER_BIN="$TEST_DIR/fake-docker"
 COMPOSE_ARGS_FILE="$TEST_DIR/compose.args"
 COMPOSE_ENV_FILE="$TEST_DIR/compose.env"
 export COMPOSE_ARGS_FILE COMPOSE_ENV_FILE
-unset MRPG_BALANCE_CLI
 compose_tools config -q || fail 'Compose wrapper failed with separate code and data paths'
 grep -Fxq -- "$TOOLS_DATA_DIR" "$COMPOSE_ARGS_FILE" || fail 'Compose did not use the state directory as its project directory'
 grep -Fxq -- "$TOOLS_ENV_FILE" "$COMPOSE_ARGS_FILE" || fail 'Compose did not load .env from the state directory'
 [[ "$(sed -n '1p' "$TEST_DIR/compose.env")" == "$TOOLS_CODE_DIR" && "$(sed -n '2p' "$TEST_DIR/compose.env")" == "$TOOLS_DATA_DIR" ]] || fail 'Compose did not receive separate code and data paths'
-# Tuning overlay: off while MRPG_BALANCE_CLI is empty (and no binary sits at
-# the default path), on once set in .env.
-if [[ ! -x /usr/local/bin/mrpg-balance ]] && grep -Fxq -- "$REPO_DIR/docker-compose.tuning.yml" "$COMPOSE_ARGS_FILE"; then
-    fail 'the tuning overlay was loaded although MRPG_BALANCE_CLI is empty'
-fi
-printf 'MRPG_BALANCE_CLI=%s\n' "$TEST_DIR/mrpg-balance" >> "$TOOLS_ENV_FILE"
-compose_tools config -q || fail 'Compose wrapper failed with the tuning overlay enabled'
-grep -Fxq -- "$REPO_DIR/docker-compose.tuning.yml" "$COMPOSE_ARGS_FILE" || fail 'the tuning overlay was not added when MRPG_BALANCE_CLI is set'
 TOOLS_CODE_DIR="$saved_code_dir"
 WEB_TOOLS_DIR="$REPO_DIR"
 TOOLS_DATA_DIR="$saved_data_dir"

@@ -89,28 +89,66 @@ function tuning_validate(array $row, mixed $raw, float $limit = 15, bool $struct
     if ($name === 'targets.gold_band' && $value['min'] > $value['max']) $bad("$name.min");
 }
 
-// The subprocess is the shared C++ model, never a user-supplied command.
+final class TuningUnavailable extends RuntimeException
+{
+    public function __construct()
+    {
+        parent::__construct('Модель баланса недоступна. Повторите попытку позже.');
+    }
+}
+
+function tuning_http(string $path, ?string $input = null): array
+{
+    $url = rtrim(getenv('MRPG_BALANCE_URL') ?: 'http://host.docker.internal:8787/simulate', '/');
+    if (!preg_match('~^https?://[^/?#@\s]+(?:/simulate)?$~iD', $url)) throw new TuningUnavailable();
+    $url = preg_replace('~/simulate$~', '', $url) . $path;
+    $options = [
+        'method'=>$input === null ? 'GET' : 'POST',
+        'header'=>"Accept: application/json\r\nConnection: close\r\n",
+        'timeout'=>$input === null ? 1 : 3,
+        'follow_location'=>0, 'ignore_errors'=>true,
+    ];
+    if ($input !== null) {
+        $options['header'] .= "Content-Type: application/json\r\n";
+        $options['content'] = $input;
+    }
+    $limit = $input === null ? 1024 : 2097152;
+    $context = stream_context_create(['http'=>$options]);
+    $body = @file_get_contents($url, false, $context, 0, $limit + 1);
+    $status = (int)(explode(' ', $http_response_header[0] ?? '')[1] ?? 0);
+    if (in_array($status,[400,413,422],true)) throw new InvalidArgumentException('Проверьте параметры расчёта баланса.');
+    if ($status !== 200 || $body === false || strlen($body)>$limit) throw new TuningUnavailable();
+    try {
+        $data = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
+    } catch (JsonException) {
+        throw new TuningUnavailable();
+    }
+    if (!is_array($data)) throw new TuningUnavailable();
+    return $data;
+}
+
+function tuning_health(): bool
+{
+    try {
+        return (tuning_http('/health')['ok'] ?? false) === true;
+    } catch (TuningUnavailable|InvalidArgumentException $e) {
+        return false;
+    }
+}
+
 function tuning_simulate(array $settings, array $request = []): array
 {
-    $bin = getenv('MRPG_BALANCE_CLI') ?: '/usr/local/bin/mrpg-balance';
-    if (!is_executable($bin)) throw new RuntimeException('Не установлен mrpg-balance');
     $input = json_encode(['settings'=>$settings, 'request'=>(object)$request], JSON_THROW_ON_ERROR);
     if (strlen($input) > 131072) throw new InvalidArgumentException('Слишком большой запрос');
-    $process = proc_open([$bin], [['pipe','r'],['pipe','w'],['pipe','w']], $pipes);
-    if (!is_resource($process)) throw new RuntimeException('Не удалось запустить расчёт');
-    $written = 0;
-    while ($written < strlen($input)) {
-        $size = fwrite($pipes[0], substr($input, $written));
-        if (!$size) break;
-        $written += $size;
+    $cells = tuning_http('/simulate', $input);
+    $expected = (isset($request['level']) ? 1 : 9) * (isset($request['context']) ? 1 : 4) * 12;
+    if (!array_is_list($cells) || count($cells) !== $expected) throw new TuningUnavailable();
+    foreach ($cells as $cell) {
+        if (!isset($cell['context'],$cell['level'],$cell['gear'],$cell['build'],$cell['hp'],$cell['dps'],
+            $cell['ttk'],$cell['ttd'],$cell['threat'],$cell['gold'],$cell['gold_per_hour'],$cell['target'],
+            $cell['deviation'],$cell['manual_override'],$cell['outside'])) throw new TuningUnavailable();
     }
-    fclose($pipes[0]);
-    $out = stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    $error = stream_get_contents($pipes[2]);
-    fclose($pipes[2]);
-    if (proc_close($process) !== 0) throw new InvalidArgumentException('Ошибка расчёта: '.trim($error));
-    return json_decode($out, true, 16, JSON_THROW_ON_ERROR);
+    return $cells;
 }
 
 function tuning_fingerprint(mysqli $db, array $rows, bool $refresh = false): array

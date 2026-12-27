@@ -35,8 +35,10 @@ try {
     }
     if ($action === 'status') unset($result['cells']);
     respond(['ok'=>true]+$result);
+} catch (TuningUnavailable $e) {
+    respond(['ok'=>false,'error'=>$e->getMessage()],503);
 } catch (InvalidArgumentException $e) {
     respond(['ok'=>false,'error'=>$e->getMessage()],400);
 } catch (Throwable $e) {
-    respond(['ok'=>false,'error'=>'Проверьте миграцию и установку mrpg-balance'],500);
+    respond(['ok'=>false,'error'=>'Проверьте миграцию и подключение к базе данных'],500);
 }
