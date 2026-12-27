@@ -190,6 +190,12 @@ tools_doctor() {
 
     # ── the studio ──
     if service_running editor-studio; then
+        if compose_tools exec -T editor-studio php -r \
+            'require "api/tuning-lib.php"; exit(tuning_health() ? 0 : 1);' >/dev/null 2>&1; then
+            doctor_ok "Editor Studio: balance model is available"
+        else
+            doctor_warn "Editor Studio: balance model unavailable. Check mrpg-balance.service and MRPG_BALANCE_URL."
+        fi
         if output="$(compose_tools exec -T editor-studio php tools/init-db.php --describe 2>&1)"; then
             doctor_ok "Editor Studio: the administrator password is set"
         elif grep -Fq 'НЕ ЗАДАН' <<<"$output"; then

@@ -1218,6 +1218,8 @@ function cr_analyze(mysqli $db, array $ops): array
             if ($changed && $settings['verify.enabled']) {
                 try {
                     $check = tuning_content($db, $settings, $op['resource'], array_replace($current ?? [], $op['data']));
+                } catch (TuningUnavailable $e) {
+                    throw new CrInputError($e->getMessage(),503);
                 } catch (InvalidArgumentException $e) {
                     throw new CrInputError($e->getMessage());
                 }
