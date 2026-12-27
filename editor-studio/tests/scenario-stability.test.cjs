@@ -198,7 +198,8 @@ test('the quick step settings keep the step card in sync', async (t) => {
   qp.delay.dispatchEvent(new Event('input', { bubbles: true }));
   assert.equal(card.querySelector('.msg-info-input').value, 'From the popover');
   assert.equal(card.querySelector('.step-delay-input').value, '7');
-  assert.equal(editor.findStep('start').delay, 7);
+  assert.equal(editor.findStep('start').delay_s, 7);
+  assert.equal(editor.findStep('start').delay, undefined);
   editor.closeStepQuickPopover();
 });
 

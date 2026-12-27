@@ -3038,6 +3038,7 @@
       menu.innerHTML = `
         <button data-create="step"><i class="fa-solid fa-square-plus"></i> Step</button>
         <button data-create="group"><i class="fa-solid fa-layer-group"></i> Group</button>
+        ${this.selected.size ? '<button data-create="group-selection">Свернуть выделенные шаги в группу</button>' : ''}
         ${this.hasSideFrames() ? `<button data-create="trigger" class="is-trigger"><i class="fa-solid fa-bolt"></i> Trigger step</button>
         <button data-create="variable" class="is-variable"><span class="sx-kind sx-kind-var">$</span> Variable</button>` : ''}
         <button data-create="comment"><i class="fa-solid fa-note-sticky"></i> Comment</button>`;
@@ -3059,9 +3060,9 @@
         this.closeCreateMenu();
         if(kind === 'step') {
           this.editor.addNewStepAt?.(world.x - NODE_W / 2, world.y, { group: groupId || null, ungrouped: !groupId });
-        } else if(kind === 'group') {
+        } else if(kind === 'group' || kind === 'group-selection') {
           // place an empty group frame centred on the cursor
-          this.editor.addNewGroup?.({ x: world.x - 150, y: world.y - 40, w: 300, h: 200 });
+          this.editor.addNewGroup?.({ x: world.x - 150, y: world.y - 40, w: 300, h: 200, selected: kind === 'group-selection' });
         } else if(kind === 'comment') {
           this.addComment?.(world.x - 120, world.y - 20);
         } else if(kind === 'trigger') {

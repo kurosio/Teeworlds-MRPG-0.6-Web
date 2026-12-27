@@ -10,6 +10,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/scenario-cutscenes.php';
+
 /** Верхний размер одного файла сценария (1 MiB — согласовано с историей БД). */
 const SCENARIO_MAX_BYTES = 1048576;
 
@@ -317,6 +319,8 @@ function scenario_known_component_types(): array
         'branch_random',
         'use_chat_code',
         'message',
+        'sound',
+        'cinematic',
         'wait',
         'follow_camera',
         'dynamic_condition',
@@ -992,6 +996,7 @@ function scenario_validate_content(
     }
 
     $content = $norm['content'];
+    [$errors, $warnings] = scenario_cutscene_document_issues($content);
     $allowedModes = ['default', 'dungeon', 'universal', 'world'];
     if (array_key_exists('scenario_mode', $content) && $content['scenario_mode'] !== null && $content['scenario_mode'] !== '') {
         if (!is_string($content['scenario_mode']) || !in_array($content['scenario_mode'], $allowedModes, true)) {

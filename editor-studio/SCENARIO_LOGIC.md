@@ -101,6 +101,8 @@ not necessarily end its step: the step completion logic, other components and st
 | Component | Behaviour |
 | --- | --- |
 | `message` | Sends text to participants in chat, broadcast, or both. The broadcast lasts at least one second or the configured `execution_time`, whichever is longer. |
+| `sound` | Эффект из `sound.manifest` в момент `at`. Режим `player` слышат участники, `global` привязан к позиции. |
+| `cinematic` | `on: true` добавляет ограничения управления и урона, `on: false` снимает один уровень. |
 | `emote` | Sets an emote and optionally sends an emoticon for participants with a character. |
 | `follow_camera` | Locks participant cameras to a position while its execution-time counter is positive; resets the view when the component ends. A zero duration does not lock the camera. |
 | `teleport` | Waits until all participants have characters, then teleports them to the position. |
@@ -571,3 +573,7 @@ Open an example JSON file from the scenario editor. The coordinates are illustra
   "fail_step_id": "::end"
 }
 ```
+
+### Звуки в таймлайне
+
+Editor Studio читает манифест и эффекты из соседнего репозитория сервера. Для отдельной установки передайте PHP путь к существующему каталогу `server_data/sounds` в `MRPG_SOUNDS_DIR`. В контейнере этот каталог можно подключить только для чтения. В редакторе и на сервере используйте один манифест.

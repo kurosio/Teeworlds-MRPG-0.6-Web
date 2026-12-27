@@ -428,12 +428,12 @@ test('PHP refuses the blueprints the server refuses', t => {
   const result = require('node:child_process').spawnSync('php', ['-r', `
     require 'api/scenario-files.php';
     $out = [];
-    foreach (json_decode(stream_get_contents(STDIN), true) as $name => $steps) {
+    foreach (json_decode($argv[1], true) as $name => $steps) {
         $checked = scenario_validate_content(['steps'=>$steps]);
         $out[$name] = [array_column($checked['errors'], 'field', 'code'), array_column($checked['warnings'], 'code')];
     }
     echo json_encode($out);
-  `], { cwd: studio, encoding: 'utf8', input: JSON.stringify(cases) });
+  `, JSON.stringify(cases)], { cwd: studio, encoding: 'utf8' });
   if (result.error?.code === 'ENOENT') return t.skip('PHP CLI unavailable');
   assert.equal(result.status, 0, result.stderr);
   const checked = JSON.parse(result.stdout);

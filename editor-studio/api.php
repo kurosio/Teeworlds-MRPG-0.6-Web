@@ -154,6 +154,17 @@ if ($method === 'POST') {
         exit;
     }
 
+    $decoded = $data['content'];
+    if (is_array($decoded)) {
+        [$errors, $warnings] = scenario_cutscene_document_issues($decoded);
+        if ($errors !== []) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'error' => 'Исправьте ошибки кат-сцены.',
+                'errors' => $errors, 'warnings' => $warnings], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+    }
+
     $filePath = $scenariosDir . $filename;
     $content = json_encode($data['content'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
 

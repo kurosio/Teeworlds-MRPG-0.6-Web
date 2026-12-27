@@ -38,8 +38,8 @@ test('one-shot branch survives serialization and server resets transient jumps o
 }, () => {
   const html = read('scenario-editor.html');
   assert.doesNotMatch(html, /delete c\.fail_step_id/);
-  const base = read(serverComponentPath);
-  assert.match(base, /m_NextStepId = m_ConfiguredNextStepId/);
+  const implementation = read(serverComponentPath.replace(/\.h$/, '.cpp'));
+  assert.match(implementation, /m_NextStepId = m_ConfiguredNextStepId/);
 
   // The universal gate keeps the one-shot decision, the gate base owns the timer.
   const conditions = read(serverConditionsPath);

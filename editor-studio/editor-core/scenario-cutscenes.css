@@ -1,0 +1,46 @@
+.sc-cutscene-dialog {
+    color: var(--editor-text, CanvasText);
+    background: var(--editor-surface, Canvas);
+    border: 1px solid var(--editor-border, GrayText);
+    border-radius: 0.8rem;
+    padding: 1.1rem;
+    width: min(38rem, calc(100vw - 2rem));
+    max-height: 85vh;
+    overflow: auto;
+}
+.sc-cutscene-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.sc-cutscene-dialog h2 { font-size: 1.15rem; font-weight: 700; }
+.sc-cutscene-fields, .sc-cutscene-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-block: .8rem; }
+.sc-cutscene-fields label { display: grid; gap: .25rem; }
+.sc-cutscene-fields input[type=number], .sc-cutscene-fields select {
+    background: var(--editor-surface, Canvas);
+    border: 1px solid var(--editor-border, GrayText);
+    border-radius: .35rem;
+    padding: .3rem .5rem;
+    max-width: 20ch;
+}
+.sc-cutscene-dialog [hidden], .sc-cutscene-report[hidden] { display: none; }
+.sc-cutscene-timeline { width: min(72rem, calc(100vw - 2rem)); }
+.sc-track { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: .8rem; padding: .2rem; }
+.sc-track-content { position: relative; min-height: 2rem; background: color-mix(in srgb, currentColor 8%, transparent); border-radius: .3rem; }
+.sc-timeline-marker, .sc-group-span {
+    position: absolute;
+    top: .18rem;
+    min-width: 1.4rem;
+    max-width: calc(100% - 1rem);
+    padding: .15rem .3rem;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    border-radius: .3rem;
+    background: #245786;
+    color: #fff;
+    font-size: .78rem;
+    font-weight: 600;
+    text-align: left;
+}
+.sc-timeline-marker[draggable=true] { cursor: grab; }
+.sc-group-span { background: #634387; }
+.sc-cutscene-report { padding: .55rem 1rem; max-height: 9rem; overflow: auto; }
+.sc-cutscene-report button { text-decoration: underline; margin-right: .25rem; }
+.sc-cutscene-invalid { outline: 2px solid #e48a58; outline-offset: -2px; }

@@ -1,0 +1,298 @@
+<?php
+declare(strict_types=1);
+
+function scenario_sound_directory(): string
+{
+    $sounds = getenv('MRPG_SOUNDS_DIR');
+    if ($sounds !== false && $sounds !== '') {
+        return rtrim($sounds, '/');
+    }
+    $configured = getenv('MRPG_SERVER_ROOT');
+    return ($configured ?: dirname(__DIR__, 3) . '/Teeworlds-MRPG-0.6') . '/server_data/sounds';
+}
+
+function scenario_sound_manifest(): array
+{
+    static $sounds;
+    if ($sounds !== null) {
+        return $sounds;
+    }
+    $sounds = [];
+    $manifest = scenario_sound_directory() . '/sound.manifest';
+    foreach (is_readable($manifest) ? file($manifest, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [] as $line) {
+        if (preg_match('~^\s*(SOUND_[A-Z0-9_]+)\s*=\s*((?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.opus)\s*(?:#.*)?$~D', $line, $match)) {
+            $sounds[$match[1]] = $match[2];
+        }
+    }
+    return $sounds;
+}
+
+function scenario_cutscene_document_issues(array $content): array
+{
+    [$errors, $warnings] = scenario_cutscene_issues($content, 'content');
+    foreach ($content as $key => $block) {
+        if (is_string($key) && str_starts_with($key, 'on_') && is_array($block)) {
+            [$blockErrors, $blockWarnings] = scenario_cutscene_issues($block, "content.$key");
+            array_push($errors, ...$blockErrors);
+            array_push($warnings, ...$blockWarnings);
+        }
+    }
+    return [$errors, $warnings];
+}
+
+function scenario_cutscene_issues(array $block, string $prefix): array
+{
+    $errors = [];
+    $warnings = [];
+    $steps = is_array($block['steps'] ?? null) ? $block['steps'] : [];
+    $groups = $block['groups'] ?? [];
+    $add = static function (string $code, string $field, string $message, ?string $stepId = null, bool $warning = false) use (&$errors, &$warnings): void {
+        $issue = ['code' => $code, 'field' => $field, 'message' => $message, 'step_id' => $stepId];
+        if ($warning) {
+            $warnings[] = $issue;
+        } else {
+            $errors[] = $issue;
+        }
+    };
+    $number = static fn(mixed $v): bool => (is_int($v) || is_float($v)) && is_finite((float)$v);
+    $seconds = static fn(mixed $v): bool => $number($v) && $v >= 0 && $v <= 86400;
+    $ids = [];
+    $actorTags = [];
+    $active = array_key_exists('groups', $block);
+    foreach ($steps as $idx => $step) {
+        if (!is_array($step) || !is_string($step['id'] ?? null)) {
+            continue;
+        }
+        $ids[$step['id']] = $idx;
+        $active = $active || array_key_exists('delay_s', $step);
+        foreach (is_array($step['components'] ?? null) ? $step['components'] : [] as $c) {
+            if (!is_array($c)) {
+                continue;
+            }
+            $type = $c['type'] ?? '';
+            $active = $active || array_key_exists('at', $c) || array_key_exists('execution_time_s', $c) || in_array($type, ['sound', 'cinematic'], true) || isset($c['actor_tag']);
+            if ($type === 'actor_create' && is_string($c['tag'] ?? null)) {
+                $actorTags[$c['tag']] = true;
+            }
+        }
+    }
+    if (!$active) {
+        return [$errors, $warnings];
+    }
+
+    $membership = [];
+    $groupIds = [];
+    if (!is_array($groups) || !array_is_list($groups)) {
+        $add('groups_type', "$prefix.groups", 'Группы должны быть массивом.');
+        $groups = [];
+    }
+    foreach ($groups as $idx => $group) {
+        $path = "$prefix.groups.$idx";
+        if (!is_array($group) || !is_string($group['id'] ?? null) || $group['id'] === '' || isset($groupIds[$group['id']]) ||
+            !is_array($group['steps'] ?? null) || !array_is_list($group['steps']) || $group['steps'] === []) {
+            $add('group_fields', $path, 'Группе нужны уникальный id и список шагов.');
+            continue;
+        }
+        $groupIds[$group['id']] = true;
+        foreach ($group['steps'] as $member) {
+            if (!is_string($member) || !isset($ids[$member]) || isset($membership[$member])) {
+                $add('group_membership', "$path.steps", 'Каждый шаг должен существовать и входить максимум в одну группу.', is_string($member) ? $member : null);
+            } else {
+                $membership[$member] = $idx;
+            }
+        }
+        if (($group['skippable'] ?? false) !== true) {
+            continue;
+        }
+        $first = is_string($group['steps'][0]) ? $group['steps'][0] : null;
+        $target = $group['skip_to'] ?? null;
+        if (!is_string($target) || ($target !== '::end' && !isset($ids[$target]))) {
+            $add('group_skip_to', "$path.skip_to", 'Выберите шаг после пропуска группы или завершение сценария.', $first);
+        } elseif (in_array($target, $group['steps'], true)) {
+            $add('group_skip_inside', "$path.skip_to", 'Пропуск должен вести за пределы группы.', $first);
+        }
+        if (($group['skip_mode'] ?? 'personal') !== 'personal' || !$seconds($group['skip_after'] ?? 3) ||
+            !in_array($group['awards'] ?? 'none', ['none', 'grant'], true)) {
+            $add('group_skip_fields', $path, 'Проверьте режим, время и награды пропуска.', $first);
+        }
+        $invoke = $group['invoke'] ?? 'immediately';
+        $area = is_array($group['area'] ?? null) ? $group['area'] : [];
+        if (!in_array($invoke, ['immediately', 'enter_area', 'timer', 'interact', 'event'], true) ||
+            ($invoke === 'timer' && !$seconds($group['invoke_after'] ?? 3)) ||
+            ($invoke === 'enter_area' && (!$number($area['x'] ?? null) || !$number($area['y'] ?? null) ||
+                !$number($area['radius'] ?? null) || $area['radius'] <= 0 || $area['radius'] > 32768)) ||
+            ($invoke === 'interact' && (!is_string($group['tag'] ?? null) || !isset($actorTags[$group['tag']])))) {
+            $add('group_invoke_fields', "$path.invoke", 'Проверьте настройки вызова группы и тег актёра.', $first);
+        }
+    }
+
+    $edges = [];
+    $naturalEdges = [];
+    $total = 0.0;
+    $orderedIds = array_map('strval', array_keys($ids));
+    $removed = [];
+    foreach ($orderedIds as $pos => $id) {
+        $idx = $ids[$id];
+        $step = $steps[$idx];
+        $path = "$prefix.steps.$idx";
+        $links = [];
+        $hasDefault = true;
+        foreach (['call_step_id', 'timeout_step_id'] as $key) {
+            if (is_string($step[$key] ?? null) && $step[$key] !== '') {
+                $links[] = $step[$key];
+            }
+        }
+        $delay = $step['delay_s'] ?? (is_numeric($step['delay'] ?? null) ? $step['delay'] / 50 : 0);
+        if (array_key_exists('delay_s', $step) && (!$seconds($step['delay_s']) || array_key_exists('delay', $step))) {
+            $add('cutscene_delay', "$path.delay_s", 'Задайте паузу в секундах или в тиках.', $id);
+            $delay = 0;
+        }
+        $timed = 0.0;
+        $messages = [];
+        foreach (is_array($step['components'] ?? null) ? $step['components'] : [] as $ci => $component) {
+            if (!is_array($component)) {
+                continue;
+            }
+            $cp = "$path.components.$ci";
+            $type = $component['type'] ?? '';
+            foreach (['at', 'execution_time_s'] as $key) {
+                if (array_key_exists($key, $component) && !$seconds($component[$key])) {
+                    $add('cutscene_seconds', "$cp.$key", 'Введите число секунд от 0 до 86400.', $id);
+                }
+            }
+            if (array_key_exists('execution_time_s', $component) && (array_key_exists('execution_time', $component) ||
+                array_key_exists('execution_time_variable', $component))) {
+                $add('cutscene_execution_time', "$cp.execution_time_s", 'Задайте длительность в секундах или в тиках.', $id);
+            }
+            $offset = $seconds($component['at'] ?? 0) ? (float)($component['at'] ?? 0) : 0;
+            $duration = $component['execution_time_s'] ?? (is_numeric($component['execution_time'] ?? null) ? $component['execution_time'] / 50 : 0);
+            $duration = $number($duration) ? $duration : 0;
+            if ($type === 'wait' && $number($component['duration'] ?? null)) {
+                $duration = max($duration, $component['duration']);
+            }
+            $timed = ($step['completion_logic'] ?? '') === 'sequential' ? max($timed, $offset) + $duration : max($timed, $offset + $duration);
+            if ($type === 'sound') {
+                $sound = $component['id'] ?? null;
+                if (!is_string($sound) || !isset(scenario_sound_manifest()[$sound])) {
+                    $add('sound_manifest', "$cp.id", 'Выберите звук из sound.manifest.', $id);
+                }
+                if (!in_array($component['mode'] ?? 'player', ['player', 'global'], true)) {
+                    $add('sound_mode', "$cp.mode", 'Выберите режим player или global.', $id);
+                }
+                if (array_key_exists('position', $component) &&
+                    (!is_array($component['position']) || !$number($component['position']['x'] ?? null) ||
+                        !$number($component['position']['y'] ?? null))) {
+                    $add('sound_position', "$cp.position", 'Укажите координаты звукового эффекта.', $id);
+                }
+            }
+            if ($type === 'cinematic' && array_key_exists('on', $component) && !is_bool($component['on'])) {
+                $add('cinematic_on', "$cp.on", 'Укажите состояние cinematic как true или false.', $id);
+            }
+            if ($type === 'message') {
+                $tick = (int)round($offset * 50);
+                if (isset($messages[$tick]) && ($step['completion_logic'] ?? '') !== 'sequential') {
+                    $add('overlapping_messages', $cp, 'Сообщения начинаются в один тик.', $id, true);
+                }
+                $messages[$tick] = true;
+                $speaker = $component['actor_tag'] ?? '';
+                if ($speaker !== '' && (!is_string($speaker) || !isset($actorTags[$speaker]))) {
+                    $add('cutscene_actor_tag', "$cp.actor_tag", 'Тег актёра не найден в сценарии.', $id);
+                }
+                if ($speaker === '' && isset($membership[$id])) {
+                    $add('message_without_actor', $cp, 'У реплики в кат-сцене не указан актёр.', $id, true);
+                }
+            }
+            $tag = $component['tag'] ?? null;
+            if ($type === 'actor_remove' && is_string($tag)) {
+                $removed[$tag] = true;
+            } elseif ($type === 'actor_create' && is_string($tag)) {
+                unset($removed[$tag]);
+            }
+            $followTag = $component['follow_tag'] ?? null;
+            if (is_string($followTag) && $followTag !== '') {
+                if (isset($removed[$followTag])) {
+                    $add('follow_removed_actor', "$cp.follow_tag", 'Камера следует за удалённым актёром.', $id);
+                } elseif (!isset($actorTags[$followTag])) {
+                    $add('cutscene_actor_tag', "$cp.follow_tag", 'Тег актёра не найден в сценарии.', $id);
+                }
+            }
+            $visit = static function (array $value) use (&$visit, &$links): void {
+                foreach ($value as $key => $target) {
+                    if (is_string($key) && ($key === 'step_id' || str_ends_with($key, '_step_id')) && is_string($target) && $target !== '') {
+                        $links[] = $target;
+                    } elseif (is_array($target)) {
+                        $visit($target);
+                    }
+                }
+            };
+            $visit($component);
+            if (in_array($type, ['scenario_complete', 'world_complete', 'dungeon_complete'], true)) {
+                $links[] = '::end';
+                $hasDefault = false;
+            }
+            if (is_string($component['next_step_id'] ?? null) && $component['next_step_id'] !== '') {
+                $hasDefault = false;
+            }
+        }
+        $total += max($timed, $number($delay) ? $delay : 0);
+        if ($hasDefault) {
+            $links[] = $orderedIds[$pos + 1] ?? '::end';
+        }
+        $naturalEdges[$id] = $links;
+        if (isset($membership[$id])) {
+            $target = $groups[$membership[$id]]['skip_to'] ?? null;
+            if (is_string($target)) {
+                $links[] = $target;
+            }
+        }
+        $edges[$id] = array_unique($links);
+    }
+    foreach ($groups as $group) {
+        if (!is_array($group['steps'] ?? null) || ($group['skippable'] ?? false) !== true) {
+            continue;
+        }
+        $outgoing = false;
+        foreach ($group['steps'] as $id) {
+            if (!is_string($id)) continue;
+            foreach ($naturalEdges[$id] ?? [] as $target) {
+                if ($target === '::end' || (isset($ids[$target]) && !in_array($target, $group['steps'], true))) {
+                    $outgoing = true;
+                }
+            }
+        }
+        if (!$outgoing) {
+            $id = $group['steps'][0] ?? null;
+            $add('cutscene_group_no_exit', "$prefix.groups", 'У группы нет обычного выхода.', is_string($id) ? $id : null);
+        }
+    }
+    if ($total > 600) {
+        $add('cutscene_duration', "$prefix.steps", 'Расчётное время превышает 10 минут.', null, true);
+    }
+    if ($orderedIds !== []) {
+        $stack = [$orderedIds[0]];
+        foreach (is_array($block['triggers'] ?? null) ? $block['triggers'] : [] as $trigger) {
+            if (is_string($trigger['goto'] ?? null)) {
+                $stack[] = $trigger['goto'];
+            }
+        }
+        $seen = [];
+        while ($stack !== []) {
+            $id = array_pop($stack);
+            if (!isset($seen[$id])) {
+                $seen[$id] = true;
+                foreach ($edges[$id] ?? [] as $target) {
+                    $stack[] = $target;
+                }
+            }
+        }
+        if (!isset($seen['::end'])) {
+            $add('cutscene_no_exit', "$prefix.steps", 'У сценария нет достижимого выхода.', $orderedIds[0]);
+        }
+        foreach ($orderedIds as $id) {
+            if (!isset($seen[$id])) {
+                $add('cutscene_unreachable', "$prefix.steps.{$ids[$id]}", 'Шаг недостижим из начала сценария.', (string)$id, true);
+            }
+        }
+    }
+    return [$errors, $warnings];
+}

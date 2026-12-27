@@ -10,7 +10,8 @@ const registry = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/registry.js'), 'utf8'), registry);
 const schemas = registry.window.EditorCore.schemas;
 const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
-const sandbox = { EditorCore: { schemas, utils: { cloneData: x => JSON.parse(JSON.stringify(x)) }, Page: { confirm: async () => true } } };
+vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/scenario-cutscenes.js'), 'utf8'), registry);
+const sandbox = { EditorCore: { schemas, ScenarioCutscenes: registry.window.EditorCore.ScenarioCutscenes, utils: { cloneData: x => JSON.parse(JSON.stringify(x)) }, Page: { confirm: async () => true } } };
 const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, sandbox);
 function editor() {
   const e = Object.create(ScenarioEditor.prototype);
