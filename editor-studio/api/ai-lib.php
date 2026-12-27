@@ -737,6 +737,7 @@ function ai_build_bootstrap(
                 'Maps (ctx.*) are sent as complete new values, never partial patches.',
                 'Targets, curves, tolerance, limits and structure are closed to AI; never try to move the goalposts.',
                 'Point-tune with a context/level filter in tuning_solve; violations in unrelated slices do not block a focused solve, and the response explains empty candidate lists.',
+                'tuning_report accepts context/level filters for a bounded point-diagnosis slice; tuning_solve simulate returns before/after worst cells so hypotheses iterate against concrete slices, not one aggregate.',
                 'Never claim an improvement without running tuning_solve mode=simulate or tuning_report on the proposed values.',
                 'Full operational protocol (discovery chain, step-by-step flow, lever table, worked example): editor-studio/docs/AI_BALANCE_GUIDE.md — follow it for every tuning task.',
             ],

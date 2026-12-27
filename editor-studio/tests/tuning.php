@@ -128,5 +128,18 @@ check($questNoMoney['metrics']['hour'] == 0.0 && count($questNoMoney['issues']) 
 rejected(fn() => tuning_solve($rows, $report, ['level' => 'abc']), 'level');
 check(tuning_ai_key('ctx.party_q') && tuning_ai_key('ctx.reward_mult') && !tuning_ai_key('targets.tolerance'), 'ai point keys');
 
+// Simulate returns the worst slice cells for iteration, sorted by |deviation|.
+$simWorst = tuning_solve($rows, $report, $request + ['mode' => 'simulate', 'changes' => ['rewards.gold_k' => $values['rewards.gold_k']]]);
+$worstAfter = $simWorst['after']['worst'];
+check(is_array($worstAfter) && count($worstAfter) >= 1 && count($worstAfter) <= 5, 'simulate worst cells');
+$previousDeviation = INF;
+$worstSorted = true;
+foreach ($worstAfter as $worstCell) {
+    $magnitude = abs($worstCell['deviation']);
+    if ($magnitude > $previousDeviation + 1e-12) $worstSorted = false;
+    $previousDeviation = $magnitude;
+}
+check($worstSorted && isset($worstAfter[0]['context'], $worstAfter[0]['outside']), 'worst sorted');
+
 check(tuning_rows($db)===$rows,'no game data writes');
 echo "Tuning integration OK\n";

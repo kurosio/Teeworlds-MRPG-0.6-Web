@@ -143,9 +143,13 @@ function tuning_fingerprint(mysqli $db, array $rows, bool $refresh = false): arr
 function tuning_item_ecu(mysqli $db, array $row): float
 {
     static $weights;
-    if ($weights === null) {
+    static $weightsAt = 0;
+    // Bound staleness for long-lived processes (MCP stdio): prices are reused
+    // within a request, but refreshed often enough to follow admin edits.
+    if ($weights === null || time() - $weightsAt > 30) {
         $result = $db->query('SELECT ID, Price FROM tw_attributes');
         $weights = $result ? array_column($result->fetch_all(MYSQLI_ASSOC), 'Price', 'ID') : [];
+        $weightsAt = time();
     }
     $ecu = 0.;
     foreach ([1,2] as $i) $ecu += ($weights[$row["AT$i"] ?? 0] ?? 0) * (float)($row["ATValue$i"] ?? 0);

@@ -265,6 +265,24 @@ test('non-numeric verify.max_change falls back to the default limit', async () =
   window.close();
 });
 
+test('report shows the solver note when no candidate is feasible', async () => {
+  const {window,document} = await load('admin', url => {
+    if (url.includes('action=report')) return {ok:true,hash:'abc',summary:{axes:{context:{}}},
+      cells:[{context:'map',level:60,gear:1,build:1,hp:100,dps:10,ttk:10,ttd:15,
+        gold:10,threat:20,gold_per_hour:110,target:100,deviation:0.1,outside:true}]};
+    if (url.includes('action=solve')) return {ok:true,before:{gold_per_hour:110},candidates:[],
+      note:'No feasible candidate: corridor_violations=12'};
+  });
+  document.querySelector('nav button:last-child').click();
+  await tick();
+  const button = [...document.querySelectorAll('button')].find(b => b.textContent.includes('What to change?'));
+  button.click();
+  await tick();
+  await tick();
+  assert.match(document.body.textContent, /corridor_violations=12/);
+  window.close();
+});
+
 test('tuning content check reports network errors and re-enables the button', async () => {
   const {window} = new JSDOM('<!doctype html><body><button id="save">Save</button></body>', {runScripts:'outside-only'});
   const toasts = [];
