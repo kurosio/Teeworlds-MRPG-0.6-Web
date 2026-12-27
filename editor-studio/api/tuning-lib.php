@@ -14,6 +14,10 @@ function tuning_rows(mysqli $db): array
         $rows[$row['Name']] = $row;
     }
     if (count($rows) !== 53) throw new RuntimeException('Нужна миграция upgrade_tuning.sql');
+    $missing = array_values(array_diff(tuning_required_keys(), array_keys($rows)));
+    if ($missing) {
+        throw new RuntimeException('Нужна миграция upgrade_tuning.sql: нет настроек ' . implode(', ', $missing));
+    }
     return $rows;
 }
 
@@ -53,11 +57,20 @@ function tuning_validate(array $row, mixed $raw, float $limit = 15, bool $struct
         $bad($name);
     }
     if ($row['Type'] === 'enum') {
-        if (!in_array($value, json_decode($row['EnumValues'], true), true)) $bad($name);
+        $enumValues = json_decode((string)$row['EnumValues'], true);
+        if (!is_array($enumValues) || !in_array($value, $enumValues, true)) $bad($name);
         return;
     }
     if ($structure && $name === 'mobs.profiles' && is_array($value)) {
         foreach (array_diff_key($value,$old) as $profile=>$pair) {
+            // AI runtimes often serialize whole numbers as 100.0; normalize them
+            // to storage integers instead of rejecting the whole profile.
+            if (is_array($pair)) {
+                foreach ([0,1] as $i) {
+                    if (isset($pair[$i]) && is_float($pair[$i]) && floor($pair[$i]) === $pair[$i]) $pair[$i] = (int)$pair[$i];
+                }
+                $value[$profile] = $pair;
+            }
             if (!preg_match('/^[a-z][a-z0-9_]{0,39}$/D',(string)$profile)
                 || !is_array($pair) || array_keys($pair) !== [0,1] || !is_int($pair[0]) || !is_int($pair[1])) {
                 $bad("$name.$profile");
@@ -75,15 +88,25 @@ function tuning_validate(array $row, mixed $raw, float $limit = 15, bool $struct
             foreach (array_diff_key($after, $before) as $k => $_) $bad("$path.$k");
             return;
         }
+        // JSON clients may send true/false for bool settings instead of 1/0.
+        if ($row['Type'] === 'bool' && is_bool($after)) $after = (int)$after;
         if (!is_int($after) && (!is_float($after) || $row['Name'] !== 'targets.gold_band')) $bad($path);
+        if ($row['Type'] === 'bool' && !in_array($after, [0, 1], true)) $bad($path);
         if (!is_finite($after) || $after < $row['Min'] || $after > $row['Max']) $bad($path);
-        if ($row['Type'] !== 'bool' && abs($after - $before) > abs($before) * $limit / 100 + 1e-10) $bad($path);
+        // A pure percentage of a small integer (adds 1 -> 2 is +100%) would freeze
+        // the setting forever; allow at least one storage unit of movement.
+        $allowed = abs($before) * $limit / 100 + 1e-10;
+        if (is_int($before) && is_int($after)) $allowed = max($allowed, 1.);
+        if ($row['Type'] !== 'bool' && abs($after - $before) > $allowed) $bad($path);
     };
     if ($row['Type'] === 'curve') {
         if (!is_array($value) || count($value) !== count($old)) $bad($name);
         foreach ($old as $i => [$x,$y]) {
-            if (($value[$i][0] ?? null) !== $x || count($value[$i]) !== 2) $bad("$name.$i");
-            $walk($y, $value[$i][1] ?? null, "$name.$i");
+            $point = $value[$i] ?? null;
+            // Malformed points (scalars, missing Y) are a validation error, not a TypeError.
+            if (!is_array($point) || count($point) !== 2 || !is_numeric($point[0] ?? null)
+                || (float)$point[0] !== (float)$x) $bad("$name.$i");
+            $walk($y, $point[1] ?? null, "$name.$i");
         }
     } else {
         $walk($old, $value, $name);
@@ -120,7 +143,10 @@ function tuning_fingerprint(mysqli $db, array $rows, bool $refresh = false): arr
 function tuning_item_ecu(mysqli $db, array $row): float
 {
     static $weights;
-    $weights ??= array_column($db->query('SELECT ID, Price FROM tw_attributes')->fetch_all(MYSQLI_ASSOC), 'Price', 'ID');
+    if ($weights === null) {
+        $result = $db->query('SELECT ID, Price FROM tw_attributes');
+        $weights = $result ? array_column($result->fetch_all(MYSQLI_ASSOC), 'Price', 'ID') : [];
+    }
     $ecu = 0.;
     foreach ([1,2] as $i) $ecu += ($weights[$row["AT$i"] ?? 0] ?? 0) * (float)($row["ATValue$i"] ?? 0);
     return $ecu;
@@ -143,6 +169,7 @@ function tuning_prices(mysqli $db, array $settings): array
 
 function tuning_drop_share(mysqli $db, array $row, float $gold, ?array $prices = null): float
 {
+    if (!is_finite($gold)) $gold = 1.;
     $counts = explode('|',trim((string)($row['it_drop_count'] ?? ''),'|'));
     $chances = explode('|',trim((string)($row['it_drop_chance'] ?? ''),'|'));
     $expected = 0.;
@@ -176,6 +203,7 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
             foreach ($matches as [, $id, $amount]) {
                 $item = crud_fetch_row($db, editor_resources()['items'], (int)$id);
                 if ($item) $ecu += tuning_item_ecu($db, $item) * (int)$amount;
+                else $issues[] = "Неизвестный ингредиент #$id: цена крафта занижена";
             }
         }
         $price = (float)($row[$resource === 'items' ? 'InitialPrice' : 'Price'] ?? 0);
@@ -185,24 +213,36 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
         if ($ecu > 0 && ($price < $low || $price > $high)) $issues[] = "Цена $price при ECU $ecu, допустимо {$low}–{$high}";
     } elseif ($resource === 'bots_mobs') {
         $scale = $row['Scale'] ?? 100;
+        if (is_float($scale) && floor($scale) === $scale) $scale = (int)$scale;
         $profile = ($row['Profile'] ?? '') ?: (!empty($row['Boss']) ? 'boss' : 'trash');
+        $profiles = is_array($settings['mobs.profiles'] ?? null) ? array_keys($settings['mobs.profiles']) : [];
         if (!isset($settings['mobs.profiles'][$profile]) || !filter_var($scale, FILTER_VALIDATE_INT) || $scale < 1 || $scale > 1000)
-            throw new InvalidArgumentException('Profile или Scale вне диапазона');
+            throw new InvalidArgumentException('Profile или Scale вне диапазона. Доступные профили: ' . implode(', ', $profiles));
         $level = max(1, (int)($row['Level'] ?? 1));
         $cells = tuning_simulate($settings, ['profile'=>$profile,'scale'=>(int)$scale,'context'=>$row['context'] ?? 'map',
             'level'=>$level,'tier'=>(int)($row['tier'] ?? 1),'party'=>(int)($row['party'] ?? 1)]);
-        $metrics = $cells[6];
+        // Reference cell: nominal gear and build. Selecting by value keeps this
+        // correct if the sampled gear/build lists ever change order.
+        $metrics = null;
+        foreach ($cells as $cell) {
+            if ($cell['gear'] === 1. && $cell['build'] === 1.) { $metrics = $cell; break; }
+        }
+        $metrics ??= $cells[6];
         $share = tuning_drop_share($db,$row,$metrics['gold']);
         $metrics['drop_share'] = $share;
         if ($share > $settings['targets.drop_share']) $issues[] = sprintf('Доля дропа %.1f%%, максимум %d%%', $share, $settings['targets.drop_share']);
-        $ratio = $metrics['gold'] / $metrics['threat'];
         $band = $settings['targets.gold_band'];
-        if ($ratio < $band['min'] || $ratio > $band['max']) $issues[] = sprintf('Золото / угроза %.3f, допустимо %.3f–%.3f', $ratio, $band['min'], $band['max']);
+        if (!is_finite($metrics['threat']) || $metrics['threat'] <= 0 || !is_finite($metrics['gold'])) {
+            $issues[] = 'Модель боя дала недопустимую угрозу для этого моба';
+        } else {
+            $ratio = $metrics['gold'] / $metrics['threat'];
+            if ($ratio < $band['min'] || $ratio > $band['max']) $issues[] = sprintf('Золото / угроза %.3f, допустимо %.3f–%.3f', $ratio, $band['min'], $band['max']);
+        }
     } elseif ($resource === 'quests') {
         $minutes = (int)($row['minutes'] ?? $row['EstimatedMinutes'] ?? 0);
         $level = (int)($row['level'] ?? $row['RecommendedLevel'] ?? 0);
         if ($minutes <= 0 || $level <= 0) return ['metrics'=>[], 'issues'=>[], 'missing'=>'Для оценки нужны длительность и уровень задания'];
-        $hour = (float)$row['Money'] * 60 / $minutes;
+        $hour = (float)($row['Money'] ?? $row['money'] ?? 0) * 60 / $minutes;
         $target = tuning_simulate($settings, ['level'=>$level])[0]['target'];
         $metrics = compact('hour','target');
         if (abs($hour / $target - 1) > $settings['targets.tolerance']/100) $issues[] = "Доход $hour в час при цели $target";
@@ -212,7 +252,11 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
 
 function tuning_ai_key(string $name): bool
 {
-    return in_array($name,['ctx.ttk','ctx.ttd','ctx.adds','ctx.gear_e','rewards.gold_k','rewards.reward_exponent','mobs.profiles'],true);
+    // Combat targets, reward coefficients and mob profiles only. Targets.gold_band,
+    // tolerance, curves, limits and verify.* stay closed: an AI must not move the
+    // goalposts it is measured against. party_q/reward_mult are point levers for
+    // party scaling and per-context income that the row bounds still constrain.
+    return in_array($name,['ctx.ttk','ctx.ttd','ctx.adds','ctx.gear_e','ctx.party_q','ctx.reward_mult','rewards.gold_k','rewards.reward_exponent','mobs.profiles'],true);
 }
 
 function tuning_summary(array $report): array
@@ -234,8 +278,14 @@ function tuning_summary(array $report): array
 
 function tuning_validate_pairs(array $values): void
 {
-    foreach ([['mobs.min_power','mobs.max_power'],['targets.price_min','targets.price_max']] as [$min,$max]) {
-        if ($values[$min] > $values[$max]) throw new CrInputError("$min превышает $max");
+    foreach ([['mobs.min_power','mobs.max_power'],['targets.price_min','targets.price_max'],['gear.readiness_min','gear.readiness_max']] as [$min,$max]) {
+        if (isset($values[$min], $values[$max]) && $values[$min] > $values[$max]) {
+            throw new CrInputError("$min превышает $max");
+        }
+    }
+    $band = $values['targets.gold_band'] ?? null;
+    if (is_array($band) && isset($band['min'], $band['max']) && $band['min'] > $band['max']) {
+        throw new CrInputError('targets.gold_band.min превышает targets.gold_band.max');
     }
 }
 

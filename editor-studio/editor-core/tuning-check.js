@@ -12,12 +12,12 @@ window.attachTuningCheck = function (save, resource, read) {
     try {
       const result = await EditorCore.Http.json('api/balance.php?action=content', {method:'POST', body:{resource,row}});
       if (!result.ok) return EditorCore.UI.toast(result.error,'warning');
-      const text = result.issues.length ? result.issues.join('\n') : result.missing || 'Check passed';
+      const text = result.issues?.length ? result.issues.join('\n') : result.missing || 'Check passed';
       const dialog = document.createElement('dialog');
       const title = document.createElement('strong');
       title.textContent = text;
       const metrics = document.createElement('pre');
-      metrics.textContent = JSON.stringify(result.metrics,null,2);
+      metrics.textContent = JSON.stringify(result.metrics ?? {},null,2);
       const close = document.createElement('button');
       close.textContent = 'Close';
       close.onclick = () => dialog.close();
@@ -25,6 +25,8 @@ window.attachTuningCheck = function (save, resource, read) {
       dialog.append(title,metrics,close);
       document.body.append(dialog);
       dialog.showModal();
+    } catch (e) {
+      EditorCore.UI.toast(e?.message || 'Network error','warning');
     } finally { check.disabled = false; }
   };
 };

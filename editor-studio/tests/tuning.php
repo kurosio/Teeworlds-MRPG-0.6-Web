@@ -98,5 +98,35 @@ foreach ([[57,95],[44,75]] as [$coefficient,$exponent]) {
     check($best[0]['after']['score'] < $fit['before']['score'] && !$best[0]['after']['violations'],'synthetic improvement');
     if ($coefficient===57) check(3*$best[0]['after']['score'] <= $fit['before']['score'],'threefold improvement on overpayment');
 }
+// Small integer settings move by at least one storage unit (adds 1 -> 2 at 15%),
+// otherwise a percentage limit would freeze them forever.
+$addsProbe = $values['ctx.adds'];
+$addsProbe['map'] = 1;
+$addsRow = $rows['ctx.adds'];
+$addsRow['Value'] = json_encode($addsProbe);
+tuning_validate($addsRow, json_encode(array_replace($addsProbe, ['map' => 2])));
+rejected(fn() => tuning_validate($addsRow, json_encode(array_replace($addsProbe, ['map' => 3]))), 'ctx.adds.map');
+// Malformed curve points are validation errors, not TypeErrors; float X (1.0) matches int X.
+$badCurve = json_decode($rows['targets.player_power_curve']['Value'], true);
+$badCurve[0] = 5;
+rejected(fn() => tuning_validate($rows['targets.player_power_curve'], json_encode($badCurve)), 'targets.player_power_curve');
+$floatCurve = json_decode($rows['targets.player_power_curve']['Value'], true);
+$floatCurve[0][0] = (float)$floatCurve[0][0];
+tuning_validate($rows['targets.player_power_curve'], json_encode($floatCurve));
+// Bool rows accept JSON true/false from AI clients, but not arbitrary numbers.
+$boolRow = ['Name' => 'verify.enabled', 'Type' => 'bool', 'Value' => '1', 'Min' => 0, 'Max' => 1, 'EnumValues' => null];
+tuning_validate($boolRow, 'true');
+tuning_validate($boolRow, 'false');
+rejected(fn() => tuning_validate($boolRow, '2'), 'verify.enabled');
+// Simulate accepts integral floats sent by AI runtimes.
+check(abs(tuning_simulate($values, $request + ['scale' => 150.0])[6]['ttk'] - 12) < 1e-6, 'float scale');
+// Quest drafts without Money are flagged with a zero hourly rate instead of a warning.
+$questNoMoney = tuning_content($db, $values, 'quests', ['EstimatedMinutes' => 10, 'RecommendedLevel' => 17]);
+check($questNoMoney['metrics']['hour'] == 0.0 && count($questNoMoney['issues']) === 1, 'quest without money');
+// Solver rejects an unparseable level clearly, and AI keys include the point levers
+// while tolerance (the goalpost) stays closed.
+rejected(fn() => tuning_solve($rows, $report, ['level' => 'abc']), 'level');
+check(tuning_ai_key('ctx.party_q') && tuning_ai_key('ctx.reward_mult') && !tuning_ai_key('targets.tolerance'), 'ai point keys');
+
 check(tuning_rows($db)===$rows,'no game data writes');
 echo "Tuning integration OK\n";

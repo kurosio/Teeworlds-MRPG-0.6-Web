@@ -82,10 +82,10 @@ function mcp_tool_catalog(): array
 
     $tuning = [];
     foreach ([
-        'tuning_read'=>['Настройка: read, help или propose через заявку', ['action'=>'string','changes'=>'object','message'=>'string']],
-        'tuning_report'=>['Отклонения дохода и худшие бои', []],
-        'tuning_content'=>['Проверить item, mob, quest или craft', ['type'=>'string','id'=>'integer','draft'=>'object']],
-        'tuning_solve'=>['Подбор или симуляция без записи', ['mode'=>'string','changes'=>'object','context'=>'string','level'=>'integer']],
+        'tuning_read'=>['Настройка баланса: action=help (правила и ключи), read (текущие значения) или propose (заявка через changes+message; только разрешённые ключи, значения в единицах хранения)', ['action'=>'string','changes'=>'object','message'=>'string']],
+        'tuning_report'=>['Отчёт модели боя: отклонения дохода по осям level/gear/context/build и 10 худших ячеек; stale=true значит нужен пересчёт в UI', []],
+        'tuning_content'=>['Точечная проверка записи item/mob/quest/craft: цена vs ECU, доля дропа, золото/угроза или доход квеста в час; передайте id и/или draft', ['type'=>'string','id'=>'integer','draft'=>'object']],
+        'tuning_solve'=>['Подбор коэффициентов без записи: mode=solve (кандидаты с оценкой и причинами отказа) или mode=simulate с changes для проверки гипотезы; необязательные context/level', ['mode'=>'string','changes'=>'object','context'=>'string','level'=>'integer']],
     ] as $name=>[$description,$fields]) {
         $tuning[] = ['name'=>$name,'description'=>$description,'annotations'=>$name==='tuning_read'?$writeSafe:$ro,
             'inputSchema'=>['type'=>'object','properties'=>(object)array_map(fn($type)=>['type'=>$type],$fields),'additionalProperties'=>false]];
@@ -966,11 +966,23 @@ try {
             mcp_respond_rpc($rpcId, mcp_tool_result(['error'=>'Нет доступа к настройке'],true));
         }
         if ($toolName === 'tuning_read' && ($args['action'] ?? '') === 'help') {
+            $helpLimit = 15;
+            try {
+                $helpDb = db_connect();
+                try {
+                    $helpLimit = (int)tuning_values(tuning_rows($helpDb))['verify.max_change'];
+                } finally {
+                    $helpDb->close();
+                }
+            } catch (Throwable) {
+                // Help stays available even when the migration/database is not.
+            }
             mcp_respond_rpc($rpcId, mcp_tool_result([
-                'units'=>'x100: 50 = 0.50. Проценты задаются целыми числами.',
-                'workflow'=>'Отчёт → гипотеза → simulate → одна заявка → одобрение человеком → сверка.',
-                'proposal'=>'changes: объект ключ → новое значение. Матрицы передаются целиком. В message укажите было → станет, причину, эффект и откат.',
-                'limits'=>'До 15% на координату. Цели и структура закрыты.'
+                'units'=>'x100: 50 = 0.50. Проценты задаются целыми числами; целые числа можно слать как 60.0 или "60".',
+                'workflow'=>'tuning_report → гипотеза → tuning_solve mode=simulate → tuning_content для затронутых записей → одна заявка tuning_read action=propose → одобрение человеком → повторный tuning_report.',
+                'proposal'=>'changes: объект ключ → полное новое значение (карты передаются целиком). В message укажите было → станет, причину, ожидаемый эффект и откат.',
+                'ai_keys'=>['ctx.ttk','ctx.ttd','ctx.adds','ctx.gear_e','ctx.party_q','ctx.reward_mult','rewards.gold_k','rewards.reward_exponent','mobs.profiles'],
+                'limits'=>"До {$helpLimit}% на координату от текущего значения (для целых настроек — минимум ±1 единица хранения). Цели, кривые, tolerance, лимиты и структура закрыты для ИИ."
             ]));
         }
         $db = db_connect();
@@ -982,6 +994,9 @@ try {
                 if (!$resource || !ai_can_read_resource($resource,$ROLE)
                     || ($resource === 'crafts' && !ai_can_read_resource('items',$ROLE))) {
                     throw new CrInputError('Нет доступа к контенту',403);
+                }
+                if (isset($args['draft']) && !is_array($args['draft'])) {
+                    throw new CrInputError('draft должен быть объектом');
                 }
                 $row = isset($args['id']) ? crud_fetch_row($db,editor_resources()[$resource],(int)$args['id']) : [];
                 if ($row === null) throw new CrInputError('Запись не найдена');
@@ -1003,6 +1018,7 @@ try {
             $args['operations'] = [];
             foreach ($changes as $name=>$value) {
                 if (!tuning_ai_key($name)) throw new CrInputError("Ключ недоступен: $name");
+                if (!isset($rows[$name])) throw new CrInputError("Отсутствует настройка $name");
                 $row = $rows[$name];
                 $raw = json_encode($value,JSON_THROW_ON_ERROR);
                 tuning_validate($row,$raw,$settings['verify.max_change']);

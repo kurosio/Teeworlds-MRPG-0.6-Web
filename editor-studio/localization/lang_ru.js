@@ -167,6 +167,7 @@ window.EditorCoreLocalization.register({
     "What to change?": "Что менять?",
     "gold/h": "золота/ч",
     "No feasible improvement": "Нет допустимого улучшения",
+    "Balance settings are incomplete. Reload after migration.": "Настройки баланса неполны. Перезагрузите страницу после миграции.",
     "Gold per hour · model and target": "Золото в час · модель и цель",
     "Levels:": "Уровни:",
     "Price vs value · price and ECU": "Цена против ценности · цена и ECU",

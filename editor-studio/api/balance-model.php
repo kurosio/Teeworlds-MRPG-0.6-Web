@@ -2,74 +2,150 @@
 declare(strict_types=1);
 
 // Preview only. The game validates the shared settings and computes live combat in C++.
-function tuning_curve(array $points, int $level): float
+
+// Settings the combat preview dereferences. tuning_rows() rejects a database
+// whose catalog is missing any of them instead of failing later with warnings.
+function tuning_required_keys(): array
 {
-    [$x,$y] = $points[0];
-    if ($level <= $x) return (float)$y;
-    foreach (array_slice($points,1) as [$next,$value]) {
-        if ($level <= $next) return $y + ($level-$x)/($next-$x) * ($value-$y);
-        [$x,$y] = [$next,$value];
+    return [
+        'ctx.ttk', 'ctx.ttd', 'ctx.adds', 'ctx.gear_e', 'ctx.party_q', 'ctx.reward_mult',
+        'rewards.gold_k', 'rewards.reward_exponent', 'mobs.profiles',
+        'gear.readiness_min', 'gear.readiness_max',
+        'dungeon.tier_mult', 'dungeon.tier_reward', 'dungeon.depth_mult',
+        'targets.player_power_curve', 'targets.gold_per_hour_curve', 'targets.tolerance',
+    ];
+}
+
+function tuning_curve(mixed $points, int $level): float
+{
+    if (!is_array($points) || !$points) throw new InvalidArgumentException('Кривая тюнинга пуста');
+    $previousX = null;
+    $x = $y = null;
+    foreach ($points as $point) {
+        if (!is_array($point) || count($point) !== 2 || !is_numeric($point[0]) || !is_numeric($point[1])
+            || !is_finite((float)$point[0]) || !is_finite((float)$point[1])) {
+            throw new InvalidArgumentException('Кривая тюнинга должна состоять из числовых пар [длина, значение]');
+        }
+        if ($previousX !== null && (float)$point[0] <= $previousX) {
+            throw new InvalidArgumentException('Точки кривой тюнинга должны строго возрастать по оси X');
+        }
+        $previousX = (float)$point[0];
+        if ($x === null) {
+            [$x, $y] = [(float)$point[0], (float)$point[1]];
+            if ($level <= $x) return $y;
+            continue;
+        }
+        [$next, $value] = [(float)$point[0], (float)$point[1]];
+        if ($level <= $next) return $y + ($level - $x) / ($next - $x) * ($value - $y);
+        [$x, $y] = [$next, $value];
     }
     return (float)$y;
 }
 
+// Accept an integer request field from JSON clients that may send 60.0 or "60"
+// (some AI runtimes serialize whole numbers as floats), but never booleans,
+// fractions or out-of-range values.
+function tuning_request_int(mixed $value, string $key, int $min, int $max): int
+{
+    if (is_string($value) && preg_match('/^-?\d+$/D', $value)) $value = (int)$value;
+    if (is_float($value) && is_finite($value) && floor($value) === $value) $value = (int)$value;
+    if (!is_int($value) || $value < $min || $value > $max) {
+        throw new InvalidArgumentException("$key — допустимо {$min}–{$max}");
+    }
+    return $value;
+}
+
 function tuning_simulate(array $settings, array $request = []): array
 {
-    if (strlen(json_encode(['settings'=>$settings, 'request'=>(object)$request], JSON_THROW_ON_ERROR)) > 131072) {
+    if (strlen(json_encode(['settings' => $settings, 'request' => (object)$request], JSON_THROW_ON_ERROR)) > 131072) {
         throw new InvalidArgumentException('Слишком большой запрос');
     }
-    $integer = static function(string $key, int $default, int $min, int $max) use ($request): int {
-        $value = array_key_exists($key,$request) ? $request[$key] : $default;
-        if (!is_int($value) || $value < $min || $value > $max) {
-            throw new InvalidArgumentException("$key — допустимо {$min}–{$max}");
-        }
-        return $value;
+    $missing = array_values(array_diff(tuning_required_keys(),
+        array_filter(tuning_required_keys(), fn($key) => array_key_exists($key, $settings))));
+    if ($missing) throw new InvalidArgumentException('Нет настроек тюнинга: ' . implode(', ', $missing));
+    $integer = static function (string $key, int $default, int $min, int $max) use ($request): int {
+        return tuning_request_int(array_key_exists($key, $request) ? $request[$key] : $default, $key, $min, $max);
     };
-    $profile = array_key_exists('profile',$request) ? $request['profile'] : 'trash';
-    if (!is_string($profile) || !isset($settings['mobs.profiles'][$profile])) {
+    $profile = array_key_exists('profile', $request) ? $request['profile'] : 'trash';
+    if (!is_string($profile) || !isset($settings['mobs.profiles'][$profile])
+        || !is_array($settings['mobs.profiles'][$profile]) || count($settings['mobs.profiles'][$profile]) !== 2) {
         throw new InvalidArgumentException('Неизвестный профиль моба');
     }
-    [$healthPercent,$damagePercent] = $settings['mobs.profiles'][$profile];
-    $scale = $integer('scale',100,1,1000);
-    $party = $integer('party',1,1,64);
-    $tier = $integer('tier',1,1,3);
-    $depth = $integer('depth',0,0,100);
-    $levels = array_key_exists('level',$request) ? [$integer('level',1,1,10000)] : [1,5,10,20,30,45,60,80,100];
-    $contexts = ['map','scenario','dungeon','quest'];
-    if (array_key_exists('context',$request)) {
-        if (!in_array($request['context'],$contexts,true)) throw new InvalidArgumentException('Неизвестный контекст боя');
+    [$healthPercent, $damagePercent] = $settings['mobs.profiles'][$profile];
+    if (!is_numeric($healthPercent) || !is_numeric($damagePercent)
+        || !is_finite((float)$healthPercent) || !is_finite((float)$damagePercent)
+        || (float)$healthPercent <= 0 || (float)$damagePercent <= 0) {
+        throw new InvalidArgumentException("Профиль $profile должен задавать положительные HP и урон");
+    }
+    $contexts = ['map', 'scenario', 'dungeon', 'quest'];
+    foreach (['ctx.ttk', 'ctx.ttd', 'ctx.adds', 'ctx.gear_e', 'ctx.party_q', 'ctx.reward_mult'] as $map) {
+        if (!is_array($settings[$map])) throw new InvalidArgumentException("$map должен быть картой контекстов");
+        foreach ($contexts as $context) {
+            $cell = $settings[$map][$context] ?? null;
+            if (!is_numeric($cell) || !is_finite((float)$cell)
+                || (in_array($map, ['ctx.ttk', 'ctx.ttd', 'ctx.adds'], true) && (float)$cell <= 0)) {
+                throw new InvalidArgumentException("$map.$context — недопустимое значение");
+            }
+        }
+    }
+    foreach (['rewards.gold_k', 'rewards.reward_exponent', 'gear.readiness_min', 'gear.readiness_max',
+        'dungeon.depth_mult', 'targets.tolerance'] as $key) {
+        if (!is_numeric($settings[$key]) || !is_finite((float)$settings[$key])) {
+            throw new InvalidArgumentException("$key — недопустимое значение");
+        }
+    }
+    if ($settings['gear.readiness_min'] > $settings['gear.readiness_max']) {
+        throw new InvalidArgumentException('gear.readiness_min превышает gear.readiness_max');
+    }
+    $scale = $integer('scale', 100, 1, 1000);
+    $party = $integer('party', 1, 1, 64);
+    $tier = $integer('tier', 1, 1, 3);
+    $depth = $integer('depth', 0, 0, 100);
+    $levels = array_key_exists('level', $request) ? [$integer('level', 1, 1, 10000)] : [1, 5, 10, 20, 30, 45, 60, 80, 100];
+    if (array_key_exists('context', $request)) {
+        if (!in_array($request['context'], $contexts, true)) throw new InvalidArgumentException('Неизвестный контекст боя');
         $contexts = [$request['context']];
     }
-    $difficulty = tuning_curve($settings['dungeon.tier_mult'],$tier)/100 * (1+$depth*$settings['dungeon.depth_mult']/100);
-    $tierReward = tuning_curve($settings['dungeon.tier_reward'],$tier)/100;
-    $limit = $settings['targets.tolerance']/100;
+    $difficulty = tuning_curve($settings['dungeon.tier_mult'], $tier) / 100 * (1 + $depth * $settings['dungeon.depth_mult'] / 100);
+    $tierReward = tuning_curve($settings['dungeon.tier_reward'], $tier) / 100;
+    if (!is_finite($difficulty) || $difficulty <= 0 || !is_finite($tierReward)) {
+        throw new InvalidArgumentException('Кривые подземелья дают недопустимую сложность');
+    }
+    $limit = $settings['targets.tolerance'] / 100;
     $rows = [];
     foreach ($levels as $level) {
-        $power = tuning_curve($settings['targets.player_power_curve'],$level);
-        $target = tuning_curve($settings['targets.gold_per_hour_curve'],$level);
-        foreach ([.75,1.,1.3] as $gear) {
-            $ready = min($settings['gear.readiness_max']/100,max($settings['gear.readiness_min']/100,$gear));
+        $power = tuning_curve($settings['targets.player_power_curve'], $level);
+        $target = tuning_curve($settings['targets.gold_per_hour_curve'], $level);
+        if (!is_finite($power) || $power <= 0 || !is_finite($target) || $target <= 0) {
+            throw new InvalidArgumentException("Кривые уровня $level должны быть положительными");
+        }
+        foreach ([.75, 1., 1.3] as $gear) {
+            $ready = min($settings['gear.readiness_max'] / 100, max($settings['gear.readiness_min'] / 100, $gear));
             foreach ($contexts as $context) {
                 $adds = $settings['ctx.adds'][$context];
                 $time = $settings['ctx.ttk'][$context];
                 $survival = $settings['ctx.ttd'][$context];
-                $factor = $ready ** ($settings['ctx.gear_e'][$context]/100-1)
-                    * ($context==='dungeon' ? $difficulty : 1) * $scale / (100*$adds);
-                $group = $party ** ($settings['ctx.party_q'][$context]/100);
-                foreach ([.7,.9,1.,1.3] as $build) {
-                    $attack = $power*$gear*$build*1.5;
-                    $ehp = $power*$gear*(26000/600)/$build;
-                    $hp = $attack*$time*$factor*$healthPercent/100*$group;
-                    $dps = $ehp/$survival*$factor*$damagePercent/100;
-                    $threat = sqrt($hp*$dps);
-                    $gold = $settings['rewards.gold_k']/100 * ($threat/10) ** ($settings['rewards.reward_exponent']/100)
-                        * $settings['ctx.reward_mult'][$context]/100 * ($context==='dungeon' ? $tierReward : 1);
-                    $ttk = $hp*$adds/$attack;
-                    $ttd = $ehp/($dps*$adds);
-                    $hour = $gold*$adds*3600/$ttk;
-                    $rows[] = compact('level','gear','context','build','hp','dps','threat','gold','ttk','ttd','target') + [
-                        'gold_per_hour'=>$hour,'deviation'=>$hour/$target-1,'manual_override'=>$scale!==100,
-                        'outside'=>abs($ttk/$time-1)>$limit || abs($ttd/$survival-1)>$limit,
+                $factor = $ready ** ($settings['ctx.gear_e'][$context] / 100 - 1)
+                    * ($context === 'dungeon' ? $difficulty : 1) * $scale / (100 * $adds);
+                $group = $party ** ($settings['ctx.party_q'][$context] / 100);
+                foreach ([.7, .9, 1., 1.3] as $build) {
+                    $attack = $power * $gear * $build * 1.5;
+                    $ehp = $power * $gear * (26000 / 600) / $build;
+                    $hp = $attack * $time * $factor * $healthPercent / 100 * $group;
+                    $dps = $ehp / $survival * $factor * $damagePercent / 100;
+                    $threat = sqrt($hp * $dps);
+                    $gold = $settings['rewards.gold_k'] / 100 * ($threat / 10) ** ($settings['rewards.reward_exponent'] / 100)
+                        * $settings['ctx.reward_mult'][$context] / 100 * ($context === 'dungeon' ? $tierReward : 1);
+                    $ttk = $hp * $adds / $attack;
+                    $ttd = $ehp / ($dps * $adds);
+                    $hour = $gold * $adds * 3600 / $ttk;
+                    if (!is_finite($ttk) || !is_finite($ttd) || !is_finite($hour) || !is_finite($threat)
+                        || !is_finite($gold) || !is_finite($hp) || !is_finite($dps)) {
+                        throw new InvalidArgumentException('Модель боя дала неконечный результат: проверьте кривые и коэффициенты контекстов');
+                    }
+                    $rows[] = compact('level', 'gear', 'context', 'build', 'hp', 'dps', 'threat', 'gold', 'ttk', 'ttd', 'target') + [
+                        'gold_per_hour' => $hour, 'deviation' => $hour / $target - 1, 'manual_override' => $scale !== 100,
+                        'outside' => abs($ttk / $time - 1) > $limit || abs($ttd / $survival - 1) > $limit,
                     ];
                 }
             }
