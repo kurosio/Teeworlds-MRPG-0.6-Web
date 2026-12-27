@@ -103,6 +103,8 @@ window.EditorCoreLocalization.register({
     "Context": "Контекст",
     "Readiness": "Готовность",
     "Gold/h": "Золото/ч",
+    "Database settings": "Настройки в БД",
+    "Run tuning_reload on each server via console or RCON. Compare tuning_dump hash with the database.": "На каждом сервере выполните tuning_reload в консоли или через RCON. Сверьте tuning_dump hash с хешем БД.",
     "Report is stale. Recalculate after changing tuning.": "Отчёт устарел — пересчитайте после изменения настроек.",
     "Reference model ·": "Расчётная модель ·",
     "fights": "боёв",

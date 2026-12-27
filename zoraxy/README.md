@@ -69,7 +69,7 @@ managed route.
 
 The existing `/studio/` virtual directory includes Balance at
 `/studio/tuning.html` and the authenticated Studio API at `/studio/api/balance.php`.
-Keep the model's port 8787 private. PHP calls it directly over the Docker bridge.
+Balance runs inside Editor Studio. No additional proxy route or port is required.
 On stack reconciliation, tools.sh checks the route even if Compose reused the
 running gateway. When the provisioner restores a missing route, only Zoraxy is
 recreated. User-edited files still require a manual change in the management UI.

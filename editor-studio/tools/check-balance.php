@@ -8,10 +8,6 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__.'/../api/db-core.php';
 require_once __DIR__.'/../api/tuning-lib.php';
 
-if (!tuning_health()) {
-    fwrite(STDERR, "Model unavailable. Check mrpg-balance.service and MRPG_BALANCE_URL.\n");
-    exit(1);
-}
 try {
     $db = db_connect();
     $rows = tuning_rows($db);
@@ -29,6 +25,6 @@ try {
     $cells = tuning_simulate(tuning_values($rows), ['level'=>60, 'context'=>'dungeon']);
     printf("Balance OK, %d settings, %d simulated cells.\n", count($rows), count($cells));
 } catch (Throwable $e) {
-    fwrite(STDERR, "Health check passed but /simulate failed. Check model version and settings.\n");
+    fwrite(STDERR, "Local simulation failed. Check the approved settings.\n");
     exit(1);
 }

@@ -35,8 +35,6 @@ try {
     }
     if ($action === 'status') unset($result['cells']);
     respond(['ok'=>true]+$result);
-} catch (TuningUnavailable $e) {
-    respond(['ok'=>false,'error'=>$e->getMessage()],503);
 } catch (InvalidArgumentException $e) {
     respond(['ok'=>false,'error'=>$e->getMessage()],400);
 } catch (Throwable $e) {

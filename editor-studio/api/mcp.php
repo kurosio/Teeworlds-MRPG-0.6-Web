@@ -1786,8 +1786,6 @@ try {
     }
 
     mcp_respond_rpc($rpcId, null, ['code' => -32601, 'message' => "Unknown tool: {$toolName}"], 404);
-} catch (TuningUnavailable $e) {
-    mcp_respond_rpc($rpcId, mcp_tool_result(['ok'=>false,'code'=>'model_unavailable','error'=>$e->getMessage()],true));
 } catch (CrInputError $e) {
     mcp_respond_rpc($rpcId, mcp_tool_result([
         'ok' => false,
