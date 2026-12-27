@@ -16,14 +16,14 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/scenario-files.php';
 
-const AI_SCENARIO_GUIDE_VERSION = '1.4';
+const AI_SCENARIO_GUIDE_VERSION = '1.5';
 
 /** Names of the guide sections (GET action=scenario_guide&section=<name>). */
 function ai_scenario_guide_sections(): array
 {
     return [
         'runtime', 'structure', 'logic', 'expressions', 'triggers', 'actors_and_tags',
-        'components', 'event_blocks', 'patterns', 'pitfalls', 'examples', 'db_examples',
+        'components', 'event_blocks', 'patterns', 'pitfalls', 'examples', 'db_examples', 'cutscenes',
         'experience_design', 'workflow', 'checklist',
     ];
 }
@@ -42,6 +42,7 @@ function ai_scenario_guide(?string $scenariosDir = null): array
         'triggers' => ai_scenario_guide_triggers(),
         'actors_and_tags' => ai_scenario_guide_actors(),
         'components' => ai_scenario_guide_components(),
+        'cutscenes' => ai_scenario_guide_cutscenes(),
         'event_blocks' => ai_scenario_guide_event_blocks(),
         'patterns' => ai_scenario_guide_patterns(),
         'experience_design' => ai_scenario_guide_experience_design(),
@@ -71,6 +72,7 @@ function ai_scenario_guide_section(string $section, ?string $scenariosDir = null
         'triggers' => ai_scenario_guide_triggers(),
         'actors_and_tags' => ai_scenario_guide_actors(),
         'components' => ai_scenario_guide_components(),
+        'cutscenes' => ai_scenario_guide_cutscenes(),
         'event_blocks' => ai_scenario_guide_event_blocks(),
         'patterns' => ai_scenario_guide_patterns(),
         'experience_design' => ai_scenario_guide_experience_design(),
@@ -99,12 +101,13 @@ function ai_scenario_guide_summary(): array
             'Triggers react to combat, spawning, inventory, quest and profession events. They support filters, an optional when-expression and one action: change a variable or goto a step.',
             'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
             'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
+            'Cutscenes: sequential steps; cinematic on + character_restrictions (movement and fire disabled) open, every exit clears them; camera tracks use strictly increasing key times in seconds; skippable groups need skip_to outside the group (see section cutscenes).',
         ],
         'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
-        'examples' => 'scenarios/example_01…31_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples.',
+        'examples' => 'scenarios/example_01…32_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote).',
         'experience_design' => 'Choose a distinct player verb and primary archetype; combine only mechanics that create meaningful agency, variety and a clear payoff. Read section experience_design before designing a new scenario.',
         'db_examples' => 'Real scenarios in the DB: dungeons.Scenario (4 dungeons), items.ScenarioData (world events on_use 411–437), quest_bots.ScenarioData (cutscenes on quest steps); see section db_examples.',
-        'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion.',
+        'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion, camera key order, unbalanced cinematic levels.',
     ];
 }
 
@@ -352,6 +355,34 @@ function ai_scenario_guide_components(): array
     ];
 }
 
+function ai_scenario_guide_cutscenes(): array
+{
+    return [
+        'overview' => 'A cutscene is an ordered (sequential) chain of shots. Open it with cinematic on:true and character_restrictions (movement_disabled true, fire_disabled true) — the server never disables weapon fire by itself. Close every exit path (normal end, failure, tie) with cinematic on:false for each opened level and character_restrictions with all four flags false.',
+        'camera_track' => [
+            'component' => 'camera {mode: track|legacy, keys: [{pos {x,y}, t seconds, ease}], follow_tag, restore_seconds}',
+            'keys' => '1..128 keys; t is seconds from the component start and must strictly increase; ease applies to the segment ending at the key (linear|ease_in|ease_out|ease_in_out).',
+            'follow_tag' => 'With follow_tag the key positions are offsets from that actor; without it they are absolute world points.',
+            'legacy' => 'mode legacy holds the first key like follow_camera; give keys only in track mode.',
+            'restore_seconds' => 'Smooth return to each player camera after the track (default 0.5).',
+            'see' => ['example_32_court_verdict_cutscene.json (point tour + actor follow)', 'example_06_pass_ambush_cutscene.json (briefing follow camera)'],
+        ],
+        'timing' => [
+            'execution_time_s / at' => 'Seconds (floats allowed): at delays the component start; execution_time_s keeps it running. In sequential steps they accumulate in component order. execution_time (ticks, 50/s) remains the legacy equivalent.',
+            'wait.duration' => 'Seconds; a wait also extends the timed length of its step.',
+        ],
+        'sound' => 'sound {id, mode player|global, position}: id must exist in the server sound.manifest (SOUND_... names). player (default) is heard by step participants only; global is anchored at position and heard in range. Sound starts when the component starts (respecting at).',
+        'cinematic' => 'cinematic {on}: on:true adds one restriction level, on:false removes one. Balance every level on every exit, or the restriction leaks into gameplay.',
+        'skippable_groups' => [
+            'where' => 'editor_data.groups[] keeps its editor fields and may add: skippable:true, skip_to (step outside the group or \"::end\"), skip_mode personal|vote, skip_after seconds (required for vote; personal offers the skip after this delay), awards none|grant, invoke immediately|enter_area|timer|interact|event.',
+            'rules' => 'Only skippable groups are written to the runtime groups block. skip_to must leave the group. A vote opens the skip decision for the whole group after skip_after seconds.',
+            'see' => ['example_32_court_verdict_cutscene.json (group_cutscene, personal, skip_after 3)'],
+        ],
+        'group_vote_choice' => 'choice {mode: vote, tie_break: first|random|fail_step, timeout >= 5 (integer seconds)}: participants answer and may change their answer until the timeout; the majority wins, a tie uses tie_break (fail_step needs fail_step_id). Use for verdicts and route votes; first/all modes answer immediately.',
+        'pitfalls' => ['camera_keys_order', 'cinematic_unbalanced', 'skippable_without_skip_to', 'cutscene_weapon_fire', 'sound_unknown_id'],
+    ];
+}
+
 function ai_scenario_guide_event_blocks(): array
 {
     return [
@@ -462,6 +493,21 @@ function ai_scenario_guide_patterns(): array
             'goal' => 'NPC companions with roles.',
             'recipe' => ['actor_create behavior follow target group / patrol points loop / idle; fight:true fight_tag wolves power "20 + 5 * players"', 'actor_action move_to wait:false for background walks, wait_move to sync'],
             'seen_in' => ['example_03_bridge_escort.json', 'example_07_mercenary_squad.json'],
+        ],
+        'camera_tour' => [
+            'goal' => 'Show the arena before a fight: a camera track over fixed points, optionally handing off to an actor follow.',
+            'recipe' => ['sequential step: character_restrictions (movement+fire disabled) \u2192 camera track keys [{pos,t:0,ease_out},{pos,t:3,ease_in_out},{pos,t:6,ease_in}] \u2192 camera with follow_tag on the speaker \u2192 actor talk', 'end the cutscene with cinematic on:false and all restriction flags false'],
+            'seen_in' => ['example_32_court_verdict_cutscene.json', 'example_06_pass_ambush_cutscene.json'],
+        ],
+        'skippable_cutscene' => [
+            'goal' => 'Long opening cutscene players can skip without breaking the flow.',
+            'recipe' => ['put the cutscene steps in one editor group with skippable:true, skip_to = first step after the group, skip_mode personal, skip_after 3', 'close cinematic/restrictions in the skip target step as well, so a skip never leaks restrictions'],
+            'seen_in' => ['example_32_court_verdict_cutscene.json'],
+        ],
+        'group_vote' => [
+            'goal' => 'Let the whole group decide an outcome, with a fair tie rule.',
+            'recipe' => ['choice {mode: vote, tie_break: fail_step, timeout: 15, fail_step_id: tie_step} with 2 options storing the verdict variable', 'give the tie its own ending step that also releases cutscene restrictions'],
+            'seen_in' => ['example_32_court_verdict_cutscene.json'],
         ],
         'world_event_from_item' => [
             'goal' => 'A summon item starts a world event with rewards.',
@@ -631,6 +677,10 @@ function ai_scenario_guide_pitfalls(): array
         'teleport_other_world' => ['problem' => 'teleport moves only within the current world.', 'fix' => 'Pick coordinates on the scenario world (analyze_map).'],
         'event_groups' => ['problem' => 'Editor groups of event steps placed in the base editor_data.', 'fix' => 'editor_data.groups of a block live inside that block; generate steps in group order (the editor re-sorts steps by groups and order is the default transition).'],
         'unknown_ids' => ['problem' => 'bot_id/item_id/quest_id that do not exist in the DB.', 'fix' => 'analyze_scenario resolves references; use find_similar/get_record or "$alias" for new records.'],
+        'camera_keys_order' => ['problem' => 'Camera track keys must have strictly increasing t (seconds from the component start), 1..128 keys.', 'fix' => 'Sort keys by t ascending; equal or decreasing times are rejected by the validator.'],
+        'cinematic_unbalanced' => ['problem' => 'cinematic on:true levels without a matching on:false on some exit keep the restriction active for the rest of the run.', 'fix' => 'Close every opened level on the normal end and on every failure/tie exit.'],
+        'skippable_without_skip_to' => ['problem' => 'A skippable group without skip_to (or pointing inside the group) is invalid and never reaches the runtime.', 'fix' => 'Set skip_to to a step after the group or \"::end\"; vote mode also needs skip_after seconds.'],
+        'sound_unknown_id' => ['problem' => 'sound.id that is not in the server sound.manifest is rejected.', 'fix' => 'Use an existing SOUND_... manifest name; check analyze/validation output for sound_manifest errors.'],
     ];
 }
 
@@ -669,6 +719,7 @@ function ai_scenario_guide_example_topics(): array
         'example_29_relic_recovery.json' => ['level' => 'medium', 'topic' => 'Item pickup trigger maintains a collection counter; an inventory objective consumes fragments, an expression verifies progress, and a gate has success/failure exits.'],
         'example_30_beacon_relay_raid.json' => ['level' => 'hard', 'topic' => 'Non-linear dungeon relay raid: choose which beacon to secure first, face route-specific sentinels, unlock the boss gate after both relays, and track the chosen order.'],
         'example_31_mob_distance_adaptive_boss.json' => ['level' => 'hard', 'topic' => 'Adaptive boss combat using live Mob Distance routing: close, medium and long-range patterns, separate no-target/out-of-range recovery, expression-driven target acquisition and dynamic re-evaluation after every attack.'],
+        'example_32_court_verdict_cutscene.json' => ['level' => 'medium', 'topic' => 'Modern cutscene toolkit: cinematic levels with fire disabled, camera tracks over points and following an actor, a manifest sound, a skippable editor group, and a group-vote choice with a tie ending.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];
@@ -876,6 +927,7 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
         $actors = [];    // actor tags created in this run
         $actorReads = []; // actor tag => first path
         $hasCompletion = false;
+        $cinematicBalance = 0;
         $ids = [];
         foreach ($steps as $i => $step) {
             $ids[(string)($step['id'] ?? '')] = $i;
@@ -1031,6 +1083,21 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                             ? 'follow_camera has "delay" but no execution_time: components do not read "delay", so the camera is not locked. Rename it to execution_time (ticks).'
                             : 'follow_camera with execution_time 0 does not lock the camera; give it ticks (50 = 1 s).');
                     }
+                }
+                if ($type === 'camera' && ($c['mode'] ?? 'track') === 'track' && is_array($c['keys'] ?? null)) {
+                    $lastT = -1.0;
+                    $keysOk = count($c['keys']) >= 1 && count($c['keys']) <= 128;
+                    foreach ($c['keys'] as $key) {
+                        $t = is_array($key) ? ($key['t'] ?? null) : null;
+                        if (!is_numeric($t) || (float)$t <= $lastT) { $keysOk = false; break; }
+                        $lastT = (float)$t;
+                    }
+                    if (!$keysOk) {
+                        $push('camera_keys_order', 'warning', "{$cPath}.keys", 'Camera keys need 1..128 entries with strictly increasing t (seconds from the component start).');
+                    }
+                }
+                if ($type === 'cinematic' && is_bool($c['on'] ?? null)) {
+                    $cinematicBalance += $c['on'] ? 1 : -1;
                 }
                 if ($type === 'defeat_mobs' && ($c['mode'] ?? '') === 'wave' && is_string($c['tag'] ?? null) && $c['tag'] !== '' && is_int($c['kill_target'] ?? null)) {
                     $total = 0;
@@ -1195,6 +1262,9 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
             }
         }
 
+        if ($cinematicBalance !== 0) {
+            $push('cinematic_unbalanced', 'warning', $prefix, "Cinematic levels opened {$cinematicBalance} more time(s) than closed in this run: the restriction leaks past the cutscene. Close every level on every exit.");
+        }
         if ($scope === '' && in_array($mode, ['world', 'dungeon'], true) && !$hasCompletion) {
             $push('no_completion', 'hint', $prefix, $mode === 'world'
                 ? 'World run has no scenario_complete: completion rewards (items.Data.use_scenario.rewards) are never granted.'

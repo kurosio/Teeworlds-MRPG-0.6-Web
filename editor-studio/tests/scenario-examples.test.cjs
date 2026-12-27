@@ -128,4 +128,22 @@ for (const name of files) {
   });
 }
 
+// every registered component type has to be demonstrated by at least one example,
+// so AI authors and humans see a working, editor-validated usage of each mechanism
+test('the examples cover every registered component type', () => {
+  const used = new Set();
+  const collect = run => {
+    for (const step of run?.steps || []) for (const c of step.components || []) if (c && c.type) used.add(c.type);
+  };
+  for (const file of files) {
+    const data = JSON.parse(read(`scenarios/${file}`));
+    collect(data);
+    for (const event of EVENTS) collect(data[event]);
+  }
+  const known = Object.keys(schemas.componentSchemas);
+  const missing = known.filter(type => !used.has(type));
+  assert.deepEqual(missing, [], `component types without an example: ${missing.join(', ')}`);
+  for (const modern of ['camera', 'sound', 'cinematic']) assert.ok(used.has(modern), `${modern} is demonstrated`);
+});
+
 test.after(() => dom.window.close());

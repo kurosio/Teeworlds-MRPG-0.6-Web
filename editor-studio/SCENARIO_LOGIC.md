@@ -548,6 +548,7 @@ Open an example JSON file from the scenario editor. The coordinates are illustra
 | [Relic Recovery](scenarios/example_29_relic_recovery.json) | Pickup trigger counter, inventory objective with item removal, expression verification, gate, and failure route. |
 | [Beacon Relay Raid](scenarios/example_30_beacon_relay_raid.json) | Choose the first beacon, solve route-specific sentinel fights, unlock the boss gate after both relays, and report route order. |
 | [Adaptive Distance Boss](scenarios/example_31_mob_distance_adaptive_boss.json) | Routes a boss into close, medium and long-range attacks by live Mob Distance; handles no target/out of range and re-evaluates after each pattern. |
+| [Court Verdict Cutscene](scenarios/example_32_court_verdict_cutscene.json) | Modern cutscene toolkit: cinematic levels with fire disabled, camera tracks (points and actor-following), manifest sounds, a skippable editor group, and a group-vote choice with a tie route. |
 
 ### world_objective
 

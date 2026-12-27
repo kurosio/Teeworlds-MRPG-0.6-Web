@@ -1411,7 +1411,7 @@ function ai_schema_cookbook(): array
             'variables' => 'set_variable (set/add/sub/min/max, source_variable), random_variable, branch_variable (less/equal/greater), generic routing route_variable on any component, ${var} in texts. Names match [A-Za-z_][A-Za-z0-9_]{0,47}, case-sensitive, default 0. ${name} and ${expression} expand in message/step texts. Expressions also read players, alive, avg_level, max_level, step_time, @tag (alive count), hp(@tag), pct(percent, base) and min/max/clamp/rand; mob_attack.damage additionally reads target_hp, target_max_hp and target_hp_pct per hit participant.',
             'triggers' => '{"event":"CharacterDamage","filter":{"tag":"boss"},"when":"hp(@boss) <= 50","once":true,"goto":"phase2"} or "do":{"variable":"kills","operation":"add","value":1}. See trigger_events for all supported events.',
             'review' => 'analyze_scenario returns design_hints; analyze_scenario(source=dungeons|items|quest_bots, id=N) reviews a scenario stored in the DB.',
-            'examples' => 'scenarios/example_01…31_*.json — start with 11 (logic), 06 (cutscene), 08/09/12 (bosses, loops, triggers), 13/14 (quest-bot and item blocks), 16 (choice, ranks), 17/18 (mob attacks), 31 (mob distance).',
+            'examples' => 'scenarios/example_01…32_*.json — start with 11 (logic), 06 (staged cutscene), 32 (camera tracks, sound, cinematic, skippable group, group vote), 08/09/12 (bosses, loops, triggers), 13/14 (quest-bot and item blocks), 16 (choice, ranks), 17/18 (mob attacks), 31 (mob distance).',
         ],
     ];
     return $cache;
