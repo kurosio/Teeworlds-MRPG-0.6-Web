@@ -727,6 +727,7 @@ function ai_build_bootstrap(
         ],
         'tuning_framework' => [
             'available' => isset($resourceSet['balance'], $resourceSet['economy']),
+            'guide' => 'editor-studio/docs/AI_BALANCE_GUIDE.md',
             'tools' => ['tuning_read', 'tuning_report', 'tuning_content', 'tuning_solve'],
             'workflow' => 'tuning_report (check stale) → hypothesis → tuning_solve mode=simulate with candidate changes → tuning_content for every affected item/mob/quest/craft → tuning_read action=propose as ONE change request → human approval → repeat tuning_report after approval. tuning_read action=help returns the live per-coordinate limit.',
             'ai_keys' => ['ctx.ttk', 'ctx.ttd', 'ctx.adds', 'ctx.gear_e', 'ctx.party_q', 'ctx.reward_mult', 'rewards.gold_k', 'rewards.reward_exponent', 'mobs.profiles'],
@@ -737,6 +738,7 @@ function ai_build_bootstrap(
                 'Targets, curves, tolerance, limits and structure are closed to AI; never try to move the goalposts.',
                 'Point-tune with a context/level filter in tuning_solve; violations in unrelated slices do not block a focused solve, and the response explains empty candidate lists.',
                 'Never claim an improvement without running tuning_solve mode=simulate or tuning_report on the proposed values.',
+                'Full operational protocol (discovery chain, step-by-step flow, lever table, worked example): editor-studio/docs/AI_BALANCE_GUIDE.md — follow it for every tuning task.',
             ],
         ],
         'balance_framework' => [

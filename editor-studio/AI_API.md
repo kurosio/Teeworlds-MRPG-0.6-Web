@@ -162,6 +162,15 @@ Important: `validate_operations` and `preview_operations` verify API/server acce
 
 When a companion balance model or analyzer exists, prefer its shared deterministic read-only entrypoint over per-task scripts. Run domain modules against one immutable snapshot and versioned config/source revision, reuse parsed data, and invalidate cached results whenever any input hash changes. Keep tunable parameters in one versioned configuration with units, provenance and explicit owner-controlled markers. Require dry-run/check support, machine-readable outputs with snapshot/config/source hashes, stable repeated outputs, regression/invariant tests and no direct game-database writes; do not duplicate tuning constants in prompts or separate calculators.
 
+### Executable tuning tools (`tuning_framework`)
+
+Editor Studio ships exactly such a companion model for shared economy/balance settings, exposed as four MCP tools (disable with `MRPG_TUNING_MCP=0`). Discovery chain for an agent:
+
+1. `tools/list` shows `tuning_read`, `tuning_report`, `tuning_content`, `tuning_solve` with unit/workflow descriptions.
+2. `bootstrap_editor` returns `capabilities.tuning_tools`, the short `tuning_framework` contract (tool list, AI-writable `ai_keys`, storage-unit and per-coordinate limit rules, step sequence) and this section's companion protocol at `editor-studio/docs/AI_BALANCE_GUIDE.md`.
+3. `tuning_read` with `action=help` returns the **live** `verify.max_change` limit and key list from the database — never hardcode them in a prompt.
+
+Operational flow: `tuning_report` (respect `stale`, read `axes` and the `worst` cells) → one hypothesis → `tuning_solve` with `mode=simulate` and complete replacement values for the maps (optionally filtered by `context`/`level` for point-tuning; `before` splits monotonicity vs corridor violations, `note` explains empty candidate lists) → `tuning_content` for every affected item/mob/quest/craft → a single `tuning_read action=propose` change request whose `message` states before → after, evidence figures and rollback → after human approval, repeat `tuning_report` and compare against the claim. Values are storage units (×100 coefficients: `50` = 0.5; percents are integers, integral floats/strings accepted; integer settings may always move by at least one storage unit). Targets, curves, tolerance, limits and structure are closed to AI — never move the goalposts you are measured against, and never claim an improvement that no simulation actually ran. The full step-by-step protocol with a lever-per-symptom table and a worked example is `docs/AI_BALANCE_GUIDE.md`; human-side publication/rollback is documented in `TUNING.md`.
 
 ### Live `manifest` (`api_version` `2.0`)
 
