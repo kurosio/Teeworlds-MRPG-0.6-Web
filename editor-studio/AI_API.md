@@ -583,6 +583,30 @@ the MCP tool `manage_change_request` (`list` | `get` | `reply` | `withdraw`):
 For the web interface the analogous methods of `api/change-requests.php` are also available
 (`mine`, `get`, `messages`, `message`, `mark_read`, `withdraw`).
 
+### Built-in editor chat: `chat_status` / `chat`
+
+Every editor page has a collapsible AI assistant panel (bottom-right launcher, `Ctrl+/`
+toggles it). The panel talks to these actions; the chat **never writes data** — it only
+answers questions and drafts text, while edits still go through `validate`/`preview`/`propose`:
+
+- `GET api/ai.php?action=chat_status` — `{ ok, configured, model }`: whether a chat provider
+  is configured on the server, without exposing any secrets.
+- `POST api/ai.php?action=chat` — body `{ messages: [{role: "user"|"assistant", content}],
+  editor?, page? }` (last message must be the user's; at most 40 messages / 60k characters
+  are forwarded) → `{ ok, reply, model }`.
+
+The provider is OpenAI-compatible and configured **only** through server environment
+variables (the key never reaches the browser):
+
+| Variable | Default |
+|---|---|
+| `EDITOR_STUDIO_LLM_API_KEY` | — (chat disabled without it) |
+| `EDITOR_STUDIO_LLM_BASE_URL` | `https://api.openai.com/v1` |
+| `EDITOR_STUDIO_LLM_MODEL` | `gpt-4o-mini` |
+
+Without `EDITOR_STUDIO_LLM_API_KEY`, `chat_status` reports `configured: false` and `chat`
+fails with code `chat_not_configured` (HTTP 503), which the panel shows as a setup hint.
+
 ---
 
 ## 7. End-to-end workflow of an AI agent

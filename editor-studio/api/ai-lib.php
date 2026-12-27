@@ -397,6 +397,8 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'request' => ['method' => 'GET', 'params' => ['id'], 'auth' => 'read', 'mutates' => false],
             'request_reply' => ['method' => 'POST', 'body' => ['id', 'body'], 'auth' => 'create|update', 'mutates' => 'sqlite_change_requests_only'],
             'request_withdraw' => ['method' => 'POST', 'body' => ['id'], 'auth' => 'update|delete', 'mutates' => 'sqlite_change_requests_only'],
+            'chat_status' => ['method' => 'GET', 'params' => [], 'auth' => 'read', 'mutates' => false],
+            'chat' => ['method' => 'POST', 'body' => ['messages' => '[{role: user|assistant, content}], editor?, page?'], 'auth' => 'session', 'mutates' => 'external_llm_only'],
             'scenario_guide' => ['method' => 'GET', 'params' => ['section?'], 'auth' => 'read', 'mutates' => false],
             'placement_check' => ['method' => 'GET|POST', 'params' => ['kind', 'world_id|path', 'px|tile|x & y|tile_x & tile_y', 'radius?', 'id?'], 'auth' => 'read', 'mutates' => false],
             'check_points' => ['method' => 'GET|POST', 'params' => ['points[≤200]', 'world_id?|path?'], 'auth' => 'read', 'mutates' => false],
@@ -4942,3 +4944,173 @@ function ai_cr_withdraw(string $reqId, bool $isAdmin): array
     });
 }
 
+// ── Встроенный ИИ-чат редактора ─────────────────────────────────────────────
+// Панель чата на странице работает через action=chat: сервер проксирует
+// переписку к OpenAI-совместимому провайдеру. Ключ и модель живут только в
+// окружении процесса (EDITOR_STUDIO_LLM_*), в браузер не попадают. Без ключа
+// action=chat отвечает chat_not_configured (503), а chat_status — false.
+
+/** Конфигурация провайдера из окружения: ключ, base URL и модель. */
+function ai_chat_config(): array
+{
+    $env = static fn(string $name): string => is_string(getenv($name)) ? trim((string)getenv($name)) : '';
+    $key = $env('EDITOR_STUDIO_LLM_API_KEY');
+    $base = $env('EDITOR_STUDIO_LLM_BASE_URL');
+    $model = $env('EDITOR_STUDIO_LLM_MODEL');
+    return [
+        'configured' => $key !== '',
+        'api_key' => $key,
+        'base_url' => rtrim($base !== '' ? $base : 'https://api.openai.com/v1', '/'),
+        'model' => $model !== '' ? $model : 'gpt-4o-mini',
+    ];
+}
+
+/** Системный промпт: кто мы, чем умеет AI API и какая страница открыта. */
+function ai_chat_system_prompt(?string $editor, ?string $page): string
+{
+    $where = trim((string)$page) !== '' ? trim((string)$page) : 'Editor Studio';
+    $editorPart = trim((string)$editor) !== '' ? ' (editor key: "' . trim((string)$editor) . '")' : '';
+    return implode("\n", [
+        'You are the built-in assistant of Editor Studio, a web admin panel for the Teeworlds MRPG game database and scenario editor.',
+        "The user currently has this page open: {$where}{$editorPart}. Answer in the user's language, concise and practical.",
+        'You can explain editors, fields, relations and game mechanics, and help draft scenario JSON and Change Request payloads.',
+        'Changes cannot be applied directly from this chat: edits go through the AI API Change Request flow (guest session, admin review). The API offers read/search/analyze actions (bootstrap, manifest, scenario_guide, search, context, analyze, similar, get, list, references) and write actions validate/preview/propose. For scenarios read the scenario guide: action=scenario_guide; the latest cutscene mechanics are in its "cutscenes" section.',
+        'Never claim you changed data or ran a tool you did not run. If a fact needs the live database or map, say exactly which API action or editor page provides it.',
+    ]);
+}
+
+/**
+ * Нормализация входящих сообщений: только user/assistant, последние ≤40,
+ * суммарно ≤60000 символов, последнее — вопрос пользователя.
+ *
+ * @return array{ok: bool, messages: list<array{role: string, content: string}>, code?: string, error?: string, status?: int, field?: string}
+ */
+function ai_chat_normalize_messages(mixed $raw): array
+{
+    $fail = static fn(string $code, string $error, int $status, string $field): array => [
+        'ok' => false, 'messages' => [], 'code' => $code, 'error' => $error, 'status' => $status, 'field' => $field,
+    ];
+    if (!is_array($raw) || $raw === []) {
+        return $fail('chat_messages_required', 'Нужен непустой массив messages.', 400, 'messages');
+    }
+    if (count($raw) > 60) {
+        return $fail('chat_too_many_messages', 'Слишком много сообщений в переписке (максимум 60).', 400, 'messages');
+    }
+    $clean = [];
+    foreach ($raw as $index => $message) {
+        if (!is_array($message)) {
+            return $fail('chat_message_invalid', 'Каждое сообщение должно быть объектом {role, content}.', 400, "messages[{$index}]");
+        }
+        $role = (string)($message['role'] ?? '');
+        if (!in_array($role, ['user', 'assistant'], true)) {
+            return $fail('chat_role_invalid', 'Допустимы только роли user и assistant.', 400, "messages[{$index}].role");
+        }
+        $content = $message['content'] ?? null;
+        if (!is_string($content) || trim($content) === '') {
+            return $fail('chat_content_required', 'Текст сообщения не может быть пустым.', 400, "messages[{$index}].content");
+        }
+        $length = function_exists('mb_strlen') ? mb_strlen($content) : strlen($content);
+        if ($length > 8000) {
+            return $fail('chat_content_too_long', 'Сообщение длиннее 8000 символов.', 400, "messages[{$index}].content");
+        }
+        $clean[] = ['role' => $role, 'content' => $content];
+    }
+    if ($clean[count($clean) - 1]['role'] !== 'user') {
+        return $fail('chat_last_message_not_user', 'Последнее сообщение должно быть от пользователя.', 400, 'messages');
+    }
+    // Последние ≤40 сообщений в пределах суммарного лимита контекста.
+    $selected = [];
+    $total = 0;
+    for ($i = count($clean) - 1; $i >= 0 && count($selected) < 40; $i--) {
+        $len = function_exists('mb_strlen') ? mb_strlen($clean[$i]['content']) : strlen($clean[$i]['content']);
+        if ($total + $len > 60000 && $selected !== []) {
+            break;
+        }
+        array_unshift($selected, $clean[$i]);
+        $total += $len;
+    }
+    return ['ok' => true, 'messages' => $selected];
+}
+
+/** Тело запроса к провайдеру (OpenAI-совместимый chat/completions). */
+function ai_chat_build_payload(array $config, array $messages, string $system): array
+{
+    return [
+        'model' => $config['model'],
+        'messages' => array_merge([['role' => 'system', 'content' => $system]], $messages),
+        'temperature' => 0.4,
+    ];
+}
+
+/** Достаёт текст ответа из распарсенного JSON провайдера. */
+function ai_chat_extract_reply(mixed $decoded): ?string
+{
+    if (!is_array($decoded)) {
+        return null;
+    }
+    $content = $decoded['choices'][0]['message']['content'] ?? null;
+    return is_string($content) && trim($content) !== '' ? $content : null;
+}
+
+/** Вызов провайдера (curl или stream-контекст). Секреты наружу не светит. */
+function ai_chat_call_provider(array $config, array $payload): array
+{
+    $url = $config['base_url'] . '/chat/completions';
+    $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
+    if ($body === false) {
+        return ['ok' => false, 'status' => 0, 'error' => 'Не удалось собрать запрос к провайдеру.'];
+    }
+    $headers = [
+        'Authorization: Bearer ' . $config['api_key'],
+        'Content-Type: application/json',
+    ];
+    $status = 0;
+    $responseBody = '';
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $body,
+            CURLOPT_HTTPHEADER => $headers,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 120,
+        ]);
+        $responseBody = curl_exec($ch);
+        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        $curlError = curl_error($ch);
+        curl_close($ch);
+        if ($responseBody === false) {
+            return ['ok' => false, 'status' => $status, 'error' => 'Провайдер недоступен: ' . ($curlError !== '' ? $curlError : 'network error')];
+        }
+    } else {
+        $context = stream_context_create(['http' => [
+            'method' => 'POST',
+            'header' => implode("\r\n", $headers),
+            'content' => $body,
+            'timeout' => 120,
+            'ignore_errors' => true,
+        ]]);
+        $responseBody = file_get_contents($url, false, $context);
+        foreach ($http_response_header ?? [] as $line) {
+            if (preg_match('~^HTTP/\S+\s+(\d+)~', $line, $m)) {
+                $status = (int)$m[1];
+            }
+        }
+        if ($responseBody === false) {
+            return ['ok' => false, 'status' => $status, 'error' => 'Провайдер недоступен: network error'];
+        }
+    }
+    $decoded = json_decode((string)$responseBody, true);
+    $reply = ai_chat_extract_reply($decoded);
+    if ($status >= 200 && $status < 300 && $reply !== null) {
+        return ['ok' => true, 'status' => $status, 'reply' => $reply];
+    }
+    $providerError = is_array($decoded) ? (string)($decoded['error']['message'] ?? $decoded['error'] ?? '') : '';
+    $providerError = trim($providerError);
+    return [
+        'ok' => false,
+        'status' => $status,
+        'error' => 'Провайдер ИИ ответил с ошибкой' . ($status > 0 ? " (HTTP {$status})" : '') . ($providerError !== '' ? ': ' . mb_substr($providerError, 0, 300) : '.'),
+    ];
+}

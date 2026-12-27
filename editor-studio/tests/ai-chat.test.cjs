@@ -1,0 +1,215 @@
+'use strict';
+// Встроенный ИИ-чат (editor-core/shell/ai-chat.js): панель на каждой странице
+// редактора, сворачивание/разворачивание, переписка через action=chat,
+// экранирование ответов модели и понятные состояния ошибок.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { JSDOM } = require('jsdom');
+const { coreSource } = require('./helpers/core-file.cjs');
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function waitFor(check, label, timeout = 3000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const value = check();
+    if (value) return value;
+    await sleep(10);
+  }
+  assert.fail(`timed out waiting for ${label}`);
+}
+
+function boot({ editor = 'scenario', chatStatus, chatReply, openStored = false } = {}) {
+  const dom = new JSDOM(
+    `<!DOCTYPE html><html><body data-editor="${editor}"></body></html>`,
+    { url: 'http://localhost/scenario-editor.html', runScripts: 'outside-only' }
+  );
+  const { window } = dom;
+  window.EditorCore = {};
+  const calls = [];
+  window.EditorCore.Http = {
+    json: async (url, options = {}) => {
+      calls.push({ url, options });
+      if (url.includes('chat_status')) {
+        return chatStatus ? chatStatus() : { ok: true, configured: true, model: 'test-model' };
+      }
+      return chatReply ? chatReply(JSON.parse(options.body || '{}')) : { ok: true, reply: 'pong' };
+    },
+  };
+  if (openStored) window.localStorage.setItem('editorStudio.aiChat.open', '1');
+  window.eval(coreSource('ai-chat.js'));
+  return { dom, window, calls };
+}
+
+test('launcher starts collapsed, opening probes status and sending renders the exchange', async (t) => {
+  const { dom, window, calls } = boot({
+    chatReply: () => ({ ok: true, reply: 'Here is the answer.' }),
+  });
+  t.after(() => dom.window.close());
+
+  const launcher = window.document.querySelector('.ai-chat-launcher');
+  const panel = window.document.querySelector('.ai-chat-panel');
+  assert.ok(launcher && panel, 'widget markup is rendered');
+  assert.equal(panel.hidden, true, 'panel starts collapsed');
+  assert.equal(launcher.hidden, false);
+
+  launcher.click();
+  assert.equal(panel.hidden, false, 'launcher expands the panel');
+  await waitFor(() => calls.some(c => c.url.includes('chat_status')), 'chat_status probe');
+  await waitFor(() => window.document.querySelector('[data-ai-chat-status]')?.textContent === 'Ready', 'ready status');
+
+  const textarea = window.document.querySelector('.ai-chat-textarea');
+  const form = window.document.querySelector('[data-ai-chat-form]');
+  textarea.value = 'How do waves work?';
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+
+  await waitFor(() => window.document.querySelector('.ai-chat-msg--assistant')?.textContent.includes('Here is the answer.'), 'assistant reply');
+  const chatCall = calls.find(c => c.url.endsWith('action=chat'));
+  assert.ok(chatCall, 'chat action was called');
+  const body = JSON.parse(chatCall.options.body);
+  assert.equal(body.editor, 'scenario', 'editor context is sent');
+  assert.equal(body.page, 'scenario-editor.html', 'page context is sent');
+  assert.deepEqual(body.messages, [{ role: 'user', content: 'How do waves work?' }]);
+
+  const stored = JSON.parse(window.localStorage.getItem('editorStudio.aiChat.history'));
+  assert.deepEqual(stored.map(m => m.role), ['user', 'assistant'], 'history persists to localStorage');
+  assert.equal(window.localStorage.getItem('editorStudio.aiChat.open'), '1', 'open state persists');
+});
+
+test('collapse button and Ctrl+/ toggle the panel', async (t) => {
+  const { dom, window } = boot();
+  t.after(() => dom.window.close());
+  const panel = window.document.querySelector('.ai-chat-panel');
+
+  window.EditorCore.AiChat.open();
+  assert.equal(panel.hidden, false);
+  window.document.querySelector('[data-ai-chat-collapse]').click();
+  assert.equal(panel.hidden, true, 'collapse button hides the panel');
+  assert.equal(window.document.querySelector('.ai-chat-launcher').hidden, false);
+
+  window.document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', ctrlKey: true, bubbles: true }));
+  assert.equal(panel.hidden, false, 'Ctrl+/ expands');
+  window.document.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', ctrlKey: true, bubbles: true }));
+  assert.equal(panel.hidden, true, 'Ctrl+/ collapses again');
+});
+
+test('stored open state restores the expanded panel', async (t) => {
+  const { dom, window } = boot({ openStored: true });
+  t.after(() => dom.window.close());
+  assert.equal(window.document.querySelector('.ai-chat-panel').hidden, false);
+});
+
+test('model HTML is escaped and only http(s) links are rendered', async (t) => {
+  const { dom, window } = boot({
+    chatReply: () => ({
+      ok: true,
+      reply: '<script>alert(1)</script> **bold** [ok](https://example.com) [bad](javascript:alert(1)) `code`',
+    }),
+  });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  await window.EditorCore.AiChat.send('render please');
+  const bubble = await waitFor(() => window.document.querySelector('.ai-chat-msg--assistant'), 'assistant bubble');
+  assert.equal(bubble.querySelector('script'), null, 'no script element is created');
+  assert.match(bubble.innerHTML, /&lt;script&gt;/, 'markup is shown as text');
+  assert.equal(bubble.querySelector('strong')?.textContent, 'bold');
+  assert.equal(bubble.querySelector('code')?.textContent, 'code');
+  const links = [...bubble.querySelectorAll('a')];
+  assert.deepEqual(links.map(a => a.getAttribute('href')), ['https://example.com'], 'only https links become anchors');
+});
+
+test('renderRich: fenced blocks drop the language line and keep code literal', (t) => {
+  const { dom, window } = boot();
+  t.after(() => dom.window.close());
+  const html = window.EditorCore.AiChat.renderRich('before\n```json\n{"a": "<b>x</b>"}\n```\nafter');
+  assert.match(html, /<pre class="ai-chat-code">/, 'code block rendered');
+  assert.doesNotMatch(html, /json/, 'language line is stripped');
+  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/, 'code content is escaped');
+});
+
+test('unconfigured server: notice shows and chat_not_configured becomes an error with retry', async (t) => {
+  let attempt = 0;
+  const { dom, window } = boot({
+    chatStatus: () => ({ ok: true, configured: false, model: null }),
+    chatReply: () => (++attempt === 1
+      ? { ok: false, code: 'chat_not_configured', error: 'Set EDITOR_STUDIO_LLM_API_KEY first.' }
+      : { ok: true, reply: 'now it works' }),
+  });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  await waitFor(() => window.document.querySelector('[data-ai-chat-status]')?.textContent === 'Not configured', 'not-configured status');
+  assert.equal(window.document.querySelector('[data-ai-chat-notice]').hidden, false, 'setup notice is visible');
+
+  await window.EditorCore.AiChat.send('hello?');
+  const errorBubble = await waitFor(() => window.document.querySelector('.ai-chat-msg--error'), 'error bubble');
+  assert.match(errorBubble.textContent, /EDITOR_STUDIO_LLM_API_KEY/);
+
+  errorBubble.querySelector('.ai-chat-retry').click();
+  const reply = await waitFor(() => {
+    const node = window.document.querySelector('.ai-chat-msg--assistant:not([data-typing])');
+    return node && node.textContent.includes('now it works') ? node : null;
+  }, 'reply after retry');
+  assert.match(reply.textContent, /now it works/);
+  const stored = JSON.parse(window.localStorage.getItem('editorStudio.aiChat.history'));
+  assert.equal(stored.filter(m => m.role === 'user').length, 1, 'retry does not duplicate the user message');
+});
+
+test('generic provider error keeps the user text and offers retry', async (t) => {
+  const { dom, window } = boot({
+    chatReply: () => ({ ok: false, error: 'Provider exploded' }),
+  });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  await window.EditorCore.AiChat.send('first question');
+  const errorBubble = await waitFor(() => window.document.querySelector('.ai-chat-msg--error'), 'error bubble');
+  assert.match(errorBubble.textContent, /Provider exploded/);
+  assert.ok(errorBubble.querySelector('.ai-chat-retry'), 'retry button rendered');
+  assert.match(window.document.body.textContent, /first question/, 'user message stays visible');
+});
+
+test('suggestion chips are per-editor and send their prompt', async (t) => {
+  const { dom, window, calls } = boot({ chatReply: () => ({ ok: true, reply: 'answer' }) });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  const chip = await waitFor(() => window.document.querySelector('.ai-chat-chip[data-prompt]'), 'suggestion chip');
+  assert.match(chip.getAttribute('data-prompt'), /camera track|completion_logic|mob_distance/, 'scenario-editor suggestions are shown');
+  chip.click();
+  await waitFor(() => calls.some(c => c.url.endsWith('action=chat')), 'chip prompt sent');
+  const body = JSON.parse(calls.find(c => c.url.endsWith('action=chat')).options.body);
+  assert.equal(body.messages[0].content, chip.getAttribute('data-prompt'));
+});
+
+test('generic suggestions on editors without specific chips', async (t) => {
+  const { dom, window } = boot({ editor: 'accounts' });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  const chips = await waitFor(() => [...window.document.querySelectorAll('.ai-chat-chip[data-prompt]')], 'chips');
+  assert.ok(chips.length >= 3);
+  assert.match(chips.map(c => c.getAttribute('data-prompt')).join(' '), /AI API/);
+});
+
+test('clear button empties the conversation and storage', async (t) => {
+  const { dom, window } = boot({ chatReply: () => ({ ok: true, reply: 'hi' }) });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  await window.EditorCore.AiChat.send('remember me');
+  await waitFor(() => window.document.querySelector('.ai-chat-msg--assistant'), 'reply');
+  window.document.querySelector('[data-ai-chat-clear]').click();
+  assert.equal(window.document.querySelectorAll('.ai-chat-msg').length, 0, 'bubbles removed');
+  assert.deepEqual(JSON.parse(window.localStorage.getItem('editorStudio.aiChat.history')), []);
+  assert.ok(window.document.querySelector('.ai-chat-empty'), 'empty state returns');
+});
+
+test('unread badge increments when a reply arrives while collapsed', async (t) => {
+  const { dom, window } = boot({ chatReply: () => ({ ok: true, reply: 'late answer' }) });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  const pending = window.EditorCore.AiChat.send('question while open');
+  window.EditorCore.AiChat.close();
+  await pending;
+  const badge = window.document.querySelector('.ai-chat-badge');
+  assert.equal(badge.hidden, false, 'badge shows');
+  assert.equal(badge.textContent, '1');
+  window.EditorCore.AiChat.open();
+  assert.equal(badge.hidden, true, 'opening clears the badge');
+});

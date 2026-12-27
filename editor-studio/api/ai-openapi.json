@@ -917,6 +917,7 @@
                 "similar",
                 "history",
                 "request",
+                "chat_status",
                 "placement_check",
                 "check_points",
                 "audit_world_positions"
@@ -1783,6 +1784,7 @@
                 "propose",
                 "request_reply",
                 "request_withdraw",
+                "chat",
                 "placement_check",
                 "check_points",
                 "audit_world_positions"

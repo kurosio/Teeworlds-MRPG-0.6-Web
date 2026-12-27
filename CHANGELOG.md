@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Built-in AI chat on every editor page: a collapsible assistant panel
+  (`editor-core/shell/ai-chat.js`, bottom-right launcher, `Ctrl+/` toggles,
+  unread badge, per-editor suggestion chips, persisted history) talking
+  through the AI API — new `action=chat_status` / `action=chat` in `ai.php`
+  proxy the conversation to an OpenAI-compatible provider configured only by
+  server environment variables (`EDITOR_STUDIO_LLM_API_KEY`,
+  `EDITOR_STUDIO_LLM_BASE_URL`, `EDITOR_STUDIO_LLM_MODEL`); without a key the
+  panel shows a setup hint. The chat never writes data — edits still go
+  through Change Requests; it answers with the current page as context and
+  renders model output safely (escaped markup, http(s) links only).
 - AI scenario contract refreshed to guide 1.5: new `cutscenes` guide section
   (camera tracks with strictly increasing key times, `at`/`execution_time_s`
   timing, manifest sounds, cinematic level balancing, skippable editor groups,

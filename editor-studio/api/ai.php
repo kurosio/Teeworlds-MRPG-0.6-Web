@@ -26,6 +26,7 @@
 //                    &mode=hybrid|visual|schematic&format=json|png)
 //   similar        — поиск похожих существующих записей по названию (ресурс БД или справочник)
 //   placement_check/check_points/audit_world_positions — read-only server-aware placement audits (GET или JSON POST)
+//   chat_status    — настроен ли провайдер встроенного чата (без ключа наружу)
 //
 // POST (требует Same-Origin JSON POST + X-Editor-CSRF ИЛИ Authorization: Bearer esai_...):
 //   validate         — полная проверка операций (БД + сценарии + ref/$alias + patch_json + copy) без записи
@@ -35,6 +36,8 @@
 //   propose          — отправка или обновление запроса на изменение в SQLite (только гость/токен)
 //   request_reply    — ответ в переписке по Change Request ({id, body})
 //   request_withdraw — отзыв собственного ожидающего Change Request ({id})
+//   chat             — встроенный ИИ-чат редактора: {messages, editor?, page?} -> {reply, model};
+//                      провайдер задаётся EDITOR_STUDIO_LLM_API_KEY/BASE_URL/MODEL, без ключа — 503
 //
 // Прямая запись в игровую БД или файлы scenarios/ через этот API невозможна.
 
@@ -46,7 +49,7 @@ require_once __DIR__ . '/db-history-lib.php';
 $action = (string)($_GET['action'] ?? '');
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $placementReadActions = ['placement_check', 'check_points', 'audit_world_positions'];
-$writeActions = ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw'];
+$writeActions = ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw', 'chat'];
 
 // Keep every existing read action on GET. Placement reads additionally accept
 // same-origin JSON POST; unknown POST requests still get the legacy 405.
@@ -138,7 +141,7 @@ $IS_ADMIN = $ROLE === EDITOR_ROLE_ADMIN;
 if ($method === 'POST' && in_array($action, $placementReadActions, true)) {
     require_same_origin_json_post();
 }
-guard_write_actions($action, ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw']);
+guard_write_actions($action, ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw', 'chat']);
 // Placement reads may use GET or same-origin JSON POST; they never write data.
 if (!in_array($action, ['preview', 'propose'], true)) {
     editor_release_session_lock();
@@ -228,6 +231,15 @@ try {
     }
 
     // ── GET scenario_guide (how to author scenarios: semantics, patterns, pitfalls, examples) ──
+    if ($action === 'chat_status') {
+        $chatConfig = ai_chat_config();
+        respond([
+            'ok' => true,
+            'configured' => $chatConfig['configured'],
+            'model' => $chatConfig['configured'] ? $chatConfig['model'] : null,
+        ]);
+    }
+
     if ($action === 'scenario_guide') {
         $section = trim((string)($_GET['section'] ?? ''));
         if ($section === '') {
@@ -992,6 +1004,34 @@ try {
             'requires_confirmation' => $val['requires_confirmation'],
             'dangerous_actions' => $val['dangerous_actions'],
             'normalized_operations' => $val['normalized_operations'],
+        ]);
+    }
+
+    // ── POST chat ───────────────────────────────────────────────────────────
+    // Встроенный чат панели редактора. Провайдер — OpenAI-совместимый по
+    // окружению процесса; ключ в браузер не попадает. Чат ничего не пишет:
+    // правки по-прежнему идут через Change Request (validate/preview/propose).
+    if ($action === 'chat') {
+        $chatConfig = ai_chat_config();
+        if (!$chatConfig['configured']) {
+            ai_fail('chat_not_configured', 'ИИ-чат не настроен на сервере: задайте EDITOR_STUDIO_LLM_API_KEY и EDITOR_STUDIO_LLM_MODEL.', 503);
+        }
+        $body = ai_read_body();
+        $normalized = ai_chat_normalize_messages($body['messages'] ?? null);
+        if (!$normalized['ok']) {
+            ai_fail((string)$normalized['code'], (string)$normalized['error'], (int)$normalized['status'], (string)($normalized['field'] ?? 'messages'));
+        }
+        $editor = is_string($body['editor'] ?? null) ? mb_substr(trim($body['editor']), 0, 64) : null;
+        $page = is_string($body['page'] ?? null) ? mb_substr(trim($body['page']), 0, 128) : null;
+        $payload = ai_chat_build_payload($chatConfig, $normalized['messages'], ai_chat_system_prompt($editor, $page));
+        $result = ai_chat_call_provider($chatConfig, $payload);
+        if (!$result['ok']) {
+            ai_fail('chat_provider_error', (string)($result['error'] ?? 'Провайдер ИИ недоступен.'), 502, null, ['provider_status' => (int)($result['status'] ?? 0)]);
+        }
+        respond([
+            'ok' => true,
+            'reply' => $result['reply'],
+            'model' => $chatConfig['model'],
         ]);
     }
 

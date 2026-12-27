@@ -54,6 +54,7 @@
     '<link rel="stylesheet" href="editor-core/theme/editor-theme.css">',
     ...mapLinks,
     '<link rel="stylesheet" href="editor-core/foundation/system-notifications.css">',
+    '<link rel="stylesheet" href="editor-core/shell/ai-chat.css">',
     '<link rel="stylesheet" href="editor-core/theme/editor-template.css">',
     '<link rel="stylesheet" href="editor-core/theme/tailwind.css">'
   ];
@@ -137,6 +138,8 @@
     '<script src="editor-core/foundation/system-notifications.js"></script>',
     '<script src="editor-core/shell/page-kit.js"></script>',
     '<script src="editor-core/shell/help.js"></script>',
+    // Встроенный ИИ-чат: сворачивающаяся панель на каждой странице редактора.
+    '<script src="editor-core/shell/ai-chat.js"></script>',
     '<script src="editor-core/shell/bootstrap.js"></script>',
     // Доступность: подписи icon-only кнопок и декоративные иконки.
     '<script src="editor-core/foundation/a11y.js"></script>',
