@@ -23,7 +23,10 @@ function tuning_solve(array $rows, array $report, array $args): array
 {
     if ($report['stale']) throw new InvalidArgumentException('Отчёт устарел. Пересчитайте его.');
     $initial = tuning_values($rows);
-    $limit = min(15, $initial['verify.max_change']);
+    // Simulate exactly what the submit gate will accept: verify.max_change is
+    // the live per-coordinate limit, so capping simulation lower would let an
+    // AI propose values it never actually evaluated.
+    $limit = (float)$initial['verify.max_change'];
     $filter = array_intersect_key($args, array_flip(['context','level']));
     // AI clients may send level as 60.0 or "60"; normalize once, fail clearly otherwise.
     if (isset($filter['context']) && !in_array($filter['context'], ['map','scenario','dungeon','quest'], true)) {
@@ -33,7 +36,12 @@ function tuning_solve(array $rows, array $report, array $args): array
         $filter['level'] = tuning_request_int($filter['level'], 'level', 1, 100);
     }
     $memo = [];
-    $evaluate = static function (array $values) use ($filter, $initial, &$memo): array {
+    // $exact=false is for solver candidate trials: a candidate with any
+    // violation is rejected regardless of its score, so evaluation stops at
+    // the first violation instead of simulating/collecting the whole grid.
+    // Base and simulate-mode evaluations stay exact (reported counts and the
+    // worst-cell list must be complete) and run first, seeding the memo.
+    $evaluate = static function (array $values, bool $exact = true) use ($filter, $initial, &$memo): array {
         $key = json_encode($values, JSON_THROW_ON_ERROR);
         if (isset($memo[$key])) return $memo[$key];
         $cells = tuning_simulate($values);
@@ -62,14 +70,30 @@ function tuning_solve(array $rows, array $report, array $args): array
                         $initial['targets.tolerance']/100) ++$corridor;
                 }
             }
+            if (!$exact && $monotonic + $corridor > 0) {
+                return $memo[$key] = [
+                    'score'=>INF, 'violations'=>$monotonic + $corridor,
+                    'monotonic_violations'=>$monotonic, 'corridor_violations'=>$corridor,
+                    'gold_per_hour'=>0., 'worst'=>[]
+                ];
+            }
             if (!$inFilter) continue;
             $selected[] = $cell;
         }
         if (!$selected) throw new InvalidArgumentException('Уровень или контекст отсутствует в отчёте');
+        // Worst cells by income deviation: the AI iterates hypotheses against
+        // concrete gear/build/context slices instead of one aggregate number.
+        $worst = $selected;
+        usort($worst, fn($a,$b)=>abs($b['deviation']) <=> abs($a['deviation']));
+        $worst = array_map(
+            fn($c)=>array_intersect_key($c, array_flip(['level','gear','build','context','ttk','ttd','gold_per_hour','target','deviation','outside'])),
+            array_slice($worst, 0, 5)
+        );
         return $memo[$key] = [
             'score'=>tuning_score($selected), 'violations'=>$monotonic + $corridor,
             'monotonic_violations'=>$monotonic, 'corridor_violations'=>$corridor,
-            'gold_per_hour'=>array_sum(array_column($selected,'gold_per_hour'))/count($selected)
+            'gold_per_hour'=>array_sum(array_column($selected,'gold_per_hour'))/count($selected),
+            'worst'=>$worst,
         ];
     };
     $base = $evaluate($initial);
@@ -90,6 +114,9 @@ function tuning_solve(array $rows, array $report, array $args): array
         if (isset($filter['context']) && $filter['context'] !== $context) continue;
         $coordinates[] = ['ctx.ttk',$context];
         $coordinates[] = ['ctx.ttd',$context];
+        // Gear sensitivity lets the solver fix income/TTK spread across gear
+        // readiness, which gold coefficients alone cannot reach.
+        $coordinates[] = ['ctx.gear_e',$context];
     }
     $candidates = [];
     foreach (['Минимальное изменение'=>10.,'Минимальное отклонение'=>0.,'Компромисс'=>1.] as $label=>$penalty) {
@@ -112,7 +139,7 @@ function tuning_solve(array $rows, array $report, array $args): array
                     }
                     $changes = array_filter($try, fn($v,$k)=>$v !== $initial[$k], ARRAY_FILTER_USE_BOTH);
                     if (count($changes) > $initial['verify.max_ops']) continue;
-                    $result = $evaluate($try);
+                    $result = $evaluate($try, false);
                     $j = $result['score'];
                     foreach ($coordinates as [$key,$axis]) {
                         $ratio = $axis === null ? $try[$key]/$initial[$key] : $try[$key][$axis]/$initial[$key][$axis];

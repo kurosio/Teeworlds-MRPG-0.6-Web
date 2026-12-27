@@ -83,9 +83,9 @@ function mcp_tool_catalog(): array
     $tuning = [];
     foreach ([
         'tuning_read'=>['Настройка баланса: action=help (правила и ключи), read (текущие значения) или propose (заявка через changes+message; только разрешённые ключи, значения в единицах хранения)', ['action'=>'string','changes'=>'object','message'=>'string']],
-        'tuning_report'=>['Отчёт модели боя: отклонения дохода по осям level/gear/context/build и 10 худших ячеек; stale=true значит нужен пересчёт в UI', []],
+        'tuning_report'=>['Отчёт модели боя: без аргументов — агрегаты по осям level/gear/context/build и 10 худших ячеек; с context и/или level — ячейки среза для точечной диагностики; stale=true значит нужен пересчёт в UI', ['context'=>'string','level'=>'integer']],
         'tuning_content'=>['Точечная проверка записи item/mob/quest/craft: цена vs ECU, доля дропа, золото/угроза или доход квеста в час; передайте id и/или draft', ['type'=>'string','id'=>'integer','draft'=>'object']],
-        'tuning_solve'=>['Подбор коэффициентов без записи: mode=solve (кандидаты с оценкой и причинами отказа) или mode=simulate с changes для проверки гипотезы; необязательные context/level', ['mode'=>'string','changes'=>'object','context'=>'string','level'=>'integer']],
+        'tuning_solve'=>['Подбор коэффициентов без записи: mode=solve (кандидаты с оценкой, худшими ячейками и причинами отказа) или mode=simulate с changes для проверки гипотезы; ответ содержит before/after с worst-ячейками среза; необязательные context/level', ['mode'=>'string','changes'=>'object','context'=>'string','level'=>'integer']],
     ] as $name=>[$description,$fields]) {
         $tuning[] = ['name'=>$name,'description'=>$description,'annotations'=>$name==='tuning_read'?$writeSafe:$ro,
             'inputSchema'=>['type'=>'object','properties'=>(object)array_map(fn($type)=>['type'=>$type],$fields),'additionalProperties'=>false]];
@@ -1007,6 +1007,24 @@ try {
                 $report = tuning_fingerprint($db,$rows);
                 if ($toolName === 'tuning_solve') {
                     mcp_respond_rpc($rpcId,mcp_tool_result(tuning_solve($rows,$report,$args)));
+                }
+                if (isset($args['context']) || isset($args['level'])) {
+                    // Point diagnosis: bounded slice of the snapshot cells
+                    // (context+level = 12) instead of the summary-only view.
+                    if (isset($args['context']) && !in_array($args['context'], ['map','scenario','dungeon','quest'], true)) {
+                        throw new CrInputError('Неизвестный контекст боя');
+                    }
+                    $level = isset($args['level']) ? tuning_request_int($args['level'], 'level', 1, 10000) : null;
+                    $fields = ['level','gear','build','context','ttk','ttd','gold_per_hour','target','deviation','outside'];
+                    $cells = [];
+                    foreach (($report['cells'] ?? []) as $cell) {
+                        if (isset($args['context']) && $cell['context'] !== $args['context']) continue;
+                        if ($level !== null && $cell['level'] !== $level) continue;
+                        $cells[] = array_intersect_key($cell, array_flip($fields));
+                    }
+                    mcp_respond_rpc($rpcId, mcp_tool_result([
+                        'stale'=>$report['stale'], 'hash'=>$report['hash'], 'count'=>count($cells), 'cells'=>$cells,
+                    ]));
                 }
                 mcp_respond_rpc($rpcId,mcp_tool_result(tuning_summary($report)));
             }
