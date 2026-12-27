@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 const escapeHtml = (value) => String(value ?? '')
@@ -84,7 +85,7 @@ test('PositionPicker is wired into the editor core and every quest position', ()
   assert.match(field, /showTiles: ui\.showTiles/);
   assert.match(field, /grid: ui\.grid/);
   assert.match(read('editor-core/forms/form-runtime.js'), /PositionPicker\?\.scan/);
-  assert.match(read('scenario-editor.html'), /PositionPicker\?\.scan/);
+  assert.match(scenarioEditorSource(), /PositionPicker\?\.scan/);
   // Scenario components have no world column: their positions open the map of the
   // record, and the server only reads `position`.
   assert.match(read('editor-core/forms/registry.js'), /linkedTiles: true/);

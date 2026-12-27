@@ -55,7 +55,14 @@ independent pages.
   All step→step link analysis (inbound/outgoing/dangling/cross-event) is one pure
   single-pass index in `editor-core/scenario/scenario-links.js` (`EditorCore.ScenarioLinks`),
   rebuilt with the editor indexes on every render, so cards, navigator, overview
-  and arrows read it instead of re-scanning the document per step.
+  and arrows read it instead of re-scanning the document per step. The page itself
+  is markup only: the editor code lives in the `scenario/` zone as
+  `scenario-editor-core.js` (the `ScenarioEditor` class shell: binding, state,
+  history), feature modules that attach their methods to `ScenarioEditor.prototype`
+  (`scenario-editor-variables.js`, `-triggers`, `-lifecycle`, `-render`,
+  `-navigator`, `-modal`, `-persistence`, `-links`, `-viewstate`) and
+  `scenario-app.js` (bootstrap), loaded in that order — see
+  `tests/scenario-editor-modules.test.cjs`.
 - **settings.html** — the settings tab (connection to the DB + viewing the sources of lists +
   configuring the synchronization).
 - **database.html** — the DB management tab (connection, dumps, restore).
@@ -204,7 +211,7 @@ folder says *what* a module is responsible for, the loader's layer list says
 | `forms/` | schemas registry, field rendering, form runtime, dialogs, shared UI widgets, defaults, validation |
 | `data/` | DB selects/CRUD/sync/history, reference schema, guest drafts, change requests, related-record navigation |
 | `maps/` | world lists, point map, position picker, map previews/optimizer/templates/themes |
-| `scenario/` | blueprint graph, cutscenes, actors panel, expressions, links index, and all scenario styles (including `scenario-editor.css`) |
+| `scenario/` | blueprint graph, cutscenes, actors panel, expressions, links index, the scenario editor modules (`scenario-editor-core.js`, `scenario-editor-*.js`, `scenario-app.js`), and all scenario styles (including `scenario-editor.css`) |
 | `tuning/` | game-rules tuning page |
 | `shell/` | page bootstrap/page-kit, studio command palette, editor help, shell styles |
 | `theme/` | design tokens/templates and the compiled Tailwind stylesheet |
@@ -1232,6 +1239,9 @@ not allow "dangling" references.
 - `tests/pages-smoke.test.cjs` — every `*-editor.html` page boots in jsdom on the real
   `page-loader.js` scripts and a generic fake API and must not throw during init
   (the scenario page is covered deeper by `tests/helpers/page-boot.cjs`).
+- `tests/scenario-editor-modules.test.cjs` — the scenario page stays markup-only and the
+  editor modules keep their load order, with every `ScenarioEditor` method defined in
+  exactly one module and no module growing back into a monolith.
 - `tests/php-syntax.test.cjs` — every `.php` file parses with the pure-JS `php-parser`,
   no PHP CLI needed (the 113 php-wasm tests still skip without PHP, but a syntax error
   can no longer pass silently in a PHP-less environment).

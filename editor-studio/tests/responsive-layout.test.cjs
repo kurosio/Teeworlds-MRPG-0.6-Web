@@ -10,8 +10,10 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
-// Разметка/JS страницы сценариев + её стили из зоны scenario/.
-const readScenarioPage = () => read('scenario-editor.html') + '\n' + read('editor-core/scenario/scenario-editor.css');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
+// Разметка/JS страницы сценариев (модули зоны scenario/ в порядке подключения)
+// + её стили.
+const readScenarioPage = () => scenarioEditorSource() + '\n' + read('editor-core/scenario/scenario-editor.css');
 
 test('studio shell shows exactly one header bar per viewport width', () => {
   const css = read('editor-core/shell/studio-shell.css');

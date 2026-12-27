@@ -11,6 +11,7 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
 
 test('graph interactions go through pointer events, not mouse-only handlers', () => {
   const js = read('editor-core/scenario/blueprint-view.js');
@@ -47,7 +48,7 @@ test('graph canvas never collapses to zero height on a phone', () => {
   assert.match(css, /body\.bp-mode #scenario-top-chrome/);
   assert.match(css, /@media \(max-width: 767px\) \{[\s\S]*?\.bp-toolbar \{[\s\S]*?bottom: calc\(8px \+ env\(safe-area-inset-bottom, 0px\)\);/);
   // Возврат к списку доступен из самого графа.
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.match(html, /id="bp-back-list"/);
   assert.match(html, /backList\?\.addEventListener\('click', \(\) => this\.switchViewMode\('list'\)\)/);
 });
@@ -66,7 +67,7 @@ test('graph keeps readable nodes on touch screens', () => {
 });
 
 test('list-mode arrows are routed instead of looping across the screen', () => {
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.match(html, /roundedPolyline\(points, radius = 12\)/);
   assert.match(html, /detectNavigatorStacked\(\)/);
   // Стрелка всегда входит в карточку по горизонтали — остриё смотрит в цель.
@@ -79,7 +80,7 @@ test('list-mode arrows are routed instead of looping across the screen', () => {
 });
 
 test('arrows redraw when the layout changes, not only on scroll', () => {
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.match(html, /new ResizeObserver\(\(\) => this\.scheduleDrawConnections\(\)\)/);
   assert.match(html, /window\.addEventListener\('orientationchange'/);
 });

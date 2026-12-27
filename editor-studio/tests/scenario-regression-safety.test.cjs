@@ -1,5 +1,5 @@
 'use strict';
-const { coreFilePath } = require('./helpers/core-file.cjs');
+const { coreFilePath, scenarioEditorClassSource, scenarioEditorSource } = require('./helpers/core-file.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,9 +13,10 @@ const htmlWithCss = html + '\n' + pageCss;
 const registry = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/forms/registry.js'), 'utf8'), registry);
 const schemas = registry.window.EditorCore.schemas;
-const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
+const source = scenarioEditorClassSource();
 vm.runInNewContext(fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-cutscenes.js'), 'utf8'), registry);
 const sandbox = { EditorCore: { schemas, ScenarioCutscenes: registry.window.EditorCore.ScenarioCutscenes, utils: { cloneData: x => JSON.parse(JSON.stringify(x)) }, Page: { confirm: async () => true } } };
+sandbox.window = sandbox;
 const ScenarioEditor = vm.runInNewContext(`${source}\nScenarioEditor`, sandbox);
 function editor() {
   const e = Object.create(ScenarioEditor.prototype);
@@ -351,7 +352,7 @@ test('item condition save keeps its All participants setting', () => {
   e.collectModalFormData = () => ({...component});
   e.closeModal = () => {};
   // saveModalChanges uses window for optional validation.
-  const sourceWithWindow = vm.runInNewContext(`${source}\nScenarioEditor`, {
+  const sourceWithWindow = vm.runInNewContext(`${source}\nwindow.ScenarioEditor`, {
     window: {EditorCore: {}}, EditorCore: {schemas, utils:{cloneData:x => JSON.parse(JSON.stringify(x))}}
   });
   sourceWithWindow.prototype.saveModalChanges.call(e);
@@ -929,7 +930,7 @@ test('editor markup carries bulk buttons, overview icons and sticky group headin
   assert.match(htmlWithCss, /id="expand-all-steps-btn"/);
   assert.match(htmlWithCss, /scenario-overview-icon/);
   assert.match(htmlWithCss, /\.step-group-heading\{[^}]*position:sticky/);
-  assert.match(htmlWithCss, /observeStepsForNavigator/);
+  assert.match(scenarioEditorSource(), /observeStepsForNavigator/);
 });
 
 test('component modal fields use an adaptive two-column grid', () => {
@@ -1310,8 +1311,9 @@ test('a step the server would refuse cannot be saved', () => {
 });
 
 test('the called step ID is shown as text, not as markup', () => {
-  const start = html.indexOf('            updateStepCallDisplay(stepCard, step) {');
-  const method = html.slice(start, html.indexOf('\n            }\n', start));
+  const editorSource = scenarioEditorSource();
+  const start = editorSource.indexOf('        updateStepCallDisplay(stepCard, step) {');
+  const method = editorSource.slice(start, editorSource.indexOf('\n        }\n', start));
   assert.ok(start > 0);
   for (const [, value] of method.matchAll(/\$\{([^}]*call_step_id[^}]*)\}/g)) assert.match(value, /escapeHtml|escapeHTML/);
 });

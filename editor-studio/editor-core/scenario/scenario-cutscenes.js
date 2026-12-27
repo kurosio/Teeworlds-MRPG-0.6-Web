@@ -100,6 +100,86 @@
         return { x: from.pos.x + (to.pos.x - from.pos.x) * amount, y: from.pos.y + (to.pos.y - from.pos.y) * amount };
     }
 
+    const TIME_EPSILON = 0.02;
+
+    function cameraSortKeys(keys) {
+        return [...keys].sort((a, b) => a.t - b.t);
+    }
+
+    function clampTimeBetween(previousT, nextT, time) {
+        if (!Number.isFinite(time)) return null;
+        const low = previousT === undefined ? 0 : previousT + TIME_EPSILON;
+        const high = nextT === undefined ? Infinity : nextT - TIME_EPSILON;
+        if (high < low) return null;
+        let value = quantize(Math.max(low, Math.min(high, time)));
+        if (value < low) value = low;
+        if (nextT !== undefined && value >= nextT) value = nextT - TIME_EPSILON;
+        if (previousT !== undefined && value <= previousT) value = previousT + TIME_EPSILON;
+        return value;
+    }
+
+    // Время существующего ключа с сохранением строгого возрастания соседей.
+    function cameraClampTime(keys, index, time) {
+        return clampTimeBetween(keys[index - 1]?.t, keys[index + 1]?.t, time);
+    }
+
+    // Новый ключ на сегмент между keys[index] и keys[index + 1] в точке pos
+    // (координаты в пространстве хранения ключей), время — по доле сегмента.
+    function cameraInsertKey(keys, segmentIndex, pos, ease) {
+        const from = keys[segmentIndex];
+        const to = keys[segmentIndex + 1];
+        if (!from || !to || keys.length >= 128) return null;
+        const dx = to.pos.x - from.pos.x;
+        const dy = to.pos.y - from.pos.y;
+        const lengthSq = dx * dx + dy * dy;
+        const fraction = lengthSq
+            ? Math.min(1, Math.max(0, ((pos.x - from.pos.x) * dx + (pos.y - from.pos.y) * dy) / lengthSq))
+            : 0.5;
+        const t = clampTimeBetween(from.t, to.t, from.t + (to.t - from.t) * fraction);
+        if (t === null) return null;
+        const key = { pos: { x: Math.round(pos.x), y: Math.round(pos.y) }, t, ease: ease ?? to.ease ?? 'linear' };
+        keys.splice(segmentIndex + 1, 0, key);
+        return key;
+    }
+
+    // Новый ключ в произвольное время (например, по предпросмотру): позиция
+    // вставки — по возрастанию t, время клампится между соседями.
+    function cameraAddAtTime(keys, time, pos) {
+        if (keys.length >= 128) return null;
+        const index = keys.findIndex(key => key.t > time);
+        const at = index === -1 ? keys.length : index;
+        const t = clampTimeBetween(keys[at - 1]?.t, keys[at]?.t, time);
+        if (t === null) return null;
+        const key = { pos: { x: Math.round(pos.x), y: Math.round(pos.y) }, t, ease: 'linear' };
+        keys.splice(at, 0, key);
+        return key;
+    }
+
+    function cameraDuplicateKey(keys, index) {
+        const source = keys[index];
+        if (!source || keys.length >= 128) return null;
+        const next = keys[index + 1];
+        const preferred = next ? source.t + (next.t - source.t) / 2 : source.t + 1;
+        const t = clampTimeBetween(source.t, next?.t, preferred);
+        if (t === null) return null;
+        const copy = { pos: { ...source.pos }, t, ease: source.ease ?? 'linear' };
+        keys.splice(index + 1, 0, copy);
+        return copy;
+    }
+
+    const reversedEases = { linear: 'linear', ease_in: 'ease_out', ease_out: 'ease_in', ease_in_out: 'ease_in_out' };
+
+    // Разворот трека во времени: сегмент идёт назад, его easing — зеркальный
+    // (ease_in <-> ease_out на входящем ключе развёрнутого сегмента).
+    function cameraReversed(keys) {
+        const last = keys.at(-1)?.t ?? 0;
+        return keys.map((key, index) => ({
+            pos: { ...key.pos },
+            t: quantize(last - key.t),
+            ease: index === keys.length - 1 ? 'linear' : (reversedEases[keys[index + 1].ease ?? 'linear'] ?? 'linear')
+        })).reverse();
+    }
+
     function mapTransform(shot) {
         const { x0, y0, x1, y1 } = shot.viewport;
         const { map_origin_img_x: left, map_origin_img_y: top, map_draw_width_px: width, map_draw_height_px: height } = shot.coordinate_mapping;
@@ -226,52 +306,183 @@
                 </div>
                 <p data-map-status role="status"></p>
                 <canvas aria-label="Map and camera path" class="sc-camera-map" hidden></canvas>
-                <label>Interpolation preview <input data-preview type="range" min="0" step="0.01"> <output></output></label>
+                <div class="sc-camera-timeline" data-timeline aria-label="Camera keys timeline"></div>
+                <div class="sc-cutscene-actions">
+                    <button type="button" class="editor-btn editor-btn-secondary" data-play>Play</button>
+                    <button type="button" class="editor-btn editor-btn-secondary" data-add-key>Add key at preview</button>
+                    <button type="button" class="editor-btn editor-btn-secondary" data-duplicate-key>Duplicate key</button>
+                    <button type="button" class="editor-btn editor-btn-secondary" data-delete-key>Delete key</button>
+                    <button type="button" class="editor-btn editor-btn-secondary" data-reverse>Reverse track</button>
+                </div>
+                <div class="sc-cutscene-actions">
+                    <label>Time, s <input data-key-time class="form-input" type="number" min="0" step="0.02"></label>
+                    <label>X <input data-key-x class="form-input" type="number" step="1"></label>
+                    <label>Y <input data-key-y class="form-input" type="number" step="1"></label>
+                    <label>Interpolation to key <select data-key-ease class="form-input">
+                        <option value="linear">Linear</option>
+                        <option value="ease_in">Ease in</option>
+                        <option value="ease_out">Ease out</option>
+                        <option value="ease_in_out">Ease in-out</option>
+                    </select></label>
+                </div>
+                <label>Interpolation preview <input data-preview type="range" min="0" step="0.01"> <output data-preview-time></output> <output data-coords></output></label>
                 <div class="sc-cutscene-actions">
                     <button type="button" class="editor-btn editor-btn-secondary" data-cancel>Cancel</button>
                     <button type="button" class="editor-btn editor-btn-primary" data-apply>Apply points</button>
                 </div>`;
             const find = selector => dialog.querySelector(selector);
             const worlds = find('[data-world]');
-            const key = find('[data-key]');
+            const keySelect = find('[data-key]');
             const actor = find('[data-actor]');
             const actors = this.actorPositions(step);
             const anchor = actors.get(camera.follow_tag) || { x: 0, y: 0 };
             const canvas = find('canvas');
             const preview = find('[data-preview]');
+            const previewTimeOut = find('[data-preview-time]');
+            const coords = find('[data-coords]');
             const status = find('[data-map-status]');
+            const timeline = find('[data-timeline]');
+            const playButton = find('[data-play]');
+            // Рабочая копия ключей: правки не трогают исходный компонент до Apply,
+            // Cancel честно отбрасывает всё сделанное в диалоге.
+            const keys = cameraSortKeys(camera.keys.map(key => ({ ...key, pos: { ...key.pos } })));
+            let selected = keys[0];
+            let previewTime = 0;
+            let playing = false;
+            let playFrame = null;
+            let lastPlayStamp = 0;
+            let drag = null;
+            let suppressClick = false;
             let image, transform, controller;
             const worldPos = pos => ({ x: pos.x + anchor.x, y: pos.y + anchor.y });
-
-            for (const [i, point] of camera.keys.entries()) key.add(new Option(`Key ${i + 1} · ${format(point.t)}`, i));
-            for (const tag of actors.keys()) actor.add(new Option(tag, tag));
-            preview.max = Math.max(0, ...camera.keys.map(point => point.t));
-            preview.value = 0;
+            const duration = () => keys.at(-1)?.t ?? 0;
+            const selectedIndex = () => keys.indexOf(selected);
 
             const draw = () => {
-                find('output').textContent = format(Number(preview.value));
+                previewTimeOut.textContent = format(previewTime);
                 if (!image || !transform) return;
                 const ctx = canvas.getContext('2d');
-                const points = camera.keys.map(point => transform.toImage(worldPos(point.pos)));
+                // Рисуем фактическую траекторию (с easing по сегментам), а не ломаную по ключам.
+                const total = duration();
+                const samples = Math.max(1, Math.min(240, Math.ceil(total / TIME_EPSILON) || 1));
                 ctx.drawImage(image, 0, 0);
                 ctx.beginPath();
-                for (const [i, point] of points.entries())
+                for (let i = 0; i <= samples; i++) {
+                    const point = transform.toImage(worldPos(cameraPosition(keys, total * i / samples)));
                     i ? ctx.lineTo(point.x, point.y) : ctx.moveTo(point.x, point.y);
+                }
                 ctx.lineWidth = 3;
                 ctx.strokeStyle = '#7ce9ff';
                 ctx.stroke();
-                const current = transform.toImage(worldPos(cameraPosition(camera.keys, Number(preview.value))));
-                for (const [i, point] of [...points, current].entries()) {
+                if (camera.follow_tag && actors.has(camera.follow_tag)) {
+                    const point = transform.toImage(anchor);
                     ctx.beginPath();
-                    ctx.arc(point.x, point.y, i === Number(key.value) ? 7 : 5, 0, 2 * Math.PI);
-                    ctx.fillStyle = i === points.length ? '#fff' : i === Number(key.value) ? '#ffd465' : '#7ce9ff';
+                    ctx.moveTo(point.x, point.y - 8);
+                    ctx.lineTo(point.x + 8, point.y);
+                    ctx.lineTo(point.x, point.y + 8);
+                    ctx.lineTo(point.x - 8, point.y);
+                    ctx.closePath?.();
+                    ctx.strokeStyle = '#fff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+                const current = transform.toImage(worldPos(cameraPosition(keys, previewTime)));
+                for (const [i, point] of keys.entries()) {
+                    const imagePoint = transform.toImage(worldPos(point.pos));
+                    ctx.beginPath();
+                    ctx.arc(imagePoint.x, imagePoint.y, point === selected ? 7 : 5, 0, 2 * Math.PI);
+                    ctx.fillStyle = point === selected ? '#ffd465' : '#7ce9ff';
                     ctx.fill();
+                    ctx.fillText?.(String(i + 1), imagePoint.x + 9, imagePoint.y - 9);
+                }
+                ctx.beginPath();
+                ctx.arc(current.x, current.y, 5, 0, 2 * Math.PI);
+                ctx.fillStyle = '#fff';
+                ctx.fill();
+            };
+
+            const rebuildKeySelect = () => {
+                keySelect.replaceChildren(...keys.map((point, i) =>
+                    new Option(`Key ${i + 1} · ${format(point.t)}`, i)));
+                keySelect.value = String(selectedIndex());
+            };
+
+            const syncControls = () => {
+                find('[data-key-time]').value = selected ? String(selected.t) : '';
+                find('[data-key-x]').value = selected ? String(selected.pos.x) : '';
+                find('[data-key-y]').value = selected ? String(selected.pos.y) : '';
+                find('[data-key-ease]').value = selected?.ease ?? 'linear';
+                find('[data-delete-key]').disabled = keys.length <= 1 || !selected;
+                find('[data-duplicate-key]').disabled = keys.length >= 128 || !selected;
+                find('[data-add-key]').disabled = keys.length >= 128;
+                find('[data-reverse]').disabled = keys.length < 2;
+            };
+
+            const renderTimeline = () => {
+                timeline.replaceChildren();
+                const total = duration();
+                for (const [i, point] of keys.entries()) {
+                    const marker = document.createElement('button');
+                    marker.type = 'button';
+                    marker.className = 'sc-camera-tl-key';
+                    marker.dataset.keyIndex = String(i);
+                    marker.style.left = `${total > 0 ? point.t / total * 100 : 0}%`;
+                    marker.textContent = String(i + 1);
+                    marker.title = `Key ${i + 1} · ${format(point.t)} · ${point.ease ?? 'linear'}`;
+                    marker.setAttribute('aria-pressed', String(point === selected));
+                    marker.setAttribute('aria-label', marker.title);
+                    timeline.append(marker);
                 }
             };
-            const updatePoint = pos => {
-                camera.keys[Number(key.value)].pos = { x: pos.x - anchor.x, y: pos.y - anchor.y };
+
+            const refresh = () => {
+                preview.max = duration();
+                if (previewTime > duration()) previewTime = duration();
+                preview.value = previewTime;
+                rebuildKeySelect();
+                syncControls();
+                renderTimeline();
                 draw();
             };
+
+            const selectKey = key => {
+                selected = key;
+                refresh();
+            };
+
+            // Селект мог быть выставлен программно без события change —
+            // перед действиями с картой приводим выбор к его значению.
+            const syncSelectionFromSelect = () => {
+                const fromSelect = keys[Number(keySelect.value)];
+                if (fromSelect && fromSelect !== selected) selectKey(fromSelect);
+            };
+
+            const retimeKey = (key, time, render = true) => {
+                const t = cameraClampTime(keys, keys.indexOf(key), time);
+                if (t === null) {
+                    status.textContent = 'Key time must stay between the neighboring keys.';
+                    syncControls();
+                    return false;
+                }
+                key.t = t;
+                if (render) refresh();
+                else { syncControls(); draw(); }
+                return true;
+            };
+
+            const setPreview = time => {
+                previewTime = Math.max(0, Math.min(duration(), time));
+                preview.value = previewTime;
+                draw();
+            };
+
+            const stopPlay = () => {
+                playing = false;
+                if (playFrame !== null && window.cancelAnimationFrame) window.cancelAnimationFrame(playFrame);
+                playFrame = null;
+                playButton.textContent = 'Play';
+            };
+
             const load = async () => {
                 controller?.abort();
                 controller = new AbortController();
@@ -301,41 +512,220 @@
                     canvas.hidden = false;
                     status.textContent = 'Click the map to move the selected key.';
                     if (camera.follow_tag) status.textContent += ' Showing the initial actor position for tracking.';
+                    status.textContent += ' Drag keys to move them; click the path to insert a key.';
                     draw();
                 } catch {
                     if (!signal.aborted) status.textContent = 'Map unavailable. Coordinates can be set in the key form.';
                 }
             };
-            key.onchange = draw;
-            preview.oninput = draw;
+
+            const imagePoint = event => {
+                const rect = canvas.getBoundingClientRect();
+                return {
+                    x: (event.clientX - rect.left) * canvas.width / rect.width,
+                    y: (event.clientY - rect.top) * canvas.height / rect.height
+                };
+            };
+            const nearestKeyAt = point => {
+                let best = -1;
+                let bestDistance = Infinity;
+                keys.forEach((key, i) => {
+                    const imageKey = transform.toImage(worldPos(key.pos));
+                    const distance = Math.hypot(imageKey.x - point.x, imageKey.y - point.y);
+                    if (distance < bestDistance) { bestDistance = distance; best = i; }
+                });
+                return bestDistance <= 10 ? best : -1;
+            };
+            const nearestSegmentAt = point => {
+                let best = null;
+                for (let i = 0; i + 1 < keys.length; i++) {
+                    const a = transform.toImage(worldPos(keys[i].pos));
+                    const b = transform.toImage(worldPos(keys[i + 1].pos));
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const lengthSq = dx * dx + dy * dy;
+                    const fraction = lengthSq ? Math.min(1, Math.max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSq)) : 0;
+                    const distance = Math.hypot(a.x + dx * fraction - point.x, a.y + dy * fraction - point.y);
+                    if (distance <= 6 && (!best || distance < best.distance)) {
+                        best = {
+                            index: i,
+                            distance,
+                            pos: {
+                                x: keys[i].pos.x + (keys[i + 1].pos.x - keys[i].pos.x) * fraction,
+                                y: keys[i].pos.y + (keys[i + 1].pos.y - keys[i].pos.y) * fraction
+                            }
+                        };
+                    }
+                }
+                return best;
+            };
+            const moveKeyToWorld = (key, world) => {
+                key.pos = { x: world.x - anchor.x, y: world.y - anchor.y };
+                syncControls();
+                draw();
+            };
+
+            canvas.addEventListener('pointerdown', event => {
+                if (!transform) return;
+                syncSelectionFromSelect();
+                const point = imagePoint(event);
+                const keyIndex = nearestKeyAt(point);
+                if (keyIndex >= 0) {
+                    selectKey(keys[keyIndex]);
+                    drag = { type: 'key', key: selected };
+                    suppressClick = true;
+                    canvas.setPointerCapture?.(event.pointerId);
+                    return;
+                }
+                const segment = nearestSegmentAt(point);
+                if (segment) {
+                    const inserted = cameraInsertKey(keys, segment.index, segment.pos);
+                    if (inserted) {
+                        suppressClick = true;
+                        selectKey(inserted);
+                        drag = { type: 'key', key: inserted };
+                        canvas.setPointerCapture?.(event.pointerId);
+                    }
+                }
+            });
+            canvas.addEventListener('pointermove', event => {
+                if (!transform) return;
+                const world = transform.toWorld(imagePoint(event));
+                coords.textContent = `${world.x}, ${world.y}`;
+                if (drag?.type === 'key') moveKeyToWorld(drag.key, world);
+            });
+            canvas.addEventListener('pointerup', () => { drag = null; });
+            canvas.addEventListener('click', event => {
+                if (!transform) return;
+                if (suppressClick) { suppressClick = false; return; }
+                syncSelectionFromSelect();
+                if (selected) moveKeyToWorld(selected, transform.toWorld(imagePoint(event)));
+            });
+
+            timeline.addEventListener('pointerdown', event => {
+                const rect = timeline.getBoundingClientRect();
+                const marker = event.target.closest?.('[data-key-index]');
+                if (!marker) {
+                    setPreview(duration() * Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)));
+                    return;
+                }
+                const key = keys[Number(marker.dataset.keyIndex)];
+                if (!key) return;
+                selectKey(key);
+                drag = { type: 'time', key, startX: event.clientX, startT: key.t, startDuration: duration(), width: rect.width };
+                timeline.setPointerCapture?.(event.pointerId);
+                event.preventDefault();
+            });
+            timeline.addEventListener('pointermove', event => {
+                if (drag?.type !== 'time') return;
+                const shift = (event.clientX - drag.startX) / drag.width * drag.startDuration;
+                retimeKey(drag.key, drag.startT + shift, false);
+                const marker = timeline.querySelector(`[data-key-index="${selectedIndex()}"]`);
+                if (marker) marker.style.left = `${drag.startDuration > 0 ? drag.key.t / drag.startDuration * 100 : 0}%`;
+            });
+            timeline.addEventListener('pointerup', () => {
+                if (drag?.type === 'time') { drag = null; refresh(); }
+            });
+            timeline.addEventListener('keydown', event => {
+                const marker = event.target.closest?.('[data-key-index]');
+                if (!marker || !selected) return;
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                    event.preventDefault();
+                    const delta = (event.shiftKey ? 0.5 : TIME_EPSILON) * (event.key === 'ArrowRight' ? 1 : -1);
+                    if (retimeKey(selected, selected.t + delta)) {
+                        timeline.querySelector(`[data-key-index="${selectedIndex()}"]`)?.focus();
+                    }
+                } else if (event.key === 'Delete' || event.key === 'Backspace') {
+                    event.preventDefault();
+                    find('[data-delete-key]').click();
+                }
+            });
+
+            keySelect.onchange = () => selectKey(keys[Number(keySelect.value)]);
+            preview.oninput = () => {
+                stopPlay();
+                previewTime = Number(preview.value);
+                draw();
+            };
+            playButton.onclick = () => {
+                if (playing) { stopPlay(); return; }
+                if (duration() <= 0) return;
+                playing = true;
+                playButton.textContent = 'Pause';
+                lastPlayStamp = performance.now();
+                const frame = stamp => {
+                    if (!playing) return;
+                    const elapsed = (stamp - lastPlayStamp) / 1000;
+                    lastPlayStamp = stamp;
+                    const next = previewTime + elapsed;
+                    setPreview(next > duration() ? 0 : next);
+                    playFrame = (window.requestAnimationFrame || (callback => setTimeout(() => callback(performance.now()), 16)))(frame);
+                };
+                playFrame = (window.requestAnimationFrame || (callback => setTimeout(() => callback(performance.now()), 16)))(frame);
+            };
+            find('[data-key-time]').onchange = event => {
+                if (selected) retimeKey(selected, Number(event.target.value));
+            };
+            find('[data-key-x]').onchange = event => {
+                const value = Number(event.target.value);
+                if (selected && Number.isFinite(value)) { selected.pos.x = value; draw(); }
+                else syncControls();
+            };
+            find('[data-key-y]').onchange = event => {
+                const value = Number(event.target.value);
+                if (selected && Number.isFinite(value)) { selected.pos.y = value; draw(); }
+                else syncControls();
+            };
+            find('[data-key-ease]').onchange = event => {
+                if (!selected) return;
+                selected.ease = event.target.value;
+                renderTimeline();
+                draw();
+            };
+            find('[data-add-key]').onclick = () => {
+                const inserted = cameraAddAtTime(keys, previewTime, cameraPosition(keys, previewTime));
+                if (inserted) selectKey(inserted);
+                else status.textContent = 'Key time must stay between the neighboring keys.';
+            };
+            find('[data-duplicate-key]').onclick = () => {
+                const copy = cameraDuplicateKey(keys, selectedIndex());
+                if (copy) selectKey(copy);
+                else status.textContent = 'Key time must stay between the neighboring keys.';
+            };
+            find('[data-delete-key]').onclick = () => {
+                if (keys.length <= 1) return;
+                const index = selectedIndex();
+                keys.splice(index, 1);
+                selectKey(keys[Math.min(index, keys.length - 1)]);
+            };
+            find('[data-reverse]').onclick = () => {
+                const index = selectedIndex();
+                keys.splice(0, keys.length, ...cameraReversed(keys));
+                selectKey(keys[Math.min(index, keys.length - 1)]);
+            };
             worlds.onchange = () => {
                 core.MapWorlds.rememberWorld(worlds.value);
                 load();
             };
-            canvas.onclick = event => {
-                if (!transform) return;
-                const rect = canvas.getBoundingClientRect();
-                updatePoint(transform.toWorld({
-                    x: (event.clientX - rect.left) * canvas.width / rect.width,
-                    y: (event.clientY - rect.top) * canvas.height / rect.height
-                }));
-            };
             find('[data-use-actor]').disabled = !actors.size;
             find('[data-use-actor]').onclick = () => {
                 const position = actors.get(actor.value);
-                if (position) updatePoint(position);
+                if (position && selected) moveKeyToWorld(selected, position);
             };
             find('[data-cancel]').onclick = () => dialog.close();
             find('[data-apply]').onclick = () => {
+                camera.keys = cameraSortKeys(keys);
                 if (edit.modal.context === context) {
                     context.data = camera;
                     edit.renderModalForm(camera, step);
                 }
                 dialog.close();
             };
-            dialog.addEventListener('close', () => { controller?.abort(); dialog.remove(); });
+            dialog.addEventListener('close', () => { controller?.abort(); stopPlay(); dialog.remove(); });
             document.body.append(dialog);
             dialog.showModal();
+            for (const tag of actors.keys()) actor.add(new Option(tag, tag));
+            refresh();
             const available = await core.MapWorlds.list();
             if (!dialog.open) return;
             const world = edit.embed.worldId ?? core.MapWorlds.rememberedWorld();
@@ -531,6 +921,15 @@
                     marker.setAttribute('aria-label', marker.title + ' · ' + marker.textContent);
                     marker.classList.toggle('sc-cutscene-invalid', this.diagnostics.some(issue => issue.step_id === step.id));
                     place(marker, row.start, row.length);
+                    if (component?.type === 'camera' && Array.isArray(component.keys) && component.keys.length > 1) {
+                        for (const [keyIndex, cameraKey] of component.keys.entries()) {
+                            const tick = document.createElement('span');
+                            tick.className = 'sc-camera-keytick';
+                            tick.style.left = `${Math.min(100, Math.max(0, cameraKey.t / Math.max(row.length, 0.02) * 100))}%`;
+                            tick.title = `Key ${keyIndex + 1} · ${format(cameraKey.t)}`;
+                            marker.append(tick);
+                        }
+                    }
                     const original = edit.findStep(step.id)?.components?.[row.index];
                     const jump = () => {
                         if (component?.type === 'sound') this.listen(component.id);
@@ -636,5 +1035,5 @@
         }
     }
 
-    core.ScenarioCutscenes = { CutsceneEditor, runtimeGroups, mergeGroups, estimate, settings, cameraError, cameraPosition, mapTransform };
+    core.ScenarioCutscenes = { CutsceneEditor, runtimeGroups, mergeGroups, estimate, settings, cameraError, cameraPosition, mapTransform, cameraSortKeys, cameraClampTime, cameraInsertKey, cameraAddAtTime, cameraDuplicateKey, cameraReversed };
 })();

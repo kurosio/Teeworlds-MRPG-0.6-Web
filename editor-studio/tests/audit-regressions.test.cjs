@@ -17,7 +17,7 @@ const { JSDOM } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const { listCoreModules } = require('./helpers/core-file.cjs');
+const { listCoreModules, scenarioEditorSource } = require('./helpers/core-file.cjs');
 
 let loadNodeRuntime = null;
 let PHP = null;
@@ -279,7 +279,7 @@ test('EditorCore.DB + редакторские HTML: WorldID=0, DeepLink, защ
   assert.match(read('settings.html'), /formBaseline = formSnapshot\(\)/);
   assert.match(read('settings.html'), /pushToServer\(p\);[\s\S]*?formWrite\(p\)/);
   assert.match(read('quests-editor.html'), /Page\.confirmDiscard\(isDirty\)/);
-  assert.match(read('scenario-editor.html'), /applyBlueprintBlock[\s\S]*?positions/);
+  assert.match(scenarioEditorSource(), /applyBlueprintBlock[\s\S]*?positions/);
   assert.match(read('editor-core/scenario/blueprint-view.js'), /findCommentEl\(/);
 });
 

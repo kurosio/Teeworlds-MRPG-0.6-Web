@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- Camera track editor (map dialog) is now a full keyframe editor: keys can be
+  dragged directly on the map, clicking the drawn path inserts a key on that
+  segment (time by position along the segment, easing inherited), a timeline
+  strip under the map retimes keys by dragging (clamped to stay strictly
+  increasing) or with arrow keys, and the selected key has numeric time/X/Y
+  and easing controls. New actions: play/pause animated preview along the
+  eased path (the path is now drawn sampled through the actual easing, with
+  key numbers and the follow-actor anchor marker), add a key at the preview
+  point, duplicate, delete and reverse the whole track (segment easings are
+  mirrored). Edits happen on a working copy, so Cancel now truly discards.
+  Pure helpers (`cameraInsertKey`, `cameraClampTime`, `cameraAddAtTime`,
+  `cameraDuplicateKey`, `cameraReversed`, `cameraSortKeys`) are exported from
+  `EditorCore.ScenarioCutscenes` and unit-tested; saving a camera component
+  from the modal form sorts its keys by time, and the cutscene timeline
+  draws key ticks inside camera segments.
+- Scenario editor modularized: the ~6900-line inline `<script type="module">` of
+  `scenario-editor.html` (244 methods of one `ScenarioEditor` class) moved verbatim
+  into the `scenario/` zone — `scenario-editor-core.js` (class shell: binding,
+  state, history/undo, keyboard), nine feature modules attaching their methods to
+  `ScenarioEditor.prototype` (variables, triggers, lifecycle, render, navigator,
+  modal, persistence, links, viewstate) and `scenario-app.js` (bootstrap), loaded
+  in that order from the now markup-only page (~470 lines). Behaviour is unchanged
+  (the full suite boots the real editor); `tests/scenario-editor-modules.test.cjs`
+  guards the split (load order, no duplicate methods, no inline script, size
+  limits), and `tests/helpers/core-file.cjs` gained `scenarioEditorSource()` /
+  `scenarioEditorClassSource()` for tests that used to slice the class out of the
+  page. `tools/i18n-audit.mjs` also migrated off the removed jsdom
+  `ResourceLoader` API to `requestInterceptor` (broken since the jsdom 31 upgrade).
 - Editor Studio audit hardening: jsdom upgraded 26 → 31 (the `ResourceLoader`
   API is gone; `tests/helpers/page-boot.cjs` now serves local files through
   `requestInterceptor`) and `npm audit` is clean (0 vulnerabilities — the high

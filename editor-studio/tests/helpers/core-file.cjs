@@ -46,4 +46,36 @@ function listCoreModules(ext = '.js') {
   return found.sort();
 }
 
-module.exports = { CORE_DIR, coreFilePath, coreSource, listCoreModules };
+/**
+ * Полный исходник редактора сценариев как единое целое: разметка страницы +
+ * модули редактора из зоны scenario/ в порядке подключения на странице
+ * (scenario-editor-core.js, scenario-editor-*.js, scenario-app.js).
+ * Заменяет исторические чтения одного scenario-editor.html в тестах,
+ * которые проверяют код редактора регулярками.
+ */
+function scenarioEditorPartFiles() {
+  const root = path.join(__dirname, '..', '..');
+  const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');
+  return [...html.matchAll(/editor-core\/scenario\/(scenario-(?:editor-[a-z]+|app)\.js)/g)]
+    .map(m => m[1]);
+}
+
+function scenarioEditorSource() {
+  const root = path.join(__dirname, '..', '..');
+  const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');
+  return [html, ...scenarioEditorPartFiles().map(p => coreSource(p))].join('\n');
+}
+
+/**
+ * Исходник только класса ScenarioEditor (ядро + модули методов, без
+ * bootstrap из scenario-app.js) — для тестов, которые исторически вырезали
+ * класс из scenario-editor.html и eval-или его в JSDOM/vm.
+ */
+function scenarioEditorClassSource() {
+  return scenarioEditorPartFiles()
+    .filter(p => p !== 'scenario-app.js')
+    .map(p => coreSource(p))
+    .join('\n');
+}
+
+module.exports = { CORE_DIR, coreFilePath, coreSource, listCoreModules, scenarioEditorSource, scenarioEditorPartFiles, scenarioEditorClassSource };

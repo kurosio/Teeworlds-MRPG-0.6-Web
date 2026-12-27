@@ -219,10 +219,15 @@ for (const token of ['editor-modal-shell', 'editor-modal-head', 'editor-modal-ti
   if (!uiModule.includes(token)) problems.push(`editor-core/forms/ui.js: окно компонента без ${token}`);
 }
 
-// Стили страницы сценариев живут в зоне scenario/, а разметка и JS — в самой
-// странице: проверяем оба источника как единое целое.
-const scenarioPage = read(path.join(ROOT, 'scenario-editor.html'))
-  + '\n' + read(path.join(CORE_DIR, 'scenario', 'scenario-editor.css'));
+// Разметка страницы сценариев — в самой странице, стили и JS редактора — в
+// зоне scenario/ (scenario-editor-*.js + scenario-app.js, в порядке
+// подключения на странице): проверяем все источники как единое целое.
+const scenarioHtml = read(path.join(ROOT, 'scenario-editor.html'));
+const scenarioAppParts = [...scenarioHtml.matchAll(/editor-core\/scenario\/(scenario-(?:editor-[a-z]+|app)\.js)/g)]
+  .map(m => read(path.join(CORE_DIR, 'scenario', m[1])));
+const scenarioPage = scenarioHtml
+  + '\n' + read(path.join(CORE_DIR, 'scenario', 'scenario-editor.css'))
+  + '\n' + scenarioAppParts.join('\n');
 for (const token of ['sc-modal-fields', 'sc-modal-field--wide', 'sc-modal-field--narrow', 'sc-modal-nav', 'sc-modal-nav-row', 'sc-modal-nav-label', 'isWideModalField', 'modalFieldSize', 'pushNavRow']) {
   if (!scenarioPage.includes(token)) problems.push(`scenario-editor.html: форма компонента без ${token}`);
 }

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
 
 test('position fields occupy a full row by default, including nested positions', () => {
   const context = { window: { EditorCore: {
@@ -49,9 +50,12 @@ test('vec2 UI forwards every map-picker option, including linked tile editing', 
   assert.equal(captured.radii[0].value, 96);
 });
 test('scenario modal outer cells give position cards the full row', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../scenario-editor.html'), 'utf8');
+  const source = scenarioEditorSource();
   // Exercise the actual sizing methods without starting the scenario editor UI.
-  const methods = source.slice(source.indexOf('            isWideModalField(field) {'), source.indexOf('            buildModalForm(data, step) {'));
+  // Методы в модулях зоны лежат в Object.assign-литерале: запятые между
+  // методами для временной классы в vm не нужны.
+  const methods = source.slice(source.indexOf('        isWideModalField(field) {'), source.indexOf('        buildModalForm(data, step) {'))
+    .replace(/\n        \},/g, '\n        }');
   const sizing = vm.runInNewContext(`new (class {${methods}})()`);
   assert.equal(sizing.modalFieldSize({ type: 'vec2' }), 'wide');
   assert.equal(sizing.modalFieldSize({ type: 'vec2', ui: { highlightTiles: [209], radii: [{ path: 'radius' }] } }), 'wide');

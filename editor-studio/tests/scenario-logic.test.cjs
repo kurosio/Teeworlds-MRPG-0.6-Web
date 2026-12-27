@@ -1,6 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { scenarioEditorSource } = require('./helpers/core-file.cjs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.join(__dirname, '..');
@@ -18,7 +19,7 @@ test('conditional decision defaults to the compatible waiting mode and exposes b
 });
 
 test('picker groups are searchable and preserve input focus when clearing search', () => {
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   const registry = read('editor-core/forms/registry.js');
   assert.match(registry, /Logic & conditions/);
   assert.match(registry, /Messages & presentation/);
@@ -36,7 +37,7 @@ const serverGateBasePath = serverRoot + '/src/game/server/core/scenarios/impl/co
 test('one-shot branch survives serialization and server resets transient jumps on re-entry', {
   skip: !fs.existsSync(path.join(root, serverComponentPath)) || !fs.existsSync(path.join(root, serverConditionsPath)),
 }, () => {
-  const html = read('scenario-editor.html');
+  const html = scenarioEditorSource();
   assert.doesNotMatch(html, /delete c\.fail_step_id/);
   const implementation = read(serverComponentPath.replace(/\.h$/, '.cpp'));
   assert.match(implementation, /m_NextStepId = m_ConfiguredNextStepId/);

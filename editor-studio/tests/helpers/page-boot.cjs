@@ -33,12 +33,12 @@ async function boot({ files = {}, onPost } = {}) {
   // должен падать здесь с понятной причиной, а не таймаутиться в ожидании
   // редактора, который так и не поднялся.
   const rawHtml = fs.readFileSync(path.join(ROOT, 'scenario-editor.html'), 'utf8');
-  for (const marker of ['<script type="module">', 'ScenarioApp.mount();']) {
+  for (const marker of ['editor-core/scenario/scenario-editor-core.js', 'editor-core/scenario/scenario-app.js']) {
     if (!rawHtml.includes(marker)) {
-      throw new Error(`page-boot: scenario-editor.html не содержит маркер ${JSON.stringify(marker)} — обновите page-boot.cjs под новую структуру страницы`);
+      throw new Error(`page-boot: scenario-editor.html не подключает ${JSON.stringify(marker)} — обновите page-boot.cjs под новую структуру страницы`);
     }
   }
-  let html = rawHtml.replace('<script type="module">', '<script>').replace('ScenarioApp.mount();', 'ScenarioApp.mount(); window.__app = ScenarioApp;');
+  let html = rawHtml;
   const loaderTag = /<script src="editor-core\/page-loader.js"[^>]*><\/script>/;
   if (!loaderTag.test(rawHtml)) {
     throw new Error('page-boot: scenario-editor.html не подключает editor-core/page-loader.js ожидаемым тегом');
@@ -66,6 +66,7 @@ async function boot({ files = {}, onPost } = {}) {
     url: 'http://localhost/scenario-editor.html', runScripts: 'dangerously', resources: localResources(),
     pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
+      w.__MRPG_TEST_HOOK__ = true;
       w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
       w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
       w.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };

@@ -9,8 +9,9 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const root = path.join(__dirname, '..');
+const { scenarioEditorClassSource } = require('./helpers/core-file.cjs');
 const html = fs.readFileSync(path.join(root, 'scenario-editor.html'), 'utf8');
-const source = html.slice(html.indexOf('        class ScenarioEditor {'), html.indexOf('        const ScenarioApp ='));
+const source = scenarioEditorClassSource();
 const css = fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-studio.css'), 'utf8');
 
 function setup(t) {
