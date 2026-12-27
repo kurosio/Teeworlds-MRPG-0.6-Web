@@ -1229,6 +1229,12 @@ not allow "dangling" references.
 - `npm test` — tests of the core and of the pages on `node:test` (`tests/*.test.cjs`),
   including `tests/value-comparison.test.cjs` (the rule "NULL = '' = 0 = no changes" in the
   guest draft, in the edit of a request and when saving a form).
+- `tests/pages-smoke.test.cjs` — every `*-editor.html` page boots in jsdom on the real
+  `page-loader.js` scripts and a generic fake API and must not throw during init
+  (the scenario page is covered deeper by `tests/helpers/page-boot.cjs`).
+- `tests/php-syntax.test.cjs` — every `.php` file parses with the pure-JS `php-parser`,
+  no PHP CLI needed (the 113 php-wasm tests still skip without PHP, but a syntax error
+  can no longer pass silently in a PHP-less environment).
 - `node tools/check.mjs` — the syntax of modules, the rules of the project and the languages:
   it checks `localization/*.js` (manifest ↔ files, the code and the `locale` of a language,
   Cyrillic in keys), fails on an English interface string without a Russian translation and
@@ -1241,8 +1247,7 @@ not allow "dangling" references.
   to the source, including composite strings, templates, substituted values and plurals.
 - `node tools/i18n-audit.mjs <pages>` — a run of the rendered pages in jsdom in two modes: in
   EN it looks for Cyrillic, in RU — labels that stayed English, and shows how many labels were
-  rendered at all (0/0 — the page was not built, the check is empty). jsdom is installed
-  separately: `npm install --no-save jsdom`.
+  rendered at all (0/0 — the page was not built, the check is empty).
 - `tests/db-history.test.cjs` — the history tab: the labels of sections and of the author, the
   differences by column for creation, change and deletion (including the rule
   "NULL = '' = 0 = no value"), the reasons why a record cannot be reverted, the confirmation

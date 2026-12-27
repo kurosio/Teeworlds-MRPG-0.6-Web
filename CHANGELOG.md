@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Editor Studio audit hardening: jsdom upgraded 26 → 31 (the `ResourceLoader`
+  API is gone; `tests/helpers/page-boot.cjs` now serves local files through
+  `requestInterceptor`) and `npm audit` is clean (0 vulnerabilities — the high
+  parse5 advisory is gone). Two new environment-independent guards:
+  `tests/pages-smoke.test.cjs` boots all 25 pages on the real loader scripts
+  and fails on any init error, and `tests/php-syntax.test.cjs` parses every
+  PHP file with `php-parser` so a syntax error is caught even where PHP CLI
+  is absent (previously 113 php-wasm tests silently skipped there).
 - AI scenario contract: `ai-schema.php` and `ai-scenario-guide.php` now
   document every registered component — `camera`, `sound` and `cinematic`
   blocks (there was none), `choice` voting (`mode`, `tie_break`),

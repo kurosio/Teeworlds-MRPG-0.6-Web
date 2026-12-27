@@ -4,16 +4,24 @@
 // function returning one, possibly late) and records every POST. `window.__app` is ScenarioApp.
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM, ResourceLoader, VirtualConsole } = require('jsdom');
+const { JSDOM, VirtualConsole, requestInterceptor } = require('jsdom');
 const ROOT = path.join(__dirname, '..', '..');
 
-class LocalLoader extends ResourceLoader {
-  fetch(url, options) {
-    const u = new URL(url);
-    if (u.pathname.endsWith('.css') || /\.(woff2?|ttf|png|svg)$/.test(u.pathname)) return Promise.resolve(Buffer.from(''));
-    const file = path.join(ROOT, decodeURIComponent(u.pathname));
-    try { return Promise.resolve(fs.readFileSync(file)); } catch { return Promise.reject(new Error('404 ' + url)); }
-  }
+// jsdom 31 убрал ResourceLoader: локальные файлы раздаём через requestInterceptor,
+// который возвращает синтетический Response и не даёт запросу уйти в сеть.
+function localResources() {
+  return {
+    interceptors: [requestInterceptor((request) => {
+      const u = new URL(request.url);
+      if (u.pathname.endsWith('.css') || /\.(woff2?|ttf|png|svg)$/.test(u.pathname)) return new Response('');
+      const file = path.join(ROOT, decodeURIComponent(u.pathname));
+      try {
+        return new Response(fs.readFileSync(file), { headers: { 'Content-Type': 'application/javascript' } });
+      } catch {
+        return new Response('Not Found', { status: 404 });
+      }
+    })],
+  };
 }
 
 async function boot({ files = {}, onPost } = {}) {
@@ -55,7 +63,7 @@ async function boot({ files = {}, onPost } = {}) {
   html = html.replace(loaderTag, () => expanded);
   const posts = [];
   const dom = new JSDOM(html, {
-    url: 'http://localhost/scenario-editor.html', runScripts: 'dangerously', resources: new LocalLoader(),
+    url: 'http://localhost/scenario-editor.html', runScripts: 'dangerously', resources: localResources(),
     pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
@@ -101,5 +109,5 @@ async function bootEditor(t, options) {
   return { ...page, editor };
 }
 
-module.exports = { boot, bootEditor };
+module.exports = { boot, bootEditor, localResources };
 
