@@ -998,6 +998,7 @@ function editor_guest_page_catalog(): array
         'quests'     => ['title' => 'Квесты',             'write' => ['quests', 'quest_bots', 'quest_board_links'],  'read' => ['quests', 'quest_bots', 'quest_board_links', 'quest_boards']],
         'quest_boards' => ['title' => 'Доски квестов',    'write' => ['quest_boards', 'quest_board_links'], 'read' => ['quests', 'quest_board_links', 'quest_boards']],
         'bots_info'  => ['title' => 'Боты',               'write' => ['bots_info'],             'read' => ['bots_info']],
+        'tuning' => ['title'=>'Настройка', 'write'=>['economy','balance'], 'read'=>['economy','balance']],
         'bots_mobs'  => ['title' => 'Мобы',               'write' => ['bots_mobs'],             'read' => ['bots_mobs']],
         'bots_npc'   => ['title' => 'NPC',                'write' => ['bots_npc'],              'read' => ['bots_npc']],
         'scenarios'  => ['title' => 'Сценарии (файлы)',   'write' => ['scenarios'],             'read' => ['scenarios']],

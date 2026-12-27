@@ -42,7 +42,13 @@ function editor_resources(): array
     if ($resources !== null) {
         return $resources;
     }
+    $tuning = [
+        'pk'=>'ID', 'columns'=>['Name','Value','Type','Units','Min','Max','EnumValues','Section','Title','Note','Source','UpdatedAt'],
+        'search'=>['Name','Title'], 'order'=>'ID ASC', 'guest'=>true, 'label'=>'Name', 'tuning'=>true,
+    ];
     $resources = [
+        'economy' => ['title'=>'Экономика', 'table'=>'tw_economy'] + $tuning,
+        'balance' => ['title'=>'Баланс', 'table'=>'tw_balance'] + $tuning,
         'vouchers' => [
             'title' => 'Ваучеры',
             'table' => 'tw_voucher',
@@ -60,7 +66,7 @@ function editor_resources(): array
             'table' => 'tw_bots_mobs',
             'pk' => 'ID',
             'columns' => [
-                'BotID','WorldID','PositionX','PositionY','Debuffs','Behavior','Level','Power','Number','Respawn','Radius','ActiveRadius','WanderRadius','Boss',
+                'BotID','WorldID','PositionX','PositionY','Debuffs','Behavior','Level','Power','Number','Respawn','Radius','ActiveRadius','WanderRadius','Boss','Profile','Scale',
                 'it_drop_0','it_drop_1','it_drop_2','it_drop_3','it_drop_4','it_drop_count','it_drop_chance'
             ],
             'search' => ['ID','BotID'],
@@ -184,7 +190,7 @@ function editor_resources(): array
             'title' => 'Квесты',
             'table' => 'tw_quests_list',
             'pk' => 'ID',
-            'columns' => ['NextQuestID', 'Name', 'Money', 'Exp', 'Flags'],
+            'columns' => ['NextQuestID', 'Name', 'Money', 'Exp', 'Flags', 'EstimatedMinutes', 'RecommendedLevel'],
             'search' => ['ID', 'Name', 'NextQuestID'],
             'order' => 'ID ASC',
             'label' => 'Name',

@@ -259,9 +259,8 @@ try {
 
     // ── Guest ───────────────────────────────────────────────────────────────
     if ($action === 'submit') {
-        if ($IS_ADMIN) respond(['ok' => false, 'error' => 'Администратор вносит изменения напрямую в редакторах.'], 400);
         $body = cr_read_body();
-        $account = editor_guest_user();
+        $account = $IS_ADMIN ? ['id'=>'admin-tuning', 'login'=>'admin', 'name'=>'Администратор'] : editor_guest_user();
         if ($account === null) {
             respond(['ok' => false, 'error' => 'Гостевая сессия недействительна. Войдите заново.'], 401);
         }
@@ -290,7 +289,17 @@ try {
         foreach ($ops as $opItem) {
             cr_assert_token_scope((string)($opItem['type'] ?? 'create'));
         }
-        cr_assert_guest_resources($ops);
+        if ($IS_ADMIN) {
+            foreach ($ops as $op) {
+                $mob = $op['resource'] === 'bots_mobs' && $op['type'] === 'update'
+                    && !array_diff(array_keys($op['data']), ['Profile','Scale']);
+                if (!$mob && !in_array($op['resource'], ['economy','balance'], true)) {
+                    throw new CrInputError('Для администратора здесь доступны только заявки на настройку.');
+                }
+            }
+        } else {
+            cr_assert_guest_resources($ops);
+        }
 
         // Session cooldown (checked early; IP cooldown is checked under lock).
         $last = (int)($_SESSION['editor_studio_guest_last_submit'] ?? 0);

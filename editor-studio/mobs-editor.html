@@ -120,6 +120,7 @@
   </div>
   <!-- Core -->
 
+  <script src="editor-core/tuning-check.js"></script>
   <script>
     const esc = EditorCore.Page.esc;
 
@@ -889,6 +890,7 @@
     };
 
     init();
+    window.attachTuningCheck?.(DOM.save, 'bots_mobs', () => STATE.mob);
   </script>
 </body>
 </html>

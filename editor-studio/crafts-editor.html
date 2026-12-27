@@ -230,6 +230,7 @@
     </div>
   </div>
 
+  <script src="editor-core/tuning-check.js"></script>
   <script>
     const { fieldRenderOptions } = EditorCore.bootstrapEditor();
 
@@ -1209,6 +1210,7 @@
       }
       setSelected(null, false);
     })();
+    window.attachTuningCheck?.(els.save, 'crafts', () => STATE.selected && ({...STATE.selected,RequiredItems:stringifyRequired(STATE.selected.RequiredItemsArr || [])}));
   </script>
 </body>
 </html>
