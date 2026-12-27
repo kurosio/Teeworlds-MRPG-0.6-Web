@@ -42,6 +42,13 @@ rejected(fn()=>tuning_validate($rows['ctx.ttk'],json_encode($ttk)),'ctx.ttk.dung
 $ttk['dungeon'] = 9;
 tuning_validate($rows['ctx.ttk'],json_encode($ttk));
 
+check(count(tuning_simulate($values)) === 432, 'full preview');
+foreach (['scale'=>0,'party'=>65,'tier'=>4,'depth'=>-1,'level'=>null] as $field=>$bad) {
+    rejected(fn()=>tuning_simulate($values,[$field=>$bad]),$field);
+}
+rejected(fn()=>tuning_simulate($values,['profile'=>'unknown']),'профиль');
+rejected(fn()=>tuning_simulate($values,['context'=>'unknown']),'контекст');
+rejected(fn()=>tuning_simulate($values,['extra'=>str_repeat('x',131072)]),'большой запрос');
 $request = ['context'=>'dungeon','level'=>60];
 $cells = tuning_simulate($values,$request);
 check(count($cells)===12 && abs($cells[6]['ttk']-8)<1e-6 && abs($cells[6]['ttd']-25)<1e-6,'reference');

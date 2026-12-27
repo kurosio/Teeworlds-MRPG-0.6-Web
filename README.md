@@ -480,4 +480,4 @@ License: [LICENSE](LICENSE).
 
 ## Economy and combat tuning
 
-See [Настройка и отчёт](editor-studio/TUNING.md) for the private model service, permissions and MCP tools.
+See [Настройка и отчёт](editor-studio/TUNING.md) for the shared database setup, permissions and MCP tools.

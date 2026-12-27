@@ -134,9 +134,13 @@
     }
   };
   async function report(refresh=false) {
-    const {cells,stale,prices,drops,summary} = await request('balance.php?action='+(refresh?'refresh':'report'),refresh?{}:null);
+    const {cells,stale,prices,drops,summary,hash} = await request('balance.php?action='+(refresh?'refresh':'report'),refresh?{}:null);
     main.replaceChildren();
     node(main,'p',stale?'Report is stale. Recalculate after changing tuning.':'Reference model · '+cells.length+' fights');
+    const version = node(main,'p');
+    node(version,'span','Database settings');
+    node(version,'code',' ' + hash).style.overflowWrap = 'anywhere';
+    if (admin) node(main,'p','Run tuning_reload on each server via console or RCON. Compare tuning_dump hash with the database.');
     const controls = node(main,'div',undefined,'controls');
     if (admin) button(controls,'Recalculate',()=>report(true));
     if (!cells.length) return;

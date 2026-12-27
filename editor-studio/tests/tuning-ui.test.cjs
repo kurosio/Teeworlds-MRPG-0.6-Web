@@ -14,6 +14,7 @@ async function load(role) {
   window.EditorCore = {Http:{json:async (url,options) => {
     calls.push({url,options});
     if (url.includes('auth.php')) return {ok:true,role};
+    if (url.includes('action=report')) return {ok:true,hash:'abc123',cells:[],stale:true};
     if (url.includes('action=submit')) return {ok:true};
     return {ok:true,rows:[{ID:1,Name:'ctx.ttk',Title:'Time',Section:'ctx',Type:'map',
       Value:'{"map":12,"dungeon":8}',Min:1,Max:600,Units:'seconds'}]};
@@ -48,5 +49,15 @@ test('one cell change preserves sibling values and uses a pending request', asyn
   assert.equal(op.type,'update');
   assert.deepEqual(JSON.parse(op.data.Value),{map:12,dungeon:9});
   assert.deepEqual(Object.keys(op.data),['Value']);
+  window.close();
+});
+
+test('report shows the current database hash before a snapshot exists', async () => {
+  const {window,document,calls} = await load('admin');
+  document.querySelector('nav button:last-child').click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(document.querySelector('main code').textContent.trim(),'abc123');
+  assert.match(document.querySelector('main').textContent,/tuning_reload/);
+  assert.ok(!calls.some(r=>r.options?.method==='POST'));
   window.close();
 });
