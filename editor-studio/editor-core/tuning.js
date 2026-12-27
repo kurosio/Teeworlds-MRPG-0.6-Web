@@ -27,11 +27,12 @@
     const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
     svg.setAttribute('viewBox','0 0 480 120');
     svg.setAttribute('width',480);
-    const max = series.reduce((max,values)=>values.reduce((m,v)=>Math.max(m,v),max),1);
-    const position = (i,n) => axis && axis.length>1 ? (axis[i]-axis[0])/(axis.at(-1)-axis[0]) : i/Math.max(1,n-1);
+    const max = series.reduce((max,values)=>values.reduce((m,v)=>Math.max(m,Number.isFinite(v)?v:0),max),1);
+    const span = axis && axis.length>1 ? (axis.at(-1)-axis[0]) : 0;
+    const position = (i,n) => axis && span ? (axis[i]-axis[0])/span : i/Math.max(1,n-1);
     series.forEach((values,i) => {
       const line = document.createElementNS(svg.namespaceURI,'polyline');
-      line.setAttribute('points',values.map((y,x)=>[5+470*position(x,values.length),115-y*110/max].join(',')).join(' '));
+      line.setAttribute('points',values.map((y,x)=>[5+470*position(x,values.length),115-Math.min(Math.max(Number.isFinite(y)?y:0,0),max)*110/max].join(',')).join(' '));
       line.setAttribute('stroke',i ? '#ffca81' : '#72dcce');
       line.setAttribute('stroke-width',2);
       if (i) line.setAttribute('stroke-dasharray','6 4');
@@ -253,7 +254,9 @@
         }
         if (!options) {
           const step = r.Name==='targets.gold_band'?'any':'1';
-          const delta = Math.abs(before)*limit/100;
+          // Mirror the server guard: integer settings may always move by at
+          // least one storage unit, otherwise values like adds=1 could never change.
+          const delta = Math.max(Math.abs(before)*limit/100, step==='1'?1:0);
           let min = fresh?+r.Min:Math.max(+r.Min,before-delta);
           let max = fresh?+r.Max:Math.min(+r.Max,before+delta);
           if (step==='1') { min=Math.ceil(min-1e-10); max=Math.floor(max+1e-10); }
@@ -317,8 +320,10 @@
   function balanceRows() {
     rulesPromise ??= list('balance').then(rows=>{
       const rule = name => rows.find(r=>r.Name===name)?.Value;
-      limit=Number(rule('verify.max_change') ?? limit);
-      maxOps=Number(rule('verify.max_ops') ?? maxOps);
+      const parsedLimit = Number(rule('verify.max_change'));
+      if (Number.isFinite(parsedLimit) && parsedLimit > 0) limit=parsedLimit;
+      const parsedOps = Number(rule('verify.max_ops'));
+      if (Number.isFinite(parsedOps) && parsedOps > 0) maxOps=Math.floor(parsedOps);
       return rows;
     }).catch(error=>{ rulesPromise=undefined; throw error; });
     return rulesPromise;
@@ -389,7 +394,12 @@
     const [rows,rules] = await Promise.all([list('bots_mobs'),balanceRows()]);
     if (view!==generation) return;
     if (!rows.length) { node(main,'p','No mobs found.'); return; }
-    const profiles = JSON.parse(rules.find(r=>r.Name==='mobs.profiles').Value);
+    const profilesRow = rules.find(r=>r.Name==='mobs.profiles');
+    const profiles = profilesRow ? JSON.parse(profilesRow.Value) : {};
+    if (!profilesRow || !Object.keys(profiles).length) {
+      node(main,'p','Balance settings are incomplete. Reload after migration.');
+      return;
+    }
     const page=node(main,'div');
     const controls = node(page,'div',undefined,'controls');
     const select = node(node(controls,'label','Mob'),'select');
@@ -491,7 +501,7 @@
     button(controls,'What to change?',async()=>{
       const result = await request('balance.php?action=solve',{mode:'solve'});
       answer.replaceChildren();
-      if (!result.candidates.length) node(answer,'p','No feasible improvement');
+      if (!result.candidates.length) node(answer,'p',result.note || 'No feasible improvement');
       for (const candidate of result.candidates) {
         const box=node(answer,'div',undefined,'diff');
         node(box,'h3',candidate.label+' · '+Math.round(result.before.gold_per_hour)+' → '+Math.round(candidate.after.gold_per_hour)+' '+tr('gold/h'));

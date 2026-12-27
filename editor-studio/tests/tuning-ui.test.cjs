@@ -229,3 +229,56 @@ test('report keeps the grid, metrics and comparisons readable',async()=>{
   assert.equal(document.querySelector('td').textContent,'60');
   window.close();
 });
+
+test('small integer settings can move by one storage unit', async () => {
+  const addsRow = {ID:1,Name:'ctx.adds',Title:'Adds',Section:'ctx',Type:'map',
+    Value:'{"map":2,"scenario":1}',Min:0,Max:20,Units:'items'};
+  const {window,document} = await load('admin', url => {
+    if (url.includes('resource=economy')) return {ok:true, rows:[addsRow]};
+    if (url.endsWith('resource=balance')) return {ok:true, rows:[addsRow,
+      {ID:2,Name:'verify.max_change',Section:'verify',Title:'Limit',Type:'int',Value:'15',Min:0,Max:100,Units:'percent'}
+    ]};
+  });
+  const el = document.querySelector('article input');
+  // 15% of 2 rounds to no integer step; the ±1 storage-unit floor keeps it editable.
+  assert.equal(el.min,'1');
+  assert.equal(el.max,'3');
+  edit(el,'3');
+  assert.ok(!document.querySelector('article').classList.contains('invalid'));
+  assert.ok(document.querySelector('#review').textContent.endsWith('1'));
+  edit(el,'4');
+  assert.ok(document.querySelector('article').classList.contains('invalid'));
+  window.close();
+});
+
+test('non-numeric verify.max_change falls back to the default limit', async () => {
+  const {window,document} = await load('admin', url => {
+    if (url.endsWith('resource=balance')) return {ok:true, rows:[
+      {ID:1,Name:'ctx.ttk',Title:'Time',Section:'ctx',Type:'map',
+        Value:'{"map":12,"dungeon":8}',Min:1,Max:600,Units:'seconds'},
+      {ID:2,Name:'verify.max_change',Section:'verify',Title:'Limit',Type:'int',Value:'"broken"',Min:0,Max:100,Units:'percent'}
+    ]};
+  });
+  const el = document.querySelector('article input');
+  assert.equal(el.min,'11');
+  assert.equal(el.max,'13');
+  window.close();
+});
+
+test('tuning content check reports network errors and re-enables the button', async () => {
+  const {window} = new JSDOM('<!doctype html><body><button id="save">Save</button></body>', {runScripts:'outside-only'});
+  const toasts = [];
+  window.EditorCore = {
+    Http:{json:async () => { throw new Error('offline'); }},
+    UI:{toast:(message,severity) => toasts.push([message,severity])}
+  };
+  window.eval(read('editor-core/tuning-check.js'));
+  window.attachTuningCheck(window.document.querySelector('#save'), 'items', () => ({ID:1, InitialPrice:10}));
+  const check = window.document.querySelectorAll('button')[0];
+  check.click();
+  await tick();
+  await tick();
+  assert.deepEqual(toasts, [['offline','warning']]);
+  assert.equal(check.disabled, false);
+  window.close();
+});

@@ -5,6 +5,9 @@ require_once __DIR__.'/tuning-lib.php';
 
 function tuning_score(array $cells): float
 {
+    // Mean squared deviation plus the variance term again: fitting the average
+    // income level is not enough, spread across levels/gear/builds is penalized
+    // twice so a candidate cannot win by fixing one slice and breaking others.
     $sum = $square = 0.;
     foreach ($cells as $cell) {
         $d = $cell['deviation'];
@@ -22,33 +25,50 @@ function tuning_solve(array $rows, array $report, array $args): array
     $initial = tuning_values($rows);
     $limit = min(15, $initial['verify.max_change']);
     $filter = array_intersect_key($args, array_flip(['context','level']));
+    // AI clients may send level as 60.0 or "60"; normalize once, fail clearly otherwise.
+    if (isset($filter['context']) && !in_array($filter['context'], ['map','scenario','dungeon','quest'], true)) {
+        throw new InvalidArgumentException('Неизвестный контекст боя');
+    }
+    if (isset($filter['level'])) {
+        $filter['level'] = tuning_request_int($filter['level'], 'level', 1, 100);
+    }
     $memo = [];
     $evaluate = static function (array $values) use ($filter, $initial, &$memo): array {
         $key = json_encode($values, JSON_THROW_ON_ERROR);
         if (isset($memo[$key])) return $memo[$key];
         $cells = tuning_simulate($values);
         $previous = [];
-        $violations = 0;
+        $monotonic = 0;
+        $corridor = 0;
         $selected = [];
         foreach ($cells as $cell) {
             $context = $cell['context'];
+            $inFilter = (!isset($filter['context']) || $filter['context'] === $context)
+                && (!isset($filter['level']) || $filter['level'] === $cell['level']);
             $line = $context . '/' . $cell['gear'] . '/' . $cell['build'];
-            foreach (['hp','dps'] as $metric) {
-                if ($cell[$metric] < ($previous[$line][$metric] ?? 0)) ++$violations;
+            // Monotonicity is tracked across all levels, but only violations inside
+            // the requested slice block a point solve: a broken unrelated context
+            // must not make every candidate infeasible.
+            if ($inFilter) {
+                foreach (['hp','dps'] as $metric) {
+                    if ($cell[$metric] < ($previous[$line][$metric] ?? 0)) ++$monotonic;
+                }
             }
             $previous[$line] = $cell;
             // Do not move the acceptance corridor along with a proposed change.
-            foreach (['ttk','ttd'] as $metric) {
-                if (abs($cell[$metric] / $initial['ctx.'.$metric][$context] - 1) >
-                    $initial['targets.tolerance']/100) ++$violations;
+            if ($inFilter) {
+                foreach (['ttk','ttd'] as $metric) {
+                    if (abs($cell[$metric] / $initial['ctx.'.$metric][$context] - 1) >
+                        $initial['targets.tolerance']/100) ++$corridor;
+                }
             }
-            if (isset($filter['context']) && $filter['context'] !== $context) continue;
-            if (isset($filter['level']) && $filter['level'] !== $cell['level']) continue;
+            if (!$inFilter) continue;
             $selected[] = $cell;
         }
         if (!$selected) throw new InvalidArgumentException('Уровень или контекст отсутствует в отчёте');
         return $memo[$key] = [
-            'score'=>tuning_score($selected), 'violations'=>$violations,
+            'score'=>tuning_score($selected), 'violations'=>$monotonic + $corridor,
+            'monotonic_violations'=>$monotonic, 'corridor_violations'=>$corridor,
             'gold_per_hour'=>array_sum(array_column($selected,'gold_per_hour'))/count($selected)
         ];
     };
@@ -59,6 +79,7 @@ function tuning_solve(array $rows, array $report, array $args): array
         if (!is_array($changes) || !$changes || count($changes) > $initial['verify.max_ops']) throw new InvalidArgumentException('Неверное число правок');
         foreach ($changes as $key=>$v) {
             if (!tuning_ai_key((string)$key)) throw new InvalidArgumentException("Недоступный ключ $key");
+            if (!isset($rows[$key])) throw new InvalidArgumentException("Отсутствует настройка $key");
             tuning_validate($rows[$key],json_encode($v,JSON_THROW_ON_ERROR),$limit);
             $values[$key] = $v;
         }
@@ -108,5 +129,13 @@ function tuning_solve(array $rows, array $report, array $args): array
         $changes = array_filter($values, fn($v,$key)=>$v !== $initial[$key], ARRAY_FILTER_USE_BOTH);
         if ($changes) $candidates[] = ['label'=>$label,'changes'=>$changes,'after'=>$best];
     }
-    return ['before'=>$base,'candidates'=>$candidates];
+    // Explain an empty result instead of leaving the caller to guess: the split
+    // counters in "before" show whether the corridor, monotonicity, the change
+    // limit or the penalty made every candidate lose.
+    $note = $candidates ? null : ($base['violations'] > 0
+        ? 'Нет допустимых кандидатов: базовые нарушения в выбранном срезе (монотонность: '
+            . $base['monotonic_violations'] . ', коридор TTK/TTD: ' . $base['corridor_violations']
+            . ') не исправляются доступными ключами. Проверьте кривые силы и целевые времена.'
+        : 'Нет допустимых кандидатов: ни одно изменение в пределах лимита не улучшает оценку без нарушений.');
+    return ['before'=>$base,'candidates'=>$candidates,'note'=>$note];
 }

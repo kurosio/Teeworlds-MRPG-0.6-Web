@@ -15,6 +15,9 @@ if ($role !== EDITOR_ROLE_ADMIN && ($action === 'refresh' || !guest_can_read_res
 }
 editor_release_session_lock();
 try {
+    if ($action === 'content' && !is_array($body['row'] ?? null)) {
+        throw new InvalidArgumentException('row должен быть объектом');
+    }
     $db = db_connect();
     $rows = tuning_rows($db);
     $result = match ($action) {
@@ -35,6 +38,12 @@ try {
     }
     if ($action === 'status') unset($result['cells']);
     respond(['ok'=>true]+$result);
+} catch (RuntimeException $e) {
+    // CrInputError (when the class is loaded) carries user-facing 4xx messages;
+    // other runtime failures keep the generic migration/database response below.
+    $code = $e->httpCode ?? null;
+    if (is_int($code) && $code >= 400 && $code < 500) respond(['ok'=>false,'error'=>$e->getMessage()],400);
+    respond(['ok'=>false,'error'=>'Проверьте миграцию и подключение к базе данных'],500);
 } catch (InvalidArgumentException $e) {
     respond(['ok'=>false,'error'=>$e->getMessage()],400);
 } catch (Throwable $e) {

@@ -1073,6 +1073,40 @@ function cr_analyze(mysqli $db, array $ops): array
     $snapshots = [];
     $summary = ['create' => 0, 'update' => 0, 'delete' => 0, 'fields' => 0, 'danger' => 0, 'warning' => 0, 'resources' => []];
 
+    // Content gates below must judge item/mob/quest/craft edits against the
+    // tuning values proposed in the SAME batch, whatever the operation order:
+    // a combined request ships atomically, so checking against the old
+    // settings would let an invalid combination through (or block a valid one).
+    $proposedSettings = null;
+    $hasContentOp = false;
+    $hasTuningOp = false;
+    foreach ($ops as $op) {
+        if (in_array($op['resource'] ?? '', ['items', 'bots_mobs', 'quests', 'crafts'], true)) $hasContentOp = true;
+        if (($op['type'] ?? '') === 'update' && in_array($op['resource'] ?? '', ['economy', 'balance'], true)) $hasTuningOp = true;
+    }
+    if ($hasContentOp && $hasTuningOp) {
+        try {
+            require_once __DIR__ . '/tuning-lib.php';
+            if (cr_tuning_installed($db)) {
+                $preRows = tuning_rows($db);
+                $proposedSettings = tuning_values($preRows);
+                $nameByRow = [];
+                foreach ($preRows as $tuningRow) {
+                    $nameByRow[$tuningRow['resource'] . ':' . (int)$tuningRow['ID']] = $tuningRow['Name'];
+                }
+                foreach ($ops as $op) {
+                    if (($op['type'] ?? '') !== 'update' || !is_string($op['data']['Value'] ?? null)) continue;
+                    $settingName = $nameByRow[($op['resource'] ?? '') . ':' . (int)($op['id'] ?? 0)] ?? null;
+                    if ($settingName === null) continue;
+                    $decoded = json_decode($op['data']['Value'], true);
+                    if (json_last_error() === JSON_ERROR_NONE) $proposedSettings[$settingName] = $decoded;
+                }
+            }
+        } catch (Throwable) {
+            $proposedSettings = null;
+        }
+    }
+
     foreach ($ops as $i => $op) {
         if (cr_is_scenario_op($op)) {
             $filename = (string)($op['filename'] ?? '');
@@ -1217,7 +1251,7 @@ function cr_analyze(mysqli $db, array $ops): array
                 && !editor_values_equal($op['data'][$key],$current[$key] ?? null));
             if ($changed && $settings['verify.enabled']) {
                 try {
-                    $check = tuning_content($db, $settings, $op['resource'], array_replace($current ?? [], $op['data']));
+                    $check = tuning_content($db, $proposedSettings ?? $settings, $op['resource'], array_replace($current ?? [], $op['data']));
                 } catch (InvalidArgumentException $e) {
                     throw new CrInputError($e->getMessage());
                 }
