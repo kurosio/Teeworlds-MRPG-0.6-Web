@@ -67,6 +67,13 @@ dangling links) are preserved without writing through them. Existing legacy
 rules without a state hash are adopted only when they exactly match the current
 managed route.
 
+The existing `/studio/` virtual directory includes Balance at
+`/studio/tuning.html` and the authenticated Studio API at `/studio/api/balance.php`.
+Keep the model's port 8787 private. PHP calls it directly over the Docker bridge.
+On stack reconciliation, tools.sh checks the route even if Compose reused the
+running gateway. When the provisioner restores a missing route, only Zoraxy is
+recreated. User-edited files still require a manual change in the management UI.
+
 After changing an upstream in `.env`, run:
 
 ```bash

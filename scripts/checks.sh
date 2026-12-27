@@ -190,11 +190,10 @@ tools_doctor() {
 
     # ── the studio ──
     if service_running editor-studio; then
-        if compose_tools exec -T editor-studio php -r \
-            'require "api/tuning-lib.php"; exit(tuning_health() ? 0 : 1);' >/dev/null 2>&1; then
-            doctor_ok "Editor Studio: balance model is available"
+        if output="$(compose_tools exec -T editor-studio php tools/check-balance.php 2>&1)"; then
+            doctor_ok "Editor Studio: $output"
         else
-            doctor_warn "Editor Studio: balance model unavailable. Check mrpg-balance.service and MRPG_BALANCE_URL."
+            doctor_warn "Editor Studio Balance: $(printf '%s\n' "$output" | tail -n 1)"
         fi
         if output="$(compose_tools exec -T editor-studio php tools/init-db.php --describe 2>&1)"; then
             doctor_ok "Editor Studio: the administrator password is set"
@@ -218,6 +217,7 @@ tools_doctor() {
             gateway="$(tools_gateway_url)"
             doctor_check_url "Gateway" "$gateway"
             doctor_check_url "Editor Studio" "${gateway}studio/"
+            doctor_check_url "Studio Balance" "${gateway}studio/tuning.html"
             doctor_check_url "Translation editor" "${gateway}translations/"
             doctor_check_url "Skins API" "${gateway}skins-api/health"
         else
@@ -362,6 +362,11 @@ run_tools_tests() {
 
     if ! bash "$WEB_TOOLS_DIR/scripts/tests/update-safety.sh"; then
         warn "Update-safety regression tests FAILED."
+        rc=1
+    fi
+
+    if ! bash "$WEB_TOOLS_DIR/scripts/tests/studio-route.sh"; then
+        warn "Studio route recovery test FAILED."
         rc=1
     fi
 

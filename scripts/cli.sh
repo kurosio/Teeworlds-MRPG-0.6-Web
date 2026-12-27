@@ -13,7 +13,7 @@ Setup:
 Stack:
   start | stop | restart | status | logs [service...]
   build                   rebuild the images and restart
-  zoraxy                  recreate the containers and rewrite the routes
+  zoraxy                  reconcile the gateway and restore missing managed Studio routes
   update                  update the sources and the images, then restart
 
 Checks:

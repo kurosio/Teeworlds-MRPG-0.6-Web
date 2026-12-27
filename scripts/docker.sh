@@ -652,6 +652,24 @@ tools_pull_and_build_images() {
     build_tools_images
 }
 
+# Compose can keep a running gateway, skipping its entrypoint even if the
+# managed file disappeared. The provisioner owns all edit and symlink checks.
+ensure_studio_route() {
+    local route="$ZORAXY_ROUTE_FILE"
+    [[ ! -L "$route" ]] || return 0
+    if [[ -e "$route" ]]; then
+        [[ -f "$route" && -r "$route" ]] || return 0
+        grep -Fq '"/studio/"' "$route" && return 0
+    fi
+    compose_tools exec -T zoraxy python3 /opt/zoraxy/provision.py --config-dir /opt/zoraxy/config || return 1
+    if [[ -f "$route" && ! -L "$route" ]] && grep -Fq '"/studio/"' "$route"; then
+        log "Restored /studio/ for Editor Studio and Balance. Reloading Zoraxy."
+        compose_tools up -d --no-deps --force-recreate --wait zoraxy || return 1
+    else
+        warn "Zoraxy kept the existing rule. Verify /studio/ in the management UI."
+    fi
+}
+
 # Start (or update) every container and wait until they are healthy.
 compose_up_core() {
     local build_flag="${1:-}"
@@ -672,4 +690,5 @@ compose_up_core() {
     else
         compose_tools up -d --wait || return 1
     fi
+    ensure_studio_route
 }
