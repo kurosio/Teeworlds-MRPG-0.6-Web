@@ -1426,6 +1426,7 @@
       let hasKey = false;
       const setBusy = (btn, on) => { if (btn) btn.disabled = on; };
       const say = (text, isError) => {
+        resultEl.style.whiteSpace = 'pre-wrap';
         resultEl.textContent = text;
         resultEl.style.color = isError ? 'var(--editor-danger, #f2727f)' : '';
       };
@@ -1461,6 +1462,7 @@
         if (s.model) parts.push('Model: ' + s.model + '.');
         parts.push(guestBound ? ('Guest: ' + (s.guest?.name || '') + '.') : 'Guest account is not connected.');
         if (s.last_probe?.at) parts.push('Last check: ' + s.last_probe.at + ' — ' + (s.last_probe.ok ? 'OK' : 'failed') + '.');
+        if (s.last_probe?.summary) parts.push('Assistant knows: ' + String(s.last_probe.summary).slice(0, 160) + '...');
         if (s.knowledge?.built_at) parts.push('Memory: ' + s.knowledge.built_at + ' (' + (s.knowledge.present_count ?? '?') + '/' + (s.knowledge.source_count ?? '?') + ' sources, ' + (s.knowledge.changed?.length ?? 0) + ' changed).');
         statusEl.textContent = parts.join(' ');
       };
@@ -1485,12 +1487,12 @@
       probeBtn.addEventListener('click', async () => {
         setBusy(probeBtn, true);
         say('Checking…');
-        const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_probe', { method: 'POST', body: '{}', timeout: 30000 });
+        const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_probe', { method: 'POST', body: '{}', timeout: 120000 });
         setBusy(probeBtn, false);
         if (r.ok && r.probe) {
           applySettings(r);
           say(r.probe.ok
-            ? ('Connection OK: ' + (r.probe.models_available ?? '?') + ' models available; current model ' + r.probe.model + '.' + (r.knowledge_built_at ? ' Memory updated: ' + r.knowledge_built_at + ' (' + (r.knowledge_changed?.length ?? 0) + ' changed).' : ''))
+            ? ('Connection OK: ' + (r.probe.models_available ?? '?') + ' models available; current model ' + r.probe.model + '.' + (r.knowledge_built_at ? ' Memory updated: ' + r.knowledge_built_at + ' (' + (r.knowledge_changed?.length ?? 0) + ' changed).' : '') + (r.probe.summary ? ' Model learned the base: ' + r.probe.summary : (r.probe.priming === 'failed' ? ' Priming failed: model did not confirm the editor rules.' : '')))
             : ('Connection failed: ' + (r.probe.detail || '')), !r.probe.ok);
         } else say(r.error || 'Connection failed.', true);
       });

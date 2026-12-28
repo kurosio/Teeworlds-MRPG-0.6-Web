@@ -22,7 +22,13 @@
   sha256 manifest of whitelisted editor sources (guide, schemas, registry,
   docs) injected into each chat and served in full via the new
   `editor_source` tool; repeated probes detect and report changed sources,
-  so editor updates refresh the assistant's memory. The chat was then split into its own independent
+  so editor updates refresh the assistant's memory. Agent-loop stability
+  follow-up: `open_entity` resolves "open the X item" requests in one step,
+  identical tool calls are cached per request, the final loop round is forced
+  tool-free with a deterministic fallback built from collected links/findings,
+  the snapshot now carries a heading digest injected into the prompt, and the
+  probe button runs a real priming completion whose summary is stored and
+  shown in Settings ("Model learned the base"). The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

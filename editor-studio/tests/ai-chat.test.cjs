@@ -277,7 +277,7 @@ test('editor knowledge snapshot: primed on key save, rebuilt on relearn, sources
   const saveAt = lib.indexOf('function ai_chat_save_settings');
   assert.match(lib.slice(saveAt, saveAt + 3500), /ai_chat_build_knowledge\(\)/, 'saving a key primes the memory immediately');
   const probeAt = lib.indexOf('function ai_chat_probe');
-  assert.match(lib.slice(probeAt, probeAt + 4000), /ai_chat_build_knowledge\(\)/, 'every relearn rebuilds the snapshot');
+  assert.match(lib.slice(probeAt, probeAt + 8000), /ai_chat_build_knowledge\(\)/, 'every relearn rebuilds the snapshot');
   assert.match(lib, /ai_chat_knowledge_prompt_section/, 'snapshot is injected into the system prompt');
   assert.match(lib, /case 'editor_source'/, 'editor_source tool reads whitelisted sources');
   assert.match(lib, /'SCENARIO_LOGIC\.md' =>/, 'scenario sources are in the whitelist');
@@ -285,6 +285,53 @@ test('editor knowledge snapshot: primed on key save, rebuilt on relearn, sources
   const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
   assert.match(settings, /s\.knowledge/, 'settings show the knowledge snapshot state');
   assert.match(settings, /Memory updated:/, 'probe result reports the memory refresh');
+});
+
+test('open_entity tool opens a record by name in one step; prompt routes "open ..." requests to it', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /\$fn\('open_entity'/, 'open_entity tool is defined');
+  const caseAt = lib.indexOf("case 'open_entity'");
+  assert.ok(caseAt > 0, 'open_entity executor exists');
+  const slice = lib.slice(caseAt, caseAt + 3000);
+  assert.match(slice, /ai_global_search/, 'searches the base by name');
+  assert.match(slice, /ai_build_entity_context/, 'opens the full context of the best match');
+  assert.match(slice, /ai_chat_resource_url/, 'returns the editor deep link');
+  assert.match(slice, /alternatives/, 'returns alternatives for disambiguation');
+  assert.match(lib, /call open_entity ONCE/, 'system prompt routes open/show/find requests to the one-step tool');
+  assert.match(lib, /'entity_context', 'open_entity'\]/, 'opened records become action cards');
+});
+
+test('agent loop hardened: per-request dedup cache, forced final round, deterministic fallback', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_tool_cache_key/, 'tool-call cache key exists');
+  assert.match(lib, /\$cache\[\$cacheKey\] = \$result/, 'tool results are cached per request');
+  assert.match(lib, /already executed in this request/, 'duplicate calls return the cached result');
+  assert.match(lib, /\$maxRounds = 8/, 'round budget raised');
+  assert.match(lib, /\$maxCalls = 20/, 'call budget raised');
+  assert.match(lib, /\$isFinalRound \? \[\] : \$tools/, 'final round runs without tools so an answer is always produced');
+  assert.match(lib, /function ai_chat_agent_fallback_reply/, 'deterministic fallback exists');
+  const fbAt = lib.indexOf('function ai_chat_agent_fallback_reply');
+  assert.match(lib.slice(fbAt, fbAt + 1200), /Вот что удалось сделать/, 'fallback lists already collected links');
+  assert.match(lib, /ai_chat_agent_fallback_reply\(\$actions, \$findings\)/, 'exhausted loop falls back to collected results');
+});
+
+test('probe relearns for real: fresh digest snapshot first, priming completion, summary in settings', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_knowledge_digest\(/, 'knowledge digest builder exists');
+  assert.match(lib, /'digest' => \$digest/, 'digest is stored in the knowledge snapshot');
+  assert.match(lib, /Editor knowledge digest/, 'digest is injected into the system prompt');
+  const probeAt = lib.indexOf('function ai_chat_probe');
+  const probeSlice = lib.slice(probeAt, probeAt + 8000);
+  assert.ok(
+    probeSlice.indexOf('ai_chat_build_knowledge()') < probeSlice.indexOf('ai_chat_complete_once'),
+    'snapshot (with digest) is rebuilt before the priming completion'
+  );
+  assert.match(probeSlice, /knowledge priming/, 'probe performs a real priming completion, not only a /models ping');
+  assert.match(probeSlice, /\$probe\['summary'\] = \$primingSummary/, 'priming summary is stored in last_probe');
+  const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
+  assert.match(settings, /timeout: 120000/, 'probe UI waits for the priming completion');
+  assert.match(settings, /Model learned the base:/, 'probe result shows what the model learned');
+  assert.match(settings, /Assistant knows:/, 'status line shows the last priming summary');
 });
 
 test('internal chat is isolated from the external AI API files', () => {
