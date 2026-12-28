@@ -252,6 +252,72 @@ function ai_chat_knowledge_sources(): array
 }
 
 /**
+ * Дайджест одного исходника: заголовки/баннеры секций (markdown-заголовки,
+ * docblock-строки, "// ──" разделители PHP/JS), обёрнутые в лимит — компактная
+ * карта содержимого файла. Именно дайджест (а не только манифест с хешами)
+ * попадает в системный промпт, поэтому модель реально «обучена» структуре
+ * редакторов без лишних вызовов editor_source.
+ */
+function ai_chat_knowledge_digest_file(string $full): string
+{
+    $raw = @file_get_contents($full);
+    if (!is_string($raw) || $raw === '') {
+        return '';
+    }
+    $raw = function_exists('mb_strcut') ? mb_strcut($raw, 0, 32768) : substr($raw, 0, 32768);
+    $lines = preg_split('/\r\n|\r|\n/', $raw) ?: [];
+    $picked = [];
+    foreach ($lines as $line) {
+        $t = trim($line);
+        if (preg_match('/^#{1,4}\s+\S/u', $t) === 1
+            || preg_match('/^\/\/\s*─{2,}/u', $t) === 1
+            || preg_match('/^\/\*\*/', $t) === 1
+            || preg_match('/^\*\s+\S/', $t) === 1) {
+            $picked[] = $t;
+        }
+        if (count($picked) >= 24) {
+            break;
+        }
+    }
+    if ($picked === []) {
+        foreach ($lines as $line) {
+            $t = trim($line);
+            if ($t !== '') {
+                $picked[] = $t;
+            }
+            if (count($picked) >= 3) {
+                break;
+            }
+        }
+    }
+    $picked = array_map(static fn(string $line): string => ai_chat_truncate($line, 160), $picked);
+    return implode("\n", $picked);
+}
+
+/** Дайджест снимка целиком (все присутствующие источники, суммарно ≤7000 символов). */
+function ai_chat_knowledge_digest(string $root, array $sources): string
+{
+    $parts = [];
+    $total = 0;
+    foreach ($sources as $row) {
+        if (!is_array($row) || empty($row['exists'])) {
+            continue;
+        }
+        $excerpt = ai_chat_knowledge_digest_file($root . '/' . (string)$row['path']);
+        if ($excerpt === '') {
+            continue;
+        }
+        $part = '## ' . (string)$row['path'] . ' (' . (string)($row['role'] ?? '') . ")\n" . $excerpt;
+        if ($total > 0 && $total + mb_strlen($part) > 7000) {
+            break;
+        }
+        $parts[] = $part;
+        $total += mb_strlen($part) + 1;
+    }
+    return ai_chat_truncate(implode("\n", $parts), 7000);
+}
+
+/**
  * Собирает (или пересобирает) снимок знаний редактора: манифест исходников
  * с sha256, версию гайда сценариев и список файлов, изменившихся с прошлого
  * снимка. Вызывается при сохранении ключа провайдера и при каждом probe
@@ -291,6 +357,7 @@ function ai_chat_build_knowledge(): array
             'sha256' => $hash,
         ];
     }
+    $digest = ai_chat_knowledge_digest($root, $sources);
     $snapshot = [
         'built_at' => gmdate('Y-m-d\TH:i:s\Z'),
         'guide_version' => defined('AI_SCENARIO_GUIDE_VERSION') ? (string)AI_SCENARIO_GUIDE_VERSION : null,
@@ -298,6 +365,8 @@ function ai_chat_build_knowledge(): array
         'present_count' => $present,
         'changed' => $changed,
         'sources' => $sources,
+        'digest' => $digest,
+        'digest_chars' => mb_strlen($digest),
     ];
     $stored['knowledge'] = $snapshot;
     store_settings_set('ai_chat', $stored);
@@ -326,6 +395,10 @@ function ai_chat_knowledge_prompt_section(): string
     if ($changed !== []) {
         $lines[] = 'Changed since the previous snapshot: ' . implode(', ', array_map('strval', $changed)) . '.';
     }
+    $digest = is_string($snapshot['digest'] ?? null) ? trim($snapshot['digest']) : '';
+    if ($digest !== '') {
+        $lines[] = 'Editor knowledge digest (structure extracted from the snapshot sources; call editor_source for full text):' . "\n" . ai_chat_truncate($digest, 5000);
+    }
     return implode("\n", $lines);
 }
 
@@ -339,7 +412,8 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         "The user currently has this page open: {$where}{$editorPart}. Answer in the user's language, concise and practical.",
         'You can explain editors, fields, relations and game mechanics, and help draft scenario JSON and Change Request payloads.',
         'Changes cannot be applied directly from this chat: edits go through the AI API Change Request flow (guest session, admin review). The API offers read/search/analyze actions (bootstrap, manifest, scenario_guide, search, context, analyze, similar, get, list, references) and write actions validate/preview/propose. For scenarios read the scenario guide: action=scenario_guide; the latest cutscene mechanics are in its "cutscenes" section.',
-        'You also have tools in this chat: search_records, entity_context, scenario_guide, analyze_scenario, validate_operations, create_change_request, editor_link and editor_source (read whitelisted editor source files for detailed learning). Always search or open the entity before inventing IDs; validate operations before creating a request; create_change_request submits a pending Change Request for admin review (never a direct database write) and returns its link — include that link in your answer as a Markdown link. Ask the user before retrying with confirm_dangerous=true. Use editor_link to produce editor deep links (for example items-editor.html?resource=items&record=42) and include them when referring to records. For balance questions, base estimates on search/context/analyze evidence and keep facts, measurements and assumptions separate.',
+        'You also have tools in this chat: search_records, open_entity, entity_context, scenario_guide, analyze_scenario, validate_operations, create_change_request, editor_link and editor_source (read whitelisted editor source files for detailed learning). Always search or open the entity before inventing IDs; validate operations before creating a request; create_change_request submits a pending Change Request for admin review (never a direct database write) and returns its link — include that link in your answer as a Markdown link. Ask the user before retrying with confirm_dangerous=true. Use editor_link to produce editor deep links (for example items-editor.html?resource=items&record=42) and include them when referring to records. For balance questions, base estimates on search/context/analyze evidence and keep facts, measurements and assumptions separate.',
+        'Workflow rules: (1) For "open/show/find <name>" requests call open_entity ONCE with that name and answer with its link — never chain search+context+link steps for plain navigation. (2) Read editor_source only for editor/scenario-format internals, never for simple lookups or opening records. (3) Never repeat a tool call with identical arguments (results are cached per request); after tools always finish with a text answer. Simple requests need at most 2-3 tool calls. (4) If open_entity returned a different label than the one asked for, say so and list its alternatives instead of pretending it is the requested record.',
         'Never claim you changed data or ran a tool you did not run. If a fact needs the live database or map, say exactly which API action or editor page provides it.',
     ];
     $knowledge = ai_chat_knowledge_prompt_section();
@@ -671,7 +745,10 @@ function ai_chat_probe(): array
         'model' => $config['model'],
         'models_available' => null,
         'detail' => '',
+        'summary' => '',
+        'priming' => 'skipped',
     ];
+    $connectionError = '';
     if (!$config['configured']) {
         $probe['detail'] = 'Провайдер не настроен: задайте API-ключ в настройках или через EDITOR_STUDIO_LLM_API_KEY.';
     } else {
@@ -679,23 +756,52 @@ function ai_chat_probe(): array
         $models = is_array($resp['decoded']['data'] ?? null) ? $resp['decoded']['data'] : null;
         $probe['models_available'] = $models !== null ? count($models) : null;
         $probe['ok'] = $resp['ok'];
+        $connectionError = (string)$resp['error'];
         $probe['detail'] = $resp['ok']
             ? 'Подключение работает; провайдер отдаёт список моделей, контекст редактора актуален.'
-            : $resp['error'];
+            : $connectionError;
     }
-    // Каждое нажатие «переизучить базу» пересобирает снимок знаний:
-    // хеши сравниваются с предыдущим, изменившиеся файлы попадут в changed.
+    // Каждое нажатие «переизучить базу» пересобирает снимок знаний (хеши +
+    // дайджест) ДО обучающего вызова: priming идёт уже по свежему снимку.
     $knowledge = ai_chat_build_knowledge();
+    // Priming: модель реально получает правила редактора и дайджест источников
+    // и подтверждает готовность кратким резюме — кнопка «test» теперь обучает,
+    // а не только пингует /models. Резюме сохраняется и показывается в UI.
+    $primingSummary = '';
+    if ($config['configured']) {
+        $wire = [
+            ['role' => 'system', 'content' => ai_chat_system_prompt(null, null)],
+            ['role' => 'user', 'content' => 'This is a connection test and knowledge priming for the Editor Studio assistant. Reply in Russian, at most 120 words, no tool calls: 1) confirm your role (content-creation and editor assistant) and readiness; 2) list the core rules you will follow (search/open before referencing IDs, Change Request flow with admin review, no direct database writes, when you read editor_source); 3) name the loaded knowledge sources and the scenario guide version from the snapshot; 4) say in one sentence how you answer an "open the Big Pig item" request.'],
+        ];
+        $once = ai_chat_complete_once($config, $wire, []);
+        if ($once['ok'] && is_string($once['content'] ?? null) && trim($once['content']) !== '') {
+            $primingSummary = ai_chat_truncate(trim($once['content']), 1200);
+            $probe['priming'] = 'ok';
+            // Комплишн работает — подключение живо, даже если /models не поддержан.
+            $probe['ok'] = true;
+            $probe['detail'] = 'Подключение работает; модель получила правила редактора и дайджест источников и подтвердила готовность (см. summary).';
+        } else {
+            $probe['priming'] = 'failed';
+            if (!$probe['ok'] && $connectionError !== '') {
+                $probe['detail'] = $connectionError;
+            } elseif (!$probe['ok']) {
+                $probe['detail'] = (string)($once['error'] ?? 'Провайдер вернул неожиданный ответ.');
+            }
+        }
+    }
+    $probe['summary'] = $primingSummary;
     $stored = ai_chat_stored_settings();
     $stored['last_probe'] = $probe;
     store_settings_set('ai_chat', $stored);
     if (function_exists('editor_audit')) {
-        editor_audit('ai_chat.probe', '', ['ok' => $probe['ok'], 'model' => $probe['model']]);
+        editor_audit('ai_chat.probe', '', ['ok' => $probe['ok'], 'model' => $probe['model'], 'priming' => $probe['priming']]);
     }
     return array_merge(ai_chat_public_settings(), [
         'probe' => $probe,
         'knowledge_changed' => $knowledge['changed'],
         'knowledge_built_at' => $knowledge['built_at'],
+        'knowledge_digest_chars' => (int)($knowledge['digest_chars'] ?? 0),
+        'priming_summary' => $primingSummary,
     ]);
 }
 
@@ -856,6 +962,10 @@ function ai_chat_tool_definitions(): array
             'resources' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional resource whitelist (items, quests, worlds, bots_info, scenarios, ...)'],
             'limit_per_resource' => ['type' => 'integer', 'description' => 'Max matches per resource, default 5'],
         ], ['q']),
+        $fn('open_entity', 'Open a record by name or ID in ONE step: searches, picks the best match and returns its context plus the editor URL. Use for "open/show/find ..." requests instead of search_records + entity_context + editor_link chains.', [
+            'q' => ['type' => 'string', 'description' => 'Record name, ID or search text, e.g. "Big Pig"'],
+            'resource' => ['type' => 'string', 'description' => 'Optional single resource filter (items, quests, bots_info, scenarios, ...)'],
+        ], ['q']),
         $fn('entity_context', 'Open one record (or a scenario file) with its relations and linked records.', [
             'resource' => ['type' => 'string', 'description' => 'Resource name'],
             'id' => ['type' => ['integer', 'string'], 'description' => 'Record ID or scenario filename'],
@@ -912,6 +1022,49 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 'limit_per_resource' => isset($args['limit_per_resource']) ? (int)$args['limit_per_resource'] : null,
             ]);
             return ['ok' => true, 'result' => $res];
+        }
+        case 'open_entity': {
+            $q = trim((string)($args['q'] ?? ''));
+            if ($q === '') {
+                return ['ok' => false, 'error' => 'Укажите q — название или ID записи.'];
+            }
+            $resource = trim((string)($args['resource'] ?? ''));
+            $res = ai_global_search($db, $q, $role, null, [
+                'resources' => $resource !== '' ? [$resource] : null,
+                'limit_per_resource' => 5,
+            ]);
+            $top = is_array($res['top_matches'] ?? null) ? $res['top_matches'] : [];
+            if ($top === []) {
+                return ['ok' => false, 'error' => 'По запросу «' . $q . '» ничего не найдено. Попробуйте другое название или уточните ресурс.', 'searched_resources' => $res['searched_resources'] ?? []];
+            }
+            $best = $top[0];
+            $bestResource = (string)($best['resource'] ?? '');
+            $bestId = $best['id'] ?? null;
+            $url = $bestResource === 'scenarios' ? 'scenario-editor.html' : ai_chat_resource_url($bestResource, $bestId);
+            $context = null;
+            if ($bestId !== null && $bestId !== '') {
+                try {
+                    $context = ai_build_entity_context($db, $bestResource, $bestId, $role, $guestPages);
+                } catch (Throwable $e) {
+                    $context = ['error' => $e->getMessage()];
+                }
+            }
+            $alternatives = [];
+            foreach (array_slice($top, 1, 3) as $match) {
+                $alternatives[] = [
+                    'resource' => (string)($match['resource'] ?? ''),
+                    'id' => $match['id'] ?? null,
+                    'label' => (string)($match['label'] ?? ''),
+                ];
+            }
+            return [
+                'ok' => true,
+                'opened' => ['resource' => $bestResource, 'id' => $bestId, 'label' => (string)($best['label'] ?? '')],
+                'url' => $url,
+                'context' => $context,
+                'alternatives' => $alternatives,
+                'note' => 'This is the best match for the query. If its label is not what the user asked for, say so and offer the alternatives.',
+            ];
         }
         case 'entity_context': {
             $resource = trim((string)($args['resource'] ?? ''));
@@ -1061,10 +1214,61 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
     return ['ok' => false, 'error' => 'Неизвестный инструмент: ' . $name];
 }
 
+/** Ключ кеша инструментов: имя + нормализованные аргументы (ключи отсортированы рекурсивно). */
+function ai_chat_tool_cache_key(string $name, mixed $args): string
+{
+    $normalize = static function (mixed $value) use (&$normalize): mixed {
+        if (!is_array($value)) {
+            return $value;
+        }
+        $isList = $value === [] || array_keys($value) === range(0, count($value) - 1);
+        $out = [];
+        foreach ($value as $key => $item) {
+            $out[$key] = $normalize($item);
+        }
+        if (!$isList) {
+            ksort($out);
+        }
+        return $out;
+    };
+    return $name . '|' . (string)json_encode($normalize(is_array($args) ? $args : []), JSON_UNESCAPED_UNICODE);
+}
+
+/**
+ * Детерминированный запасной ответ, когда провайдер не дал финальный текст:
+ * собираем его из уже выполненных действий (ссылки) и находок поиска —
+ * пользователь видит результат, а не общий упрёк про «число шагов».
+ */
+function ai_chat_agent_fallback_reply(array $actions, array $findings): string
+{
+    $seen = [];
+    $lines = [];
+    foreach ($actions as $action) {
+        $url = (string)($action['url'] ?? '');
+        if ($url === '' || isset($seen[$url])) {
+            continue;
+        }
+        $seen[$url] = true;
+        $lines[] = '- [' . (string)($action['label'] ?? 'Open in editor') . '](' . $url . ')';
+    }
+    if ($lines !== []) {
+        return "Вот что удалось сделать:\n" . implode("\n", $lines);
+    }
+    if ($findings !== []) {
+        return "Нашёл в базе:\n" . implode("\n", array_slice($findings, 0, 5));
+    }
+    return 'Не удалось завершить работу с инструментами в отведённом числе шагов. Попробуйте уточнить запрос.';
+}
+
 /**
  * Агентный цикл чата: провайдер может вызывать инструменты редактора,
  * результаты возвращаются ему же; финальный текст + список выполненных
  * действий (со ссылками) уходят в панель.
+ *
+ * Стабильность: одинаковые вызовы кешируются на запрос (модель не может
+ * закольцеваться и повторно создать тот же Change Request), последний
+ * раунд принудительно идёт без инструментов, а пустой финал заменяется
+ * детерминированным ответом из собранных ссылок/находок.
  */
 function ai_chat_agent_run(array $config, array $identity, array $messages, ?string $editor, ?string $page): array
 {
@@ -1074,21 +1278,40 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
     );
     $tools = ai_chat_tool_definitions();
     $actions = [];
+    $actionUrls = [];
+    $findings = [];
+    $cache = [];
     $totalCalls = 0;
     $reply = null;
+    $maxRounds = 8;
+    $maxCalls = 20;
 
-    for ($round = 0; $round < 6; $round++) {
-        $once = ai_chat_complete_once($config, $wire, $tools);
+    for ($round = 0; $round < $maxRounds; $round++) {
+        $isFinalRound = $round === $maxRounds - 1;
+        $roundTools = $isFinalRound ? [] : $tools;
+        if ($isFinalRound) {
+            $wire[] = [
+                'role' => 'system',
+                'content' => 'The tool budget for this request is exhausted. Answer now in plain text using only the tool results already collected: give the final answer and include the editor links (Markdown) for anything found or created. Do not ask for more tools.',
+            ];
+        }
+        $once = ai_chat_complete_once($config, $wire, $roundTools);
         if (!$once['ok']) {
             // Часть провайдеров не умеет tools: один повторный проход без них.
-            if ($tools !== [] && $once['status'] === 400 && stripos((string)$once['error'], 'tool') !== false) {
+            if ($roundTools !== [] && $tools !== [] && $once['status'] === 400 && stripos((string)$once['error'], 'tool') !== false) {
                 $tools = [];
                 $round--;
                 continue;
             }
             return ['ok' => false, 'error' => $once['error'] !== '' ? $once['error'] : 'Провайдер ИИ недоступен.', 'status' => $once['status']];
         }
-        if ($once['tool_calls'] === []) {
+        $calls = is_array($once['tool_calls'] ?? null) ? $once['tool_calls'] : [];
+        if ($calls === []) {
+            $reply = is_string($once['content'] ?? null) && trim($once['content']) !== '' ? $once['content'] : null;
+            break;
+        }
+        if ($isFinalRound) {
+            // Провайдер проигнорировал запрет инструментов: берём его текст, если есть.
             $reply = is_string($once['content'] ?? null) && trim($once['content']) !== '' ? $once['content'] : null;
             break;
         }
@@ -1105,17 +1328,22 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
             ], $once['tool_calls']),
         ];
         foreach ($once['tool_calls'] as $call) {
-            $totalCalls++;
             $toolName = (string)$call['name'];
-            $toolArgs = $call['arguments'];
-            if ($totalCalls > 12) {
-                $result = ['ok' => false, 'error' => 'Превышен бюджет инструментов в этом запросе. Завершите ответ текстом.'];
+            $toolArgs = is_array($call['arguments'] ?? null) ? $call['arguments'] : [];
+            $cacheKey = ai_chat_tool_cache_key($toolName, $toolArgs);
+            if (isset($cache[$cacheKey])) {
+                $result = $cache[$cacheKey];
+                $result['note'] = 'This exact tool call was already executed in this request; reuse this cached result instead of calling again.';
+            } elseif ($totalCalls >= $maxCalls) {
+                $result = ['ok' => false, 'error' => 'Превышен бюджет инструментов в этом запросе (' . $maxCalls . '). Завершите ответ текстом по уже собранным результатам.'];
             } else {
+                $totalCalls++;
                 try {
-                    $result = ai_chat_execute_tool($toolName, is_array($toolArgs) ? $toolArgs : [], $identity);
+                    $result = ai_chat_execute_tool($toolName, $toolArgs, $identity);
                 } catch (Throwable $e) {
                     $result = ['ok' => false, 'error' => $e->getMessage()];
                 }
+                $cache[$cacheKey] = $result;
             }
             $encoded = json_encode($result, JSON_UNESCAPED_UNICODE);
             $wire[] = [
@@ -1123,19 +1351,33 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                 'tool_call_id' => (string)($call['id'] ?? ''),
                 'content' => ai_chat_truncate((string)$encoded, 12000),
             ];
-            if (($result['ok'] ?? false) === true && in_array($toolName, ['create_change_request', 'editor_link', 'entity_context'], true) && is_string($result['url'] ?? null)) {
-                $actions[] = [
-                    'tool' => $toolName,
-                    'label' => $toolName === 'create_change_request'
+            if (($result['ok'] ?? false) === true) {
+                if ($toolName === 'search_records' && is_array($result['result']['top_matches'] ?? null)) {
+                    foreach (array_slice($result['result']['top_matches'], 0, 3) as $match) {
+                        $findings[] = (string)($match['label'] ?? '') . ' (' . (string)($match['resource'] ?? '') . ' #' . (string)($match['id'] ?? '') . ')';
+                    }
+                }
+                if ($toolName === 'open_entity' && is_array($result['opened'] ?? null)) {
+                    $findings[] = (string)($result['opened']['label'] ?? '') . ' (' . (string)($result['opened']['resource'] ?? '') . ' #' . (string)($result['opened']['id'] ?? '') . ')';
+                }
+                if (in_array($toolName, ['create_change_request', 'editor_link', 'entity_context', 'open_entity'], true) && is_string($result['url'] ?? null) && $result['url'] !== '' && !isset($actionUrls[$result['url']])) {
+                    $actionUrls[$result['url']] = true;
+                    $label = $toolName === 'create_change_request'
                         ? 'Change request ' . (string)($result['request_id'] ?? '') . ' created'
-                        : 'Open in editor',
-                    'url' => $result['url'],
-                ];
+                        : ((is_array($result['opened'] ?? null) && (string)($result['opened']['label'] ?? '') !== '')
+                            ? 'Open: ' . (string)$result['opened']['label']
+                            : 'Open in editor');
+                    $actions[] = [
+                        'tool' => $toolName,
+                        'label' => $label,
+                        'url' => $result['url'],
+                    ];
+                }
             }
         }
     }
-    if ($reply === null) {
-        $reply = 'Не удалось завершить работу с инструментами в отведённом числе шагов. Попробуйте уточнить запрос.';
+    if ($reply === null || trim($reply) === '') {
+        $reply = ai_chat_agent_fallback_reply($actions, $findings);
     }
     return ['ok' => true, 'reply' => $reply, 'actions' => $actions, 'model' => $config['model']];
 }

@@ -602,8 +602,14 @@ unchanged and keeps working outside the editor.
 - `POST api/ai-chat.php?action=chat` — body `{ messages: [{role: "user"|"assistant", content}],
   editor?, page? }` (last message must be the user's; at most 40 messages / 60k characters
   are forwarded) → `{ ok, reply, model, actions: [{tool, label, url}] }`. Tools available
-  to the model: `search_records`, `entity_context`, `scenario_guide`, `analyze_scenario`,
-  `validate_operations`, `create_change_request`, `editor_link` (max 6 rounds / 12 calls).
+  to the model: `search_records`, `open_entity`, `entity_context`, `scenario_guide`,
+  `analyze_scenario`, `validate_operations`, `create_change_request`, `editor_link`,
+  `editor_source`. `open_entity` opens a record by name/ID in one step (best match +
+  context + editor URL) and is what "open the Big Pig item"-style requests resolve to.
+  The loop allows max 8 rounds / 20 calls, caches identical tool calls per request
+  (duplicates — including duplicate Change Request submissions — are short-circuited),
+  forces a final tool-free answer round, and falls back to a reply built from the links
+  and findings already collected instead of a generic step-budget error.
   Reads run as the current session or the bound guest (see below); `create_change_request`
   runs **only** as the bound guest and requires the user's confirmation for dangerous
   operations (`confirm_dangerous`).
@@ -615,9 +621,14 @@ server-side; the key is write-only over the API and never returned to the browse
   (`configured`, `source`, `base_url`, `model`, `has_key`, `guest_bound`, `last_probe`).
 - `POST api/ai-chat.php?action=ai_chat_settings_save` (admin) — `{ api_key?, base_url?, model?,
   clear_key? }`; an empty `api_key` keeps the saved one.
-- `POST api/ai-chat.php?action=ai_chat_probe` (admin) — tests the provider (`GET /models`),
-  stores a snapshot (`last_probe`) and reports how many models are available: the
-  "relearn the base" check after changing the key/model.
+- `POST api/ai-chat.php?action=ai_chat_probe` (admin) — the "test / relearn the base"
+  check: pings the provider (`GET /models`), rebuilds the knowledge snapshot, then runs a
+  real **priming completion** (system prompt with the fresh snapshot; the model confirms
+  its role/rules and names the loaded sources). The summary is stored in
+  `last_probe.summary` (`priming: ok|failed`), returned as `priming_summary`, and shown
+  in Settings — so the button visibly teaches the model, even when a provider does not
+  support `/models` listing. This is the "relearn the base" check after changing the
+  key/model or updating the editors.
 - `POST api/ai-chat.php?action=ai_chat_bind_guest` / `ai_chat_unbind_guest` (admin) — creates
   (or reuses) the service guest `AI assistant`, issues it a scoped AI token
   (`read`/`create`/`update`) kept server-side, and binds it to the chat; unbind revokes
@@ -650,8 +661,10 @@ reaches the browser either way):
 rules are always in the system prompt, and the snapshot adds a manifest of whitelisted
 editor sources (`SCENARIO_LOGIC.md`, `AI_API.md`, `EDITOR_GUIDE.md`, `STRUCTURE.md`,
 scenario guide/schema sources, component registry, page loader, OpenAPI) with sha256
-hashes. The snapshot section is injected into every chat system prompt; full source
-texts are served on demand by the `editor_source` tool. Re-running the probe recomputes
+hashes, plus a **digest** (section headings/structure extracted from each source), so
+the model actually receives the editors' content in the prompt — not only file names.
+The snapshot section (manifest + digest) is injected into every chat system prompt;
+full source texts are served on demand by the `editor_source` tool. Re-running the probe recomputes
 hashes, so editor updates since the previous snapshot are detected and reported
 (`knowledge.changed` in the probe response, `knowledge` in `ai_chat_settings`) and the
 model sees the fresh manifest on its next message.
