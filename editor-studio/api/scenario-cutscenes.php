@@ -27,6 +27,16 @@ function scenario_sound_manifest(): array
     return $sounds;
 }
 
+/** True when the game server checkout (with sound.manifest) is reachable from this deployment. */
+function scenario_sound_manifest_available(): bool
+{
+    static $available;
+    if ($available !== null) {
+        return $available;
+    }
+    return $available = is_readable(scenario_sound_directory() . '/sound.manifest');
+}
+
 function scenario_cutscene_document_issues(array $content): array
 {
     [$errors, $warnings] = scenario_cutscene_issues($content, 'content');
@@ -217,7 +227,9 @@ function scenario_cutscene_issues(array $block, string $prefix): array
             }
             if ($type === 'sound') {
                 $sound = $component['id'] ?? null;
-                if (!is_string($sound) || !isset(scenario_sound_manifest()[$sound])) {
+                // Without the game checkout the manifest is empty and every id would look unknown;
+                // only enforce membership when the manifest is actually readable (production).
+                if (scenario_sound_manifest_available() && (!is_string($sound) || !isset(scenario_sound_manifest()[$sound]))) {
                     $add('sound_manifest', "$cp.id", 'Выберите звук из sound.manifest.', $id);
                 }
                 if (!in_array($component['mode'] ?? 'player', ['player', 'global'], true)) {

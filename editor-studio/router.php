@@ -17,7 +17,9 @@ declare(strict_types=1);
 $path = (string)parse_url((string)($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 $path = rawurldecode($path);
 
-$hidden = preg_match('#(^|/)data(/|$)#i', $path) === 1
+// Блокируется только корневой data/ (sqlite и конфиги); editor-core/data/*.js —
+// публичная статика редактора, её нельзя резать этим паттерном.
+$hidden = preg_match('#^/data(/|$)#i', $path) === 1
     || preg_match('#(^|/)\.(git|env)#i', $path) === 1
     // Сценарии читаются только через api.php (доступ администратора),
     // статикой они не отдаются — как и в apache-config.conf.

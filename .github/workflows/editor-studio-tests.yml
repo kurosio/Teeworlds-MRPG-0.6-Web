@@ -53,10 +53,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up editor-studio
         uses: ./.github/actions/setup-editor-studio
+
+      - name: Set up PHP 8.3 (deterministic runtime for php-spawning suites)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, mysqli, pdo_sqlite, sqlite3
 
       - name: Check (syntax, module wiring, i18n)
         working-directory: editor-studio
@@ -64,7 +70,42 @@ jobs:
 
       - name: Run all test suites (whole editor-studio)
         working-directory: editor-studio
-        run: node --test tests/*.test.cjs
+        run: |
+          status=0
+          node --test --test-reporter=tap tests/*.test.cjs > /tmp/test-results.tap 2>&1 || status=$?
+          cat /tmp/test-results.tap
+          cat > /tmp/ci-annotations.mjs <<'EOF'
+          import fs from 'node:fs';
+          const lines = fs.readFileSync('/tmp/test-results.tap', 'utf8').split('\n');
+          const esc = (t) => t.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+          let emitted = 0;
+          for (let i = 0; i < lines.length && emitted < 20; i++) {
+            const m = lines[i].match(/^not ok \d+ - (.*)$/);
+            if (!m) continue;
+            const block = [];
+            for (let j = i + 1; j < lines.length && !/^(not )?ok \d+ -/.test(lines[j]); j++) block.push(lines[j]);
+            let errText = '';
+            const errIdx = block.findIndex((l) => /^\s+error:/.test(l));
+            if (errIdx >= 0 && /\|-?\s*$/.test(block[errIdx])) {
+              const base = block[errIdx].match(/^\s+/)[0].length;
+              const parts = [];
+              for (let j = errIdx + 1; j < block.length; j++) {
+                const bl = block[j];
+                if (bl.trim() === '') continue;
+                if (bl.match(/^\s*/)[0].length <= base) break;
+                parts.push(bl.trim());
+              }
+              errText = parts.join(' ').slice(0, 900);
+            }
+            const errLine = errText ? 'error: ' + errText : (block.find((l) => /^\s+error:/.test(l)) || '');
+            const locLine = block.find((l) => /^\s+location:/.test(l)) || '';
+            const detail = [locLine.trim(), errLine.trim().slice(0, 600)].filter(Boolean).join(' | ');
+            console.log(`::error title=${esc(m[1].slice(0, 80))}::${esc(detail || m[0])}`);
+            emitted++;
+          }
+          EOF
+          node /tmp/ci-annotations.mjs || true
+          exit $status
 
   ui-smoke:
     name: "editor-studio: UI smoke + screenshots (full editor tour)"
@@ -72,7 +113,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up editor-studio + Playwright Chromium
         uses: ./.github/actions/setup-editor-studio
@@ -83,7 +124,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring
+          extensions: mbstring, mysqli, pdo_sqlite, sqlite3
 
       - name: Serve editor-studio (real PHP stack) and run the browser UI smoke
         working-directory: ${{ github.workspace }}
@@ -116,7 +157,7 @@ jobs:
 
       - name: Upload editor screenshots and smoke log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: editor-screenshots
           path: ui-smoke-artifacts
@@ -141,20 +182,20 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       # enablement: true turns Pages on (source = GitHub Actions) if the
       # repository has no Pages site yet, so no manual Settings step is needed.
       - name: Set up Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
         with:
           enablement: true
 
       - name: Upload editor-studio as the Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: editor-studio
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
