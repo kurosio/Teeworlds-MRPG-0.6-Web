@@ -917,8 +917,6 @@
                 "similar",
                 "history",
                 "request",
-                "ai_chat_settings",
-                "chat_status",
                 "placement_check",
                 "check_points",
                 "audit_world_positions"
@@ -1785,11 +1783,6 @@
                 "propose",
                 "request_reply",
                 "request_withdraw",
-                "chat",
-                "ai_chat_unbind_guest",
-                "ai_chat_bind_guest",
-                "ai_chat_probe",
-                "ai_chat_settings_save",
                 "placement_check",
                 "check_points",
                 "audit_world_positions"
@@ -2279,6 +2272,85 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/ai-chat.php": {
+      "get": {
+        "summary": "Built-in editor AI chat status and settings (internal)",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chat_status",
+                "ai_chat_settings"
+              ]
+            },
+            "description": "chat_status: provider configured/source/guest bound (no secrets). ai_chat_settings: admin-only public settings snapshot incl. provider presets."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Admin required for settings"
+          }
+        }
+      },
+      "post": {
+        "summary": "Built-in editor AI chat (internal): agent conversation and admin settings",
+        "parameters": [
+          {
+            "name": "action",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "ai_chat_settings_save",
+                "ai_chat_probe",
+                "ai_chat_bind_guest",
+                "ai_chat_unbind_guest"
+              ]
+            },
+            "description": "chat: {messages, editor?, page?} -> {reply, model, actions} with editor tools. ai_chat_*: admin-only provider settings save, connection probe/relearn, service-guest bind/unbind."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Admin required"
+          },
+          "502": {
+            "description": "Chat provider error"
+          },
+          "503": {
+            "description": "Chat not configured (chat_not_configured)"
           }
         }
       }

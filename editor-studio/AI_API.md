@@ -586,7 +586,10 @@ For the web interface the analogous methods of `api/change-requests.php` are als
 ### Built-in editor chat: `chat_status` / `chat` and AI settings
 
 Every editor page has a collapsible AI assistant panel (bottom-right launcher, `Ctrl+/`
-toggles it). The panel talks to these actions. The assistant runs an **agent loop** with
+toggles it). The chat is deliberately isolated from the external AI API: it lives in its
+own endpoint + library (`api/ai-chat.php` + `api/ai-chat-lib.php`), so changes to the
+external REST/MCP surface (`api/ai.php`, `api/mcp.php`) cannot break it and vice versa;
+the panel talks to the actions below on `api/ai-chat.php`. The assistant runs an **agent loop** with
 editor tools — it can search records, open entities, read the scenario guide, analyze
 scenario files, validate operations and create Change Requests (scenarios, content,
 balance) — and returns deep links the panel renders as action cards. It still **never
@@ -594,9 +597,9 @@ writes data directly**: created requests are ordinary pending Change Requests re
 an administrator, exactly like the external API flow. The external REST/MCP API is
 unchanged and keeps working outside the editor.
 
-- `GET api/ai.php?action=chat_status` — `{ ok, configured, model, source, guest_bound }`:
+- `GET api/ai-chat.php?action=chat_status` — `{ ok, configured, model, source, guest_bound }`:
   whether a chat provider is configured, without exposing any secrets.
-- `POST api/ai.php?action=chat` — body `{ messages: [{role: "user"|"assistant", content}],
+- `POST api/ai-chat.php?action=chat` — body `{ messages: [{role: "user"|"assistant", content}],
   editor?, page? }` (last message must be the user's; at most 40 messages / 60k characters
   are forwarded) → `{ ok, reply, model, actions: [{tool, label, url}] }`. Tools available
   to the model: `search_records`, `entity_context`, `scenario_guide`, `analyze_scenario`,
@@ -608,14 +611,14 @@ unchanged and keeps working outside the editor.
 Provider configuration is managed on **Settings → AI assistant** (admin only) and stored
 server-side; the key is write-only over the API and never returned to the browser:
 
-- `GET api/ai.php?action=ai_chat_settings` (admin) — public settings snapshot
+- `GET api/ai-chat.php?action=ai_chat_settings` (admin) — public settings snapshot
   (`configured`, `source`, `base_url`, `model`, `has_key`, `guest_bound`, `last_probe`).
-- `POST api/ai.php?action=ai_chat_settings_save` (admin) — `{ api_key?, base_url?, model?,
+- `POST api/ai-chat.php?action=ai_chat_settings_save` (admin) — `{ api_key?, base_url?, model?,
   clear_key? }`; an empty `api_key` keeps the saved one.
-- `POST api/ai.php?action=ai_chat_probe` (admin) — tests the provider (`GET /models`),
+- `POST api/ai-chat.php?action=ai_chat_probe` (admin) — tests the provider (`GET /models`),
   stores a snapshot (`last_probe`) and reports how many models are available: the
   "relearn the base" check after changing the key/model.
-- `POST api/ai.php?action=ai_chat_bind_guest` / `ai_chat_unbind_guest` (admin) — creates
+- `POST api/ai-chat.php?action=ai_chat_bind_guest` / `ai_chat_unbind_guest` (admin) — creates
   (or reuses) the service guest `AI assistant`, issues it a scoped AI token
   (`read`/`create`/`update`) kept server-side, and binds it to the chat; unbind revokes
   the token. The bound guest owns the Change Requests the assistant creates.

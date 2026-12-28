@@ -26,11 +26,7 @@
 //                    &mode=hybrid|visual|schematic&format=json|png)
 //   similar        — поиск похожих существующих записей по названию (ресурс БД или справочник)
 //   placement_check/check_points/audit_world_positions — read-only server-aware placement audits (GET или JSON POST)
-//   chat_status    — настроен ли провайдер встроенного чата (без ключа наружу)
-//   ai_chat_settings (GET, admin) — публичный снимок настроек ИИ-чата
-//   ai_chat_settings_save/ai_chat_probe/ai_chat_bind_guest/ai_chat_unbind_guest (POST, admin)
-//                    — ключ провайдера в настройках, проверка подключения и
-//                      «переизучение базы», привязка сервисного гостя для чата
+//   Внутренний ИИ-чат редактора — отдельный endpoint api/ai-chat.php (библиотека ai-chat-lib.php).
 //
 // POST (требует Same-Origin JSON POST + X-Editor-CSRF ИЛИ Authorization: Bearer esai_...):
 //   validate         — полная проверка операций (БД + сценарии + ref/$alias + patch_json + copy) без записи
@@ -40,8 +36,6 @@
 //   propose          — отправка или обновление запроса на изменение в SQLite (только гость/токен)
 //   request_reply    — ответ в переписке по Change Request ({id, body})
 //   request_withdraw — отзыв собственного ожидающего Change Request ({id})
-//   chat             — встроенный ИИ-чат редактора: {messages, editor?, page?} -> {reply, model};
-//                      провайдер задаётся EDITOR_STUDIO_LLM_API_KEY/BASE_URL/MODEL, без ключа — 503
 //
 // Прямая запись в игровую БД или файлы scenarios/ через этот API невозможна.
 
@@ -53,7 +47,7 @@ require_once __DIR__ . '/db-history-lib.php';
 $action = (string)($_GET['action'] ?? '');
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $placementReadActions = ['placement_check', 'check_points', 'audit_world_positions'];
-$writeActions = ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw', 'chat', 'ai_chat_settings_save', 'ai_chat_probe', 'ai_chat_bind_guest', 'ai_chat_unbind_guest'];
+$writeActions = ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw'];
 
 // Keep every existing read action on GET. Placement reads additionally accept
 // same-origin JSON POST; unknown POST requests still get the legacy 405.
@@ -145,7 +139,7 @@ $IS_ADMIN = $ROLE === EDITOR_ROLE_ADMIN;
 if ($method === 'POST' && in_array($action, $placementReadActions, true)) {
     require_same_origin_json_post();
 }
-guard_write_actions($action, ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw', 'chat', 'ai_chat_settings_save', 'ai_chat_probe', 'ai_chat_bind_guest', 'ai_chat_unbind_guest']);
+guard_write_actions($action, ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw']);
 // Placement reads may use GET or same-origin JSON POST; they never write data.
 if (!in_array($action, ['preview', 'propose'], true)) {
     editor_release_session_lock();
@@ -235,24 +229,6 @@ try {
     }
 
     // ── GET scenario_guide (how to author scenarios: semantics, patterns, pitfalls, examples) ──
-    if ($action === 'chat_status') {
-        $chatConfig = ai_chat_config();
-        respond([
-            'ok' => true,
-            'configured' => $chatConfig['configured'],
-            'model' => $chatConfig['configured'] ? $chatConfig['model'] : null,
-            'source' => $chatConfig['source'],
-            'guest_bound' => ai_chat_guest_identity() !== null,
-        ]);
-    }
-
-    if ($action === 'ai_chat_settings') {
-        if (!$IS_ADMIN) {
-            ai_fail('admin_required', 'Настройки ИИ-чата доступны только администратору.', 403);
-        }
-        respond(ai_chat_public_settings());
-    }
-
     if ($action === 'scenario_guide') {
         $section = trim((string)($_GET['section'] ?? ''));
         if ($section === '') {
@@ -1017,71 +993,6 @@ try {
             'requires_confirmation' => $val['requires_confirmation'],
             'dangerous_actions' => $val['dangerous_actions'],
             'normalized_operations' => $val['normalized_operations'],
-        ]);
-    }
-
-    // ── POST ai_chat_* (только администратор) ───────────────────────────────
-    // Настройки провайдера чата, проверка подключения («переизучение базы»)
-    // и привязка сервисного гостя, от лица которого агент создаёт запросы.
-    if (in_array($action, ['ai_chat_settings_save', 'ai_chat_probe', 'ai_chat_bind_guest', 'ai_chat_unbind_guest'], true)) {
-        if (!$IS_ADMIN) {
-            ai_fail('admin_required', 'Настройки ИИ-чата доступны только администратору.', 403);
-        }
-        try {
-            if ($action === 'ai_chat_settings_save') {
-                respond(ai_chat_save_settings(ai_read_body()));
-            } elseif ($action === 'ai_chat_probe') {
-                respond(ai_chat_probe());
-            } elseif ($action === 'ai_chat_bind_guest') {
-                respond(ai_chat_bind_guest());
-            } else {
-                respond(ai_chat_unbind_guest());
-            }
-        } catch (CrInputError $e) {
-            ai_fail((string)($e->extra['code'] ?? 'ai_chat_error'), $e->getMessage(), $e->httpCode, $e->extra['field'] ?? null);
-        }
-    }
-
-    // ── POST chat ───────────────────────────────────────────────────────────
-    // Встроенный чат панели редактора с агентным циклом: провайдер может
-    // вызывать инструменты (поиск/контекст/анализ/валидация/создание запроса),
-    // чтение идёт от текущей сессии или привязанного гостя, Change Request
-    // создаётся только от привязанного гостя и ждёт ревью администратора.
-    if ($action === 'chat') {
-        $chatConfig = ai_chat_config();
-        if (!$chatConfig['configured']) {
-            ai_fail('chat_not_configured', 'ИИ-чат не настроен: задайте ключ провайдера в настройках (AI assistant) или через EDITOR_STUDIO_LLM_API_KEY.', 503);
-        }
-        $body = ai_read_body();
-        $normalized = ai_chat_normalize_messages($body['messages'] ?? null);
-        if (!$normalized['ok']) {
-            ai_fail((string)$normalized['code'], (string)$normalized['error'], (int)$normalized['status'], (string)($normalized['field'] ?? 'messages'));
-        }
-        $editor = is_string($body['editor'] ?? null) ? mb_substr(trim($body['editor']), 0, 64) : null;
-        $page = is_string($body['page'] ?? null) ? mb_substr(trim($body['page']), 0, 128) : null;
-        $guest = ai_chat_guest_identity();
-        $db = db_connect();
-        try {
-            $identity = [
-                'db' => $db,
-                'role' => $guest !== null ? EDITOR_ROLE_GUEST : $ROLE,
-                'guest_pages' => $guest['pages'] ?? null,
-                'account' => $guest['account'] ?? $account,
-                'bound' => $guest !== null,
-                'limits' => $effectiveLimits,
-            ];
-            $run = ai_chat_agent_run($chatConfig, $identity, $normalized['messages'], $editor, $page);
-        } finally {
-            $db->close();
-        }
-        if (!$run['ok']) {
-            ai_fail('chat_provider_error', (string)($run['error'] ?? 'Провайдер ИИ недоступен.'), 502, null, ['provider_status' => (int)($run['status'] ?? 0)]);
-        }
-        respond([
-            'ok' => true,
-            'reply' => $run['reply'],
-            'model' => $run['model'],
-            'actions' => $run['actions'],
         ]);
     }
 

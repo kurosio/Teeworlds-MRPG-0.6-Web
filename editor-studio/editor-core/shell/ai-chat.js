@@ -9,8 +9,8 @@
   const STORAGE_OPEN = 'editorStudio.aiChat.open';
   const STORAGE_HISTORY = 'editorStudio.aiChat.history';
   const MAX_HISTORY = 40;
-  const CHAT_URL = 'api/ai.php?action=chat';
-  const STATUS_URL = 'api/ai.php?action=chat_status';
+  const CHAT_URL = 'api/ai-chat.php?action=chat';
+  const STATUS_URL = 'api/ai-chat.php?action=chat_status';
 
   /** Быстрые вопросы по редакторам (ключ — data-editor у <body>). */
   const SUGGESTIONS = {

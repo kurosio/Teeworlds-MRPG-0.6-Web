@@ -238,7 +238,7 @@ test('tool actions render as cards with editor links', async (t) => {
 });
 
 test('Claude API is supported as a native provider type', () => {
-  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
   assert.match(lib, /function ai_chat_anthropic_payload/, 'Anthropic Messages translation exists');
   assert.match(lib, /function ai_chat_complete_once/, 'unified provider call exists');
   assert.match(lib, /x-api-key/, 'Claude auth header is used');
@@ -251,7 +251,7 @@ test('Claude API is supported as a native provider type', () => {
 });
 
 test('provider presets cover current AI APIs; settings picks one before the key', () => {
-  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
   assert.match(lib, /function ai_chat_provider_presets/, 'server-side preset catalog exists');
   for (const id of ['openai', 'anthropic', 'gemini', 'openrouter', 'groq', 'deepseek', 'mistral', 'xai', 'together', 'fireworks', 'ollama', 'lmstudio', 'custom']) {
     assert.match(lib, new RegExp(`\\$preset\\('${id}'`), `preset ${id} is in the catalog`);
@@ -266,6 +266,21 @@ test('provider presets cover current AI APIs; settings picks one before the key'
   assert.ok(presetIdx > 0 && keyIdx > presetIdx, 'the provider dropdown comes before the API key field');
   assert.match(settings, /s\.presets/, 'dropdown options are built from the server catalog');
   assert.match(settings, /presetEl\.value/, 'choosing a provider fills the form for the key');
+});
+
+test('internal chat is isolated from the external AI API files', () => {
+  const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
+  const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');
+  assert.doesNotMatch(external, /action === 'chat(_status)?'/, 'external endpoint has no chat dispatch');
+  assert.doesNotMatch(external, /ai_chat_/, 'external endpoint has no chat actions');
+  assert.doesNotMatch(externalLib, /function ai_chat_/, 'external library defines no chat functions');
+  const endpoint = fs.readFileSync(path.join(ROOT, 'api/ai-chat.php'), 'utf8');
+  assert.match(endpoint, /action === 'chat'/, 'internal endpoint dispatches chat');
+  assert.match(endpoint, /ai-chat-lib\.php/, 'internal endpoint loads its own library');
+  const openapi = JSON.parse(fs.readFileSync(path.join(ROOT, 'api/ai-openapi.json'), 'utf8'));
+  assert.ok(openapi.paths['/api/ai-chat.php'], 'OpenAPI documents the internal chat endpoint');
+  const postActions = openapi.paths['/api/ai.php'].post.parameters.find(p => p.name === 'action').schema.enum;
+  assert.ok(!postActions.includes('chat'), 'external OpenAPI no longer advertises chat');
 });
 
 test('unread badge increments when a reply arrives while collapsed', async (t) => {

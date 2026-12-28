@@ -17,7 +17,11 @@
   provider dropdown (OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek,
   Mistral, xAI, Together, Fireworks, local Ollama/LM Studio, Custom) that
   fills base URL, model hint and protocol type before the key field; local
-  presets need no key. The external
+  presets need no key. The chat was then split into its own independent
+  connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
+  fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
+  so neither contour can break the other; a guard test enforces the split.
+  The external
   REST/MCP AI API is unchanged.
 - Built-in AI chat on every editor page: a collapsible assistant panel
   (`editor-core/shell/ai-chat.js`, bottom-right launcher, `Ctrl+/` toggles,

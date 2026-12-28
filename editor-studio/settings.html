@@ -1465,7 +1465,7 @@
       };
       const load = async () => {
         try {
-          const r = await EditorCore.Http.json('api/ai.php?action=ai_chat_settings');
+          const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_settings');
           if (r.ok) applySettings(r);
           else statusEl.textContent = r.error || 'Failed to load AI settings.';
         } catch { statusEl.textContent = 'Failed to load AI settings.'; }
@@ -1475,7 +1475,7 @@
         say('Saving…');
         const body = { base_url: baseEl.value, model: modelEl.value, provider: providerEl ? providerEl.value : 'auto', preset: presetEl ? presetEl.value : '' };
         if (keyEl.value.trim()) body.api_key = keyEl.value.trim();
-        const r = await EditorCore.Http.json('api/ai.php?action=ai_chat_settings_save', { method: 'POST', body: JSON.stringify(body) });
+        const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_settings_save', { method: 'POST', body: JSON.stringify(body) });
         setBusy(saveBtn, false);
         keyEl.value = '';
         if (r.ok) { applySettings(r); say('Saved.'); }
@@ -1484,7 +1484,7 @@
       probeBtn.addEventListener('click', async () => {
         setBusy(probeBtn, true);
         say('Checking…');
-        const r = await EditorCore.Http.json('api/ai.php?action=ai_chat_probe', { method: 'POST', body: '{}', timeout: 30000 });
+        const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_probe', { method: 'POST', body: '{}', timeout: 30000 });
         setBusy(probeBtn, false);
         if (r.ok && r.probe) {
           applySettings(r);
@@ -1496,7 +1496,7 @@
       bindBtn.addEventListener('click', async () => {
         setBusy(bindBtn, true);
         const action = guestBound ? 'ai_chat_unbind_guest' : 'ai_chat_bind_guest';
-        const r = await EditorCore.Http.json('api/ai.php?action=' + action, { method: 'POST', body: '{}' });
+        const r = await EditorCore.Http.json('api/ai-chat.php?action=' + action, { method: 'POST', body: '{}' });
         setBusy(bindBtn, false);
         if (r.ok) {
           if (guestBound) { applySettings(r); say('Disconnected.'); }
