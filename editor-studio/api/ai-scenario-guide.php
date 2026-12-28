@@ -101,7 +101,7 @@ function ai_scenario_guide_summary(): array
             'Triggers react to combat, spawning, inventory, quest and profession events. They support filters, an optional when-expression and one action: change a variable or goto a step.',
             'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
             'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
-            'Cutscenes: sequential steps; cinematic on + character_restrictions (movement and fire disabled) open, every exit clears them; camera tracks use strictly increasing key times in seconds; skippable groups need skip_to outside the group (see section cutscenes).',
+            'Cutscenes: sequential steps; cinematic on + character_restrictions (movement and fire disabled) open, every exit clears them; camera tracks use strictly increasing key times in seconds; mark only a standalone scene with consecutive steps as cutscene:true. Keep brief transitions between combat phases as ordinary steps (see section cutscenes).',
         ],
         'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
         'examples' => 'scenarios/example_01…32_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote).',
@@ -374,12 +374,14 @@ function ai_scenario_guide_cutscenes(): array
         'sound' => 'sound {id, mode player|global, position}: id must exist in the server sound.manifest (SOUND_... names). player (default) is heard by step participants only; global is anchored at position and heard in range. Sound starts when the component starts (respecting at).',
         'cinematic' => 'cinematic {on}: on:true adds one restriction level, on:false removes one. Balance every level on every exit, or the restriction leaks into gameplay.',
         'skippable_groups' => [
-            'where' => 'editor_data.groups[] keeps its editor fields and may add: skippable:true, skip_to (step outside the group or \"::end\"), skip_mode personal|vote, skip_after seconds (required for vote; personal offers the skip after this delay), awards none|grant, invoke immediately|enter_area|timer|interact|event.',
-            'rules' => 'Only skippable groups are written to the runtime groups block. skip_to must leave the group. A vote opens the skip decision for the whole group after skip_after seconds.',
-            'see' => ['example_32_court_verdict_cutscene.json (group_cutscene, personal, skip_after 3)'],
+            'where' => 'Put {"id":"intro","steps":["intro_1","intro_2"],"cutscene":true} in the owning run’s runtime groups array. The editor mirrors it in its group settings.',
+            'rules' => 'Use consecutive steps in authored order. The vote stays open from entry until the group ends. F3 confirms, F4 has no effect. One active player confirms immediately; a shared run requires more than half of active participants. The server jumps to the first step after the group, or ends the run when there is no next step.',
+            'authoring' => 'Put required gameplay setup and the normal continuation outside the cutscene. Keep cutscene-only dialogue, camera and effects inside. Verify both the natural exit and the skip exit. The server derives the skip target from the step order.',
+            'when_to_use' => 'Reserve this marker for self-contained, longer cinematic sequences that players may reasonably want to skip. Keep brief camera moves, dialogue, stingers and transitions between combat phases as normal steps without a skip vote. Never make combat, objectives, state changes or reward logic skippable.',
+            'see' => ['example_32_court_verdict_cutscene.json (group_cutscene)'],
         ],
         'group_vote_choice' => 'choice {mode: vote, tie_break: first|random|fail_step, timeout >= 5 (integer seconds)}: participants answer and may change their answer until the timeout; the majority wins, a tie uses tie_break (fail_step needs fail_step_id). Use for verdicts and route votes; first/all modes answer immediately.',
-        'pitfalls' => ['camera_keys_order', 'cinematic_unbalanced', 'skippable_without_skip_to', 'cutscene_weapon_fire', 'sound_unknown_id'],
+        'pitfalls' => ['camera_keys_order', 'cinematic_unbalanced', 'cutscene_group_order', 'cutscene_weapon_fire', 'sound_unknown_id'],
     ];
 }
 
@@ -501,7 +503,7 @@ function ai_scenario_guide_patterns(): array
         ],
         'skippable_cutscene' => [
             'goal' => 'Long opening cutscene players can skip without breaking the flow.',
-            'recipe' => ['put the cutscene steps in one editor group with skippable:true, skip_to = first step after the group, skip_mode personal, skip_after 3', 'close cinematic/restrictions in the skip target step as well, so a skip never leaks restrictions'],
+            'recipe' => ['put consecutive scene steps in a runtime group with cutscene:true; put the shared continuation immediately after the group', 'close cinematic/restrictions in the skip target step as well, so a skip never leaks restrictions'],
             'seen_in' => ['example_32_court_verdict_cutscene.json'],
         ],
         'group_vote' => [
@@ -679,7 +681,7 @@ function ai_scenario_guide_pitfalls(): array
         'unknown_ids' => ['problem' => 'bot_id/item_id/quest_id that do not exist in the DB.', 'fix' => 'analyze_scenario resolves references; use find_similar/get_record or "$alias" for new records.'],
         'camera_keys_order' => ['problem' => 'Camera track keys must have strictly increasing t (seconds from the component start), 1..128 keys.', 'fix' => 'Sort keys by t ascending; equal or decreasing times are rejected by the validator.'],
         'cinematic_unbalanced' => ['problem' => 'cinematic on:true levels without a matching on:false on some exit keep the restriction active for the rest of the run.', 'fix' => 'Close every opened level on the normal end and on every failure/tie exit.'],
-        'skippable_without_skip_to' => ['problem' => 'A skippable group without skip_to (or pointing inside the group) is invalid and never reaches the runtime.', 'fix' => 'Set skip_to to a step after the group or \"::end\"; vote mode also needs skip_after seconds.'],
+        'cutscene_group_order' => ['problem' => 'Mixed or non-consecutive steps make the cutscene exit ambiguous.', 'fix' => 'Keep the cinematic steps consecutive in one run and put the shared continuation immediately after the group.'],
         'sound_unknown_id' => ['problem' => 'sound.id that is not in the server sound.manifest is rejected.', 'fix' => 'Use an existing SOUND_... manifest name; check analyze/validation output for sound_manifest errors.'],
     ];
 }

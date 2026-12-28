@@ -54,7 +54,7 @@ function scenario_cutscene_issues(array $block, string $prefix): array
 {
     $errors = [];
     $warnings = [];
-    $steps = is_array($block['steps'] ?? null) ? $block['steps'] : [];
+    $steps = is_array($block['steps'] ?? null) ? array_values($block['steps']) : [];
     $groups = $block['groups'] ?? [];
     $add = static function (string $code, string $field, string $message, ?string $stepId = null, bool $warning = false) use (&$errors, &$warnings): void {
         $issue = ['code' => $code, 'field' => $field, 'message' => $message, 'step_id' => $stepId];
@@ -93,6 +93,7 @@ function scenario_cutscene_issues(array $block, string $prefix): array
 
     $membership = [];
     $groupIds = [];
+    $skipTargets = [];
     if (!is_array($groups) || !array_is_list($groups)) {
         $add('groups_type', "$prefix.groups", 'Группы должны быть массивом.');
         $groups = [];
@@ -105,40 +106,30 @@ function scenario_cutscene_issues(array $block, string $prefix): array
             continue;
         }
         $groupIds[$group['id']] = true;
+        $positions = [];
         foreach ($group['steps'] as $member) {
             if (!is_string($member) || !isset($ids[$member]) || isset($membership[$member])) {
                 $add('group_membership', "$path.steps", 'Каждый шаг должен существовать и входить максимум в одну группу.', is_string($member) ? $member : null);
             } else {
                 $membership[$member] = $idx;
+                $positions[] = $ids[$member];
             }
         }
-        if (($group['skippable'] ?? false) !== true) {
+        if (array_key_exists('cutscene', $group) && !is_bool($group['cutscene'])) {
+            $add('group_cutscene_type', "$path.cutscene", 'Признак кат-сцены должен быть логическим значением.');
+        }
+        if (($group['cutscene'] ?? false) === true) {
+            if (count($positions) === count($group['steps'])) {
+                $last = max($positions);
+                if ($last - min($positions) + 1 !== count($positions)) {
+                    $add('group_cutscene_order', "$path.steps", 'Шаги кат-сцены должны идти подряд.');
+                } else {
+                    $skipTargets[$idx] = $steps[$last + 1]['id'] ?? '::end';
+                }
+            }
             continue;
         }
-        $first = is_string($group['steps'][0]) ? $group['steps'][0] : null;
-        $target = $group['skip_to'] ?? null;
-        if (!is_string($target) || ($target !== '::end' && !isset($ids[$target]))) {
-            $add('group_skip_to', "$path.skip_to", 'Выберите шаг после пропуска группы или завершение сценария.', $first);
-        } elseif (in_array($target, $group['steps'], true)) {
-            $add('group_skip_inside', "$path.skip_to", 'Пропуск должен вести за пределы группы.', $first);
-        }
-        $skipMode = $group['skip_mode'] ?? 'personal';
-        if ($skipMode === 'vote' && (!array_key_exists('skip_after', $group) || !$seconds($group['skip_after']))) {
-            $add('group_vote_skip_after', "$path.skip_after", 'Для голосования укажите время открытия пропуска.', $first);
-        }
-        if (!in_array($skipMode, ['personal', 'vote'], true) || !$seconds($group['skip_after'] ?? 3) ||
-            !in_array($group['awards'] ?? 'none', ['none', 'grant'], true)) {
-            $add('group_skip_fields', $path, 'Проверьте режим, время и награды пропуска.', $first);
-        }
-        $invoke = $group['invoke'] ?? 'immediately';
-        $area = is_array($group['area'] ?? null) ? $group['area'] : [];
-        if (!in_array($invoke, ['immediately', 'enter_area', 'timer', 'interact', 'event'], true) ||
-            ($invoke === 'timer' && !$seconds($group['invoke_after'] ?? 3)) ||
-            ($invoke === 'enter_area' && (!$number($area['x'] ?? null) || !$number($area['y'] ?? null) ||
-                !$number($area['radius'] ?? null) || $area['radius'] <= 0 || $area['radius'] > 32768)) ||
-            ($invoke === 'interact' && (!is_string($group['tag'] ?? null) || !isset($actorTags[$group['tag']])))) {
-            $add('group_invoke_fields', "$path.invoke", 'Проверьте настройки вызова группы и тег актёра.', $first);
-        }
+
     }
 
     $edges = [];
@@ -296,7 +287,7 @@ function scenario_cutscene_issues(array $block, string $prefix): array
         }
         $naturalEdges[$id] = $links;
         if (isset($membership[$id])) {
-            $target = $groups[$membership[$id]]['skip_to'] ?? null;
+            $target = $skipTargets[$membership[$id]] ?? null;
             if (is_string($target)) {
                 $links[] = $target;
             }
@@ -304,7 +295,7 @@ function scenario_cutscene_issues(array $block, string $prefix): array
         $edges[$id] = array_unique($links);
     }
     foreach ($groups as $group) {
-        if (!is_array($group['steps'] ?? null) || ($group['skippable'] ?? false) !== true) {
+        if (!is_array($group['steps'] ?? null) || ($group['cutscene'] ?? false) !== true) {
             continue;
         }
         $outgoing = false;

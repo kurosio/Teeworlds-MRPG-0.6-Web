@@ -21,6 +21,29 @@ const scene = {
 };
 const plain = value => JSON.parse(JSON.stringify(value));
 
+test('cutscene checkbox exports F3 voting and previews the automatic continuation', async t => {
+  const { w, editor } = await bootEditor(t);
+  w.HTMLDialogElement.prototype.showModal ||= function () { this.setAttribute('open', ''); };
+  w.HTMLDialogElement.prototype.close ||= function () { this.removeAttribute('open'); };
+  editor.loadScenarioData(plain(scene), 'scene.json');
+  editor.cutscenes.openGroup(editor.scenarioData.editor_data.groups[0]);
+  const form = w.document.getElementById('sc-cutscene-form');
+  form.elements.cutscene.checked = true;
+  form.elements.cutscene.dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert.equal(form.elements.cutscene.checked, true);
+  form.dispatchEvent(new w.Event('submit', { cancelable: true }));
+  const saved = plain(editor.buildScenarioContent());
+  assert.deepEqual(saved.groups, [{
+    id: 'intro', title: 'Intro', steps: ['arrival'], cutscene: true,
+  }]);
+
+  editor.loadScenarioData(saved, 'scene.json');
+  w.document.getElementById('sc-open-timeline').click();
+  const timeline = w.document.getElementById('sc-cutscene-timeline');
+  timeline.querySelector('[data-cutscene-preview-groups] button').click();
+  assert.match(timeline.querySelector('output').textContent, /0\.02/);
+});
+
 test('group settings round-trip, projection disappears when skip is unchecked, and preview has a continuation', async t => {
   const { w, editor } = await bootEditor(t);
   w.HTMLDialogElement.prototype.showModal ||= function () { this.setAttribute('open', ''); };
@@ -30,15 +53,12 @@ test('group settings round-trip, projection disappears when skip is unchecked, a
   editor.cutscenes.openGroup(editor.scenarioData.editor_data.groups[0]);
   const form = w.document.getElementById('sc-cutscene-form');
   const settings = form.elements;
-  settings.skippable.checked = true;
-  settings.skippable.dispatchEvent(new w.Event('change', { bubbles: true }));
-  assert.equal(settings.skip_mode.disabled, false);
-  assert.equal(settings.skip_to.value, 'after');
+  settings.cutscene.checked = true;
+  settings.cutscene.dispatchEvent(new w.Event('change', { bubbles: true }));
   form.dispatchEvent(new w.Event('submit', { cancelable: true }));
   const withSkip = plain(editor.buildScenarioContent());
   assert.deepEqual(withSkip.groups, [{
-    id: 'intro', title: 'Intro', steps: ['arrival'], skippable: true, skip_mode: 'personal',
-    skip_after: 3, skip_to: 'after', invoke: 'immediately', awards: 'none',
+    id: 'intro', title: 'Intro', steps: ['arrival'], cutscene: true,
   }]);
   assert.deepEqual(withSkip.editor_data, old.editor_data);
 
@@ -57,7 +77,7 @@ test('group settings round-trip, projection disappears when skip is unchecked, a
   editor.findStep('arrival').components[1].at = before.at;
 
   editor.cutscenes.openGroup(editor.scenarioData.editor_data.groups[0]);
-  form.elements.skippable.checked = false;
+  form.elements.cutscene.checked = false;
   form.dispatchEvent(new w.Event('submit', { cancelable: true }));
   assert.deepEqual(plain(editor.buildScenarioContent()), old);
 });
@@ -66,7 +86,7 @@ const php = spawnSync('php', ['-v']).status === 0;
 const serverRoot = process.env.MRPG_SERVER_ROOT || path.resolve(__dirname, '../../..', 'Teeworlds-MRPG-0.6');
 const manifest = path.join(serverRoot, 'server_data/sounds/sound.manifest');
 
-test('PHP validator accepts the cutscene and identifies invalid sound, seconds and skip target', {
+test('PHP validator accepts the cutscene and identifies invalid sound, seconds and group membership', {
   skip: !php || !fs.existsSync(manifest),
 }, () => {
   const validate = block => {
@@ -79,19 +99,35 @@ test('PHP validator accepts the cutscene and identifies invalid sound, seconds a
     return JSON.parse(result.stdout);
   };
   const block = plain(scene);
-  block.groups = [{ id: 'intro', steps: ['arrival'], skippable: true, skip_to: 'after' }];
+  block.groups = [{ id: 'intro', steps: ['arrival'], cutscene: true }];
   const valid = validate(block);
   assert.deepEqual(valid.errors, []);
   assert.ok(valid.warnings.some(issue => issue.code === 'message_without_actor'));
-  block.groups[0].skip_to = 'arrival';
+  block.groups[0].steps.push('arrival');
   block.steps[0].delay = 150;
   block.steps[0].components[1].id = 'SOUND_UNKNOWN';
   block.steps[0].components[1].at = '1.5';
   const invalid = validate(block);
   assert.deepEqual(invalid.errors.map(issue => issue.code), [
-    'group_skip_inside', 'cutscene_delay', 'cutscene_seconds', 'sound_manifest',
+    'group_membership', 'cutscene_delay', 'cutscene_seconds', 'sound_manifest',
   ]);
   assert.ok(invalid.errors.every(issue => issue.step_id === 'arrival'));
+});
+
+test('PHP validates the automatic continuation and consecutive steps for F3 groups', { skip: !php }, () => {
+  const block = { steps: ['first', 'second', 'next'].map(id => ({ id, components: [] })),
+    groups: [{ id: 'intro', cutscene: true, steps: ['first', 'second'] }] };
+  const script = 'require "api/scenario-cutscenes.php"; echo json_encode(scenario_cutscene_issues(json_decode($argv[1], true), "content")[0]);';
+  const validate = () => {
+    const result = spawnSync('php', ['-r', script, JSON.stringify(block)], {
+      cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 5000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).map(issue => issue.code);
+  };
+  assert.deepEqual(validate(), []);
+  block.groups[0].steps = ['first', 'next'];
+  assert.deepEqual(validate(), ['group_cutscene_order']);
 });
 
 test('camera map coordinates round-trip and the easing preview uses the incoming key', async t => {
@@ -115,7 +151,7 @@ test('camera map coordinates round-trip and the easing preview uses the incoming
   assert.equal(cameraError({ keys })[0], 'keys.3.t');
 });
 
-test('export and PHP validation keep the two voting time gates and a four-key camera track', { skip: !php }, async t => {
+test('export and PHP validation keep F3 skip, the choice time gate and a four-key camera track', { skip: !php }, async t => {
   const { editor } = await bootEditor(t);
   const data = plain(scene);
   data.steps[0].components = [
@@ -125,10 +161,10 @@ test('export and PHP validation keep the two voting time gates and a four-key ca
       { label: 'B', variable: 'pick', value: 2, step_id: 'after' },
     ] },
   ];
-  data.groups = [{ id: 'intro', steps: ['arrival'], skippable: true, skip_mode: 'vote', skip_after: 2, skip_to: 'after' }];
+  data.groups = [{ id: 'intro', steps: ['arrival'], cutscene: true }];
   editor.loadScenarioData(data, 'vote.json');
   const exported = plain(editor.buildScenarioContent());
-  assert.equal(exported.groups[0].skip_mode, 'vote');
+  assert.equal(exported.groups[0].cutscene, true);
   assert.equal(exported.steps[0].components[0].keys.length, 4);
   assert.equal(exported.steps[0].components[1].tie_break, 'fail_step');
   editor.openEditModal('arrival', editor.findStep('arrival').components[1].component_id);
@@ -149,9 +185,8 @@ test('export and PHP validation keep the two voting time gates and a four-key ca
     return JSON.parse(result.stdout).errors.map(issue => issue.code);
   };
   assert.deepEqual(validate(exported), []);
-  delete exported.groups[0].skip_after;
   exported.steps[0].components[1].timeout = 4;
-  assert.deepEqual(validate(exported), ['group_vote_skip_after', 'choice_vote_timeout']);
+  assert.deepEqual(validate(exported), ['choice_vote_timeout']);
 });
 
 test('clicking the world screenshot commits four camera keys in world coordinates', async t => {

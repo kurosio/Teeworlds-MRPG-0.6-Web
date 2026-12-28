@@ -278,7 +278,6 @@
             }
             const groups = this.scenarioData.editor_data.groups;
             groups.forEach(g => {
-                if (g.skip_to === oldId) g.skip_to = newId;
                 const index = g.steps.indexOf(oldId);
                 if (index > -1) {
                     g.steps[index] = newId;

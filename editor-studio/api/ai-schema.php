@@ -463,15 +463,8 @@ function ai_schema_scenario_definitions(): array
         ],
         'cutscene_groups' => [
             'where' => 'top level next to steps; runtime form {id, title, steps, ...settings}, each step in at most one group',
-            'skippable' => 'bool: only skippable groups are written to the runtime groups block; skipping needs skip_to',
-            'skip_mode' => 'personal|vote, default personal (vote: /skip and /skip no, needs a majority of active participants)',
-            'skip_after' => 'float seconds: personal — the skip is offered after this delay; vote — voting opens after it (required for vote)',
-            'skip_to' => '*step id outside the group (or ::end) where the run continues after a skip; required when skippable',
-            'invoke' => 'immediately|enter_area|timer|interact|event, default immediately: how the group run starts',
-            'invoke_after' => 'float seconds (timer invoke)',
-            'area' => '{x, y, radius} circle for enter_area invoke (radius > 0)',
-            'tag' => 'actor tag for interact invoke (must name a created actor)',
-            'awards' => 'none|grant, default none: completion awards granted when the group is skipped',
+            'cutscene' => 'bool: mark consecutive steps in a standalone cinematic. Keep short or combat transitions as regular steps. F3 confirms the skip and F4 is ignored. A strict majority of active players must confirm. Continue on the first step after the group or finish the run.',
+
         ],
         'legacy_components' => scenario_legacy_component_types(),
         // старое имя => компонент, который его заменил (редактор переименовывает при загрузке)

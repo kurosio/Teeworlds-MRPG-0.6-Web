@@ -214,7 +214,6 @@
                             return;
                         }
                         normalizedGroup.event_key = eventKey;
-                        if (idMap.has(normalizedGroup.skip_to)) normalizedGroup.skip_to = idMap.get(normalizedGroup.skip_to);
                         normalizedGroup.steps = normalizedGroup.steps
                             .map((stepId) => idMap.get(stepId) || stepId)
                             .filter((stepId) => eventIds.has(stepId));
@@ -972,7 +971,7 @@
                 {
                     for (const group of EditorCore.ScenarioCutscenes.mergeGroups(block)) {
                         if (!group || !Array.isArray(group.steps)) continue;
-                        addGroup({ ...group, ...(ids.has(group.skip_to) ? { skip_to: ids.get(group.skip_to) } : {}),
+                        addGroup({ ...group,
                             steps: group.steps.map(id => ids.get(id)).filter(Boolean) });
                     }
                 }
