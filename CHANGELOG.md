@@ -98,7 +98,15 @@
   failures retry twice with growing backoff (400 ms → 1.2 s);
   validation verdicts show up to 25 errors plus totals instead of a
   flat 10; `open_entity` promotes an exact case-insensitive name match
-  over the fuzzy ranking so "Big Pig" opens Big Pig, not Big Pig Tail. The chat was then split into its own independent
+  over the fuzzy ranking so "Big Pig" opens Big Pig, not Big Pig Tail.
+  Autonomy follow-up: the assistant could end a creation turn by asking
+  the user to allow another `validate_operations` call — behaviour the
+  external API never shows, since its client simply drives the task to a
+  submitted Change Request. The loop now detects permission-asking
+  endings (RU/EN phrasing) and bounces them back (bounded to two nudges)
+  with an execute-now instruction, and the prompt carries an explicit
+  autonomy mandate reserving questions for dangerous-operation consent
+  and template-less creative decisions only. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

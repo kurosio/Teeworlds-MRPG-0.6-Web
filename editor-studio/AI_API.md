@@ -643,7 +643,13 @@ unchanged and keeps working outside the editor.
   being executed as empty arguments; transient provider failures retry
   twice with growing backoff; validation verdicts carry up to 25 errors
   with totals; `open_entity` promotes an exact case-insensitive name
-  match over fuzzy ranking. Assistant replies render Markdown headings, lists,
+  match over fuzzy ranking. The agent loop also refuses
+  permission-asking endings ("allow one more validate call?"): such a
+  reply is detected and bounced back with an instruction to execute
+  (validate → fix → submit) in the same turn — exactly like an external
+  API client drives a task to a submitted Change Request. Questions to
+  the user remain only for dangerous-operation consent and template-less
+  creative decisions. Assistant replies render Markdown headings, lists,
   and tables in the panel.
   Reads run as the current session or the bound guest (see below); `create_change_request`
   runs **only** as the bound guest and requires the user's confirmation for dangerous

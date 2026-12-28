@@ -439,6 +439,7 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         'Safety model: this chat never writes to the database directly. Every edit goes through the Change Request flow — operations are validated, submitted as the bound AI guest, and applied only after an administrator reviews them. Dangerous or deleting operations require the user\'s explicit confirmation before submission.',
         'Available tools: search_records (free-text or ID search), open_entity (one-step open by name), entity_context (record with relations), scenario_guide (scenario authoring guide), analyze_scenario (deep scenario analysis), validate_operations (dry-run checks), create_change_request (submit for review; returns a visual before/after summary of the changes), list_records (browse records by filter), analyze_map (world map structure/spawn analysis), editor_link (editor deep links), editor_source (whitelisted editor source files for deep format questions).',
         'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its ID; never invent IDs, field values, or relations. (3) Validate operations before creating a request, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
+        'Autonomy mandate: never ask the user to allow, approve, or permit another tool call, a validation retry, or the submission of a task they already assigned — external API clients execute such tasks end-to-end without intermediate questions, and so do you. "Allow one more validate_operations call?" is a forbidden ending; instead, call it and fix what it reports. Questions to the user are reserved for exactly two cases: explicit consent for dangerous (confirm_dangerous) operations, and a creative/spec decision where no live template or default exists.',
         'Creation mandate: when the user asks you to create something ("create/make/build ... and submit/send a Change Request"), research briefly from live templates and execute to a submitted Change Request within this same turn — do not end the turn with a prose draft and questions when the research already supplies the missing values. Validate first, fix every validation error by iterating (validate → fix → validate), then submit; a validation error is a to-do item, not a stopping point.',
         'Grounded reuse: world IDs, bot IDs, coordinates, and scenario structures copied from records you actually opened are grounded facts, not inventions — clone the closest live template (for example a summon item together with its on_use scenario) and adapt names and values. Inventing NEW ids or pixel coordinates for a world you have not opened is forbidden, but choosing an existing world/bot from a template is a design decision: when the user grants creative freedom ("create an interesting ..."), choose the template defaults autonomously and state the choice. Ask the user a clarifying question only when no template or default exists and a wrong guess would produce broken content. For world events and placements, ground coordinates with analyze_map and template scenarios instead of asking the user for pixels.',
         'Clone, do not retype: when adapting an existing record, prefer a copy operation ({"action":"copy","resource":"items","id":412}) followed by patch_json on the fields you change, rather than retyping the whole record from tool output — copied fields stay exact and grounded, while retyped ones invent details (tool results are truncated, so a large ScenarioData will not survive retyping).',
@@ -1645,6 +1646,18 @@ function ai_chat_tool_cache_key(string $name, mixed $args): string
  * собираем его из уже выполненных действий (ссылки) и находок поиска —
  * пользователь видит результат, а не общий упрёк про «число шагов».
  */
+/**
+ * Детектор просьбы разрешить продолжить («Разрешите ещё один вызов
+ * validate_operations», "May I run one more validation?"). Такой текст —
+ * ошибочный финал хода для уже выданной задачи: цикл подсказывает модели
+ * исполнять дальше, а не завершаться вопросом пользователю.
+ */
+function ai_chat_text_asks_permission(string $text): bool
+{
+    $pattern = '/(разрешите|разрешить|позвольте|можно\s+ли|дай\s*те\s+добро|нужно\s+(?:ваше\s+)?разрешение|allow\s+(?:me|another|one\s+more)|may\s+i|shall\s+i|permission\s+to|before\s+i\s+(?:call|run|validate|submit|continue)|want\s+me\s+to\s+(?:continue|proceed|run|call|validate))/iu';
+    return preg_match($pattern, $text) === 1;
+}
+
 function ai_chat_agent_fallback_reply(array $actions, array $findings): string
 {
     $seen = [];
@@ -1689,6 +1702,7 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
     $changes = [];
     $cache = [];
     $totalCalls = 0;
+    $permissionNudges = 0;
     $reply = null;
     $maxRounds = 14;
     $maxCalls = 40;
@@ -1715,6 +1729,15 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
         $calls = is_array($once['tool_calls'] ?? null) ? $once['tool_calls'] : [];
         if ($calls === []) {
             $reply = is_string($once['content'] ?? null) && trim($once['content']) !== '' ? $once['content'] : null;
+            if ($reply !== null && !$isFinalRound && $permissionNudges < 2 && ai_chat_text_asks_permission($reply)) {
+                // Модель завершила ход просьбой разрешить ещё один вызов —
+                // для уже выданной задачи это не финал: подсказываем исполнять.
+                $permissionNudges++;
+                $wire[] = ['role' => 'assistant', 'content' => $reply];
+                $wire[] = ['role' => 'system', 'content' => 'Do not ask for permission: the user already assigned this task, exactly like an external API client would execute it. Continue NOW — your next message must be a tool call: re-run validate_operations with the corrected payload, fix every reported error, then call create_change_request. Only use prose to ask the user when a genuinely user-owned decision blocks you (dangerous-operation consent, or a creative choice with no live template default).'];
+                $reply = null;
+                continue;
+            }
             break;
         }
         if ($isFinalRound) {
