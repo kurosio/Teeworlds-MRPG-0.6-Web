@@ -142,6 +142,82 @@ test('a failed load keeps the document and points the picker back at it', async 
   assert.equal(editor.scenarioData.steps.length, 2);
 });
 
+test('a late open leaves edits made while the file is loading in place', async (t) => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const { editor, w, posts } = await page(t, { 'base.json': BASE, 'slow.json': () => pending });
+  const opening = editor.loadScenario('slow.json');
+  assert.equal(editor.saveButton.disabled, true);
+  await editor.saveScenario();
+  assert.equal(posts.length, 0);
+  const input = w.document.querySelector('#step-card-start .msg-info-input');
+  input.value = 'Keep this edit';
+  input.dispatchEvent(new w.Event('input', { bubbles: true }));
+  release(BASE);
+  assert.equal(await opening, false);
+  assert.equal(editor.currentFilename, 'base.json');
+  assert.equal(editor.findStep('start').msg_info, 'Keep this edit');
+  assert.equal(editor.dirty.isDirty(), true);
+});
+
+test('new scenario clears an old Save As name and saves a separate file', async (t) => {
+  const { editor, w, posts } = await page(t);
+  editor.saveAsInput.value = 'old-copy';
+  w.document.getElementById('new-scenario-btn').click();
+  await sleep(20);
+  assert.equal(editor.currentFilename, '');
+  assert.equal(editor.scenarioData.steps.length, 0);
+  assert.equal(editor.saveAsInput.value, '');
+  assert.equal(w.document.activeElement, editor.saveAsInput);
+  editor.addNewStep();
+  editor.saveAsInput.value = 'new-file';
+  await editor.saveScenario();
+  assert.equal(posts.at(-1).filename, 'new-file.json');
+  assert.equal(posts.at(-1).baseHash, null);
+  assert.equal(posts.at(-1).content.steps.length, 1);
+  assert.equal(editor.currentFilename, 'new-file.json');
+});
+
+test('a server conflict preserves the draft and exposes Save As', async (t) => {
+  const hash = 'a'.repeat(64);
+  const { editor, w, posts } = await bootEditor(t, {
+    files: { 'base.json': { success: true, content: BASE, sha256: hash } },
+    onPost: body => body.baseHash === hash
+      ? { success: false, code: 'version_conflict' }
+      : { success: true, sha256: 'b'.repeat(64) },
+  });
+  await sleep(100);
+  editor.findStep('start').msg_info = 'Local change';
+  editor.dirty.markDirty();
+  await editor.saveScenario();
+  assert.equal(posts.at(-1).baseHash, hash);
+  assert.equal(editor.currentFilename, 'base.json');
+  assert.equal(editor.dirty.isDirty(), true);
+  assert.equal(editor.findStep('start').msg_info, 'Local change');
+  assert.equal(w.document.activeElement, editor.saveAsInput);
+  editor.saveAsInput.value = 'my-copy';
+  await editor.saveScenario();
+  assert.equal(posts.at(-1).baseHash, null);
+  assert.equal(editor.currentRevision, 'b'.repeat(64));
+});
+
+test('inserting a step keeps its exact place in both the root and event run', async (t) => {
+  const scenario = { ...clone(BASE), on_end: { steps: [
+    { id: 'event_start', components: [{ type: 'scenario_complete' }] },
+    { id: 'event_end', components: [{ type: 'scenario_complete' }] },
+  ] } };
+  const { editor, w } = await page(t, { 'base.json': scenario });
+  const rootId = editor.generateUniqueId('step');
+  w.document.querySelector('#step-card-start .insert-step-btn').click();
+  const eventGroup = editor.scenarioData.editor_data.groups.find(group => group.event_key === 'on_end');
+  assert.ok(eventGroup, 'the event run is represented by a group');
+  const eventId = editor.generateUniqueId('step');
+  w.document.getElementById('step-card-' + eventGroup.steps[0]).querySelector('.insert-step-btn').click();
+  const output = editor.buildScenarioContent();
+  assert.deepEqual(Array.from(output.steps, step => step.id), ['start', rootId, 'end']);
+  assert.deepEqual(Array.from(output.on_end.steps, step => step.id), ['event_start', eventId, 'event_end']);
+});
+
 test('undo and redo wait while the component form is open', async (t) => {
   const { editor } = await page(t);
   const step = editor.scenarioData.steps[0];

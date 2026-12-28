@@ -689,7 +689,7 @@ test('сквозной HTTP/SQLite поток: api/ai.php (manifest..propose), c
         $rawBody = hex2bin('${bHex}');
         putenv('EDITOR_STUDIO_TEST=1');
         putenv('EDITOR_STUDIO_BODY=' . ($rawBody === false ? '' : $rawBody));
-        require '/studio/api/' . ${JSON.stringify(endpoint)};
+        require ${JSON.stringify(endpoint === 'scenario-file' ? '/studio/api.php' : '/studio/api/' + endpoint)};
       `;
       const r = await php.run({ code: script });
       let parsed;
@@ -700,6 +700,32 @@ test('сквозной HTTP/SQLite поток: api/ai.php (manifest..propose), c
       }
       return { status: r.httpStatusCode, body: parsed };
     }
+
+  // The standalone editor sees the revision of the exact JSON it loaded.
+  const filename = 'revision_test.json';
+  const content = { steps: [{ id: 's1', components: [{type: 'scenario_complete'}] }] };
+  const writeFile = (body) => callApi('scenario-file', { method: 'POST', role: 'admin', body: { filename, ...body } });
+  const readFile = () => callApi('scenario-file', { role: 'admin', query: { file: filename, revision: '1' } });
+  const created = await writeFile({ content, baseHash: null });
+  assert.equal(created.status, 200);
+  assert.match(created.body.sha256, /^[a-f0-9]{64}$/);
+  const loaded = await readFile();
+  assert.equal(loaded.body.sha256, created.body.sha256);
+  assert.deepEqual(loaded.body.content, content);
+  const changed = { ...content, steps: [{ ...content.steps[0], msg_info: 'Changed' }] };
+  const saved = await writeFile({ content: changed, baseHash: loaded.body.sha256 });
+  assert.equal(saved.status, 200);
+  assert.notEqual(saved.body.sha256, loaded.body.sha256);
+  const stale = await writeFile({ content, baseHash: loaded.body.sha256 });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.code, 'version_conflict');
+  const copied = await writeFile({ content, baseHash: null });
+  assert.equal(copied.status, 409);
+  assert.equal(copied.body.code, 'scenario_exists');
+  const deletedStale = await writeFile({ action: 'delete', baseHash: loaded.body.sha256 });
+  assert.equal(deletedStale.status, 409);
+  assert.deepEqual((await readFile()).body.content, changed);
+  assert.equal((await writeFile({ action: 'delete', baseHash: saved.body.sha256 })).status, 200);
 
   // 1. manifest: гость видит только items/worlds/scenarios + без секретов
   const man = await callApi('ai.php', { query: { action: 'manifest' } });

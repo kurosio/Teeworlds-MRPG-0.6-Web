@@ -206,6 +206,8 @@
             if (this.saveAsInput) this.saveAsInput.disabled = true;
 
             if (this.deleteScenarioBtn) this.deleteScenarioBtn.classList.add('hidden');
+            document.getElementById('new-scenario-btn')?.classList.add('hidden');
+            document.getElementById('reload-scenario-btn')?.classList.add('hidden');
             if (this.previewJsonButton) this.previewJsonButton.classList.add('hidden');
             if (this.importJsonButton) this.importJsonButton.classList.add('hidden');
 
@@ -337,18 +339,27 @@
             this.cutscenes ||= new EditorCore.ScenarioCutscenes.CutsceneEditor(this);
             this.previewJsonButton?.addEventListener('click', () => this.openJsonPreview());
             this.importJsonButton?.addEventListener('click', () => this.openJsonImport());
-            document.getElementById('check-scenario')?.addEventListener('click', async () => {
-                // First the local checks (fast, no request); then the server validator,
-                // which applies the same rules as a save plus the database references.
+            document.getElementById('new-scenario-btn')?.addEventListener('click', () => this.switchScenario('', { blank: true }));
+            document.getElementById('reload-scenario-btn')?.addEventListener('click', () => this.switchScenario(this.currentFilename, { reload: true }));
+            this.saveAsInput.addEventListener('keydown', (event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                this.saveScenario();
+            });
+            const checkButton = document.getElementById('check-scenario');
+            checkButton?.addEventListener('click', async () => {
+                if (this._loading || this.isModalOpen()) return;
                 this.flushPendingEdits();
-                if (!this.apiBase) {
-                    await this.resolveApiBase();
-                }
+                const snapshot = this.snapshotScenario();
+                const loadRequest = this._loadRequest;
                 const content = this.buildScenarioContent();
+                checkButton.disabled = true;
                 try {
                     const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { action: 'validate', content } });
-                    if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
+                    this.flushPendingEdits();
+                    if (loadRequest !== this._loadRequest || snapshot !== this.snapshotScenario()) return;
                     const result = response.data || {};
+                    if (!response.ok || !result.success) throw new Error(result.error || response.error || `HTTP ${response.status}`);
                     const errors = Array.isArray(result.errors) ? result.errors : [];
                     const warnings = Array.isArray(result.warnings) ? result.warnings : [];
                     this.cutscenes.showIssues(errors, warnings);
@@ -359,7 +370,9 @@
                         this.showToast(`Scenario is valid. ${note}`, warnings.length ? 'warning' : 'success');
                     }
                 } catch (error) {
-                    this.showToast(`Validation failed: ${error.message}`, 'error');
+                    if (loadRequest === this._loadRequest) this.showToast(`Validation failed: ${error.message}`, 'error');
+                } finally {
+                    checkButton.disabled = false;
                 }
             });
             // The overview context card is the persistent problem indicator:
@@ -384,15 +397,7 @@
                 const outsideMode = this.countComponentsOutsideMode();
                 if (outsideMode) this.showToast(`${outsideMode} component(s) are unavailable in this scenario type. Replace or remove them before saving.`, 'warning');
             });
-            this.scenarioSelect.addEventListener('change', async () => {
-                const nextFile = this.scenarioSelect.value;
-                if (nextFile === (this.currentFilename || '')) return;
-                if (!await EditorCore.Page.confirmDiscard(() => this.dirty?.isDirty?.())) {
-                    this.scenarioSelect.value = this.currentFilename || '';
-                    return;
-                }
-                await this.loadScenario(nextFile);
-            });
+            this.scenarioSelect.addEventListener('change', () => this.switchScenario(this.scenarioSelect.value));
             this.addStepButton.addEventListener('click', () => this.addNewStep());
             this.addGroupButton.addEventListener('click', () => this.addNewGroup());
             this.deleteScenarioBtn.addEventListener('click', () => this.deleteScenario());
@@ -500,6 +505,7 @@
                     }
                     if (e.target.closest('.delete-btn')) this.handleDelete(stepId, componentId);
                     else if (e.target.closest('.duplicate-btn')) this.handleDuplicate(stepId, componentId);
+                    else if (e.target.closest('.insert-step-btn')) this.addNewStep(stepId);
                     else if (e.target.closest('.edit-btn')) this.openEditModal(stepId, componentId);
                     else if (e.target.closest('.add-component-btn')) this.showAddComponentMenu(e.target, stepId);
                     else if (e.target.closest('.toggle-icon')) {

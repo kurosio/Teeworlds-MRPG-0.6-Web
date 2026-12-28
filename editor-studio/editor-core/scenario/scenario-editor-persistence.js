@@ -11,45 +11,103 @@
         async loadScenarioList() {
             try {
                 const response = await EditorCore.Http.json(this.apiUrl('action=list'));
-                if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
                 const data = response.data || {};
-                if (data.success && data.files.length > 0) {
-                    this.scenarioSelect.innerHTML = data.files.map(file => `<option value="${EditorCore.utils.escapeHtml(file)}">${EditorCore.utils.escapeHtml(file)}</option>`).join('');
-                    await this.loadScenario(data.files[0]);
-                } else this.loadScenarioData({ steps: [], editor_data: { groups: [] } }, 'new_scenario.json');
+                if (!response.ok || !data.success || !Array.isArray(data.files)) {
+                    throw new Error(data.error || response.error || `HTTP ${response.status}`);
+                }
+                const blank = new Option(this.translateText('Unsaved scenario'), '');
+                blank.disabled = true;
+                this.scenarioSelect.replaceChildren(blank, ...data.files.map(file => new Option(file, file)));
+                if (data.files.length) await this.loadScenario(data.files[0]);
+                else {
+                    this.loadScenarioData({ scenario_mode: 'default', steps: [] }, '');
+                    this.syncFileControls();
+                }
             } catch (error) {
                 this.showToast(`Loading the list failed: ${error.message}`, 'error');
             }
         },
 
+        syncFileControls() {
+            const busy = this._saving || this._deleting;
+            this.scenarioSelect.disabled = !!busy;
+            this.saveButton.disabled = !!(busy || this._loading);
+            this.deleteScenarioBtn.disabled = !!(busy || this._loading || !this.currentFilename);
+            for (const id of ['new-scenario-btn', 'reload-scenario-btn']) {
+                document.getElementById(id).disabled = !!(busy || (id === 'reload-scenario-btn' && !this.currentFilename));
+            }
+        },
+
+        clearSaveName() {
+            this.saveAsInput.value = '';
+            this.saveButton.removeAttribute('data-save-as');
+        },
+
+        focusSaveName() {
+            this.toggleHeaderExtras(true);
+            this.saveAsInput.focus();
+            this.saveAsInput.select();
+        },
+
+        async switchScenario(filename, { blank = false, reload = false } = {}) {
+            if (this._saving || this._deleting || this.isModalOpen()) {
+                this.scenarioSelect.value = this.currentFilename;
+                return false;
+            }
+            const intent = (this._fileIntent = (this._fileIntent || 0) + 1);
+            // Any earlier fetch is obsolete as soon as the user chooses a different action.
+            this._loadRequest = (this._loadRequest || 0) + 1;
+            this._loading = false;
+            this.syncFileControls();
+            if (!blank && !reload && filename === this.currentFilename) return true;
+            this.flushPendingEdits();
+            const discard = await EditorCore.Page.confirmDiscard(() => this.dirty.isDirty());
+            if (intent !== this._fileIntent) return false;
+            if (!discard || this._saving || this._deleting) {
+                this.scenarioSelect.value = this.currentFilename;
+                return false;
+            }
+            if (!blank) return this.loadScenario(filename);
+            this.loadScenarioData({ scenario_mode: 'default', steps: [] }, '');
+            this.clearSaveName();
+            this.scenarioSelect.value = '';
+            this.focusSaveName();
+            this.syncFileControls();
+            return true;
+        },
+
         async loadScenario(filename) {
-            if (!filename) return false;
-            // Only the newest request may replace the document: a slow answer for a file
-            // picked earlier must not land under the name of the file picked after it.
+            if (!filename || this._saving || this._deleting) return false;
             const request = (this._loadRequest = (this._loadRequest || 0) + 1);
+            this.flushPendingEdits();
+            const snapshot = this.snapshotScenario();
+            this._loading = true;
+            this.syncFileControls();
             try {
-                const response = await EditorCore.Http.json(this.apiUrl(`file=${encodeURIComponent(filename)}`));
+                const response = await EditorCore.Http.json(this.apiUrl(`file=${encodeURIComponent(filename)}&revision=1`));
                 if (request !== this._loadRequest) return false;
-                if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
                 const data = response.data || {};
-                if (data.error) throw new Error(data.error);
-                this.loadScenarioData(data, filename);
-                if (this.scenarioSelect) this.scenarioSelect.value = filename;
+                if (!response.ok || data.error) throw new Error(data.error || response.error || `HTTP ${response.status}`);
+                this.flushPendingEdits();
+                if (this.snapshotScenario() !== snapshot) {
+                    throw new Error(this.translateText('The open scenario was edited during loading. Try opening the file again.'));
+                }
+                this.loadScenarioData(data.success === true ? data.content : data, filename);
+                this.currentRevision = data.success === true ? data.sha256 : undefined;
+                this.clearSaveName();
+                this.scenarioSelect.value = filename;
                 this.showToast(`Scenario "${filename}" loaded.`, 'success');
                 return true;
             } catch (error) {
                 if (request !== this._loadRequest) return false;
                 this.showToast(`Loading the scenario failed: ${error.message}`, 'error');
-                // Keep the previous document intact when loading fails, and point the file
-                // picker back at it: Save and Delete act on the picked file name.
-                if (this.scenarioSelect) {
-                    const known = [...this.scenarioSelect.options].some(option => option.value === this.currentFilename);
-                    // nothing is open yet (the first file of the list failed): pick no file, so
-                    // Save asks for a name instead of writing an empty scenario over that file
-                    if (this.currentFilename && known) this.scenarioSelect.value = this.currentFilename;
-                    else this.scenarioSelect.selectedIndex = -1;
-                }
+                this.scenarioSelect.value = this.currentFilename;
                 return false;
+            } finally {
+                if (request === this._loadRequest) {
+                    this._loading = false;
+                    this.syncFileControls();
+                }
             }
         },
 
@@ -189,6 +247,7 @@
                 throw new Error(this.translateText('The scenario file format is invalid.'));
             }
             this.currentFilename = filename || '';
+            this.currentRevision = undefined;
 
             let danglingLinks = [];
             this.scenarioData = {
@@ -613,24 +672,36 @@
         },
 
         async saveScenario() {
-            if (this._saving) return;
+            if (this._saving || this._deleting || this._loading || this.isModalOpen()) return;
             this.flushPendingEdits();
             if (!this.validateAllStepIds(true)) return;
             if (!this.validateComponentsForSave()) return;
-            let filename = this.saveAsInput.value.trim() || this.scenarioSelect.value;
-            if (!filename) return this.showToast('Enter a file name to save!', 'error');
-            if (!filename.endsWith('.json')) filename += '.json';
+            let filename = this.saveAsInput.value.trim() || this.currentFilename;
+            if (!filename) {
+                this.focusSaveName();
+                return this.showToast('Enter a file name to save!', 'error');
+            }
+            filename = filename.replace(/\.json$/i, '') + '.json';
+            const baseHash = filename === this.currentFilename ? this.currentRevision : null;
             
             const contentToSave = this.buildScenarioContent();
             const savedSnapshot = this.snapshotScenario();
             this._saving = true;
+            this.syncFileControls();
             
             try {
-                const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { filename, content: contentToSave } });
+                const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { filename, content: contentToSave, baseHash } });
                 const result = response.data || {};
                 if (Array.isArray(result.errors) && result.errors.length)
                     this.cutscenes.showIssues(result.errors, result.warnings || []);
-                if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
+                if (result.code === 'version_conflict' || result.code === 'scenario_exists') {
+                    this.showToast(result.code === 'version_conflict'
+                        ? 'The file changed on the server. Save a copy under a new name, or reload the file.'
+                        : 'That file already exists. Enter a different name to save a copy.', 'warning');
+                    this.focusSaveName();
+                    return;
+                }
+                if (!response.ok) throw new Error(result.error || response.error || `HTTP ${response.status}`);
                 if (result.success) {
                     this.showToast(result.message, 'success');
                     const isNewFile = !Array.from(this.scenarioSelect.options).some(opt => opt.value === filename);
@@ -642,35 +713,57 @@
                     }
                     this.scenarioSelect.value = filename;
                     this.currentFilename = filename;
-                    this.saveAsInput.value = '';
-                    this.saveButton?.removeAttribute('data-save-as');
-                    // edits made while the request was on its way are not in the file yet
+                    this.currentRevision = result.sha256;
+                    this.clearSaveName();
+                    // Edits made while the request was on its way still need saving.
+                    this.flushPendingEdits();
                     if (this.snapshotScenario() === savedSnapshot) this.dirty.setClean();
                 } else this.showToast(result.error || 'Save failed', 'error');
             } catch (error) {
                 this.showToast(`Save failed: ${error.message}`, 'error');
             } finally {
                 this._saving = false;
+                this.syncFileControls();
             }
         },
 
         async deleteScenario() {
-            const filename = this.scenarioSelect.value;
+            if (this._saving || this._deleting || this._loading) return;
+            const filename = this.currentFilename;
+            const baseHash = this.currentRevision;
             if (!filename || !await EditorCore.Page.confirm(`Are you sure you want to delete the scenario "${filename}"? This cannot be undone.`)) return;
+            if (this._saving || this._deleting || this._loading || this.currentFilename !== filename || this.currentRevision !== baseHash) return;
 
+            this.flushPendingEdits();
+            const snapshot = this.snapshotScenario();
+            this._deleting = true;
+            this.syncFileControls();
             try {
-                const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { action: 'delete', filename } });
-                if (!response.ok) throw new Error(response.error || `HTTP ${response.status}`);
+                const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { action: 'delete', filename, baseHash } });
                 const result = response.data || {};
-                if (result.success) {
-                    this.showToast(result.message, 'success');
-                    await this.resolveApiBase();
-                    await this.loadScenarioList();
-                } else {
-                    this.showToast(result.error, 'error');
+                if (result.code === 'version_conflict') {
+                    this.showToast('The file changed on the server. Reload it before deleting.', 'warning');
+                    return;
                 }
+                if (!response.ok || !result.success) throw new Error(result.error || response.error || `HTTP ${response.status}`);
+                this.flushPendingEdits();
+                if (this.snapshotScenario() === snapshot) {
+                    this.loadScenarioData({ scenario_mode: 'default', steps: [] }, '');
+                    this.showToast(result.message, 'success');
+                } else {
+                    this.currentFilename = '';
+                    this.currentRevision = undefined;
+                    this.dirty.markDirty();
+                    this.showToast('The file was deleted. Edits made during deletion are kept as a new draft.', 'warning');
+                }
+                this.clearSaveName();
+                this.scenarioSelect.value = '';
+                [...this.scenarioSelect.options].find(option => option.value === filename)?.remove();
             } catch (error) {
                 this.showToast(`Delete failed: ${error.message}`, 'error');
+            } finally {
+                this._deleting = false;
+                this.syncFileControls();
             }
         },
 
@@ -679,6 +772,7 @@
                 return;
             }
 
+            this.flushPendingEdits();
             this.jsonPreviewModal.output.value = JSON.stringify(this.buildScenarioContent(), null, 2);
             this.jsonPreviewModal.backdrop.classList.remove('hidden');
         },

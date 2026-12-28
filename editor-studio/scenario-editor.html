@@ -51,7 +51,7 @@
             <label for="scenario-select" class="scenario-control-label text-sm font-medium editor-text">Scenario:</label>
             <div class="sc-file" title="Open scenario and its type">
                 <i class="fa-regular fa-file-lines" aria-hidden="true"></i>
-                <select id="scenario-select" title="Scenario" class="form-input"></select>
+                <select id="scenario-select" title="Scenario" class="form-input"><option value="" disabled>Unsaved scenario</option></select>
                 <select id="scenario-mode-select" title="Scenario type" aria-label="Scenario type" class="form-input">
                     <option value="default">Default</option>
                     <option value="dungeon">Dungeon</option>
@@ -77,9 +77,15 @@
                  hidden header controls. -->
             <div id="scenario-more-menu" class="sc-more-menu" role="menu" aria-label="More actions">
                 <div class="sc-menu-label">File</div>
+                <button id="new-scenario-btn" type="button" role="menuitem" class="sc-menu-item">
+                    <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i> <span>New scenario</span>
+                </button>
+                <button id="reload-scenario-btn" type="button" role="menuitem" class="sc-menu-item" disabled>
+                    <i class="fa-solid fa-rotate" aria-hidden="true"></i> <span>Reload scenario</span>
+                </button>
                 <label class="sc-menu-field" for="save-as-filename">
                     <i class="fa-regular fa-floppy-disk" aria-hidden="true"></i>
-                    <input type="text" id="save-as-filename" placeholder="Save as..." class="form-input" autocomplete="off">
+                    <input type="text" id="save-as-filename" aria-label="Save as..." placeholder="Save as..." class="form-input" autocomplete="off">
                 </label>
                 <button id="preview-json-button" type="button" role="menuitem" title="JSON preview" class="sc-menu-item">
                     <i class="fa-solid fa-code"></i> <span>JSON preview</span>
@@ -381,6 +387,7 @@
                 <div class="step-delay-display hidden text-xs font-medium editor-soft editor-text px-2 py-1 rounded-md mr-4 items-center gap-1.5"></div>
                 <div class="step-call-display hidden text-xs font-medium editor-soft editor-text px-2 py-1 rounded-md mr-4 items-center gap-1.5"></div>
                 <div class="controls-container flex items-center gap-1">
+                    <button type="button" class="control-btn insert-step-btn w-8 h-8 rounded-full editor-muted-text editor-hover transition-colors" title="Insert step after" aria-label="Insert step after"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
                     <button class="control-btn duplicate-btn w-8 h-8 rounded-full editor-muted-text editor-hover editor-hover-warning transition-colors" title="Duplicate the step"><i class="fa-regular fa-copy"></i></button>
                     <button class="control-btn delete-btn w-8 h-8 rounded-full editor-muted-text editor-hover editor-hover-danger transition-colors" title="Delete the step"><i class="fa-regular fa-trash-can"></i></button>
                 </div>

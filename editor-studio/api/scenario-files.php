@@ -1881,6 +1881,20 @@ function scenario_json_diff(mixed $before, mixed $after, string $prefix = '', in
     return $diffs;
 }
 
+/** @return resource */
+function scenario_lock_directory(string $dirReal)
+{
+    $lockFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'mrpg-scenarios-' . sha1($dirReal) . '.lock';
+    $lock = @fopen($lockFile, 'c+');
+    if ($lock !== false) {
+        if (flock($lock, LOCK_EX)) {
+            return $lock;
+        }
+        fclose($lock);
+    }
+    throw new RuntimeException('Не удалось заблокировать каталог сценариев для записи.');
+}
+
 /**
  * Атомарное применение пакета файловых операций (create/update/delete) с блокировкой
  * и резервными копиями для отката при сбое транзакции БД.
@@ -1900,11 +1914,7 @@ function scenario_apply_file_ops(array $ops, array $idMap = [], ?string $baseDir
         throw new RuntimeException('Каталог сценариев не найден.');
     }
 
-    $lockFile = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'mrpg-scenarios-' . sha1($dirReal) . '.lock';
-    $lockFp = @fopen($lockFile, 'c+');
-    if ($lockFp !== false) {
-        flock($lockFp, LOCK_EX);
-    }
+    $lockFp = scenario_lock_directory($dirReal);
 
     $backups = []; // path => ['existed' => bool, 'raw' => ?string]
     $applied = [];
