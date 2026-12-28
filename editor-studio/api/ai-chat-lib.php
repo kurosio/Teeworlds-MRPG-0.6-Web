@@ -226,6 +226,25 @@ function ai_chat_save_settings(array $input): array
     if (ai_chat_config()['configured']) {
         ai_chat_build_knowledge();
     }
+    // Самопроверка сохранения: заново прочитанный снимок обязан содержать
+    // только что записанные значения. Если что-то перезаписало строку между
+    // записью и ответом (или сама запись не легла), чиним одной повторной
+    // записью поверх свежего снимка — knowledge и прочие поля не теряются.
+    $verify = ai_chat_stored_settings();
+    $repair = [];
+    if (($stored['api_key'] ?? '') !== '' && ($verify['api_key'] ?? '') !== $stored['api_key']) {
+        $repair['api_key'] = $stored['api_key'];
+    }
+    foreach (['base_url', 'preset', 'provider', 'model'] as $field) {
+        if (array_key_exists($field, $stored) && ($verify[$field] ?? null) !== $stored[$field]) {
+            $repair[$field] = $stored[$field];
+        }
+    }
+    if ($repair !== []) {
+        $verify = array_merge($verify, $repair);
+        $verify['saved_at'] = gmdate('Y-m-d\TH:i:s\Z');
+        store_settings_set('ai_chat', $verify);
+    }
     if (function_exists('editor_audit')) {
         editor_audit('ai_chat.settings_save', '', [
             'source' => ai_chat_config()['source'],

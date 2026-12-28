@@ -432,6 +432,22 @@ test('server builds before/after change summaries and passes them to the panel',
   assert.match(css, /\.ai-chat-table/, 'markdown tables in replies are styled');
 });
 
+test('AI settings cannot be reset by whole-config saves or unconfirmed responses', () => {
+  const store = fs.readFileSync(path.join(ROOT, 'api/store.php'), 'utf8');
+  assert.match(store, /unset\(\$cfg\['ai_chat'\]\)/, 'whole-config save excludes the ai_chat key from its snapshot');
+  assert.match(store, /unset\(\$existing\['ai_chat'\]\)/, 'whole-config save never deletes ai_chat as a leftover key');
+  assert.match(store, /JSON_INVALID_UTF8_SUBSTITUTE/, 'settings writes substitute invalid UTF-8 instead of corrupting the row');
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /\$repair\['api_key'\] = \$stored\['api_key'\]/, 'save verifies the persisted snapshot and repairs it once');
+  const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
+  assert.match(settings, /putField/, 'applySettings writes fields through the dirty-field guard');
+  assert.match(settings, /userEdited/, 'user-edited fields survive load/probe/save responses');
+  const handlerAt = settings.indexOf("saveBtn.addEventListener('click'");
+  const handler = settings.slice(handlerAt, handlerAt + 3200);
+  assert.match(handler, /r\.has_key !== true/, 'an ok response without a confirmed key is treated as failure');
+  assert.match(handler, /Server did not store the key/, 'the user is told when storage was not confirmed');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');

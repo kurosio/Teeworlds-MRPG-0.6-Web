@@ -412,6 +412,11 @@ function store_settings_load(): array
 function store_settings_save(array $cfg): bool
 {
     unset($cfg['guest_users']);
+    // Настройки ИИ-чата (ключ ai_chat) принадлежат api/ai-chat-lib.php и пишутся
+    // только через store_settings_set('ai_chat', ...). Общий сейв конфига не
+    // должен откатывать их устаревшим снимком $cfg и не удаляет ключ как лишний —
+    // иначе сохранённый в карточке ИИ ключ/модель/URL «сбрасывались» сами собой.
+    unset($cfg['ai_chat']);
     $pdo = store_db();
     $now = store_now();
     $ok = store_tx(function () use ($pdo, $cfg, $now): bool {
@@ -425,9 +430,10 @@ function store_settings_save(array $cfg): bool
         );
         foreach ($cfg as $key => $value) {
             $key = (string)$key;
-            $upsert->execute([$key, json_encode($value, JSON_UNESCAPED_UNICODE), $now]);
+            $upsert->execute([$key, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), $now]);
             unset($existing[$key]);
         }
+        unset($existing['ai_chat']);
         if ($existing) {
             $del = $pdo->prepare('DELETE FROM settings WHERE key = ?');
             foreach (array_keys($existing) as $key) {
@@ -446,7 +452,7 @@ function store_settings_set(string $key, mixed $value): void
         'INSERT INTO settings(key, value, updated_at) VALUES(?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
     );
-    $stmt->execute([$key, json_encode($value, JSON_UNESCAPED_UNICODE), store_now()]);
+    $stmt->execute([$key, json_encode($value, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), store_now()]);
     store_settings_cache_clear();
 }
 

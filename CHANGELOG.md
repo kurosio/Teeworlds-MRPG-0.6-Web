@@ -41,7 +41,15 @@
   failures, and tolerates empty provider tool-call IDs; the assistant's
   answers are more visual — Markdown headings/lists/tables render styled in
   the panel, and every created Change Request shows diff cards describing
-  what changed where, with field values before → after. The chat was then split into its own independent
+  what changed where, with field values before → after. Settings-reset
+  follow-up: the shared whole-config save (`store_settings_save`) deleted
+  every settings key absent from its snapshot and overwrote keys from stale
+  snapshots, which could wipe the AI chat settings row; `ai_chat` is now
+  owned exclusively by the chat library (excluded from both upserts and
+  leftover deletion), settings writes substitute invalid UTF-8 instead of
+  corrupting the row, the AI save verifies and repairs the persisted
+  snapshot, and the card protects user-edited fields from load/probe
+  responses and refuses success unless the response confirms the stored key. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.
