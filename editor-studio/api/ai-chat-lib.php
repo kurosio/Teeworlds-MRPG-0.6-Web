@@ -190,6 +190,8 @@ function ai_chat_save_settings(array $input): array
     }
     if (isset($input['base_url']) && is_string($input['base_url'])) {
         $base = trim($input['base_url']);
+        // Частая ошибка: в Base URL вставляют полный путь эндпоинта целиком.
+        $base = (string)preg_replace('~/(chat/completions|messages)/?$~i', '', $base);
         if ($base !== '' && !preg_match('~^https?://~i', $base)) {
             throw new CrInputError('Base URL должен начинаться с http:// или https://.', 400, ['field' => 'base_url']);
         }
@@ -511,14 +513,33 @@ function ai_chat_build_payload(array $config, array $messages, string $system): 
     ];
 }
 
+/** Текст ответа провайдера: строка или массив частей [{type:text, text:...}] (провайдеры расходятся в формате). */
+function ai_chat_content_text(mixed $content): ?string
+{
+    if (is_string($content)) {
+        return trim($content) !== '' ? $content : null;
+    }
+    if (is_array($content)) {
+        $text = '';
+        foreach ($content as $part) {
+            if (is_string($part)) {
+                $text .= $part;
+            } elseif (is_array($part)) {
+                $text .= (string)($part['text'] ?? ($part['content'] ?? ''));
+            }
+        }
+        return trim($text) !== '' ? $text : null;
+    }
+    return null;
+}
+
 /** Достаёт текст ответа из распарсенного JSON провайдера. */
 function ai_chat_extract_reply(mixed $decoded): ?string
 {
     if (!is_array($decoded)) {
         return null;
     }
-    $content = $decoded['choices'][0]['message']['content'] ?? null;
-    return is_string($content) && trim($content) !== '' ? $content : null;
+    return ai_chat_content_text($decoded['choices'][0]['message']['content'] ?? null);
 }
 
 /** Короткая обрезка текста по символам (безопасна для UTF-8). */
@@ -662,8 +683,11 @@ function ai_chat_anthropic_payload(array $config, array $wire, array $tools): ar
         'model' => $config['model'],
         'max_tokens' => 4096,
         'messages' => $messages,
-        'temperature' => 0.4,
     ];
+    $temperature = $config['temperature'] ?? 0.4;
+    if ($temperature !== null) {
+        $payload['temperature'] = $temperature;
+    }
     $system = trim(implode("\n\n", array_filter($systemParts, static fn($part): bool => trim((string)$part) !== '')));
     if ($system !== '') {
         // Длинный системный промпт (правила + дайджест снимка) кешируем на стороне
@@ -707,6 +731,16 @@ function ai_chat_complete_once(array $config, array $wire, array $tools): array
             return $retry;
         }
     }
+    if (!$once['ok'] && $status === 400 && stripos((string)($once['error'] ?? ''), 'temperature') !== false) {
+        // Reasoning-модели и часть провайдеров не принимают temperature:
+        // повторяем тот же ход без него.
+        $noTemp = $config;
+        $noTemp['temperature'] = null;
+        $retry = ai_chat_complete_once_attempt($noTemp, $wire, $tools);
+        if ($retry['ok']) {
+            return $retry;
+        }
+    }
     return $once;
 }
 
@@ -737,7 +771,11 @@ function ai_chat_complete_once_attempt(array $config, array $wire, array $tools)
         return ['ok' => true, 'status' => $resp['status'], 'error' => '', 'content' => $text !== '' ? $text : null, 'tool_calls' => $calls];
     }
 
-    $payload = ['model' => $config['model'], 'messages' => $wire, 'temperature' => 0.4];
+    $payload = ['model' => $config['model'], 'messages' => $wire];
+    $temperature = $config['temperature'] ?? 0.4;
+    if ($temperature !== null) {
+        $payload['temperature'] = $temperature;
+    }
     if ($tools !== []) {
         $payload['tools'] = $tools;
         $payload['tool_choice'] = 'auto';
@@ -761,7 +799,11 @@ function ai_chat_complete_once_attempt(array $config, array $wire, array $tools)
             'arguments' => is_array($decodedArgs) ? $decodedArgs : [],
         ];
     }
-    $content = is_string($message['content'] ?? null) ? $message['content'] : null;
+    $content = ai_chat_content_text($message['content'] ?? null);
+    if ($content === null) {
+        // Легаси-формат completions: текст лежит в choices[0].text.
+        $content = ai_chat_content_text($resp['decoded']['choices'][0]['text'] ?? null);
+    }
     return ['ok' => true, 'status' => $resp['status'], 'error' => '', 'content' => $content, 'tool_calls' => $calls];
 }
 
@@ -793,9 +835,11 @@ function ai_chat_probe(): array
         'ok' => false,
         'model' => $config['model'],
         'models_available' => null,
+        'model_found' => null,
         'detail' => '',
         'summary' => '',
         'priming' => 'skipped',
+        'priming_detail' => '',
     ];
     $connectionError = '';
     if (!$config['configured']) {
@@ -804,11 +848,23 @@ function ai_chat_probe(): array
         $resp = ai_chat_http_json($config, 'GET', '/models', null, 20);
         $models = is_array($resp['decoded']['data'] ?? null) ? $resp['decoded']['data'] : null;
         $probe['models_available'] = $models !== null ? count($models) : null;
+        $modelIds = [];
+        if ($models !== null) {
+            foreach ($models as $modelRow) {
+                if (is_array($modelRow) && is_string($modelRow['id'] ?? null)) {
+                    $modelIds[] = $modelRow['id'];
+                }
+            }
+        }
+        $probe['model_found'] = $modelIds !== [] ? in_array($config['model'], $modelIds, true) : null;
         $probe['ok'] = $resp['ok'];
         $connectionError = (string)$resp['error'];
         $probe['detail'] = $resp['ok']
             ? 'Подключение работает; провайдер отдаёт список моделей, контекст редактора актуален.'
             : $connectionError;
+        if ($probe['model_found'] === false) {
+            $probe['detail'] .= ' Внимание: модель «' . $config['model'] . '» отсутствует в списке провайдера — completion может не работать (проверьте имя модели в настройках).';
+        }
     }
     // Каждое нажатие «переизучить базу» пересобирает снимок знаний (хеши +
     // дайджест) ДО обучающего вызова: priming идёт уже по свежему снимку.
@@ -816,25 +872,37 @@ function ai_chat_probe(): array
     // Priming: модель реально получает правила редактора и дайджест источников
     // и подтверждает готовность кратким резюме — кнопка «test» теперь обучает,
     // а не только пингует /models. Резюме сохраняется и показывается в UI.
+    // Пустой/битый первый ответ повторяем один раз; причина отказа priming
+    // сохраняется в priming_detail и видна в настройках, а не теряется.
     $primingSummary = '';
     if ($config['configured']) {
         $wire = [
             ['role' => 'system', 'content' => ai_chat_system_prompt(null, null)],
             ['role' => 'user', 'content' => 'This is a connection test and knowledge priming for the Editor Studio assistant. Reply in Russian, at most 120 words, without tool calls: (1) confirm your role — content-creation and editor assistant — and your readiness; (2) list the core operating rules you will follow (search/open before referencing IDs, the Change Request flow with admin review, no direct database writes, when to consult editor_source); (3) name the knowledge sources loaded from the snapshot and the scenario guide version; (4) in one sentence, describe how you would answer an "open the Big Pig item" request.'],
         ];
-        $once = ai_chat_complete_once($config, $wire, []);
-        if ($once['ok'] && is_string($once['content'] ?? null) && trim($once['content']) !== '') {
-            $primingSummary = ai_chat_truncate(trim($once['content']), 1200);
+        $primingDetail = '';
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $once = ai_chat_complete_once($config, $wire, []);
+            if ($once['ok'] && is_string($once['content'] ?? null) && trim($once['content']) !== '') {
+                $primingSummary = ai_chat_truncate(trim($once['content']), 1200);
+                break;
+            }
+            $primingDetail = trim((string)($once['error'] ?? '')) !== ''
+                ? ai_chat_truncate(trim((string)$once['error']), 300)
+                : 'Provider returned an empty reply.';
+        }
+        if ($primingSummary !== '') {
             $probe['priming'] = 'ok';
             // Комплишн работает — подключение живо, даже если /models не поддержан.
             $probe['ok'] = true;
             $probe['detail'] = 'Подключение работает; модель получила правила редактора и дайджест источников и подтвердила готовность (см. summary).';
         } else {
             $probe['priming'] = 'failed';
+            $probe['priming_detail'] = $primingDetail;
             if (!$probe['ok'] && $connectionError !== '') {
                 $probe['detail'] = $connectionError;
             } elseif (!$probe['ok']) {
-                $probe['detail'] = (string)($once['error'] ?? 'Провайдер вернул неожиданный ответ.');
+                $probe['detail'] = $primingDetail !== '' ? $primingDetail : 'Провайдер вернул неожиданный ответ.';
             }
         }
     }
@@ -851,6 +919,7 @@ function ai_chat_probe(): array
         'knowledge_built_at' => $knowledge['built_at'],
         'knowledge_digest_chars' => (int)($knowledge['digest_chars'] ?? 0),
         'priming_summary' => $primingSummary,
+        'priming_detail' => $probe['priming_detail'],
     ]);
 }
 

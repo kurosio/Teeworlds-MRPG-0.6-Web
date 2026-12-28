@@ -329,7 +329,7 @@ test('probe relearns for real: fresh digest snapshot first, priming completion, 
   assert.match(probeSlice, /knowledge priming/, 'probe performs a real priming completion, not only a /models ping');
   assert.match(probeSlice, /\$probe\['summary'\] = \$primingSummary/, 'priming summary is stored in last_probe');
   const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
-  assert.match(settings, /timeout: 120000/, 'probe UI waits for the priming completion');
+  assert.match(settings, /timeout: 180000/, 'probe UI waits for the priming completion');
   assert.match(settings, /Model learned the base:/, 'probe result shows what the model learned');
   assert.match(settings, /Assistant knows:/, 'status line shows the last priming summary');
 });
@@ -446,6 +446,28 @@ test('AI settings cannot be reset by whole-config saves or unconfirmed responses
   const handler = settings.slice(handlerAt, handlerAt + 3200);
   assert.match(handler, /r\.has_key !== true/, 'an ok response without a confirmed key is treated as failure');
   assert.match(handler, /Server did not store the key/, 'the user is told when storage was not confirmed');
+});
+
+test('transport tolerates provider format variance: array content, temperature rejection, endpoint-suffixed base URL', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_content_text/, 'array/parts content extractor exists');
+  assert.match(lib, /ai_chat_content_text\(\$message\['content'\]/, 'chat completions accept array-shaped content');
+  assert.match(lib, /\['choices'\]\[0\]\['text'\]/, 'legacy completions text fallback exists');
+  assert.match(lib, /\['temperature'\] = null/, 'temperature is dropped on the retry path');
+  assert.match(lib, /stripos\(\(string\)\(\$once\['error'\] \?\? ''\), 'temperature'\)/, 'temperature rejection (400) triggers the no-temperature retry');
+  assert.match(lib, /chat\/completions\|messages/, 'a pasted endpoint suffix is stripped from the saved Base URL');
+});
+
+test('probe surfaces why priming failed and whether the model exists', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  const probeAt = lib.indexOf('function ai_chat_probe');
+  const probeSlice = lib.slice(probeAt, probeAt + 7000);
+  assert.match(probeSlice, /model_found/, 'probe checks the configured model against the provider list');
+  assert.match(probeSlice, /\$attempt < 2/, 'priming is attempted twice before failing');
+  assert.match(probeSlice, /\$probe\['priming_detail'\] = \$primingDetail/, 'priming failure reason is stored in last_probe');
+  const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
+  assert.match(settings, /priming_detail/, 'settings UI shows the priming failure reason');
+  assert.match(settings, /Model not found in provider list:/, 'settings UI flags a model missing from the provider list');
 });
 
 test('internal chat is isolated from the external AI API files', () => {
