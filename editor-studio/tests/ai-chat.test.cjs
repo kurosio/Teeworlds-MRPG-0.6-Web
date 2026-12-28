@@ -540,6 +540,20 @@ test('quality pass: malformed tool arguments surface, exact-name promotion, deep
   assert.match(openSlice, /strcasecmp\(trim\(\(string\)\(\$match\['label'\]/, 'open_entity promotes an exact case-insensitive name match');
 });
 
+test('the assistant executes assigned tasks without asking permission (external-API behaviour)', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_text_asks_permission/, 'permission-ask detector exists');
+  assert.match(lib, /разрешите\|разрешить\|позвольте/, 'detector covers Russian permission phrasing');
+  assert.match(lib, /may\\s\+i\|shall\\s\+i/, 'detector covers English permission phrasing');
+  const loopAt = lib.indexOf('ai_chat_text_asks_permission($reply)');
+  const loopSlice = lib.slice(loopAt - 200, loopAt + 1400);
+  assert.match(loopSlice, /\$permissionNudges < 2/, 'a permission-ask ending is nudged back into execution, bounded');
+  assert.match(loopSlice, /Do not ask for permission:/, 'nudge instructs immediate tool execution');
+  assert.match(loopSlice, /continue;/, 'nudge continues the agent loop instead of ending the turn');
+  assert.match(lib, /Autonomy mandate:/, 'prompt forbids permission-asking endings');
+  assert.match(lib, /external API clients execute such tasks end-to-end/, 'prompt anchors the parity expectation');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');
