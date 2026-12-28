@@ -106,7 +106,7 @@ test('ai-schema publishes the seconds-alias fields and cutscene groups for every
     assert.match(shared, new RegExp(`\\b${field}\\b`), `shared documents ${field}`);
   }
   assert.ok(php.includes("'cutscene_groups'"), 'scenario definitions document cutscene_groups');
-  for (const field of ['skippable', 'skip_mode', 'skip_to', 'invoke', 'awards']) {
+  for (const field of ['cutscene']) {
     assert.ok(php.includes(`'${field}'`), `cutscene_groups documents ${field}`);
   }
   assert.ok(php.includes("'delay_s'"), 'step_fields documents delay_s');

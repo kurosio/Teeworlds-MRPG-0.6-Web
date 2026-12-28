@@ -703,10 +703,19 @@ test('сквозной HTTP/SQLite поток: api/ai.php (manifest..propose), c
 
   // The standalone editor sees the revision of the exact JSON it loaded.
   const filename = 'revision_test.json';
-  const content = { steps: [{ id: 's1', components: [{type: 'scenario_complete'}] }] };
+  const content = { steps: [{ id: 's1', components: [{type: 'scenario_complete'}] }], metadata: {} };
   const writeFile = (body) => callApi('scenario-file', { method: 'POST', role: 'admin', body: { filename, ...body } });
   const readFile = () => callApi('scenario-file', { role: 'admin', query: { file: filename, revision: '1' } });
-  const created = await writeFile({ content, baseHash: null });
+  const malformed = { steps: [{ id: 'a', components: [{ type: 'message', text: 'Start', next_step_id: 'gone' }] }] };
+  const checked = await callApi('scenario-file', {
+    method: 'POST', role: 'admin', body: { action: 'validate', content: malformed },
+  });
+  const refused = await writeFile({ content: malformed, baseHash: null });
+  assert.equal(checked.body.valid, false);
+  assert.equal(refused.status, 422);
+  assert.deepEqual(refused.body.errors, checked.body.errors);
+  assert.equal((await readFile()).status, 404);
+  const created = await writeFile({ content: JSON.stringify(content), baseHash: null });
   assert.equal(created.status, 200);
   assert.match(created.body.sha256, /^[a-f0-9]{64}$/);
   const loaded = await readFile();
@@ -726,6 +735,115 @@ test('сквозной HTTP/SQLite поток: api/ai.php (manifest..propose), c
   assert.equal(deletedStale.status, 409);
   assert.deepEqual((await readFile()).body.content, changed);
   assert.equal((await writeFile({ action: 'delete', baseHash: saved.body.sha256 })).status, 200);
+
+  const draft = { source: 'items', content };
+  const draftRest = await callApi('ai.php', { method: 'POST', query: { action: 'analyze_scenario_draft' }, body: draft });
+  assert.equal(draftRest.status, 200);
+  assert.equal(draftRest.body.mode, 'draft');
+  assert.equal(draftRest.body.runs.steps.executed_by_server, false);
+  assert.ok(draftRest.body.warnings.some(warning => warning.code === 'scenario_block_not_executed'));
+  const draftMcp = await callApi('mcp.php', { method: 'POST', body: {
+    jsonrpc: '2.0', id: 45, method: 'tools/call',
+    params: { name: 'analyze_scenario', arguments: draft },
+  } });
+  assert.deepEqual(draftMcp.body.result.structuredContent, draftRest.body);
+  const draftHex = Buffer.from(JSON.stringify(draft)).toString('hex');
+  const draftChat = await php.run({ code: `<?php
+    ${TEST_HARNESS_PHP}
+    require '/studio/api/ai-chat-lib.php';
+    $args = json_decode(hex2bin('${draftHex}'), true);
+    $identity = ['db' => new TestMysqli(create_test_game_pdo()), 'role' => 'guest', 'guest_pages' => ['items', 'worlds', 'scenarios']];
+    echo json_encode(ai_chat_execute_tool('analyze_scenario', $args, $identity));
+  ` });
+  assert.deepEqual(JSON.parse(draftChat.text), { ok: true, result: draftRest.body });
+  const editorOnly = await callApi('ai.php', {
+    method: 'POST', query: { action: 'analyze_scenario_draft' },
+    body: { content: { ...content, editor_data: { groups: [{id:'intro', steps:['s1'], cutscene:true}] } } },
+  });
+  assert.equal(editorOnly.body.valid, true);
+  assert.ok(editorOnly.body.warnings.some(warning => warning.code === 'cutscene_missing_runtime_group'));
+  const forbiddenHost = await callApi('ai.php', {
+    method: 'POST', query: { action: 'analyze_scenario_draft' }, body: { ...draft, source: 'dungeons' },
+  });
+  assert.equal(forbiddenHost.status, 403);
+
+  const libraryQuery = { source: 'scenarios', search: 'mob_attack', limit: 3 };
+  const library = await callApi('ai.php', { query: { action: 'scenario_library', ...libraryQuery } });
+  assert.equal(library.status, 200);
+  assert.equal(library.body.examples.length, 3);
+  assert.ok(library.body.coverage.scenarios.usable > library.body.examples.length);
+  assert.ok(library.body.examples.every(example => example.components.includes('mob_attack')));
+  const libraryMcp = await callApi('mcp.php', { method: 'POST', body: {
+    jsonrpc: '2.0', id: 46, method: 'tools/call',
+    params: { name: 'analyze_scenario', arguments: { library: true, ...libraryQuery } },
+  } });
+  assert.deepEqual(libraryMcp.body.result.structuredContent, library.body);
+  const hiddenLibrary = await callApi('ai.php', { query: { action: 'scenario_library', source: 'dungeons' } });
+  assert.equal(hiddenLibrary.status, 403);
+
+  const learningResult = await php.run({ code: `<?php
+    ${TEST_HARNESS_PHP}
+    require '/studio/api/ai-chat-lib.php';
+    $pdo = create_test_game_pdo();
+    $seed = $pdo->prepare('INSERT INTO tw_items_list (ID, Name, ScenarioData) VALUES (?, ?, ?)');
+    $baseline = json_encode(['on_use' => ['steps' => [['id' => 'baseline', 'components' => [['type' => 'wait', 'duration' => 1]]]]]]);
+    for ($i = 4; $i <= 44; ++$i) {
+        $seed->execute([$i, 'Library fixture ' . $i, $baseline]);
+    }
+    $identity = ['db' => new TestMysqli($pdo), 'role' => 'guest', 'guest_pages' => ['items']];
+    $args = ['library' => true, 'source' => 'items', 'search' => 'current_mechanic'];
+    $before = ai_chat_execute_tool('analyze_scenario', $args, $identity);
+    $pdo->prepare("UPDATE tw_items_list SET ScenarioData = ? WHERE ID = 44")->execute([json_encode([
+        'on_use' => ['steps' => [['id' => 'current_mechanic', 'components' => [['type' => 'wait', 'duration' => 1]]]]],
+    ])]);
+    $after = ai_chat_execute_tool('analyze_scenario', $args, $identity);
+    echo json_encode([$before, $after]);
+  ` });
+  const [beforeLibrary, afterLibrary] = JSON.parse(learningResult.text).map(value => value.result);
+  assert.equal(beforeLibrary.matches, 0);
+  assert.equal(afterLibrary.matches, 1);
+  assert.equal(afterLibrary.coverage.items.scanned, 41);
+  assert.equal(afterLibrary.examples[0].id, 44);
+  assert.deepEqual(afterLibrary.examples[0].scopes, ['on_use']);
+  assert.deepEqual(afterLibrary.examples[0].components, ['wait']);
+
+  const dependencyDraft = {
+    content: { steps: [{ id: 'summon', components: [{ type: 'spawn_mobs', mobs: [{ bot_id: '$gate_guard', count: 1 }] }] }] },
+    operations: [{ action: 'create', resource: 'bots_info', ref: 'gate_guard', data: { Name: 'Gate Guard' } }],
+  };
+  const draftWithNewBot = await callApi('ai.php', {
+    method: 'POST', query: { action: 'analyze_scenario_draft' }, body: dependencyDraft,
+  });
+  assert.equal(draftWithNewBot.body.valid, true, JSON.stringify(draftWithNewBot.body));
+  assert.equal(draftWithNewBot.body.references_total, 1);
+  assert.equal(draftWithNewBot.body.unverified_references, 0);
+
+  const brokenDraft = await callApi('ai.php', {
+    method: 'POST', query: { action: 'analyze_scenario_draft' },
+    body: { content: { steps: [{ id: 'summon', timeout: 1, timeout_step_id: 'absent',
+      components: [{ type: 'spawn_mobs', mobs: [{ bot_id: 9999, count: 1 }] }] }] } },
+  });
+  assert.ok(brokenDraft.body.errors.some(error => error.field.endsWith('timeout_step_id')));
+  assert.ok(brokenDraft.body.errors.some(error => error.code === 'missing_reference'));
+
+  const scenarioTools = await php.run({ code: `<?php
+    ${TEST_HARNESS_PHP}
+    require '/studio/api/ai-chat-lib.php';
+    $identity = ['db' => new TestMysqli(create_test_game_pdo()), 'role' => 'guest', 'guest_pages' => ['items', 'scenarios'], 'bound' => true];
+    $schema = ai_chat_execute_tool('get_schema', ['resource' => 'items'], $identity);
+    $preview = ai_chat_execute_tool('preview_operations', ['operations' => [[
+        'action' => 'create', 'resource' => 'scenarios', 'filename' => 'preview_library_test.json',
+        'content' => ['steps' => [['id' => 'end', 'components' => [['type' => 'scenario_complete']]]]],
+    ]]], $identity);
+    $denied = ai_chat_execute_tool('check_points', ['world_id' => 0, 'points' => [['x' => 96, 'y' => 96]]], $identity);
+    echo json_encode([$schema, $preview, $denied]);
+  ` });
+  const [chatSchema, chatPreview, deniedPlacement] = JSON.parse(scenarioTools.text);
+  assert.ok(chatSchema.result.writable_columns.includes('ScenarioData'));
+  assert.equal(chatPreview.result.valid, true);
+  assert.equal(chatPreview.result.analysis.summary.create, 1);
+  assert.equal((await callApi('scenario-file', { role: 'admin', query: { file: 'preview_library_test.json', revision: '1' } })).status, 404);
+  assert.equal(deniedPlacement.ok, false);
 
   // 1. manifest: гость видит только items/worlds/scenarios + без секретов
   const man = await callApi('ai.php', { query: { action: 'manifest' } });

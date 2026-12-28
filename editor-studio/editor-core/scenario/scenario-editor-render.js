@@ -79,7 +79,7 @@
                     const settings = document.createElement('button');
                     settings.type = 'button';
                     settings.className = 'editor-btn editor-btn-secondary';
-                    settings.textContent = group.skippable ? 'Cutscene skip is enabled' : 'Configure skip';
+                    settings.textContent = group.cutscene ? 'Cutscene skip is enabled' : 'Cutscene settings';
                     settings.onclick = () => this.cutscenes.openGroup(group);
                     groupWrapper.appendChild(settings);
                     groupWrapper.dataset.eventKey = eventStyle.key;

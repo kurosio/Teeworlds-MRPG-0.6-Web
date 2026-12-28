@@ -283,22 +283,25 @@
       ]
     }
   ],
+  "groups": [
+    {
+      "id": "group_cutscene",
+      "title": "Opening cutscene",
+      "steps": ["title", "tour", "herald"],
+      "cutscene": true
+    }
+  ],
   "editor_data": {
     "groups": [
       {
         "id": "group_cutscene",
-        "name": "Opening cutscene (skippable)",
+        "name": "Opening cutscene",
         "steps": [
           "title",
           "tour",
           "herald"
         ],
-        "collapsed": false,
-        "skippable": true,
-        "skip_to": "vote",
-        "skip_mode": "personal",
-        "skip_after": 3,
-        "awards": "none"
+        "collapsed": false
       },
       {
         "id": "group_outcome",

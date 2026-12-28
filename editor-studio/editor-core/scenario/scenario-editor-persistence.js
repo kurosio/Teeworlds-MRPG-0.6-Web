@@ -111,6 +111,20 @@
             }
         },
 
+        scenarioMetadata(block, scopeKeys = []) {
+            const { steps, groups, triggers, scenario_mode, blueprint, editor_data, ...metadata } = block || {};
+            for (const key of scopeKeys) delete metadata[key];
+            return EditorCore.utils.cloneData(metadata);
+        },
+
+        scenarioEventMetadata(block) {
+            const metadata = this.scenarioMetadata(block);
+            const { groups, ungrouped_steps, blueprint, ...editorData } = block.editor_data || {};
+            if (Object.keys(editorData).length) metadata.editor_data = EditorCore.utils.cloneData(editorData);
+            if (typeof block.scenario_mode === 'string') metadata.scenario_mode = block.scenario_mode;
+            return metadata;
+        },
+
         loadScenarioData(data, filename) {
             const raw = data;
             this.debouncedUpdate?.cancel?.();
@@ -142,6 +156,7 @@
             const eventStepIdMaps = new Map();
             const baseIdMap = new Map();
             const eventTriggers = {};
+            const eventMetadata = Object.fromEntries(eventEntries.map(([scope, block]) => [scope, this.scenarioEventMetadata(block)]));
 
             if (eventEntries.length > 0) {
                 const basePayload = (isObjectPayload && Array.isArray(raw.steps))
@@ -214,7 +229,6 @@
                             return;
                         }
                         normalizedGroup.event_key = eventKey;
-                        if (idMap.has(normalizedGroup.skip_to)) normalizedGroup.skip_to = idMap.get(normalizedGroup.skip_to);
                         normalizedGroup.steps = normalizedGroup.steps
                             .map((stepId) => idMap.get(stepId) || stepId)
                             .filter((stepId) => eventIds.has(stepId));
@@ -234,6 +248,7 @@
                     scenario_mode: basePayload.scenario_mode || eventEntries[0]?.[1]?.scenario_mode || null,
                     steps: mergedSteps,
                     triggers: basePayload.triggers,
+                    group_policy: raw.group_policy,
                     editor_data: {
                         ...(basePayload.editor_data || {}),
                         groups: mergedGroups
@@ -250,7 +265,11 @@
             this.currentRevision = undefined;
 
             let danglingLinks = [];
+            const baseMetadata = this.scenarioMetadata(raw, eventEntries.map(([key]) => key));
+            delete baseMetadata.group_policy;
             this.scenarioData = {
+                baseMetadata,
+                eventMetadata,
                 steps: payload.steps,
                 ...(payload.triggers === undefined ? {} : { triggers: payload.triggers }),
                 ...(payload.group_policy === undefined ? {} : { group_policy: payload.group_policy }),
@@ -327,6 +346,7 @@
                 const label = this.scenarioModes[this.currentMode]?.label || this.currentMode;
                 this.showToast(`${outsideMode} component(s) do not belong to the "${label}" scenario type: the server will not create them. Move the scenario to its own type or replace them.`, 'warning');
             }
+            this.cutscenes?.showIssues?.([], [], {});
             this.uiState.collapsedSteps.clear(); // Clear old state on new scenario load
             this.renderAll();
             this.dirty.setClean();
@@ -360,7 +380,27 @@
                 this.showToast(`${this.convertedComponentCount} legacy component(s) were updated to the current format. Save the scenario to keep them.`, 'warning');
                 this.dirty.markDirty();
             }
+            this.rememberAuthoredOrder();
             this.resetHistory();
+        },
+
+        rememberAuthoredOrder() {
+            delete this.scenarioData.authoredOrder;
+            const authored = new Map();
+            for (const step of this.scenarioData.steps) {
+                const scope = this.getStepEventKey(step.id);
+                if (!authored.has(scope)) authored.set(scope, []);
+                authored.get(scope).push(step.id);
+            }
+            const layout = this.buildScenarioContent();
+            const preserved = {};
+            for (const [scope, ids] of authored) {
+                const displayed = (scope ? layout[scope]?.steps : layout.steps)?.map(step => step.id) || [];
+                if (displayed.length === ids.length && displayed.some((id, index) => id !== ids[index])) {
+                    preserved[scope] = { ids, displayed };
+                }
+            }
+            if (Object.keys(preserved).length) this.scenarioData.authoredOrder = preserved;
         },
 
         buildScenarioContent() {
@@ -405,8 +445,9 @@
                 return stepsToSave;
             };
 
-            const collectPayloadForGroups = (targetGroups, includeUngrouped) => {
-                const orderedSteps = [];
+            const collectPayloadForGroups = (targetGroups, scope) => {
+                const includeUngrouped = scope === '';
+                let orderedSteps = [];
                 const orderedStepIds = new Set();
 
                 targetGroups.forEach((group) => {
@@ -442,6 +483,13 @@
                     });
                 }
 
+                // Opening a file can group cards visually without moving the authored execution order.
+                const original = this.scenarioData.authoredOrder?.[scope];
+                if (original && orderedSteps.length === original.displayed.length &&
+                    orderedSteps.every((step, index) => step.id === original.displayed[index])) {
+                    orderedSteps = original.ids.map(id => stepMap.get(id));
+                }
+
                 // editor_data must NOT carry the blueprint block — keep its
                 // shape exactly (groups + ungrouped_steps + any legacy keys).
                 const { blueprint: _bpIgnored, ...edRest } = ed;
@@ -471,7 +519,7 @@
             ].filter(eventKey => this.isKnownScenarioEvent(eventKey)))];
 
             const baseGroups = groups.filter((group) => !this.isKnownScenarioEvent(group.event_key));
-            const basePayload = collectPayloadForGroups(baseGroups, true);
+            const basePayload = { ...EditorCore.utils.cloneData(this.scenarioData.baseMetadata || {}), ...collectPayloadForGroups(baseGroups, '') };
             if (this.scenarioData.triggers !== undefined)
                 basePayload.triggers = EditorCore.utils.cloneData(this.scenarioData.triggers);
             if (this.scenarioData.group_policy !== undefined)
@@ -487,7 +535,9 @@
             const content = { ...basePayload };
             eventKeysFromGroups.forEach((eventKey) => {
                 const eventGroups = groups.filter((group) => group.event_key === eventKey);
-                content[eventKey] = collectPayloadForGroups(eventGroups, false);
+                const payload = collectPayloadForGroups(eventGroups, eventKey);
+                const { editor_data: editorData, ...metadata } = EditorCore.utils.cloneData(this.scenarioData.eventMetadata?.[eventKey] || {});
+                content[eventKey] = { ...payload, ...metadata, editor_data: { ...editorData, ...payload.editor_data } };
                 const triggers = this.getRunTriggers(eventKey);
                 if (triggers !== undefined) content[eventKey].triggers = EditorCore.utils.cloneData(triggers);
             });
@@ -692,8 +742,10 @@
             try {
                 const response = await EditorCore.Http.json(this.apiUrl(), { method: 'POST', body: { filename, content: contentToSave, baseHash } });
                 const result = response.data || {};
-                if (Array.isArray(result.errors) && result.errors.length)
-                    this.cutscenes.showIssues(result.errors, result.warnings || []);
+                this.flushPendingEdits();
+                if (this.snapshotScenario() === savedSnapshot && (result.success || Array.isArray(result.errors))) {
+                    this.cutscenes.showIssues(result.errors || [], result.warnings || [], contentToSave);
+                }
                 if (result.code === 'version_conflict' || result.code === 'scenario_exists') {
                     this.showToast(result.code === 'version_conflict'
                         ? 'The file changed on the server. Save a copy under a new name, or reload the file.'
@@ -972,7 +1024,7 @@
                 {
                     for (const group of EditorCore.ScenarioCutscenes.mergeGroups(block)) {
                         if (!group || !Array.isArray(group.steps)) continue;
-                        addGroup({ ...group, ...(ids.has(group.skip_to) ? { skip_to: ids.get(group.skip_to) } : {}),
+                        addGroup({ ...group,
                             steps: group.steps.map(id => ids.get(id)).filter(Boolean) });
                     }
                 }
@@ -986,6 +1038,11 @@
                 ...baseEditor, groups, ungrouped_steps: this.scenarioData.steps.map(step => step.id)
             };
             if (!append) {
+                this.scenarioData.baseMetadata = Array.isArray(parsed) ? {} : this.scenarioMetadata(parsed, blocks.map(block => block.scope));
+                delete this.scenarioData.baseMetadata.group_policy;
+                if (parsed.group_policy !== undefined) this.scenarioData.group_policy = EditorCore.utils.cloneData(parsed.group_policy);
+                else delete this.scenarioData.group_policy;
+                this.scenarioData.eventMetadata = {};
                 delete this.scenarioData.triggers;
                 delete this.scenarioData.eventTriggers;
                 this.triggerScope = '';
@@ -995,6 +1052,12 @@
                 });
                 this.applyMode(mode);
                 this.applyBlueprintBlock(parsed, parsed, eventIdMaps, eventIdMaps.get(''));
+            }
+            this.scenarioData.eventMetadata ||= {};
+            for (const { scope, ...block } of blocks) {
+                if (scope && !Object.hasOwn(this.scenarioData.eventMetadata, scope)) {
+                    this.scenarioData.eventMetadata[scope] = this.scenarioEventMetadata(block);
+                }
             }
             for (const [scope, triggers] of importedTriggers) {
                 const previous = this.getRunTriggers(scope);
@@ -1008,6 +1071,7 @@
 
             this.uiState.collapsedSteps.clear();
             this.renderAll();
+            if (!append) this.rememberAuthoredOrder();
             this.dirty.markDirty();
             this.closeJsonImport();
             const outsideMode = this.countComponentsOutsideMode();

@@ -6,6 +6,10 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
+const { execFile } = require('node:child_process');
+const { once } = require('node:events');
+const { promisify } = require('node:util');
 const { JSDOM } = require('jsdom');
 const { coreSource } = require('./helpers/core-file.cjs');
 
@@ -479,8 +483,8 @@ test('provider payload encoding cannot die on invalid UTF-8 or non-finite number
   assert.match(httpSlice, /JSON_INVALID_UTF8_SUBSTITUTE/, 'provider request body tolerates invalid UTF-8 bytes');
   assert.match(httpSlice, /ai_chat_sanitize_payload\(\$payload\)/, 'failed encode retries with the sanitized payload');
   assert.match(httpSlice, /json_last_error_msg\(\)/, 'terminal encode failure reports the JSON error');
-  const toolResultsAt = lib.indexOf("json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)");
-  assert.ok(toolResultsAt > 0, 'tool results fed back to the model use the same tolerant encoding');
+  const toolEncoder = lib.slice(lib.indexOf('function ai_chat_encode_tool_result'), lib.indexOf('function ai_chat_text_asks_permission'));
+  assert.match(toolEncoder, /JSON_INVALID_UTF8_SUBSTITUTE/, 'tool results fed back to the model use the same tolerant encoding');
 });
 
 test('chat search honors the bound guest identity; creation mandate and template reuse are in the prompt', () => {
@@ -494,8 +498,9 @@ test('chat search honors the bound guest identity; creation mandate and template
   assert.match(lib, /ai_map_analyze_request\(\$db, \$worldId, null, \$role, \$guestPages/, 'map analysis reuses the external API machinery with chat identity');
   assert.match(lib, /ai_query_db_list\(\$db, \$R,/, 'list_records reuses the external list machinery');
   assert.match(lib, /Creation mandate:/, 'prompt mandates executing creations to a submitted request');
-  assert.match(lib, /Grounded reuse:/, 'prompt allows reusing IDs/coords copied from opened templates');
-  assert.match(lib, /never transplant pixel coordinates from a template/, 'prompt forbids transplanting template coordinates');
+  assert.match(lib, /Always search or open a record before referencing its existing ID/, 'prompt grounds existing record references');
+  const playbook = fs.readFileSync(path.join(ROOT, 'api/ai-scenario-authoring.php'), 'utf8');
+  assert.match(playbook, /Derive positions from the target map/, 'shared guidance grounds coordinates in the actual map');
   assert.match(lib, /never claim that nothing was found when matches were returned/, 'prompt forbids false-negative match reports');
 });
 
@@ -511,10 +516,9 @@ test('operations go through the external-API normalization (auto tempId, ref) be
   const caseSlice = lib.slice(caseAt, caseAt + 1600);
   assert.match(caseSlice, /ai_chat_normalize_operations\(\$ops\)/, 'validate/create normalize before calling the validator');
   assert.match(lib, /'resolved_refs' => \$val\['resolved_refs'\]/, 'verdict surfaces the resolved symbolic refs');
-  assert.match(lib, /Author, do not clone:/, 'prompt teaches original authoring over cloning');
-  assert.match(lib, /Budget discipline:/, 'prompt pins research-before-validate discipline');
+  assert.match(lib, /scenario_guide\(section=playbook\) and analyze_scenario\(library=true\)/, 'prompt loads shared guidance and live examples');
   assert.match(lib, /…\(truncated\)/, 'tool-result truncation is visibly marked');
-  assert.match(lib, /ai_chat_truncate\(\(string\)\$encoded, 20000\)/, 'tool results keep a larger window for big ScenarioData');
+  assert.match(lib, /ai_chat_encode_tool_result\(\$result\)/, 'provider receives bounded structured tool results');
 });
 
 test('bound AI guest always carries the full editor page set (external API parity)', () => {
@@ -537,7 +541,53 @@ test('quality pass: malformed tool arguments surface, exact-name promotion, deep
   assert.match(lib, /array_slice\(\$allErrors, 0, 25\)/, 'verdict shows up to 25 errors for batch fixing');
   const openAt = lib.indexOf("case 'open_entity':");
   const openSlice = lib.slice(openAt, openAt + 2200);
-  assert.match(openSlice, /strcasecmp\(trim\(\(string\)\(\$match\['label'\]/, 'open_entity promotes an exact case-insensitive name match');
+  assert.match(openSlice, /\$best = \$top\[0\]/, 'open_entity uses the shared ranking');
+});
+
+test('provider retries transient responses and negotiates temperature without losing tool diagnostics', async (t) => {
+  const requests = [];
+  const mock = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = JSON.parse(Buffer.concat(chunks).toString());
+    requests.push(body);
+    res.setHeader('content-type', 'application/json');
+    if (requests.length <= 2) {
+      res.writeHead(503).end(JSON.stringify({ error: { message: 'busy' } }));
+    } else if ('temperature' in body) {
+      res.writeHead(400).end(JSON.stringify({ error: { message: 'unsupported temperature' } }));
+    } else {
+      res.end(JSON.stringify({ choices: [{ message: { content: 'ready' } }] }));
+    }
+  });
+  mock.listen(0, '127.0.0.1');
+  try {
+    await once(mock, 'listening');
+    const { stdout } = await promisify(execFile)('php', ['-r', `
+      require 'api/ai-chat-lib.php';
+      $cfg = ['base_url' => $argv[1], 'model' => 'fixture', 'api_key' => 'fixture'];
+      $reply = ai_chat_complete_once($cfg, [['role' => 'user', 'content' => 'test']], [], hrtime(true) / 1e9 + 12);
+      $expired = ai_chat_complete_once($cfg, [], [], hrtime(true) / 1e9 - 1);
+      $large = ai_chat_encode_tool_result(['result' => ['content' => str_repeat('сценарий ', 9000),
+          'errors' => [['field' => 'steps.0', 'code' => 'invalid_link']]], 'ok' => true]);
+      echo json_encode([$reply, $expired, strlen($large), json_decode($large, true), ai_chat_decode_tool_arguments('[1]')]);
+    `, `http://127.0.0.1:${mock.address().port}`], { cwd: ROOT, timeout: 15000 });
+    const [reply, expired, bytes, decoded, invalidArgs] = JSON.parse(stdout);
+    assert.equal(reply.content, 'ready');
+    assert.equal(reply.omit_temperature, true);
+    assert.equal(requests.length, 4);
+    assert.equal(Object.hasOwn(requests[3], 'temperature'), false);
+    assert.equal(expired.status, 504);
+    assert.ok(bytes <= 20000);
+    assert.equal(decoded.tool_result_truncated, true);
+    assert.equal(decoded.result.errors[0].code, 'invalid_link');
+    assert.equal(invalidArgs.error, 'Expected a JSON object');
+  } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+    throw error;
+  } finally {
+    mock.close();
+  }
 });
 
 test('the assistant executes assigned tasks without asking permission (external-API behaviour)', () => {
@@ -578,10 +628,11 @@ test('authoring is map-grounded: analyze_map supports regional focus, prompt der
   const caseSlice = lib.slice(caseAt, caseAt + 2200);
   assert.match(caseSlice, /\['x', 'y', 'radius_tiles'\]/, 'executor forwards regional parameters');
   assert.match(caseSlice, /\$options\[\$numKey\] = \(int\)\$args\[\$numKey\]/, 'regional parameters are cast to integers');
-  assert.match(lib, /Map-grounded authoring workflow/, 'prompt carries the map-grounded workflow');
-  assert.match(lib, /pixel = tile\*32\+16/, 'prompt pins the tile-to-pixel derivation');
-  assert.match(lib, /never submit a renamed copy of a template scenario/, 'prompt forbids submitting renamed clones');
-  assert.match(lib, /Use a copy operation ONLY when the user explicitly asks for an exact duplicate/, 'copy is reserved for explicit duplicates');
+  const playbook = fs.readFileSync(path.join(ROOT, 'api/ai-scenario-authoring.php'), 'utf8');
+  assert.match(playbook, /Map-grounded authoring workflow/);
+  assert.match(playbook, /pixel = tile\*32\+16/);
+  assert.match(playbook, /Author fresh steps for a new scenario/);
+  assert.match(playbook, /Use a copy operation only for a requested duplicate/);
 });
 
 test('budget converges and deferrals bounce: mid/late checkpoints, next-message promises, precise invalid_data', () => {

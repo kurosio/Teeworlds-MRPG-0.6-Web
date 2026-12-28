@@ -1,6 +1,7 @@
 (() => {
     const core = window.EditorCore = window.EditorCore || {};
-    const settings = ['skippable', 'skip_mode', 'skip_after', 'skip_to', 'invoke', 'awards', 'area', 'tag', 'invoke_after'];
+    const settings = ['cutscene'];
+    const obsoleteGroupFields = ['skippable', 'skip_mode', 'skip_after', 'skip_to', 'invoke', 'awards', 'area', 'tag', 'invoke_after'];
     const audioUrl = 'api/scenario-sounds.php';
     const seconds = value => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : 0;
     const quantize = value => Math.round(seconds(value) * 50) / 50;
@@ -11,19 +12,24 @@
     const format = value => `${Number(value.toFixed(2))} s`;
 
     function runtimeGroups(groups) {
-        return groups.filter(group => group.skippable === true).map(group => ({
-            id: group.id, title: group.name, steps: [...group.steps],
-            ...Object.fromEntries(settings.filter(key => group[key] !== undefined).map(key => [key, group[key]]))
+        return groups.filter(group => group.cutscene === true).map(group => ({
+            id: group.id, title: group.name, steps: [...group.steps], cutscene: true
         }));
     }
 
     function mergeGroups(payload) {
         const editorGroups = Array.isArray(payload.editor_data?.groups) ? payload.editor_data.groups : [];
-        const groups = new Map(editorGroups.map(group => [group.id, group]));
+        const groups = new Map(editorGroups.map(group => [group.id, { ...group }]));
         for (const group of Array.isArray(payload.groups) ? payload.groups : []) {
             const previous = groups.get(group.id);
-            const { title, ...runtimeGroup } = group;
-            groups.set(group.id, { ...previous, ...runtimeGroup, name: previous?.name || title || group.id });
+            groups.set(group.id, {
+                ...previous, id: group.id, steps: group.steps,
+                name: previous?.name || group.title || group.id,
+                ...(group.cutscene === true ? { cutscene: true } : {})
+            });
+        }
+        for (const group of groups.values()) {
+            for (const key of obsoleteGroupFields) delete group[key];
         }
         return [...groups.values()];
     }
@@ -741,80 +747,17 @@
         openGroup(group) {
             const edit = this.editor;
             const form = this.dialog.querySelector('[data-cutscene-settings]');
-            const readValue = name => form.elements[name].value;
-            const options = (values, selected) => values.map(([value, label]) => {
-                const esc = text => edit.escapeHtml(String(text));
-                return `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(label)}</option>`;
-            }).join('');
+            group = edit.scenarioData.editor_data.groups.find(item => item.id === group.id) || group;
             const scope = group.event_key || '';
-            const targets = edit.scenarioData.steps.filter(step => !group.steps.includes(step.id) && edit.getStepEventKey(step.id) === scope);
-            const tags = [...edit.scenarioActorTags(scope)];
             this.dialog.querySelector('h2').textContent = group.name;
-            const { groups, ungroupedSteps } = edit.getCurrentViewState();
-            group = groups.find(item => item.id === group.id) || group;
-            const ordered = groups.filter(item => (item.event_key || '') === scope).flatMap(item => item.steps);
-            if (!scope) ordered.push(...ungroupedSteps);
-            const last = Math.max(...group.steps.map(id => ordered.indexOf(id)));
-            const next = ordered[last + 1] || '::end';
             form.innerHTML = `
-                <label><input type="checkbox" name="skippable" ${group.skippable ? 'checked' : ''}> Can be skipped</label>
-                <fieldset class="sc-cutscene-fields" ${group.skippable ? '' : 'hidden'}>
-                    <label>Mode<select name="skip_mode">${options([
-                        ['personal', 'Personal'], ['vote', 'Voting']
-                    ], group.skip_mode ?? 'personal')}</select></label>
-                    <p data-skip-vote>Skipping needs a majority of active participants. Change your vote with /skip and /skip no.</p>
-                    <label>After, s<input type="number" name="skip_after" required min="0" max="86400" step="any" value="${seconds(group.skip_after ?? 3)}"></label>
-                    <label>Continue from step<select name="skip_to">${options([
-                        ['::end', 'Finish the scenario'], ...targets.map(step => [step.id, step.id])
-                    ], group.skip_to ?? next)}</select></label>
-                    <label>Invoke<select name="invoke">${options([
-                        ['immediately', 'Immediately'], ['enter_area', 'Enter area'], ['timer', 'Timer'],
-                        ['interact', 'Actor interaction'], ['event', 'Scenario event']
-                    ], group.invoke ?? 'immediately')}</select></label>
-                    <label>Rewards<select name="awards">${options([['none', 'Do not award'], ['grant', 'Award']], group.awards ?? 'none')}</select></label>
-                    <label data-invoke="timer">Wait, s<input type="number" name="invoke_after" min="0" max="86400" step="any" value="${seconds(group.invoke_after ?? 3)}"></label>
-                    <label data-invoke="interact">Actor<select name="tag">${options([['', 'Choose an actor'], ...tags.map(tag => [tag, tag])], group.tag || '')}</select></label>
-                    <p data-invoke="interact">The player invokes the scene with /scene_interact near the actor.</p>
-                    <p data-invoke="event">Add an event that jumps to the first step of the group.</p>
-                    <div data-invoke="enter_area" data-cutscene-area>
-                        ${core.FieldRenderer.renderField({
-                            path: 'point', field: { label: 'Area center', type: 'vec2', default: { x: 0, y: 0 }, ui: { step: 0.01 } },
-                            data: { point: group.area || { x: 0, y: 0 } }, options: core.defaults.getFieldRenderOptions()
-                        })}
-                        <label>Radius<input type="number" name="radius" min="1" max="32768" step="any" value="${seconds(group.area?.radius ?? 128)}"></label>
-                    </div>
-                </fieldset>`;
-            if (Number.isSafeInteger(edit.embed.worldId)) form.dataset.mapWorldId = String(edit.embed.worldId);
-            const update = () => {
-                form.querySelector('fieldset').hidden = !form.elements.skippable.checked;
-                form.querySelector('fieldset').disabled = !form.elements.skippable.checked;
-                form.querySelector('[data-skip-vote]').hidden = readValue('skip_mode') !== 'vote';
-                form.querySelectorAll('[data-invoke]').forEach(node => {
-                    node.hidden = node.dataset.invoke !== readValue('invoke');
-                    node.querySelectorAll('input, select').forEach(input => { input.disabled = node.hidden; });
-                });
-            };
-            form.onchange = update;
-            update();
-            core.PositionPicker?.scan(form);
-            const settingsForm = this.dialog.querySelector('form');
-            settingsForm.onsubmit = event => {
+                <label><input type="checkbox" name="cutscene" ${group.cutscene ? 'checked' : ''}> Cutscene</label>
+                <p>Enable for a standalone cutscene players may want to skip. Leave short transitions and moments during combat as regular steps.</p>
+                <p>F3 skips for one player or after a majority of active participants confirm. F4 has no effect. Skipping continues at the first step after the group.</p>`;
+            this.dialog.querySelector('form').onsubmit = event => {
                 event.preventDefault();
-                for (const key of settings) delete group[key];
-                if (form.elements.skippable.checked) {
-                    const invoke = readValue('invoke');
-                    Object.assign(group, {
-                        skippable: true, skip_mode: readValue('skip_mode'), skip_after: Number(readValue('skip_after')),
-                        skip_to: readValue('skip_to'), invoke, awards: readValue('awards')
-                    });
-                    if (invoke === 'timer') group.invoke_after = Number(readValue('invoke_after'));
-                    if (invoke === 'interact') group.tag = readValue('tag');
-                    if (invoke === 'enter_area') {
-                        const picker = form.querySelector('[data-position-picker]');
-                        const { x, y } = core.PositionPicker.getValue(picker);
-                        group.area = { x, y, radius: Number(readValue('radius')) };
-                    }
-                }
+                if (form.elements.cutscene.checked) group.cutscene = true;
+                else delete group.cutscene;
                 this.dialog.close();
                 edit.renderAll();
                 edit.dirty.markDirty();
@@ -851,7 +794,6 @@
             const block = scopes.find(([scope]) => scope === this.scope)?.[1];
             const groups = block.groups || [];
             const authoredSteps = block.steps || [];
-            const duration = estimate(block);
             const linear = [];
             const visited = new Set();
             let index = 0;
@@ -859,7 +801,7 @@
                 visited.add(index);
                 const step = authoredSteps[index];
                 const skipped = groups.find(group => this.skipped.has(group.id) && group.steps.includes(step.id));
-                if (skipped) index = authoredSteps.findIndex(item => item.id === skipped.skip_to);
+                if (skipped) index = authoredSteps.findLastIndex(item => skipped.steps.includes(item.id)) + 1;
                 else { linear.push(step); index++; }
             }
             const { rows, steps, elapsed } = estimate({ steps: linear });
@@ -893,14 +835,13 @@
                     place(bar, spans[0].start, spans.at(-1).end - spans[0].start);
                     chapterTrack.append(bar);
                 }
-                if (!group.skippable) continue;
+                if (!group.cutscene) continue;
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'editor-btn editor-btn-secondary';
                 const skipped = this.skipped.has(group.id);
                 button.textContent = skipped ? `Restore "${group.name}"` : `Skip "${group.name}"`;
-                const rawSpans = group.steps.map(id => duration.steps.get(id)).filter(Boolean);
-                button.disabled = !skipped && (!spans.length || (rawSpans.at(-1)?.end ?? 0) - (rawSpans[0]?.start ?? 0) <= (group.skip_after ?? 3));
+                button.disabled = !skipped && !spans.length;
                 button.onclick = () => {
                     if (skipped) this.skipped.delete(group.id);
                     else this.skipped.add(group.id);
@@ -993,14 +934,12 @@
             else document.getElementById(`step-card-${id}`)?.scrollIntoView({ block: 'center' });
         }
 
-        showIssues(errors, warnings) {
-            const payload = this.editor.buildScenarioContent();
+        showIssues(errors, warnings, payload = this.editor.buildScenarioContent()) {
             const locate = issue => {
-                if (issue.step_id) return issue;
                 const path = /^content(?:\.(on_[^.]+))?\.steps(?:\[(\d+)\]|\.(\d+))/.exec(issue.field || '');
                 if (!path) return issue;
                 const block = path[1] ? payload[path[1]] : payload;
-                return { ...issue, step_id: block?.steps?.[Number(path[2] ?? path[3])]?.id };
+                return { ...issue, step_id: block?.steps?.[Number(path[2] ?? path[3])]?.id ?? issue.step_id };
             };
             errors = errors.map(locate);
             warnings = warnings.map(locate);

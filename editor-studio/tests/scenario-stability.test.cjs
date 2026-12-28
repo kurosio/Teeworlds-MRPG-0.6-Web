@@ -218,6 +218,41 @@ test('inserting a step keeps its exact place in both the root and event run', as
   assert.deepEqual(Array.from(output.on_end.steps, step => step.id), ['event_start', eventId, 'event_end']);
 });
 
+test('opening and editing independent event blocks preserves each run policy and metadata', async (t) => {
+  const rootPolicy = { quorum: { min_participants: 2 } };
+  const eventPolicy = { quorum: { min_participants: 3 } };
+  const original = {
+    ...clone(BASE), group_policy: rootPolicy, author_note: 'Root metadata',
+    on_end: {
+      steps: [{ id: 'start', components: [{ type: 'scenario_complete' }] }],
+      group_policy: eventPolicy, author_note: 'Event metadata',
+      editor_data: { notes: { purpose: 'Closing chapter' } },
+    },
+  };
+  const { editor, posts } = await page(t, { 'scoped.json': original });
+  editor.findStep('start').msg_info = 'Updated intro';
+  await editor.saveScenario();
+  const saved = posts.at(-1).content;
+  assert.deepEqual(saved.group_policy, rootPolicy);
+  assert.equal(saved.author_note, original.author_note);
+  assert.deepEqual(saved.on_end.group_policy, eventPolicy);
+  assert.equal(saved.on_end.author_note, original.on_end.author_note);
+  assert.deepEqual(saved.on_end.editor_data.notes, original.on_end.editor_data.notes);
+});
+
+test('a visual group does not reorder authored steps on open, edit or rename', async (t) => {
+  const scenario = {
+    ...clone(BASE),
+    editor_data: { groups: [{ id: 'later', name: 'Later', steps: ['end'] }] },
+  };
+  const { editor, posts } = await page(t, { 'ordered.json': scenario });
+  editor.updateStepId(editor.findStep('start'), 'opening');
+  editor.findStep('opening').msg_info = 'Updated intro';
+  await editor.saveScenario();
+  assert.deepEqual(posts.at(-1).content.steps.map(step => step.id), ['opening', 'end']);
+  assert.equal(posts.at(-1).content.steps[0].components[0].next_step_id, 'end');
+});
+
 test('undo and redo wait while the component form is open', async (t) => {
   const { editor } = await page(t);
   const step = editor.scenarioData.steps[0];

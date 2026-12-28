@@ -37,6 +37,20 @@ server files directly**.
 
 ---
 
+### Создание и доработка сценариев
+
+Общий план работы опубликован как `GET /api/ai.php?action=scenario_guide&section=playbook` и MCP `get_scenario_guide(section="playbook")`. Он ведёт от замысла и разбора примеров через карту, баланс, сюжет, кат-сцены и зависимости к проверке сценария и предпросмотру заявки.
+
+Для подбора актуальных примеров используйте `GET /api/ai.php?action=scenario_library` или MCP `analyze_scenario(library=true)`. Поиск охватывает доступные файлы и сценарии в предметах, подземельях и квестовых ботах. `search` ищет по компонентам, событиям, именам и шагам, `source` сужает поиск, `world_id` повышает приоритет примеров из выбранного мира, `limit` ограничивает число результатов. Ответ содержит покрытие по ресурсам, найденные примеры и частоту компонентов. После одобренных изменений следующий поиск использует новые данные.
+
+### Анализ черновика сценария
+
+Отправьте `content` с JSON сценария в `POST /api/ai.php?action=analyze_scenario_draft` или MCP `analyze_scenario`. Встроенный ассистент принимает тот же черновик. Для сценария внутри записи задайте `source` как `items`, `quest_bots` или `dungeons`, чтобы проверить, какие блоки запускает сервер.
+
+Отчёт содержит ошибки структуры, предупреждения о блоках, подсказки по дизайну и число ссылок, недоступных для проверки с текущими правами. Передайте `operations` с операциями создания связанных записей, если черновик использует их `ref` и `$alias`. Затем проверьте весь пакет через `validate` или `validate_operations` и откройте предпросмотр перед созданием заявки.
+
+Точные имена и идентификаторы ранжируются перед ограничением поисковой выдачи. Для навигации встроенный чат использует `open_entity(include_context=false)`. При разборе записи можно запросить её связи. Ответ инструмента с `tool_result_truncated=true` остаётся корректным JSON и содержит доступную часть диагностики. Для остальных данных сузьте запрос по ресурсу, записи или области карты.
+
 ### Проверка тяжёлого пакета
 
 В редакторе откройте **Change requests → AI workbench**. Используйте текущую сессию Studio или ключ гостевой учётной записи с нужными правами. Поиск показывает только доступные ресурсы. Импортируйте JSON, проверьте операции, ссылки, предупреждения и сведения о карте. После проверки гостевой аккаунт может отправить пакет на рассмотрение.
@@ -121,7 +135,7 @@ The framework is intentionally methodology-only: it does not copy archive record
 
 ### Scenario experience design contract (`scenario_design_framework`)
 
-For scenario creation or redesign, read `bootstrap.scenario_design_framework` and `get_scenario_guide(section='experience_design')`. The framework complements the runtime/control-flow guide: it improves the player experience without inventing unsupported game mechanics.
+For scenario creation or revision, read `get_scenario_guide(section='playbook')` and refresh `analyze_scenario(library=true)`. The experience design section supplies archetypes and design criteria.
 
 1. **Resolve the host first.** Determine whether the scenario runs as dungeon base steps, item `on_*`, quest-bot `on_*`, standalone file or world event. Each `on_*` block is an isolated run with its own IDs, variables, tags, actors and triggers.
 2. **Study the closest references.** Compare two or three examples by primary player verb and encounter structure. Inspect the exact JSON for the closest examples and re-read live DB records before reuse. Reuse techniques, not whole sequences.

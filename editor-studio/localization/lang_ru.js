@@ -4423,5 +4423,8 @@ window.EditorCoreLocalization.register({
     "That file already exists. Enter a different name to save a copy.": "Файл уже существует. Введите другое имя для копии.",
     "The file changed on the server. Reload it before deleting.": "Файл изменился на сервере. Перезагрузите его перед удалением.",
     "The file was deleted. Edits made during deletion are kept as a new draft.": "Файл удалён. Правки, внесённые во время удаления, сохранены в новом черновике.",
+    "Cutscene": "Кат-сцена",
+    "F3 skips for one player or after a majority of active participants confirm. F4 has no effect. Skipping continues at the first step after the group.": "F3 пропускает кат-сцену сразу для одного игрока или после подтверждения большинства активных участников. F4 ничего не меняет. Сценарий продолжится с первого шага после группы.",
+    "Enable for a standalone cutscene players may want to skip. Leave short transitions and moments during combat as regular steps.": "Включайте для самостоятельной кат-сцены, которую игроки могут захотеть пропустить. Короткие переходы и вставки во время боя оставляйте обычными шагами.",
   },
 });

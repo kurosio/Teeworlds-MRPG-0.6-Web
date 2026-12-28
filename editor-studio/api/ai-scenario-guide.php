@@ -15,8 +15,9 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/scenario-files.php';
+require_once __DIR__ . '/ai-scenario-authoring.php';
 
-const AI_SCENARIO_GUIDE_VERSION = '1.5';
+const AI_SCENARIO_GUIDE_VERSION = '1.6';
 
 /** Names of the guide sections (GET action=scenario_guide&section=<name>). */
 function ai_scenario_guide_sections(): array
@@ -24,7 +25,7 @@ function ai_scenario_guide_sections(): array
     return [
         'runtime', 'structure', 'logic', 'expressions', 'triggers', 'actors_and_tags',
         'components', 'event_blocks', 'patterns', 'pitfalls', 'examples', 'db_examples', 'cutscenes',
-        'experience_design', 'workflow', 'checklist',
+        'experience_design', 'workflow', 'playbook', 'checklist',
     ];
 }
 
@@ -50,6 +51,7 @@ function ai_scenario_guide(?string $scenariosDir = null): array
         'examples' => ai_scenario_guide_examples($scenariosDir),
         'db_examples' => ai_scenario_guide_db_examples(),
         'workflow' => ai_scenario_guide_workflow(),
+        'playbook' => ai_scenario_authoring_playbook(),
         'checklist' => ai_scenario_guide_checklist(),
     ];
 }
@@ -80,6 +82,7 @@ function ai_scenario_guide_section(string $section, ?string $scenariosDir = null
         'examples' => ai_scenario_guide_examples($scenariosDir),
         'db_examples' => ai_scenario_guide_db_examples(),
         'workflow' => ai_scenario_guide_workflow(),
+        'playbook' => ai_scenario_authoring_playbook(),
         'checklist' => ai_scenario_guide_checklist(),
     };
 }
@@ -101,12 +104,12 @@ function ai_scenario_guide_summary(): array
             'Triggers react to combat, spawning, inventory, quest and profession events. They support filters, an optional when-expression and one action: change a variable or goto a step.',
             'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
             'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
-            'Cutscenes: sequential steps; cinematic on + character_restrictions (movement and fire disabled) open, every exit clears them; camera tracks use strictly increasing key times in seconds; skippable groups need skip_to outside the group (see section cutscenes).',
+            'Cutscenes: sequential steps; cinematic on + character_restrictions (movement and fire disabled) open, every exit clears them; camera tracks use strictly increasing key times in seconds; mark only a standalone scene with consecutive steps as cutscene:true. Keep brief transitions between combat phases as ordinary steps (see section cutscenes).',
         ],
         'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
         'examples' => 'scenarios/example_01…32_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote).',
         'experience_design' => 'Choose a distinct player verb and primary archetype; combine only mechanics that create meaningful agency, variety and a clear payoff. Read section experience_design before designing a new scenario.',
-        'db_examples' => 'Real scenarios in the DB: dungeons.Scenario (4 dungeons), items.ScenarioData (world events on_use 411–437), quest_bots.ScenarioData (cutscenes on quest steps); see section db_examples.',
+        'db_examples' => 'Historical examples are in section db_examples. Use the live scenario library for current files, dungeon, item and quest-bot records.',
         'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion, camera key order, unbalanced cinematic levels.',
     ];
 }
@@ -325,7 +328,7 @@ function ai_scenario_guide_components(): array
         'choice' => ['category' => 'logic', 'kind' => 'condition', 'does' => 'Ask the participants to pick one of 2–4 options in chat: store the picked option\'s value into a variable and jump to its step.', 'fields' => ['options', 'mode', 'tie_break', 'entire_group', 'hidden', 'timeout'], 'outputs' => ['fail_step_id', 'next_step_id'], 'tips' => 'options: [{label, variable, value, step_id}]; the participant types the label or the option number. Optional option.when is an expression evaluated once per visit. Keep one unconditional option. Numbers stay fixed. mode: first (first answer wins, the default), all (everyone must answer), vote (answers can be changed until timeout; the vote timeout is a whole number of seconds >= 5). tie_break (vote only): first, a random tied option, or fail_step (needs fail_step_id).'],
         'rank_ending' => ['category' => 'logic', 'kind' => 'action', 'does' => 'Sample the score variable once and jump to the ending step of the highest rank its value meets.', 'fields' => ['score_variable', 'ranks', 'result_variable', 'default_step_id'], 'outputs' => ['next_step_id'], 'tips' => 'ranks: [{min_score, step_id, label}]; the rank index (0-based) goes into result_variable. Make the score final before the step starts (sequential or a dedicated step).'],
         'mob_control' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'Shield on/off (invulnerable true/false booleans), add behaviours, set health percent (hp_percent 0..100 or expression; 0 kills via Die), or despawn a tagged group.', 'fields' => ['tag', 'despawn', 'invulnerable', 'behavior', 'hp_percent'], 'outputs' => ['next_step_id'], 'tips' => 'During a dodge phase set invulnerable true on the tagged mob for the whole phase (damage on the mob is disabled) and restore false at the end and on every exit branch. Use hp_percent for boss phases without respawning (keeps the same character, aggro and max HP).'],
-        'mob_attack' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'A tagged group warns a danger area (prepare seconds), then strikes it: damage only the participants inside. Shape: circle, rectangle, line or cone. Supports single, repeated (strikes/interval), sequential and simultaneous strikes in several areas.', 'fields' => ['tag', 'shape', 'anchor', 'position', 'count', 'offset', 'radius', 'width', 'height', 'length', 'direction', 'angle', 'target_range', 'spread', 'prepare', 'damage', 'effect', 'strikes', 'interval', 'simultaneous', 'freeze', 'invulnerable'], 'outputs' => ['next_step_id'], 'tips' => 'anchor: mob (one area per living mob), player (each participant), position (a fixed point), random (count points within radius). direction defaults to target for rect/line/cone: mob anchors face the nearest live participant; player anchors face back toward the nearest live tagged mob; position/random anchors face the nearest live participant. Use angle only when the user explicitly requests a fixed direction. target_range is the maximum target-acquisition distance (0 = unlimited); it does not change the cone reach or hit shape radius. If no living target is inside target_range, that area is skipped rather than firing along an arbitrary fallback angle. Directional shapes automatically pin tagged mobs in place for the component lifetime using movement-only freeze; incoming damage remains enabled. For circle attacks, freeze is optional and should be enabled only when the user asks for an immobile attacker. Never set invulnerable unless the user explicitly requests a shield. The telegraph uses a freeze-type outline plus jittering projectile markers that fill the exact damage area, switching to an urgent shotgun-type outline shortly before impact; the safe spot is outside the marked shape (or in the safe center of a ring). In a dodge phase, disable damage on the attacking mob with mob_control invulnerable true and let these telegraphed strikes be the only damage players must avoid. `damage` accepts an integer or a formula evaluated per hit participant with `target_hp`, `target_max_hp`, `target_hp_pct`, variables and `pct(percent, base)` (e.g. "pct(25, target_max_hp)"). Prefer finite strikes (default 1, usually 1–3) with interval at least 0.5 seconds; use strikes 0 only when the user explicitly asks for a sustained repeating attack. Repeated rounds have a cooldown; do not combine continuous strikes with prepare 0 unless explicitly requested. simultaneous: on — all areas at once, off — areas one per interval.'],
+        'mob_attack' => ['category' => 'mobs', 'kind' => 'action', 'does' => 'A tagged group warns a danger area (prepare seconds), then strikes it: damage only the participants inside. Shape: circle, rectangle, line or cone. Supports single, repeated (strikes/interval), sequential and simultaneous strikes in several areas.', 'fields' => ['tag', 'shape', 'anchor', 'position', 'count', 'offset', 'radius', 'width', 'height', 'length', 'direction', 'angle', 'target_range', 'spread', 'prepare', 'damage', 'effect', 'strikes', 'interval', 'simultaneous', 'freeze', 'invulnerable'], 'outputs' => ['next_step_id'], 'tips' => 'anchor: mob (one area per living mob), player (each participant), position (a fixed point), random (count points within radius). direction defaults to target for rect/line/cone: mob anchors face the nearest live participant; player anchors face back toward the nearest live tagged mob; position/random anchors face the nearest live participant. Use angle only when the user explicitly requests a fixed direction. target_range is the maximum target-acquisition distance (0 = unlimited); it does not change the cone reach or hit shape radius. If no living target is inside target_range, that area is skipped rather than firing along an arbitrary fallback angle. Directional shapes automatically pin tagged mobs in place for the component lifetime using movement-only freeze; incoming damage remains enabled. For circle attacks, freeze is optional and should be enabled only when the user asks for an immobile attacker. Never set invulnerable unless the user explicitly requests a shield. The telegraph uses a danger outline plus jittering projectile markers that fill the exact damage area, switching to an urgent shotgun-type outline shortly before impact; the safe spot is outside the marked shape (or in the safe center of a ring). In a dodge phase, disable damage on the attacking mob with mob_control invulnerable true and let these telegraphed strikes be the only damage players must avoid. `damage` accepts an integer or a formula evaluated per hit participant with `target_hp`, `target_max_hp`, `target_hp_pct`, variables and `pct(percent, base)` (e.g. "pct(25, target_max_hp)"). Prefer finite strikes (default 1, usually 1–3) with interval at least 0.5 seconds; use strikes 0 only when the user explicitly asks for a sustained repeating attack. Repeated rounds have a cooldown; do not combine continuous strikes with prepare 0 unless explicitly requested. simultaneous: on — all areas at once, off — areas one per interval.'],
         // actors
         'actor_create' => ['category' => 'actors', 'kind' => 'action', 'does' => 'Place a scripted DB bot visible to participants with a role.', 'fields' => ['tag', 'bot_id', 'position', 'behavior', 'fight', 'target', 'target_tag', 'distance', 'catch_up', 'points', 'loop', 'run', 'fight_tag', 'radius', 'power', 'dialog', 'follow_camera', 'camera_smooth'], 'outputs' => ['next_step_id']],
         'actor_action' => ['category' => 'actors', 'kind' => 'action', 'does' => 'Walk, appear, look, say/talk, emote, dialog window, hammer dialog or change role.', 'fields' => ['tag', 'action', 'behavior', 'target', 'position', 'target_tag', 'distance', 'wait', 'timeout', 'on_move_timeout', 'text', 'lines', 'interval', 'emote_type', 'emoticon_type', 'duration', 'run', 'power', 'dialog', 'follow_camera', 'camera_smooth'], 'outputs' => ['next_step_id'], 'tips' => 'move_to/talk/dialog hold the step until done; wait:false walks in the background (wait_move later).'],
@@ -358,7 +361,7 @@ function ai_scenario_guide_components(): array
 function ai_scenario_guide_cutscenes(): array
 {
     return [
-        'overview' => 'A cutscene is an ordered (sequential) chain of shots. Open it with cinematic on:true and character_restrictions (movement_disabled true, fire_disabled true) — the server never disables weapon fire by itself. Close every exit path (normal end, failure, tie) with cinematic on:false for each opened level and character_restrictions with all four flags false.',
+        'overview' => 'A cutscene is an ordered (sequential) chain of shots. Open it with cinematic on:true and character_restrictions (movement_disabled true, fire_disabled true). Close every exit path (normal end, failure, tie) with cinematic on:false for each opened level and character_restrictions with all four flags false.',
         'camera_track' => [
             'component' => 'camera {mode: track|legacy, keys: [{pos {x,y}, t seconds, ease}], follow_tag, restore_seconds}',
             'keys' => '1..128 keys; t is seconds from the component start and must strictly increase; ease applies to the segment ending at the key (linear|ease_in|ease_out|ease_in_out).',
@@ -374,12 +377,14 @@ function ai_scenario_guide_cutscenes(): array
         'sound' => 'sound {id, mode player|global, position}: id must exist in the server sound.manifest (SOUND_... names). player (default) is heard by step participants only; global is anchored at position and heard in range. Sound starts when the component starts (respecting at).',
         'cinematic' => 'cinematic {on}: on:true adds one restriction level, on:false removes one. Balance every level on every exit, or the restriction leaks into gameplay.',
         'skippable_groups' => [
-            'where' => 'editor_data.groups[] keeps its editor fields and may add: skippable:true, skip_to (step outside the group or \"::end\"), skip_mode personal|vote, skip_after seconds (required for vote; personal offers the skip after this delay), awards none|grant, invoke immediately|enter_area|timer|interact|event.',
-            'rules' => 'Only skippable groups are written to the runtime groups block. skip_to must leave the group. A vote opens the skip decision for the whole group after skip_after seconds.',
-            'see' => ['example_32_court_verdict_cutscene.json (group_cutscene, personal, skip_after 3)'],
+            'where' => 'Put {"id":"intro","steps":["intro_1","intro_2"],"cutscene":true} in the owning run’s runtime groups array. The editor mirrors it in its group settings.',
+            'rules' => 'Use consecutive steps in authored order. The vote stays open from entry until the group ends. F3 confirms, F4 has no effect. One active player confirms immediately; a shared run requires more than half of active participants. The server jumps to the first step after the group, or ends the run when there is no next step.',
+            'authoring' => 'Put required gameplay setup and the normal continuation outside the cutscene. Keep cutscene-only dialogue, camera and effects inside. Verify both the natural exit and the skip exit. The server derives the skip target from the step order. An editor_data-only marker never creates a runtime vote.',
+            'when_to_use' => 'Reserve this marker for self-contained, longer cinematic sequences that players may reasonably want to skip. Keep brief camera moves, dialogue, stingers and transitions between combat phases as normal steps without a skip vote. Never make combat, objectives, state changes or reward logic skippable.',
+            'see' => ['example_32_court_verdict_cutscene.json (group_cutscene)'],
         ],
         'group_vote_choice' => 'choice {mode: vote, tie_break: first|random|fail_step, timeout >= 5 (integer seconds)}: participants answer and may change their answer until the timeout; the majority wins, a tie uses tie_break (fail_step needs fail_step_id). Use for verdicts and route votes; first/all modes answer immediately.',
-        'pitfalls' => ['camera_keys_order', 'cinematic_unbalanced', 'skippable_without_skip_to', 'cutscene_weapon_fire', 'sound_unknown_id'],
+        'pitfalls' => ['camera_keys_order', 'cinematic_unbalanced', 'cutscene_group_order', 'cutscene_weapon_fire', 'sound_unknown_id'],
     ];
 }
 
@@ -418,7 +423,7 @@ function ai_scenario_guide_patterns(): array
         ],
         'cutscene' => [
             'goal' => 'Ordered shots that players cannot interrupt or shoot through.',
-            'recipe' => ['sequential step: character_restrictions (movement_disabled true, fire_disabled true — the server never disables weapon fire by itself) → message (execution_time) → follow_camera A (execution_time) → follow_camera B → actor_action talk/move_to with follow_camera → character_restrictions (all flags false, including fire_disabled false)', 'Apply character_restrictions with fire_disabled true before the first shot and keep it active until the last shot; clear all flags on the end of the cutscene and on every exit branch.'],
+            'recipe' => ['sequential step: character_restrictions (movement_disabled true, fire_disabled true) → message (execution_time) → follow_camera A (execution_time) → follow_camera B → actor_action talk/move_to with follow_camera → character_restrictions (all flags false, including fire_disabled false)', 'Apply character_restrictions with fire_disabled true before the first shot and keep it active until the last shot; clear all flags on the end of the cutscene and on every exit branch.'],
             'avoid' => 'Several cameras in an all_of step start at once — only one shot is visible. Never allow weapon shots during a cutscene: movement_disabled alone does not stop firing.',
             'seen_in' => ['example_06_pass_ambush_cutscene.json', 'quest_bots#91', 'quest_bots#286'],
         ],
@@ -470,12 +475,12 @@ function ai_scenario_guide_patterns(): array
         ],
         'telegraphed_area_attacks' => [
             'goal' => 'Create readable spatial threats that reward movement and positioning.',
-            'recipe' => ['spawn a tagged mob group, then use mob_attack with circle/ring/rectangle/line/cone and a valid anchor', 'set prepare to give players a response window; the freeze-type outline and jittering projectile fill mark the exact hit area and switch to an urgent shotgun outline before impact; vary strikes/interval/simultaneous only when the phase requires it'],
+            'recipe' => ['spawn a tagged mob group, then use mob_attack with circle/ring/rectangle/line/cone and a valid anchor', 'set prepare to give players a response window; the danger outline and jittering projectile fill mark the exact hit area and switch to an urgent outline before impact; vary strikes/interval/simultaneous only when the phase requires it'],
             'seen_in' => ['example_17_mob_attack_basics.json', 'example_18_mob_attack_boss_combo.json'],
         ],
         'dodge_phase' => [
             'goal' => 'A boss dodge phase: damage on the mob is disabled and players survive by reading the telegraphed hit area.',
-            'recipe' => ['open the phase with mob_control (tag, invulnerable true) — damage on the mob is disabled for the whole dodge phase; keep ordinary mob attacks out with mob_attack freeze:true or mob_control behavior idle', 'run mob_attack with prepare >= 1.5 seconds and finite strikes (usually 1–3), interval >= 0.5 seconds: the freeze-type outline plus jittering projectile fill show where damage will land, the urgent shotgun outline marks imminent impact, and players stand outside the shape (or in the safe center of a ring)', 'close the phase on every branch with mob_control (same tag, invulnerable false) before normal damage resumes'],
+            'recipe' => ['open the phase with mob_control (tag, invulnerable true) — damage on the mob is disabled for the whole dodge phase; keep ordinary mob attacks out with mob_attack freeze:true or mob_control behavior idle', 'run mob_attack with prepare >= 1.5 seconds and finite strikes (usually 1–3), interval >= 0.5 seconds: the danger outline plus jittering projectile fill show where damage will land, the urgent outline marks imminent impact, and players stand outside the shape (or in the safe center of a ring)', 'close the phase on every branch with mob_control (same tag, invulnerable false) before normal damage resumes'],
             'avoid' => 'Leaving the mob invulnerable on a phase exit, stacking untelegraphed mob damage over the marked strike, or freezing player movement (character_restrictions movement_disabled) instead of letting them dodge.',
             'seen_in' => ['example_17_mob_attack_basics.json', 'example_18_mob_attack_boss_combo.json', 'items#412'],
         ],
@@ -501,7 +506,7 @@ function ai_scenario_guide_patterns(): array
         ],
         'skippable_cutscene' => [
             'goal' => 'Long opening cutscene players can skip without breaking the flow.',
-            'recipe' => ['put the cutscene steps in one editor group with skippable:true, skip_to = first step after the group, skip_mode personal, skip_after 3', 'close cinematic/restrictions in the skip target step as well, so a skip never leaks restrictions'],
+            'recipe' => ['put consecutive scene steps in a runtime group with cutscene:true; put the shared continuation immediately after the group', 'close cinematic/restrictions in the skip target step as well, so a skip never leaks restrictions'],
             'seen_in' => ['example_32_court_verdict_cutscene.json'],
         ],
         'group_vote' => [
@@ -667,11 +672,11 @@ function ai_scenario_guide_pitfalls(): array
         'camera_zero' => ['problem' => 'follow_camera with execution_time 0 (or an old component-level "delay", which components do not read) does not lock the camera.', 'fix' => 'Give execution_time > 0 (ticks).'],
         'variable_shadows_builtin' => ['problem' => 'In texts ${name} prints a variable first and falls back to a formula, so a variable called players/alive/max_level hides the built-in value.', 'fix' => 'Never name variables like built-ins.'],
         'frozen_players' => ['problem' => 'Character restrictions without a later release.', 'fix' => 'Clear the character restrictions (including fire_disabled: false) at the end of the cutscene and on every exit branch.'],
-        'cutscene_weapon_fire' => ['problem' => 'Players can shoot from every weapon during a cutscene when only movement_disabled is set.', 'fix' => 'Weapon fire must be disabled explicitly for the whole cutscene (the server never does it by itself): start every cutscene with character_restrictions (movement_disabled true, fire_disabled true), keep it active through all shots, and clear all flags including fire_disabled: false at the end and on every exit branch.'],
+        'cutscene_weapon_fire' => ['problem' => 'Players can shoot from every weapon during a cutscene when only movement_disabled is set.', 'fix' => 'Weapon fire must be disabled explicitly for the whole cutscene: start every cutscene with character_restrictions (movement_disabled true, fire_disabled true), keep it active through all shots, and clear all flags including fire_disabled: false at the end and on every exit branch.'],
         'dodge_phase_invulnerable_stuck' => ['problem' => 'A dodge phase sets mob_control invulnerable true but never clears it (or an exit skips the release), so the boss can no longer be damaged.', 'fix' => 'Put mob_control invulnerable false for the same tag at the end of the dodge phase and on every exit branch.'],
         'shield_in_spawn_step' => ['problem' => 'Щит или поведение в шаге спавна через mob_control могут примениться раньше, чем персонаж моба появится (spawn_mobs асинхронный).', 'fix' => 'Используйте spawn_mobs.on_spawn ({invulnerable, behavior}) или дождитесь появления группы через mob_condition {spawned: true} перед mob_control.'],
         'pin_conflict' => ['problem' => 'Две и более mob_attack с одинаковым тегом в одном шаге. Сервер (S2) ведёт счётчик пинов (PinMob/UnpinMob), поэтому это допустимо (предупреждение, не ошибка).', 'fix' => 'Проверьте, что рисунок телеграмм читается; при необходимости разнесите атаки по отдельным шагам.'],
-        'dodge_phase_untelegraphed_damage' => ['problem' => 'Players cannot tell where a dodge-phase attack lands, or ordinary mob hits stack with the telegraphed strike.', 'fix' => 'Use mob_attack with prepare >= 1.5 seconds and finite strikes: its freeze-type outline plus jittering projectile fill mark the exact damage area and switch to an urgent shotgun outline before impact; pin or idle the attackers during the phase.'],
+        'dodge_phase_untelegraphed_damage' => ['problem' => 'Players cannot tell where a dodge-phase attack lands, or ordinary mob hits stack with the telegraphed strike.', 'fix' => 'Use mob_attack with prepare >= 1.5 seconds and finite strikes: its danger outline plus jittering projectile fill mark the exact damage area and switch to an urgent outline before impact; pin or idle the attackers during the phase.'],
         'base_steps_on_items' => ['problem' => 'Items and quest bots ignore base "steps".', 'fix' => 'Put the steps into on_use/on_got/... or on_recieve_objectives/on_end.'],
         'no_completion' => ['problem' => 'A world or dungeon run without scenario_complete/dungeon_complete grants no rewards / does not finish the dungeon.', 'fix' => 'End the success branch with scenario_complete {successful:true} (world) or dungeon_complete (dungeon).'],
         'teleport_other_world' => ['problem' => 'teleport moves only within the current world.', 'fix' => 'Pick coordinates on the scenario world (analyze_map).'],
@@ -679,7 +684,7 @@ function ai_scenario_guide_pitfalls(): array
         'unknown_ids' => ['problem' => 'bot_id/item_id/quest_id that do not exist in the DB.', 'fix' => 'analyze_scenario resolves references; use find_similar/get_record or "$alias" for new records.'],
         'camera_keys_order' => ['problem' => 'Camera track keys must have strictly increasing t (seconds from the component start), 1..128 keys.', 'fix' => 'Sort keys by t ascending; equal or decreasing times are rejected by the validator.'],
         'cinematic_unbalanced' => ['problem' => 'cinematic on:true levels without a matching on:false on some exit keep the restriction active for the rest of the run.', 'fix' => 'Close every opened level on the normal end and on every failure/tie exit.'],
-        'skippable_without_skip_to' => ['problem' => 'A skippable group without skip_to (or pointing inside the group) is invalid and never reaches the runtime.', 'fix' => 'Set skip_to to a step after the group or \"::end\"; vote mode also needs skip_after seconds.'],
+        'cutscene_group_order' => ['problem' => 'Mixed or non-consecutive steps make the cutscene exit ambiguous.', 'fix' => 'Keep the cinematic steps consecutive in one run and put the shared continuation immediately after the group.'],
         'sound_unknown_id' => ['problem' => 'sound.id that is not in the server sound.manifest is rejected.', 'fix' => 'Use an existing SOUND_... manifest name; check analyze/validation output for sound_manifest errors.'],
     ];
 }
@@ -827,22 +832,17 @@ function ai_scenario_guide_db_examples(): array
                 'techniques' => ['multi-step cutscene (sequential steps)', 'scene cut via a new step', 'teleport at the start of the arrival step', 'full-screen location titles'],
                 'learn' => 'Story-driven quest transitions.'],
         ],
-        'gaps' => 'No DB scenario uses triggers, variables, expressions, spawn_mobs tags or actors yet — use examples 03–15 for those techniques.',
+        'gaps' => 'Examples 03–15 cover triggers, variables, expression fields, mob tags and actors. Use the live library to find current DB scenarios using these techniques.',
     ];
 }
 
 function ai_scenario_guide_workflow(): array
 {
     return [
-        '1. Clarify host and mode: scenario file, dungeon (base steps), item (which on_* block; world event needs Data.use_scenario), quest bot step (which on_* block).',
-        '2. Read experience_design, patterns, components, pitfalls and the indexed examples. Compare two or three closest files/DB examples by player verb and encounter structure.',
-        '3. Write a design brief: player promise, primary verb, core loop, signature mechanic, agency/consequence, pacing and failure/recovery behavior.',
-        '4. Choose one primary archetype and at most one or two supporting mechanics. Prefer a different meaningful experience from the closest examples when the task allows it; do not add components for novelty alone.',
-        '5. Gather ids and places: get_context(worlds,id), current records, find_similar, analyze_map/placement_check for every position; verify bot_id/item_id/quest_id.',
-        '6. Draft the step/link graph first (unique ids, completion_logic, branch outcomes, timeouts, trigger scopes), then fill components from the live catalogue; keep each on_* block self-contained.',
-        '7. Implement only documented mechanics. Make choices consequential, random branches bounded/fair, boss phases ask for different counterplay, and loops timed with exits. Scale to players only in documented expression-capable fields. defeat_mobs.kill_target and survival duration support expressions and are evaluated once when the objective starts; use mob count/level/power formulas to scale the spawned group.',
-            '8. Keep weapon fire disabled for the whole cutscene: character_restrictions with fire_disabled true from the first shot to the last, cleared (fire_disabled false) at the end and on every exit. For dodge phases, disable damage on the mob for the phase (mob_control invulnerable true), make telegraphed mob_attack areas the only player damage and restore invulnerable false on every exit. Run analyze_scenario; fix all errors and design_hints, re-run after changes, then validate_operations and preview_operations. Do not claim zero errors unless the final analyzer returned zero.',
-        '9. Propose: scenarios create/update/patch_json with baseHash, or DB patch_json on ScenarioData/Scenario/Data; preview → propose with a short design brief and the verification results.',
+        'Use the playbook for creation, revision, map placement, balancing and verification.',
+        'Read the live scenario library and inspect matching examples and the target record when revising.',
+        'Plan story and control flow, place the encounter on the map, and prepare required dependencies.',
+        'Analyze the scenario draft, validate the full batch, preview the diff, and submit when requested and permitted.',
     ];
 }
 
@@ -851,7 +851,7 @@ function ai_scenario_guide_checklist(): array
     return [
         'scenario_mode matches the host; item/quest scenarios use on_* blocks only.',
         'Every link target exists in the same run or is "::end"; no orphan steps.',
-        'Cutscenes are sequential with execution_time; character_restrictions with movement_disabled true and fire_disabled true stay active for the entire cutscene (shots are blocked only by fire_disabled) and all flags are cleared at the end of the cutscene and on every exit.',
+        'Cutscenes are sequential with execution_time; character_restrictions with movement_disabled true and fire_disabled true stay active for the entire cutscene and all flags are cleared at the end of the cutscene and on every exit.',
         'Every wait has an exit; every loop takes time; fail paths have timeouts.',
         'defeat_mobs.kill_target and survival duration accept expressions evaluated once on objective start. Tagged wave mobs do not respawn, so their evaluated kill_target must fit the initial tagged spawn count.',
         'Variables are initialised (set) before use and shown with ${var} where helpful.',
