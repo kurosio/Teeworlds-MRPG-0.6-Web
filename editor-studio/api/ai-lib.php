@@ -4956,6 +4956,45 @@ function ai_cr_withdraw(string $reqId, bool $isAdmin): array
 // action=chat отвечает chat_not_configured (503), а chat_status — false.
 
 /**
+ * Каталог провайдеров для выпадающего списка в настройках: у каждого —
+ * тип протокола (openai-совместимый или нативный anthropic), базовый URL,
+ * подсказка модели и ключа. Выбор пресета лишь заполняет поля формы;
+ * Base URL и модель всегда можно поправить вручную (пресет custom).
+ */
+function ai_chat_provider_presets(): array
+{
+    $preset = static fn(string $id, string $label, string $type, string $baseUrl, string $model, string $keyHint, bool $keyOptional = false): array => [
+        'id' => $id,
+        'label' => $label,
+        'type' => $type,
+        'base_url' => $baseUrl,
+        'model' => $model,
+        'key_hint' => $keyHint,
+        'key_optional' => $keyOptional,
+    ];
+    $list = [
+        $preset('openai', 'OpenAI', 'openai', 'https://api.openai.com/v1', 'gpt-4o-mini', 'sk-…'),
+        $preset('anthropic', 'Anthropic (Claude)', 'anthropic', 'https://api.anthropic.com/v1', 'claude-sonnet-4-5', 'sk-ant-…'),
+        $preset('gemini', 'Google Gemini', 'openai', 'https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.5-flash', 'AIza…'),
+        $preset('openrouter', 'OpenRouter', 'openai', 'https://openrouter.ai/api/v1', 'openai/gpt-4o-mini', 'sk-or-…'),
+        $preset('groq', 'Groq', 'openai', 'https://api.groq.com/openai/v1', 'llama-3.3-70b-versatile', 'gsk_…'),
+        $preset('deepseek', 'DeepSeek', 'openai', 'https://api.deepseek.com/v1', 'deepseek-chat', 'sk-…'),
+        $preset('mistral', 'Mistral AI', 'openai', 'https://api.mistral.ai/v1', 'mistral-large-latest', 'sk-…'),
+        $preset('xai', 'xAI (Grok)', 'openai', 'https://api.x.ai/v1', 'grok-4', 'xai-…'),
+        $preset('together', 'Together AI', 'openai', 'https://api.together.xyz/v1', 'meta-llama/Llama-3.3-70B-Instruct-Turbo', 'sk-…'),
+        $preset('fireworks', 'Fireworks AI', 'openai', 'https://api.fireworks.ai/inference/v1', 'accounts/fireworks/models/llama-v3p3-70b-instruct', 'fw_…'),
+        $preset('ollama', 'Ollama (local)', 'openai', 'http://localhost:11434/v1', 'llama3.1', 'not required', true),
+        $preset('lmstudio', 'LM Studio (local)', 'openai', 'http://localhost:1234/v1', 'local-model', 'not required', true),
+        $preset('custom', 'Custom', 'openai', '', '', '…'),
+    ];
+    $byId = [];
+    foreach ($list as $item) {
+        $byId[$item['id']] = $item;
+    }
+    return $byId;
+}
+
+/**
  * Конфигурация провайдера: ключ, base URL и модель.
  * Приоритет: настройки сервера (ключ ai_chat в SQLite, заполняются со страницы
  * настроек) → переменные окружения EDITOR_STUDIO_LLM_* → значения по умолчанию.
@@ -4967,6 +5006,8 @@ function ai_chat_config(): array
     $key = (string)($stored['api_key'] ?? '');
     $base = (string)($stored['base_url'] ?? '');
     $model = (string)($stored['model'] ?? '');
+    $presetId = (string)($stored['preset'] ?? '');
+    $preset = $presetId !== '' ? (ai_chat_provider_presets()[$presetId] ?? null) : null;
     $source = null;
     if ($key !== '') {
         $source = 'settings';
@@ -4976,18 +5017,35 @@ function ai_chat_config(): array
             $source = 'env';
         }
     }
-    if ($base === '') {
-        $base = $env('EDITOR_STUDIO_LLM_BASE_URL');
-    }
     if ($model === '') {
         $model = $env('EDITOR_STUDIO_LLM_MODEL');
     }
+    if ($base === '') {
+        $base = $env('EDITOR_STUDIO_LLM_BASE_URL');
+    }
+    if ($base === '' && is_array($preset) && (string)($preset['base_url'] ?? '') !== '') {
+        $base = (string)$preset['base_url'];
+    }
+    $provider = (string)($stored['provider'] ?? '');
+    if (!in_array($provider, ['openai', 'anthropic'], true)) {
+        // auto: тип пресета, иначе Anthropic по хосту, иначе OpenAI-совместимый
+        $provider = is_array($preset)
+            ? (string)($preset['type'] ?? 'openai')
+            : (($base !== '' && stripos($base, 'anthropic.com') !== false) ? 'anthropic' : 'openai');
+    }
+    $anthropic = $provider === 'anthropic';
+    if ($base === '') {
+        $base = $anthropic ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1';
+    }
     $guestToken = (string)($stored['guest_token'] ?? '');
     return [
-        'configured' => $key !== '',
+        'configured' => $key !== '' || (is_array($preset) && !empty($preset['key_optional'])),
         'api_key' => $key,
-        'base_url' => rtrim($base !== '' ? $base : 'https://api.openai.com/v1', '/'),
-        'model' => $model !== '' ? $model : 'gpt-4o-mini',
+        'base_url' => rtrim($base, '/'),
+        'model' => $model !== '' ? $model : ($anthropic ? 'claude-sonnet-4-5' : 'gpt-4o-mini'),
+        'provider' => $provider,
+        'anthropic' => $anthropic,
+        'preset' => $presetId,
         'source' => $source,
         'guest_bound' => $guestToken !== '' && (string)($stored['guest_id'] ?? '') !== '',
     ];
@@ -5028,6 +5086,10 @@ function ai_chat_public_settings(): array
         'base_url' => (string)($stored['base_url'] ?? ''),
         'model' => $config['model'],
         'has_key' => (string)($stored['api_key'] ?? '') !== '',
+        'provider' => (string)($stored['provider'] ?? 'auto'),
+        'provider_resolved' => $config['provider'],
+        'preset' => (string)($stored['preset'] ?? ''),
+        'presets' => array_values(ai_chat_provider_presets()),
         'guest_bound' => $guest !== null,
         'guest' => $guest,
         'last_probe' => is_array($stored['last_probe'] ?? null) ? $stored['last_probe'] : null,
@@ -5060,6 +5122,20 @@ function ai_chat_save_settings(array $input): array
             throw new CrInputError('Слишком длинный Base URL.', 400, ['field' => 'base_url']);
         }
         $stored['base_url'] = $base;
+    }
+    if (isset($input['preset']) && is_string($input['preset'])) {
+        $presetId = trim($input['preset']);
+        if ($presetId !== '' && !isset(ai_chat_provider_presets()[$presetId])) {
+            throw new CrInputError('Неизвестный провайдер из списка.', 400, ['field' => 'preset']);
+        }
+        $stored['preset'] = $presetId;
+    }
+    if (isset($input['provider']) && is_string($input['provider'])) {
+        $provider = trim($input['provider']);
+        if (!in_array($provider, ['', 'auto', 'openai', 'anthropic'], true)) {
+            throw new CrInputError('Неизвестный тип провайдера (ожидается auto, openai или anthropic).', 400, ['field' => 'provider']);
+        }
+        $stored['provider'] = $provider;
     }
     if (isset($input['model']) && is_string($input['model'])) {
         $model = trim($input['model']);
@@ -5183,10 +5259,9 @@ function ai_chat_http_json(array $config, string $method, string $path, ?array $
     if ($payload !== null && $body === false) {
         return ['ok' => false, 'status' => 0, 'decoded' => null, 'error' => 'Не удалось собрать запрос к провайдеру.'];
     }
-    $headers = [
-        'Authorization: Bearer ' . $config['api_key'],
-        'Content-Type: application/json',
-    ];
+    $headers = !empty($config['anthropic'])
+        ? ['x-api-key: ' . $config['api_key'], 'anthropic-version: 2023-06-01', 'Content-Type: application/json']
+        : ['Authorization: Bearer ' . (($config['api_key'] ?? '') !== '' ? $config['api_key'] : 'local'), 'Content-Type: application/json'];
     $status = 0;
     $responseBody = '';
     if (function_exists('curl_init')) {
@@ -5241,18 +5316,164 @@ function ai_chat_http_json(array $config, string $method, string $path, ?array $
     return ['ok' => $ok, 'status' => $status, 'decoded' => $decoded, 'error' => $error];
 }
 
-/** Вызов провайдера чата (chat/completions без инструментов). */
+/**
+ * Перевод внутренней переписки (OpenAI-формат с tool_calls) в формат
+ * Anthropic Messages: system отдельно, tool_use/tool_result блоками,
+ * инструменты — с input_schema, обязательный max_tokens.
+ */
+function ai_chat_anthropic_payload(array $config, array $wire, array $tools): array
+{
+    $systemParts = [];
+    $messages = [];
+    $toolBuffer = [];
+    $flushTools = static function () use (&$messages, &$toolBuffer): void {
+        if ($toolBuffer !== []) {
+            $messages[] = ['role' => 'user', 'content' => $toolBuffer];
+            $toolBuffer = [];
+        }
+    };
+    foreach ($wire as $message) {
+        if (!is_array($message)) {
+            continue;
+        }
+        $role = (string)($message['role'] ?? '');
+        if ($role === 'system') {
+            $flushTools();
+            $systemParts[] = (string)($message['content'] ?? '');
+            continue;
+        }
+        if ($role === 'tool') {
+            $toolBuffer[] = [
+                'type' => 'tool_result',
+                'tool_use_id' => (string)($message['tool_call_id'] ?? ''),
+                'content' => (string)($message['content'] ?? ''),
+            ];
+            continue;
+        }
+        $flushTools();
+        if ($role === 'assistant' && is_array($message['tool_calls'] ?? null)) {
+            $blocks = [];
+            $text = is_string($message['content'] ?? null) ? trim($message['content']) : '';
+            if ($text !== '') {
+                $blocks[] = ['type' => 'text', 'text' => $message['content']];
+            }
+            foreach ($message['tool_calls'] as $call) {
+                $fn = is_array($call['function'] ?? null) ? $call['function'] : [];
+                $input = json_decode((string)($fn['arguments'] ?? '{}'), true);
+                $blocks[] = [
+                    'type' => 'tool_use',
+                    'id' => (string)($call['id'] ?? ''),
+                    'name' => (string)($fn['name'] ?? ''),
+                    'input' => is_array($input) ? $input : new stdClass(),
+                ];
+            }
+            if ($blocks !== []) {
+                $messages[] = ['role' => 'assistant', 'content' => $blocks];
+            }
+            continue;
+        }
+        $messages[] = [
+            'role' => $role === 'assistant' ? 'assistant' : 'user',
+            'content' => (string)($message['content'] ?? ''),
+        ];
+    }
+    $flushTools();
+
+    $payload = [
+        'model' => $config['model'],
+        'max_tokens' => 4096,
+        'messages' => $messages,
+        'temperature' => 0.4,
+    ];
+    $system = trim(implode("\n\n", array_filter($systemParts, static fn($part): bool => trim((string)$part) !== '')));
+    if ($system !== '') {
+        $payload['system'] = $system;
+    }
+    if ($tools !== []) {
+        $payload['tools'] = array_map(static fn($tool): array => [
+            'name' => (string)($tool['function']['name'] ?? ''),
+            'description' => (string)($tool['function']['description'] ?? ''),
+            'input_schema' => is_array($tool['function']['parameters'] ?? null)
+                ? $tool['function']['parameters']
+                : ['type' => 'object', 'properties' => new stdClass()],
+        ], $tools);
+        $payload['tool_choice'] = ['type' => 'auto'];
+    }
+    return $payload;
+}
+
+/**
+ * Один ход провайдера в нормализованном виде: {ok, status, error, content,
+ * tool_calls: [{id, name, arguments(массив)}]}. Работает с OpenAI-совместимым
+ * API и с нативным Anthropic (Claude).
+ */
+function ai_chat_complete_once(array $config, array $wire, array $tools): array
+{
+    if (!empty($config['anthropic'])) {
+        $resp = ai_chat_http_json($config, 'POST', '/messages', ai_chat_anthropic_payload($config, $wire, $tools), 120);
+        if (!$resp['ok']) {
+            return ['ok' => false, 'status' => $resp['status'], 'error' => $resp['error'], 'content' => null, 'tool_calls' => []];
+        }
+        $text = '';
+        $calls = [];
+        $blocks = is_array($resp['decoded']['content'] ?? null) ? $resp['decoded']['content'] : [];
+        foreach ($blocks as $block) {
+            if (!is_array($block)) {
+                continue;
+            }
+            if (($block['type'] ?? '') === 'text') {
+                $text .= (string)($block['text'] ?? '');
+            } elseif (($block['type'] ?? '') === 'tool_use') {
+                $calls[] = [
+                    'id' => (string)($block['id'] ?? ''),
+                    'name' => (string)($block['name'] ?? ''),
+                    'arguments' => is_array($block['input'] ?? null) ? $block['input'] : [],
+                ];
+            }
+        }
+        return ['ok' => true, 'status' => $resp['status'], 'error' => '', 'content' => $text !== '' ? $text : null, 'tool_calls' => $calls];
+    }
+
+    $payload = ['model' => $config['model'], 'messages' => $wire, 'temperature' => 0.4];
+    if ($tools !== []) {
+        $payload['tools'] = $tools;
+        $payload['tool_choice'] = 'auto';
+    }
+    $resp = ai_chat_http_json($config, 'POST', '/chat/completions', $payload, 120);
+    if (!$resp['ok']) {
+        return ['ok' => false, 'status' => $resp['status'], 'error' => $resp['error'], 'content' => null, 'tool_calls' => []];
+    }
+    $message = $resp['decoded']['choices'][0]['message'] ?? null;
+    if (!is_array($message)) {
+        return ['ok' => false, 'status' => $resp['status'], 'error' => 'Провайдер вернул неожиданный ответ.', 'content' => null, 'tool_calls' => []];
+    }
+    $calls = [];
+    $rawCalls = is_array($message['tool_calls'] ?? null) ? $message['tool_calls'] : [];
+    foreach ($rawCalls as $call) {
+        $fn = is_array($call['function'] ?? null) ? $call['function'] : [];
+        $decodedArgs = json_decode((string)($fn['arguments'] ?? '{}'), true);
+        $calls[] = [
+            'id' => (string)($call['id'] ?? ''),
+            'name' => (string)($fn['name'] ?? ''),
+            'arguments' => is_array($decodedArgs) ? $decodedArgs : [],
+        ];
+    }
+    $content = is_string($message['content'] ?? null) ? $message['content'] : null;
+    return ['ok' => true, 'status' => $resp['status'], 'error' => '', 'content' => $content, 'tool_calls' => $calls];
+}
+
+/** Вызов провайдера чата без инструментов (совместимость). */
 function ai_chat_call_provider(array $config, array $payload): array
 {
-    $resp = ai_chat_http_json($config, 'POST', '/chat/completions', $payload, 120);
-    $reply = $resp['ok'] ? ai_chat_extract_reply($resp['decoded']) : null;
-    if ($reply !== null) {
-        return ['ok' => true, 'status' => $resp['status'], 'reply' => $reply];
+    $messages = is_array($payload['messages'] ?? null) ? $payload['messages'] : [];
+    $once = ai_chat_complete_once($config, $messages, []);
+    if ($once['ok'] && is_string($once['content'] ?? null) && trim($once['content']) !== '') {
+        return ['ok' => true, 'status' => $once['status'], 'reply' => $once['content']];
     }
     return [
         'ok' => false,
-        'status' => $resp['status'],
-        'error' => $resp['error'] !== '' ? $resp['error'] : 'Провайдер вернул неожиданный ответ.',
+        'status' => $once['status'],
+        'error' => ($once['error'] ?? '') !== '' ? $once['error'] : 'Провайдер вернул неожиданный ответ.',
     ];
 }
 
@@ -5644,41 +5865,36 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
     $reply = null;
 
     for ($round = 0; $round < 6; $round++) {
-        $payload = ['model' => $config['model'], 'messages' => $wire, 'temperature' => 0.4];
-        if ($tools !== []) {
-            $payload['tools'] = $tools;
-            $payload['tool_choice'] = 'auto';
-        }
-        $resp = ai_chat_http_json($config, 'POST', '/chat/completions', $payload, 120);
-        if (!$resp['ok']) {
+        $once = ai_chat_complete_once($config, $wire, $tools);
+        if (!$once['ok']) {
             // Часть провайдеров не умеет tools: один повторный проход без них.
-            if ($tools !== [] && $resp['status'] === 400 && stripos((string)$resp['error'], 'tool') !== false) {
+            if ($tools !== [] && $once['status'] === 400 && stripos((string)$once['error'], 'tool') !== false) {
                 $tools = [];
                 $round--;
                 continue;
             }
-            return ['ok' => false, 'error' => $resp['error'] !== '' ? $resp['error'] : 'Провайдер ИИ недоступен.', 'status' => $resp['status']];
+            return ['ok' => false, 'error' => $once['error'] !== '' ? $once['error'] : 'Провайдер ИИ недоступен.', 'status' => $once['status']];
         }
-        $message = $resp['decoded']['choices'][0]['message'] ?? null;
-        if (!is_array($message)) {
-            return ['ok' => false, 'error' => 'Провайдер вернул неожиданный ответ.', 'status' => $resp['status']];
-        }
-        $calls = is_array($message['tool_calls'] ?? null) ? $message['tool_calls'] : [];
-        if ($calls === []) {
-            $content = (string)($message['content'] ?? '');
-            $reply = trim($content) !== '' ? $content : null;
+        if ($once['tool_calls'] === []) {
+            $reply = is_string($once['content'] ?? null) && trim($once['content']) !== '' ? $once['content'] : null;
             break;
         }
         $wire[] = [
             'role' => 'assistant',
-            'content' => $message['content'] ?? null,
-            'tool_calls' => $calls,
+            'content' => $once['content'],
+            'tool_calls' => array_map(static fn(array $call): array => [
+                'id' => $call['id'],
+                'type' => 'function',
+                'function' => [
+                    'name' => $call['name'],
+                    'arguments' => (string)json_encode($call['arguments'], JSON_UNESCAPED_UNICODE),
+                ],
+            ], $once['tool_calls']),
         ];
-        foreach ($calls as $call) {
+        foreach ($once['tool_calls'] as $call) {
             $totalCalls++;
-            $fn = is_array($call['function'] ?? null) ? $call['function'] : [];
-            $toolName = (string)($fn['name'] ?? '');
-            $toolArgs = json_decode((string)($fn['arguments'] ?? '{}'), true);
+            $toolName = (string)$call['name'];
+            $toolArgs = $call['arguments'];
             if ($totalCalls > 12) {
                 $result = ['ok' => false, 'error' => 'Превышен бюджет инструментов в этом запросе. Завершите ответ текстом.'];
             } else {

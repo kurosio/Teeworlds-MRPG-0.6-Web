@@ -259,6 +259,10 @@
         </p>
         <div id="ai-chat-status" class="text-sm editor-muted-text mt-3">Loading…</div>
         <div class="grid md:grid-cols-2 gap-4 mt-4">
+          <div class="md:col-span-2">
+            <label class="text-sm font-medium editor-muted-text mb-1 block" for="ai-chat-preset">Provider</label>
+            <select id="ai-chat-preset" class="w-full editor-input form-input"></select>
+          </div>
           <div>
             <label class="text-sm font-medium editor-muted-text mb-1 block" for="ai-chat-key">API key (stored on the server)</label>
             <input id="ai-chat-key" type="password" class="w-full editor-input form-input" autocomplete="off" placeholder="sk-…" />
@@ -267,9 +271,17 @@
             <label class="text-sm font-medium editor-muted-text mb-1 block" for="ai-chat-model">Model</label>
             <input id="ai-chat-model" type="text" class="w-full editor-input form-input" autocomplete="off" placeholder="gpt-4o-mini" />
           </div>
-          <div class="md:col-span-2">
+          <div>
             <label class="text-sm font-medium editor-muted-text mb-1 block" for="ai-chat-base">Base URL (OpenAI-compatible)</label>
             <input id="ai-chat-base" type="text" class="w-full editor-input form-input" autocomplete="off" placeholder="https://api.openai.com/v1" />
+          </div>
+          <div>
+            <label class="text-sm font-medium editor-muted-text mb-1 block" for="ai-chat-provider">Provider type</label>
+            <select id="ai-chat-provider" class="w-full editor-input form-input">
+              <option value="auto">Auto (detect by Base URL)</option>
+              <option value="openai">OpenAI-compatible</option>
+              <option value="anthropic">Anthropic (Claude)</option>
+            </select>
           </div>
         </div>
         <div class="flex flex-wrap gap-2 mt-4">
@@ -1406,10 +1418,12 @@
     (() => {
       const $ = EditorCore.Page.byId;
       const statusEl = $('ai-chat-status'), resultEl = $('ai-chat-result');
-      const keyEl = $('ai-chat-key'), baseEl = $('ai-chat-base'), modelEl = $('ai-chat-model');
+      const keyEl = $('ai-chat-key'), baseEl = $('ai-chat-base'), modelEl = $('ai-chat-model'), providerEl = $('ai-chat-provider'), presetEl = $('ai-chat-preset');
       const saveBtn = $('ai-chat-save'), probeBtn = $('ai-chat-probe'), bindBtn = $('ai-chat-bind');
       if (!statusEl || !saveBtn) return;
       let guestBound = false;
+      let presets = [];
+      let hasKey = false;
       const setBusy = (btn, on) => { if (btn) btn.disabled = on; };
       const say = (text, isError) => {
         resultEl.textContent = text;
@@ -1418,13 +1432,32 @@
       const applySettings = (s) => {
         if (!s) return;
         guestBound = s.guest_bound === true;
+        hasKey = s.has_key === true;
+        if (Array.isArray(s.presets) && s.presets.length) {
+          presets = s.presets;
+          if (presetEl && presetEl.options.length === 0) {
+            for (const item of presets) {
+              const option = document.createElement('option');
+              option.value = item.id;
+              option.textContent = item.label;
+              presetEl.appendChild(option);
+            }
+          }
+        }
+        if (presetEl) {
+          const byBase = presets.find(item => item.base_url && (s.base_url || '').startsWith(item.base_url));
+          presetEl.value = s.preset || byBase?.id || 'custom';
+        }
         baseEl.value = s.base_url || '';
+        if (providerEl) providerEl.value = s.provider || 'auto';
         modelEl.value = s.model || '';
-        keyEl.placeholder = s.has_key ? 'Saved key — leave blank to keep it' : 'sk-…';
+        const currentPreset = presets.find(item => item.id === presetEl?.value);
+        keyEl.placeholder = hasKey ? 'Saved key — leave blank to keep it' : (currentPreset?.key_hint || 'sk-…');
         const label = bindBtn.querySelector('span');
         if (label) label.textContent = guestBound ? 'Disconnect guest account' : 'Connect guest account';
         const parts = [];
         parts.push(s.configured ? ('Provider: ' + (s.source || 'custom') + '.') : 'Provider is not configured yet.');
+        if (s.provider_resolved) parts.push('Provider: ' + s.provider_resolved + '.');
         if (s.model) parts.push('Model: ' + s.model + '.');
         parts.push(guestBound ? ('Guest: ' + (s.guest?.name || '') + '.') : 'Guest account is not connected.');
         if (s.last_probe?.at) parts.push('Last check: ' + s.last_probe.at + ' — ' + (s.last_probe.ok ? 'OK' : 'failed') + '.');
@@ -1440,7 +1473,7 @@
       saveBtn.addEventListener('click', async () => {
         setBusy(saveBtn, true);
         say('Saving…');
-        const body = { base_url: baseEl.value, model: modelEl.value };
+        const body = { base_url: baseEl.value, model: modelEl.value, provider: providerEl ? providerEl.value : 'auto', preset: presetEl ? presetEl.value : '' };
         if (keyEl.value.trim()) body.api_key = keyEl.value.trim();
         const r = await EditorCore.Http.json('api/ai.php?action=ai_chat_settings_save', { method: 'POST', body: JSON.stringify(body) });
         setBusy(saveBtn, false);
@@ -1469,6 +1502,16 @@
           if (guestBound) { applySettings(r); say('Disconnected.'); }
           else { await load(); say('Connected as ' + (r.guest?.name || 'AI assistant') + '.'); }
         } else say(r.error || 'Failed to update the guest connection.', true);
+      });
+      // Выбор провайдера — до ключа: подставляем его Base URL, модель и тип
+      // протокола; ключ пользователь вводит уже под выбранного провайдера.
+      presetEl?.addEventListener('change', () => {
+        const preset = presets.find(item => item.id === presetEl.value);
+        if (!preset) return;
+        if (preset.base_url) baseEl.value = preset.base_url;
+        if (preset.model) modelEl.value = preset.model;
+        if (preset.id !== 'custom' && providerEl && preset.type) providerEl.value = preset.type;
+        keyEl.placeholder = hasKey ? 'Saved key — leave blank to keep it' : (preset.key_hint || 'sk-…');
       });
       load();
     })();

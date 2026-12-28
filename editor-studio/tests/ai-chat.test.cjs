@@ -4,9 +4,12 @@
 // экранирование ответов модели и понятные состояния ошибок.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const { coreSource } = require('./helpers/core-file.cjs');
 
+const ROOT = path.join(__dirname, '..');
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function waitFor(check, label, timeout = 3000) {
@@ -232,6 +235,37 @@ test('tool actions render as cards with editor links', async (t) => {
   assert.match(cards[0].textContent, /Change request cr_9 created/);
   assert.equal(cards[0].querySelector('a')?.getAttribute('href'), 'change-requests.html?request=cr_9');
   assert.equal(cards[1].querySelector('a')?.getAttribute('href'), 'items-editor.html?resource=items&record=7');
+});
+
+test('Claude API is supported as a native provider type', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_anthropic_payload/, 'Anthropic Messages translation exists');
+  assert.match(lib, /function ai_chat_complete_once/, 'unified provider call exists');
+  assert.match(lib, /x-api-key/, 'Claude auth header is used');
+  assert.match(lib, /anthropic-version: 2023-06-01/, 'Claude version header is sent');
+  assert.match(lib, /'\/messages'/, 'native Messages endpoint is called');
+  assert.match(lib, /anthropic\.com/, 'auto-detection by base URL host');
+  const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
+  assert.match(settings, /id="ai-chat-provider"/, 'provider type select exists in settings');
+  assert.match(settings, /Anthropic \(Claude\)/, 'Claude option is offered');
+});
+
+test('provider presets cover current AI APIs; settings picks one before the key', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_provider_presets/, 'server-side preset catalog exists');
+  for (const id of ['openai', 'anthropic', 'gemini', 'openrouter', 'groq', 'deepseek', 'mistral', 'xai', 'together', 'fireworks', 'ollama', 'lmstudio', 'custom']) {
+    assert.match(lib, new RegExp(`\\$preset\\('${id}'`), `preset ${id} is in the catalog`);
+  }
+  assert.match(lib, /generativelanguage\.googleapis\.com/, 'Gemini OpenAI-compatible endpoint');
+  assert.match(lib, /openrouter\.ai/, 'OpenRouter endpoint');
+  assert.match(lib, /api\.x\.ai/, 'xAI endpoint');
+  assert.match(lib, /localhost:11434/, 'local Ollama endpoint');
+  const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
+  const presetIdx = settings.indexOf('id="ai-chat-preset"');
+  const keyIdx = settings.indexOf('id="ai-chat-key"');
+  assert.ok(presetIdx > 0 && keyIdx > presetIdx, 'the provider dropdown comes before the API key field');
+  assert.match(settings, /s\.presets/, 'dropdown options are built from the server catalog');
+  assert.match(settings, /presetEl\.value/, 'choosing a provider fills the form for the key');
 });
 
 test('unread badge increments when a reply arrives while collapsed', async (t) => {

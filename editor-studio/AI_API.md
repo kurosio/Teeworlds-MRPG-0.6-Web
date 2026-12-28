@@ -620,6 +620,19 @@ server-side; the key is write-only over the API and never returned to the browse
   (`read`/`create`/`update`) kept server-side, and binds it to the chat; unbind revokes
   the token. The bound guest owns the Change Requests the assistant creates.
 
+Provider type is selectable in the same card (`Auto` detects Anthropic by the base URL host).
+OpenAI-compatible providers use `/chat/completions` with a Bearer key. **Anthropic (Claude)**
+uses the native Messages API (`/v1/messages`, `x-api-key` + `anthropic-version`, `tool_use`
+blocks; tools are translated automatically): a Claude key (`sk-ant-…`), Base URL
+`https://api.anthropic.com/v1` (or Auto) and a Claude model name (e.g. `claude-sonnet-4-5`)
+are all you need.
+
+Settings → AI assistant starts with a provider dropdown (OpenAI, Anthropic Claude, Google
+Gemini, OpenRouter, Groq, DeepSeek, Mistral AI, xAI, Together AI, Fireworks AI, local
+Ollama/LM Studio, Custom): picking one fills Base URL, the model hint and the protocol type
+**before** you paste the key; local presets work without a key at all. The catalog lives
+server-side in `ai_chat_provider_presets()` and is returned by `ai_chat_settings`.
+
 Environment variables remain a fallback when no key is saved in settings (the key never
 reaches the browser either way):
 

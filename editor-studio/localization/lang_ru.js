@@ -4342,5 +4342,10 @@ window.EditorCoreLocalization.register({
     "Model:": "Модель:",
     "models available; current model": "моделей доступно; текущая модель",
     "Provider:": "Провайдер:",
+    "Provider": "Провайдер",
+    "Provider type": "Тип провайдера",
+    "Auto (detect by Base URL)": "Авто (по Base URL)",
+    "OpenAI-compatible": "Совместимый с OpenAI",
+    "Anthropic (Claude)": "Anthropic (Claude API)",
   },
 });

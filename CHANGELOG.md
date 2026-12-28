@@ -10,7 +10,14 @@
   server-side; env vars remain a fallback), with a "test connection and
   relearn the base" probe button and a one-click bind of the service guest
   `AI assistant` (scoped AI token kept server-side) whose identity the
-  assistant uses to submit requests for admin review. The external
+  assistant uses to submit requests for admin review. Provider type
+  (OpenAI-compatible or native Anthropic/Claude, auto-detected by base URL)
+  is selectable in the same settings card, so a Claude API key works
+  directly in the chat with full tool use. The settings card opens with a
+  provider dropdown (OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek,
+  Mistral, xAI, Together, Fireworks, local Ollama/LM Studio, Custom) that
+  fills base URL, model hint and protocol type before the key field; local
+  presets need no key. The external
   REST/MCP AI API is unchanged.
 - Built-in AI chat on every editor page: a collapsible assistant panel
   (`editor-core/shell/ai-chat.js`, bottom-right launcher, `Ctrl+/` toggles,
