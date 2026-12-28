@@ -483,6 +483,22 @@ test('provider payload encoding cannot die on invalid UTF-8 or non-finite number
   assert.ok(toolResultsAt > 0, 'tool results fed back to the model use the same tolerant encoding');
 });
 
+test('chat search honors the bound guest identity; creation mandate and template reuse are in the prompt', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.doesNotMatch(lib, /ai_global_search\(\$db, \$q, \$role, null/, 'search no longer drops the identity guest pages');
+  assert.equal((lib.match(/ai_global_search\(\$db, \$q, \$role, \$guestPages/g) || []).length, 2, 'search_records and open_entity both pass guest pages');
+  assert.match(lib, /\$fn\('list_records'/, 'list_records tool is defined');
+  assert.match(lib, /case 'list_records'/, 'list_records executor exists');
+  assert.match(lib, /\$fn\('analyze_map'/, 'analyze_map tool is defined');
+  assert.match(lib, /case 'analyze_map'/, 'analyze_map executor exists');
+  assert.match(lib, /ai_map_analyze_request\(\$db, \$worldId, null, \$role, \$guestPages/, 'map analysis reuses the external API machinery with chat identity');
+  assert.match(lib, /ai_query_db_list\(\$db, \$R,/, 'list_records reuses the external list machinery');
+  assert.match(lib, /Creation mandate:/, 'prompt mandates executing creations to a submitted request');
+  assert.match(lib, /Grounded reuse:/, 'prompt allows reusing IDs/coords copied from opened templates');
+  assert.match(lib, /clone the closest live template/, 'prompt teaches template cloning');
+  assert.match(lib, /never claim that nothing was found when matches were returned/, 'prompt forbids false-negative match reports');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');

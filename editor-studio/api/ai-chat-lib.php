@@ -437,8 +437,11 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         "Current context: the user has \"{$where}\"{$editorPart} open. Answer in the user's language; be concise, concrete, and operational — ground every claim in a tool result, and keep facts, measurements, and assumptions clearly separate.",
         'Scope: explain editors, fields, relations, and game mechanics; investigate records and scenarios; draft scenario JSON and Change Request payloads (content, balance, scenarios); prepare changes for administrator review.',
         'Safety model: this chat never writes to the database directly. Every edit goes through the Change Request flow — operations are validated, submitted as the bound AI guest, and applied only after an administrator reviews them. Dangerous or deleting operations require the user\'s explicit confirmation before submission.',
-        'Available tools: search_records (free-text or ID search), open_entity (one-step open by name), entity_context (record with relations), scenario_guide (scenario authoring guide), analyze_scenario (deep scenario analysis), validate_operations (dry-run checks), create_change_request (submit for review; returns a visual before/after summary of the changes), editor_link (editor deep links), editor_source (whitelisted editor source files for deep format questions).',
+        'Available tools: search_records (free-text or ID search), open_entity (one-step open by name), entity_context (record with relations), scenario_guide (scenario authoring guide), analyze_scenario (deep scenario analysis), validate_operations (dry-run checks), create_change_request (submit for review; returns a visual before/after summary of the changes), list_records (browse records by filter), analyze_map (world map structure/spawn analysis), editor_link (editor deep links), editor_source (whitelisted editor source files for deep format questions).',
         'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its ID; never invent IDs, field values, or relations. (3) Validate operations before creating a request, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
+        'Creation mandate: when the user asks you to create something ("create/make/build ... and submit/send a Change Request"), research briefly from live templates and execute to a submitted Change Request within this same turn — do not end the turn with a prose draft and questions when the research already supplies the missing values. Validate first, fix every validation error by iterating (validate → fix → validate), then submit; a validation error is a to-do item, not a stopping point.',
+        'Grounded reuse: world IDs, bot IDs, coordinates, and scenario structures copied from records you actually opened are grounded facts, not inventions — clone the closest live template (for example a summon item together with its on_use scenario) and adapt names and values. Inventing NEW ids or pixel coordinates for a world you have not opened is forbidden, but choosing an existing world/bot from a template is a design decision: when the user grants creative freedom ("create an interesting ..."), choose the template defaults autonomously and state the choice. Ask the user a clarifying question only when no template or default exists and a wrong guess would produce broken content. For world events and placements, ground coordinates with analyze_map and template scenarios instead of asking the user for pixels.',
+        'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
         'For balance questions, base estimates on search/context/analyze evidence and label every assumption explicitly.',
         'Honesty: never claim you changed data, opened a page, or ran a tool that you did not actually run. If a fact requires the live database or map, say exactly which tool, API action, or editor page provides it.',
@@ -1134,6 +1137,18 @@ function ai_chat_tool_definitions(): array
         $fn('editor_source', 'Read a whitelisted editor source file (guides, schemas, component registry) for deep format questions; content is truncated to keep the context bounded.', [
             'path' => ['type' => 'string', 'description' => 'Whitelisted path such as SCENARIO_LOGIC.md or editor-core/forms/registry.js'],
         ], ['path']),
+        $fn('list_records', 'List records of one resource with optional field filters (for example items with Group=Usable) to browse live templates. Returns a compact page of rows plus the total count.', [
+            'resource' => ['type' => 'string', 'description' => 'Resource name (items, quests, bots_info, bots_mobs, worlds, ...)'],
+            'filter' => ['type' => 'object', 'description' => 'Field filters like {"Group":"Usable"} or {"Level":{"gte":10}} (same syntax as the AI API list action)'],
+            'limit' => ['type' => 'integer', 'description' => 'Page size, default 10, max 50'],
+            'offset' => ['type' => 'integer', 'description' => 'Page offset, default 0'],
+        ], ['resource']),
+        $fn('analyze_map', 'Analyze a world map by worlds record ID: structures, layers, and entity facts. Ground world-event coordinates with this instead of guessing pixels.', [
+            'world_id' => ['type' => 'integer', 'description' => 'Numeric ID of a worlds record'],
+            'compact' => ['type' => 'boolean', 'description' => 'Trim verbose layers for a focused overview, default true'],
+            'include_entities' => ['type' => 'boolean', 'description' => 'Include map entities in the analysis'],
+            'structure_kind' => ['type' => 'string', 'description' => 'Optional single structure kind filter (castle, house, ...)'],
+        ], ['world_id']),
         $fn('editor_link', 'Build a deep link to an editor page (for example items-editor.html?resource=items&record=42).', [
             'page' => ['type' => 'string', 'description' => 'Page file such as scenarios.html or items-editor.html'],
             'query' => ['type' => 'string', 'description' => 'Query string without leading ?, e.g. resource=items&record=42'],
@@ -1253,7 +1268,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             $resources = isset($args['resources']) && is_array($args['resources'])
                 ? array_values(array_filter(array_map('strval', $args['resources'])))
                 : null;
-            $res = ai_global_search($db, $q, $role, null, [
+            $res = ai_global_search($db, $q, $role, $guestPages, [
                 'resources' => $resources,
                 'limit_per_resource' => isset($args['limit_per_resource']) ? (int)$args['limit_per_resource'] : null,
             ]);
@@ -1265,7 +1280,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 return ['ok' => false, 'error' => 'Provide q — the record name or ID.'];
             }
             $resource = trim((string)($args['resource'] ?? ''));
-            $res = ai_global_search($db, $q, $role, null, [
+            $res = ai_global_search($db, $q, $role, $guestPages, [
                 'resources' => $resource !== '' ? [$resource] : null,
                 'limit_per_resource' => 5,
             ]);
@@ -1413,6 +1428,54 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 'changes_total' => count($kept),
                 'note' => 'The request is pending admin review; no direct database write was performed.',
             ];
+        }
+        case 'list_records': {
+            $resource = trim((string)($args['resource'] ?? ''));
+            if ($resource === '') {
+                return ['ok' => false, 'error' => 'Provide resource.'];
+            }
+            if ($resource === 'scenarios') {
+                return ['ok' => false, 'error' => 'Use search_records or analyze_scenario for scenario files.'];
+            }
+            $resources = editor_resources();
+            if (!isset($resources[$resource])) {
+                return ['ok' => false, 'error' => 'Unknown resource "' . $resource . '".'];
+            }
+            if (!ai_can_read_resource($resource, $role, $guestPages)) {
+                return ['ok' => false, 'error' => 'Resource "' . $resource . '" is not readable by the current identity.'];
+            }
+            $R = $resources[$resource] + ['key' => $resource];
+            $filter = isset($args['filter']) && is_array($args['filter']) ? $args['filter'] : [];
+            $limit = isset($args['limit']) ? (int)$args['limit'] : 10;
+            $res = ai_query_db_list($db, $R, [
+                'filter' => $filter,
+                'limit' => max(1, min(50, $limit)),
+                'offset' => isset($args['offset']) ? (int)$args['offset'] : 0,
+                'decode' => true,
+            ]);
+            return ['ok' => true, 'result' => [
+                'resource' => $resource,
+                'total' => $res['total'] ?? null,
+                'rows' => $res['rows'] ?? [],
+            ]];
+        }
+        case 'analyze_map': {
+            $worldId = isset($args['world_id']) && is_numeric($args['world_id']) ? (int)$args['world_id'] : 0;
+            if ($worldId <= 0) {
+                return ['ok' => false, 'error' => 'Provide world_id — the numeric ID of a worlds record.'];
+            }
+            if (!ai_can_read_resource('maps', $role, $guestPages)) {
+                return ['ok' => false, 'error' => 'Map analysis is not available to the current identity.'];
+            }
+            $options = [
+                'compact' => !isset($args['compact']) || (bool)$args['compact'],
+                'include_entities' => !empty($args['include_entities']),
+            ];
+            if (isset($args['structure_kind']) && is_string($args['structure_kind']) && trim($args['structure_kind']) !== '') {
+                $options['structure_kind'] = trim($args['structure_kind']);
+            }
+            $analysis = ai_map_analyze_request($db, $worldId, null, $role, $guestPages, $options);
+            return ['ok' => true, 'result' => $analysis];
         }
         case 'editor_link': {
             $page = trim((string)($args['page'] ?? ''));
