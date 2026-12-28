@@ -236,13 +236,14 @@ function mcp_tool_catalog(): array
         ],
         [
             'name' => 'preview_operations',
-            'description' => 'Dry-run analysis returning exact field diffs, path-level json_diff, resolved_refs, dependency graph, warnings, and dangerous_actions without mutating storage.',
+            'description' => 'Dry-run analysis returning exact field diffs, path-level json_diff, resolved_refs, dependency graph, warnings, dangerous_actions and preview_hash without mutating storage. Set compact=true for a resource-level summary.',
             'annotations' => $ro + ['title' => 'Preview Operations Diff'],
             'inputSchema' => [
                 'type' => 'object',
                 'required' => ['operations'],
                 'properties' => [
                     'operations' => ['type' => 'array', 'minItems' => 1],
+                    'compact' => ['type' => 'boolean'],
                 ],
                 'additionalProperties' => false,
             ],
@@ -258,6 +259,7 @@ function mcp_tool_catalog(): array
                     'message' => ['type' => 'string', 'minLength' => 5],
                     'nickname' => ['type' => 'string'],
                     'operations' => ['type' => 'array', 'minItems' => 1],
+                    'preview_hash' => ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$', 'description' => 'Pass the hash from preview_operations to reject stale previews.'],
                     'confirm_dangerous' => ['type' => 'boolean', 'default' => false],
                     'idempotency_key' => ['type' => 'string'],
                     'request_id' => ['type' => 'string'],
@@ -1006,6 +1008,9 @@ try {
             if ($toolName === 'tuning_report' || $toolName === 'tuning_solve') {
                 $report = tuning_fingerprint($db,$rows);
                 if ($toolName === 'tuning_solve') {
+                    if ($report['stale']) {
+                        throw new CrInputError('Отчёт устарел. Пересчитайте его.', 409, ['code' => 'stale_report']);
+                    }
                     mcp_respond_rpc($rpcId,mcp_tool_result(tuning_solve($rows,$report,$args)));
                 }
                 if (isset($args['context']) || isset($args['level'])) {
@@ -1045,6 +1050,8 @@ try {
             }
             // Reuse the existing scope checks, throttling, pending queue and audit trail.
             $toolName = 'propose_changes';
+        } catch (InvalidArgumentException $e) {
+            throw new CrInputError($e->getMessage(), 400, ['code' => 'invalid_tuning_input']);
         } finally {
             $db->close();
         }
@@ -1499,6 +1506,23 @@ try {
         }
 
         $maxOps = $IS_ADMIN && $mode !== 'propose' ? 500 : (int)$effectiveLimits['max_operations'];
+        $keyHash = '';
+        if ($mode === 'propose' && !$IS_ADMIN && trim((string)($args['request_id'] ?? '')) === '') {
+            $idemKey = trim((string)($args['idempotency_key'] ?? ($args['idempotencyKey'] ?? '')));
+            if ($idemKey !== '' && !preg_match('/^[A-Za-z0-9_-]{8,80}$/', $idemKey)) {
+                throw new CrInputError('Некорректный формат idempotency_key.', 400, ['code' => 'invalid_idempotency_key']);
+            }
+            if ($idemKey !== '') {
+                $keyHash = hash('sha256', (string)($account['id'] ?? '') . '|' . $idemKey);
+                $existingId = store_submit_key_get($keyHash);
+                $existing = $existingId === null ? null : cr_load($existingId);
+                if ($existing && cr_guest_owns($existing, $account)) {
+                    mcp_respond_rpc($rpcId, mcp_tool_result([
+                        'ok' => true, 'duplicate' => true, 'warnings' => [], 'request' => cr_full_view($existing, false),
+                    ]));
+                }
+            }
+        }
         $db = db_connect();
         try {
             $val = ai_validate_operations($db, $rawOps, $ROLE, null, null, $maxOps);
@@ -1509,10 +1533,11 @@ try {
                     'errors' => $val['errors'],
                     'warnings' => $val['warnings'],
                     'resolved_refs' => $val['resolved_refs'] ?? new stdClass(),
-                    'required_scopes' => $val['required_scopes'],
-                    'requires_confirmation' => $val['requires_confirmation'],
-                    'dangerous_actions' => $val['dangerous_actions'],
+                    'required_scopes' => $val['required_scopes'] ?? [],
+                    'requires_confirmation' => $val['requires_confirmation'] ?? false,
+                    'dangerous_actions' => $val['dangerous_actions'] ?? [],
                     'normalized_operations' => $val['normalized_operations'],
+                    'placement_maps' => (object)($val['placement_maps'] ?? []),
                 ], !$val['valid']));
             }
 
@@ -1533,18 +1558,9 @@ try {
 
             if ($mode === 'preview') {
                 cr_preview_throttle($IS_ADMIN);
-                $analysis = ai_enrich_analysis_diffs(cr_public_analysis(cr_analyze($db, $normOps)));
-                mcp_respond_rpc($rpcId, mcp_tool_result([
-                    'ok' => true,
-                    'valid' => true,
-                    'analysis' => $analysis,
-                    'warnings' => $val['warnings'],
-                    'resolved_refs' => $val['resolved_refs'] ?? new stdClass(),
-                    'required_scopes' => $val['required_scopes'],
-                    'requires_confirmation' => $val['requires_confirmation'],
-                    'dangerous_actions' => $val['dangerous_actions'],
-                    'normalized_operations' => $val['normalized_operations'],
-                ]));
+                mcp_respond_rpc($rpcId, mcp_tool_result(ai_preview_response(
+                    $normOps, cr_analyze($db, $normOps), $val, ($args['compact'] ?? false) === true, $ROLE
+                )));
             }
 
             // mode === 'propose'
@@ -1556,7 +1572,7 @@ try {
                 ], true));
             }
             ai_assert_operation_scopes($val['required_scopes']);
-            if (!empty($val['requires_confirmation']) && empty($args['confirm_dangerous'])) {
+            if (!empty($val['requires_confirmation']) && ($args['confirm_dangerous'] ?? false) !== true) {
                 mcp_respond_rpc($rpcId, mcp_tool_result([
                     'ok' => false,
                     'code' => 'confirmation_required',
@@ -1569,7 +1585,7 @@ try {
             $msg = trim((string)($args['message'] ?? ''));
             $requestId = trim((string)($args['request_id'] ?? ''));
             $isRevise = $requestId !== '';
-            [$kept, $analysis] = cr_prepare_for_submit($db, $normOps);
+            [$kept, $analysis] = ai_prepare_reviewed_submit($db, $normOps, $val, $args);
             $ip = get_request_ip();
 
             if ($isRevise) {
@@ -1592,10 +1608,6 @@ try {
                 ]));
             }
 
-            $idemKey = trim((string)($args['idempotency_key'] ?? ($args['idempotencyKey'] ?? '')));
-            if ($idemKey !== '' && !preg_match('/^[A-Za-z0-9_-]{8,80}$/', $idemKey)) {
-                mcp_respond_rpc($rpcId, mcp_tool_result(['ok' => false, 'code' => 'invalid_idempotency_key', 'error' => 'Некорректный формат idempotency_key (ожидается 8–80 символов A-Za-z0-9_-).'], true));
-            }
             if ($msg === '') {
                 $msg = $toolName === 'copy_record' ? 'Копирование объекта через MCP'
                     : ($toolName === 'patch_json_record' ? 'Безопасный JSON-патч через MCP' : 'Изменения через MCP');
@@ -1605,7 +1617,6 @@ try {
             if (cr_strlen($nickCleaned) < CR_NICK_MIN) $nickCleaned = 'MCP Agent';
             $nickname = cr_validate_nickname($nickCleaned);
 
-            $keyHash = $idemKey !== '' ? hash('sha256', (string)($account['id'] ?? '') . '|' . $idemKey) : '';
             $acctCooldownKey = 'ai-submit|' . (string)($account['id'] ?? '');
             $lastAccount = store_rate_get($acctCooldownKey);
             if ((int)$effectiveLimits['cooldown'] > 0 && $lastAccount + (int)$effectiveLimits['cooldown'] > time()) {

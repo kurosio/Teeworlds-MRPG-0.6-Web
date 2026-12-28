@@ -14,7 +14,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const REPO_ROOT = path.resolve(ROOT, '../..');
+const workspace = path.resolve(ROOT, '../..');
+const serverCheckout = path.join(workspace, 'Teeworlds-MRPG-0.6');
+const REPO_ROOT = process.env.MRPG_SERVER_ROOT || (fs.existsSync(serverCheckout) ? serverCheckout : workspace);
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 let loadNodeRuntime = null;
@@ -69,13 +71,15 @@ test('семантический анализ реальных карт MRPG (ma
   try {
     php.mkdir('/repo');
     php.mount('/repo', createNodeFsMountHandler(REPO_ROOT));
+    php.mkdir('/studio');
+    php.mount('/studio', createNodeFsMountHandler(ROOT));
 
     const { text } = await php.run({
       code: `<?php
         putenv('EDITOR_MAPRES_DIR=/repo/data/mapres');
-        require_once '/repo/web-tools/editor-studio/api/db-core.php';
-        require_once '/repo/web-tools/editor-studio/api/ai-schema.php';
-        require_once '/repo/web-tools/editor-studio/api/map-render.php';
+        require_once '/studio/api/db-core.php';
+        require_once '/studio/api/ai-schema.php';
+        require_once '/studio/api/map-render.php';
 
         $mainBytes = file_get_contents('/repo/maps/main.map');
         $main = ai_map_analyze_full($mainBytes, null, null, EDITOR_ROLE_ADMIN, null, [
@@ -432,6 +436,9 @@ test('сквозной HTTP/Bearer вызов реальных api/ai.php (analy
     php.mkdir('/studio/api');
     php.mkdir('/studio/data');
     php.mkdir('/studio/scenarios');
+    php.mkdir('/studio/editor-core');
+    php.mkdir('/studio/editor-core/data');
+    php.writeFile('/studio/editor-core/data/reference-schema.json', read('editor-core/data/reference-schema.json'));
     php.mkdir('/repo');
     php.mount('/repo', createNodeFsMountHandler(REPO_ROOT));
 
@@ -497,6 +504,7 @@ test('сквозной HTTP/Bearer вызов реальных api/ai.php (analy
       $pdo = new PDO('sqlite::memory:');
       $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
       $pdo->exec('CREATE TABLE tw_worlds (ID INTEGER PRIMARY KEY, Name TEXT, Path TEXT, Type TEXT, Flags TEXT, RespawnWorldID INTEGER, JailWorldID INTEGER, RequiredLevel INTEGER)');
+      $pdo->exec('CREATE TABLE tw_aethers (ID INTEGER PRIMARY KEY, Name TEXT, WorldID INTEGER, TeleX INTEGER, TeleY INTEGER)');
       $pdo->exec('CREATE TABLE tw_houses (ID INTEGER PRIMARY KEY, InitialFee INTEGER, RentDays INTEGER, Class TEXT, Bank TEXT, Doors TEXT, Farmzones TEXT, Properties TEXT, WorldID INTEGER)');
       $pdo->exec('CREATE TABLE tw_guilds_houses (ID INTEGER PRIMARY KEY, InitialFee INTEGER, RentDays INTEGER, Doors TEXT, Farmzones TEXT, Properties TEXT, WorldID INTEGER, KickPos TEXT)');
       $pdo->exec("INSERT INTO tw_worlds VALUES (1, 'Gridania', 'main.map', 'default', '', 1, 1, 1)");
@@ -535,7 +543,7 @@ test('сквозной HTTP/Bearer вызов реальных api/ai.php (analy
         ]);
         store_guest_user_insert([
           'id' => 'gmap0001', 'login' => 'map_reader', 'name' => 'Map AI', 'enabled' => true,
-          'pages' => ['worlds'], 'passwordHash' => password_hash('SecretPass123!', PASSWORD_BCRYPT),
+          'pages' => ['worlds', 'aethers'], 'passwordHash' => password_hash('SecretPass123!', PASSWORD_BCRYPT),
           'sessionVersion' => 1, 'createdAt' => gmdate('c'), 'updatedAt' => gmdate('c'),
           'lastLoginAt' => '', 'limits' => ['max_pending' => 4, 'cooldown' => 0, 'max_operations' => 25], 'expiresAt' => '',
         ]);
@@ -549,7 +557,7 @@ test('сквозной HTTP/Bearer вызов реальных api/ai.php (analy
         $tokNoMap = 'esai_' . bin2hex(random_bytes(24));
         store_ai_token_insert([
           'id' => 'tmap0001', 'tokenHash' => hash('sha256', $tokMap), 'tokenPrefix' => substr($tokMap, 0, 12),
-          'guestId' => 'gmap0001', 'name' => 'Map Token', 'scopes' => ['read'], 'pages' => ['worlds'],
+          'guestId' => 'gmap0001', 'name' => 'Map Token', 'scopes' => ['read'], 'pages' => ['worlds', 'aethers'],
           'createdAt' => gmdate('c'), 'expiresAt' => '', 'lastUsedAt' => '', 'revokedAt' => '',
         ]);
         store_ai_token_insert([
@@ -592,6 +600,16 @@ test('сквозной HTTP/Bearer вызов реальных api/ai.php (analy
     assert.ok(jAnalyze.analysis.region_analysis.semantic_minimap.grid.length >= 6);
 
     // 2. REST GET action=map_screenshot&format=json
+    const rPlacement = await callEndpoint('/api/ai.php', 'POST', tokMap, {action: 'validate'}, {
+      operations: [{type: 'create', resource: 'aethers', data: {Name: 'Test portal', WorldID: 1, TeleX: -32, TeleY: 64}}],
+    });
+    assert.equal(rPlacement.status, 200, rPlacement.text);
+    assert.match(rPlacement.text, /^\{/, rPlacement.text.slice(0, 2500));
+    const validation = JSON.parse(rPlacement.text);
+    assert.match(validation.placement_maps['1'], /^[a-f0-9]{64}$/);
+    assert.ok([...validation.warnings, ...validation.errors].some(issue =>
+      issue.resource === 'aethers' && issue.path === 'data.TeleX' && issue.code === 'placement_out_of_bounds'), rPlacement.text);
+
     const rShotJson = await callEndpoint('/api/ai.php', 'GET', tokMap, {
       action: 'map_screenshot',
       world: '1',

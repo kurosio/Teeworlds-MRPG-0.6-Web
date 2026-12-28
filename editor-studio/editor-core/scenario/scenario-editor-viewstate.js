@@ -242,11 +242,13 @@
 
             if (targetGroup) {
                 targetGroup.steps.splice(targetIndex, 0, stepId);
+            } else if (afterStepId) {
+                const order = this.scenarioData.editor_data.ungrouped_steps;
+                const index = order?.indexOf(afterStepId) ?? -1;
+                if (index >= 0) order.splice(index + 1, 0, stepId);
             } else {
-                let firstGroup = groups.find(g => !g.isDefault);
-                if (firstGroup) {
-                    firstGroup.steps.push(stepId);
-                }
+                const firstGroup = groups.find(g => !g.isDefault);
+                if (firstGroup) firstGroup.steps.push(stepId);
             }
         },
 

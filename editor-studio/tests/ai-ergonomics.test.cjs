@@ -154,6 +154,7 @@ async function bootStudioPhp() {
   php.mkdir('/studio/ai');
   php.mkdir('/studio/data');
   php.mkdir('/studio/editor-core');
+  php.mkdir('/studio/editor-core/data');
   php.mkdir('/studio/scenarios');
   php.mkdir('/studio/maps');
 

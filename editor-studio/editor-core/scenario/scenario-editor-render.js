@@ -653,6 +653,7 @@
             const body = stepCard.querySelector('.step-body');
             body.innerHTML = `<h4 class="font-bold text-red-300">Step rendering failed</h4><p class="text-sm text-red-200/90 mt-2">This step could not be displayed. The scenario data may be damaged. <br><b>Message:</b> ${this.escapeHtml(error?.message || '')}</p><p class="text-xs mt-2 editor-muted-text">You can delete this step to fix the scenario.</p>`;
             stepCard.querySelector('.duplicate-btn')?.remove();
+            stepCard.querySelector('.insert-step-btn')?.remove();
             return stepCard;
         },
 

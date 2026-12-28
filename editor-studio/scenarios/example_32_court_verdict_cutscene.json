@@ -201,7 +201,7 @@
         },
         {
           "type": "sound",
-          "id": "SOUND_EXPLOSION",
+          "id": "SOUND_SFX_DOOR",
           "mode": "global",
           "position": {
             "x": 2432,

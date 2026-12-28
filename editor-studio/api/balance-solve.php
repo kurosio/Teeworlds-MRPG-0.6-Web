@@ -22,6 +22,8 @@ function tuning_score(array $cells): float
 function tuning_solve(array $rows, array $report, array $args): array
 {
     if ($report['stale']) throw new InvalidArgumentException('Отчёт устарел. Пересчитайте его.');
+    $mode = $args['mode'] ?? 'solve';
+    if (!in_array($mode, ['solve', 'simulate'], true)) throw new InvalidArgumentException('Неизвестный режим подбора');
     $initial = tuning_values($rows);
     // Simulate exactly what the submit gate will accept: verify.max_change is
     // the live per-coordinate limit, so capping simulation lower would let an
@@ -36,49 +38,54 @@ function tuning_solve(array $rows, array $report, array $args): array
         $filter['level'] = tuning_request_int($filter['level'], 'level', 1, 100);
     }
     $memo = [];
+    $outsideBaseline = [];
+    $tolerance = $initial['targets.tolerance'] / 100;
     // $exact=false is for solver candidate trials: a candidate with any
     // violation is rejected regardless of its score, so evaluation stops at
     // the first violation instead of simulating/collecting the whole grid.
     // Base and simulate-mode evaluations stay exact (reported counts and the
     // worst-cell list must be complete) and run first, seeding the memo.
-    $evaluate = static function (array $values, bool $exact = true) use ($filter, $initial, &$memo): array {
+    $evaluate = static function (array $values, bool $exact = true) use ($filter, $initial, $tolerance, &$outsideBaseline, &$memo): array {
         $key = json_encode($values, JSON_THROW_ON_ERROR);
         if (isset($memo[$key])) return $memo[$key];
         $cells = tuning_simulate($values);
+        $baseline = $values === $initial;
         $previous = [];
         $monotonic = 0;
         $corridor = 0;
         $selected = [];
-        foreach ($cells as $cell) {
+        $outsideCount = $outsideRegressions = 0;
+        $outsideDeviation = 0.;
+        foreach ($cells as $index => $cell) {
             $context = $cell['context'];
             $inFilter = (!isset($filter['context']) || $filter['context'] === $context)
                 && (!isset($filter['level']) || $filter['level'] === $cell['level']);
             $line = $context . '/' . $cell['gear'] . '/' . $cell['build'];
-            // Monotonicity is tracked across all levels, but only violations inside
-            // the requested slice block a point solve: a broken unrelated context
-            // must not make every candidate infeasible.
-            if ($inFilter) {
-                foreach (['hp','dps'] as $metric) {
-                    if ($cell[$metric] < ($previous[$line][$metric] ?? 0)) ++$monotonic;
-                }
+            $metrics = [];
+            foreach (['hp', 'dps'] as $metric) {
+                $metrics[$metric] = max(0, ($previous[$line][$metric] ?? 0) - $cell[$metric]);
             }
             $previous[$line] = $cell;
-            // Do not move the acceptance corridor along with a proposed change.
+            foreach (['ttk', 'ttd'] as $metric) {
+                $metrics[$metric] = max(0, abs($cell[$metric] / $initial['ctx.'.$metric][$context] - 1) - $tolerance);
+            }
             if ($inFilter) {
-                foreach (['ttk','ttd'] as $metric) {
-                    if (abs($cell[$metric] / $initial['ctx.'.$metric][$context] - 1) >
-                        $initial['targets.tolerance']/100) ++$corridor;
+                $monotonic += (int)($metrics['hp'] > 0) + (int)($metrics['dps'] > 0);
+                $corridor += (int)($metrics['ttk'] > 0) + (int)($metrics['ttd'] > 0);
+                $selected[] = $cell;
+            } else {
+                ++$outsideCount;
+                $outsideDeviation += abs($cell['deviation']);
+                if ($baseline) $outsideBaseline[$index] = $metrics;
+                foreach ($metrics as $metric => $excess) {
+                    if ($excess > $outsideBaseline[$index][$metric] + 1e-9) ++$outsideRegressions;
                 }
             }
-            if (!$exact && $monotonic + $corridor > 0) {
+            if (!$exact && $monotonic + $corridor + $outsideRegressions > 0) {
                 return $memo[$key] = [
-                    'score'=>INF, 'violations'=>$monotonic + $corridor,
-                    'monotonic_violations'=>$monotonic, 'corridor_violations'=>$corridor,
-                    'gold_per_hour'=>0., 'worst'=>[]
+                    'score'=>INF, 'violations'=>$monotonic + $corridor + $outsideRegressions,
                 ];
             }
-            if (!$inFilter) continue;
-            $selected[] = $cell;
         }
         if (!$selected) throw new InvalidArgumentException('Уровень или контекст отсутствует в отчёте');
         // Worst cells by income deviation: the AI iterates hypotheses against
@@ -90,14 +97,19 @@ function tuning_solve(array $rows, array $report, array $args): array
             array_slice($worst, 0, 5)
         );
         return $memo[$key] = [
-            'score'=>tuning_score($selected), 'violations'=>$monotonic + $corridor,
+            'score'=>tuning_score($selected), 'violations'=>$monotonic + $corridor + $outsideRegressions,
+            'outside_slice' => [
+                'cells' => $outsideCount,
+                'regressions' => $outsideRegressions,
+                'mean_absolute_income_deviation' => $outsideCount ? $outsideDeviation / $outsideCount : null,
+            ],
             'monotonic_violations'=>$monotonic, 'corridor_violations'=>$corridor,
             'gold_per_hour'=>array_sum(array_column($selected,'gold_per_hour'))/count($selected),
             'worst'=>$worst,
         ];
     };
     $base = $evaluate($initial);
-    if (($args['mode'] ?? 'solve') === 'simulate') {
+    if ($mode === 'simulate') {
         $values = $initial;
         $changes = $args['changes'] ?? [];
         if (!is_array($changes) || !$changes || count($changes) > $initial['verify.max_ops']) throw new InvalidArgumentException('Неверное число правок');
@@ -107,7 +119,7 @@ function tuning_solve(array $rows, array $report, array $args): array
             tuning_validate($rows[$key],json_encode($v,JSON_THROW_ON_ERROR),$limit);
             $values[$key] = $v;
         }
-        return ['before'=>$base, 'after'=>$evaluate($values)];
+        return ['report_hash'=>$report['hash'] ?? null, 'slice'=>$filter, 'before'=>$base, 'after'=>$evaluate($values)];
     }
     $coordinates = [['rewards.gold_k',null],['rewards.reward_exponent',null]];
     foreach (['map','scenario','dungeon','quest'] as $context) {
@@ -119,6 +131,7 @@ function tuning_solve(array $rows, array $report, array $args): array
         $coordinates[] = ['ctx.gear_e',$context];
     }
     $candidates = [];
+    $seen = [];
     foreach (['Минимальное изменение'=>10.,'Минимальное отклонение'=>0.,'Компромисс'=>1.] as $label=>$penalty) {
         $values = $initial;
         $best = $base;
@@ -154,7 +167,13 @@ function tuning_solve(array $rows, array $report, array $args): array
             }
         }
         $changes = array_filter($values, fn($v,$key)=>$v !== $initial[$key], ARRAY_FILTER_USE_BOTH);
-        if ($changes) $candidates[] = ['label'=>$label,'changes'=>$changes,'after'=>$best];
+        if ($changes) {
+            $key = serialize($changes);
+            if (!isset($seen[$key])) {
+                $candidates[] = ['label'=>$label,'changes'=>$changes,'after'=>$best];
+                $seen[$key] = true;
+            }
+        }
     }
     // Explain an empty result instead of leaving the caller to guess: the split
     // counters in "before" show whether the corridor, monotonicity, the change
@@ -163,6 +182,6 @@ function tuning_solve(array $rows, array $report, array $args): array
         ? 'Нет допустимых кандидатов: базовые нарушения в выбранном срезе (монотонность: '
             . $base['monotonic_violations'] . ', коридор TTK/TTD: ' . $base['corridor_violations']
             . ') не исправляются доступными ключами. Проверьте кривые силы и целевые времена.'
-        : 'Нет допустимых кандидатов: ни одно изменение в пределах лимита не улучшает оценку без нарушений.');
-    return ['before'=>$base,'candidates'=>$candidates,'note'=>$note];
+        : 'Нет допустимых кандидатов: ни одно изменение в пределах лимита не улучшает оценку без нарушений в срезе или ухудшения TTK/TTD и монотонности за его пределами.');
+    return ['report_hash'=>$report['hash'] ?? null,'slice'=>$filter,'before'=>$base,'candidates'=>$candidates,'note'=>$note];
 }

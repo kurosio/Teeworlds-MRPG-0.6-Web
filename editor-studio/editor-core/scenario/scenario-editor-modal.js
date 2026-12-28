@@ -8,13 +8,14 @@
     if (!ScenarioEditor) return;
 
     Object.assign(ScenarioEditor.prototype, {
-        addNewStep() {
+        addNewStep(afterStepId) {
+            const previous = afterStepId ? this.findStep(afterStepId) : null;
+            this.flushPendingEdits();
+            const steps = this.scenarioData.steps;
+            const after = previous ? steps.indexOf(previous) : -1;
             const newId = this.generateUniqueId('step');
-            const newStep = { id: newId, components: [] };
-            this.scenarioData.steps.push(newStep);
-            
-            this.addStepToViewState(newId);
-
+            steps.splice(after < 0 ? steps.length : after + 1, 0, { id: newId, components: [] });
+            this.addStepToViewState(newId, previous?.id);
             this.renderAll();
             this.dirty.markDirty();
             const newCard = document.getElementById(`step-card-${newId}`);

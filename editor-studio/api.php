@@ -7,6 +7,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/api/db-core.php';
 require_once __DIR__ . '/api/scenario-files.php';
 
+const SCENARIO_EDITOR_MAX_BYTES = 8 * 1024 * 1024;
+
 bootstrap_editor_api(true);
 
 // Директория для хранения файлов сценариев
@@ -64,6 +66,22 @@ if ($method === 'GET') {
         exit;
     }
 
+    if (isset($_GET['file']) && ($_GET['revision'] ?? '') === '1') {
+        $resolved = scenario_resolve_path($_GET['file'], $scenariosDir, true);
+        if (!$resolved['ok']) {
+            respond(['success' => false, 'error' => $resolved['error']], ($resolved['code'] ?? '') === 'scenario_not_found' ? 404 : 400);
+        }
+        $bytes = @file_get_contents($resolved['path'], false, null, 0, SCENARIO_EDITOR_MAX_BYTES + 1);
+        if ($bytes === false) respond(['success' => false, 'error' => 'Не удалось прочитать файл.'], 500);
+        if (strlen($bytes) > SCENARIO_EDITOR_MAX_BYTES) respond(['success' => false, 'error' => 'Сценарий слишком большой.'], 413);
+        try {
+            $content = json_decode($bytes, false, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            respond(['success' => false, 'error' => 'Файл сценария содержит некорректный JSON.'], 400);
+        }
+        respond(['success' => true, 'content' => $content, 'sha256' => hash('sha256', $bytes)]);
+    }
+
     if (isset($_GET['file'])) {
         $safe = sanitize_filename((string)$_GET['file']);
         $file = $scenariosDir . $safe;
@@ -85,8 +103,8 @@ if ($method === 'POST') {
     // Только JSON-POST с этого же узла: иначе запрос можно подделать с чужого сайта.
     require_same_origin_json_post();
 
-    $raw = editor_request_raw_body(8 * 1024 * 1024 + 1);
-    if (strlen($raw) > 8 * 1024 * 1024) {
+    $raw = editor_request_raw_body(SCENARIO_EDITOR_MAX_BYTES + 1);
+    if (strlen($raw) > SCENARIO_EDITOR_MAX_BYTES) {
         http_response_code(413);
         echo json_encode(['success' => false, 'error' => 'Сценарий слишком большой (больше 8 МБ)'], JSON_UNESCAPED_UNICODE);
         exit;
@@ -125,56 +143,71 @@ if ($method === 'POST') {
         exit;
     }
 
-    $filename = sanitize_filename((string)$data['filename']);
-    if ($filename === '') {
-        http_response_code(400);
-        echo json_encode(['success' => false, 'error' => 'Некорректное имя файла'], JSON_UNESCAPED_UNICODE);
-        exit;
+    $revisioned = array_key_exists('baseHash', $data);
+    $expected = $data['baseHash'] ?? null;
+    $deleting = ($data['action'] ?? '') === 'delete';
+    if ($revisioned && (($expected === null && $deleting)
+        || ($expected !== null && (!is_string($expected) || !preg_match('/^[a-f0-9]{64}$/D', $expected))))) {
+        respond(['success' => false, 'error' => 'Некорректная версия файла.'], 400);
+    }
+    $filename = $revisioned ? $data['filename'] : sanitize_filename((string)$data['filename']);
+    $resolved = scenario_resolve_path($filename, $scenariosDir);
+    if (!$resolved['ok']) {
+        respond(['success' => false, 'error' => $resolved['error']], 400);
     }
 
-    if (($data['action'] ?? '') === 'delete') {
-        $path = $scenariosDir . $filename;
-        if (!is_file($path)) {
-            http_response_code(404);
-            echo json_encode(['success' => false, 'error' => 'Файл не найден'], JSON_UNESCAPED_UNICODE);
-            exit;
+    if (!$deleting) {
+        if (!array_key_exists('content', $data)) {
+            respond(['success' => false, 'error' => 'Не передано содержимое сценария'], 400);
         }
-        if (!@unlink($path)) {
-            http_response_code(500);
-            echo json_encode(['success' => false, 'error' => 'Не удалось удалить файл на сервере.'], JSON_UNESCAPED_UNICODE);
-            exit;
+        $decoded = $data['content'];
+        if (is_array($decoded)) {
+            [$errors, $warnings] = scenario_cutscene_document_issues($decoded);
+            if ($errors !== []) {
+                respond(['success' => false, 'error' => 'Исправьте ошибки кат-сцены.',
+                    'errors' => $errors, 'warnings' => $warnings], 422);
+            }
         }
-        echo json_encode(['success' => true, 'message' => 'Сценарий ' . $filename . ' удалён.'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-
-    if (!array_key_exists('content', $data)) {
-        http_response_code(400);
-        echo json_encode(['success' => false, 'error' => 'Не передано содержимое сценария'], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
-
-    $decoded = $data['content'];
-    if (is_array($decoded)) {
-        [$errors, $warnings] = scenario_cutscene_document_issues($decoded);
-        if ($errors !== []) {
-            http_response_code(422);
-            echo json_encode(['success' => false, 'error' => 'Исправьте ошибки кат-сцены.',
-                'errors' => $errors, 'warnings' => $warnings], JSON_UNESCAPED_UNICODE);
-            exit;
+        $content = json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        if ($content === false) {
+            respond(['success' => false, 'error' => 'Не удалось сериализовать сценарий.'], 400);
+        }
+        if ($revisioned && strlen($content) > SCENARIO_EDITOR_MAX_BYTES) {
+            respond(['success' => false, 'error' => 'Сценарий слишком большой (больше 8 МБ)'], 413);
         }
     }
 
-    $filePath = $scenariosDir . $filename;
-    $content = json_encode($data['content'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-
-    if ($content !== false && write_scenario_atomic($filePath, $content)) {
-        echo json_encode(['success' => true, 'message' => 'Файл ' . $filename . ' успешно сохранен.'], JSON_UNESCAPED_UNICODE);
-    } else {
-        http_response_code(500);
-        echo json_encode(['success' => false, 'error' => 'Не удалось сохранить файл на сервере.'], JSON_UNESCAPED_UNICODE);
+    try {
+        $lock = scenario_lock_directory($resolved['dir']);
+    } catch (RuntimeException $error) {
+        respond(['success' => false, 'error' => $error->getMessage()], 503);
     }
-    exit;
+    // Read the revision under the same lock used by change requests.
+    $path = $resolved['path'];
+    clearstatcache(true, $path);
+    if (is_link($path)) respond(['success' => false, 'error' => 'Символические ссылки запрещены.'], 400);
+    $exists = is_file($path);
+    if ($revisioned) {
+        $actual = $exists ? @hash_file('sha256', $path) : null;
+        if ($actual === false) respond(['success' => false, 'error' => 'Не удалось прочитать файл.'], 500);
+        if ($expected !== $actual) {
+            $code = $expected === null ? 'scenario_exists' : 'version_conflict';
+            respond(['success' => false, 'code' => $code, 'error' => 'Файл уже существует или его версия изменилась.'], 409);
+        }
+    }
+
+    if ($deleting) {
+        if (!$exists) respond(['success' => false, 'error' => 'Файл не найден'], 404);
+        if (!@unlink($path)) respond(['success' => false, 'error' => 'Не удалось удалить файл на сервере.'], 500);
+        fclose($lock);
+        respond(['success' => true, 'message' => 'Сценарий ' . $filename . ' удалён.']);
+    }
+    if (!write_scenario_atomic($path, $content)) {
+        respond(['success' => false, 'error' => 'Не удалось сохранить файл на сервере.'], 500);
+    }
+    fclose($lock);
+    respond(['success' => true, 'sha256' => hash('sha256', $content),
+        'message' => 'Файл ' . $filename . ' успешно сохранен.']);
 }
 
 http_response_code(405);

@@ -66,7 +66,7 @@ $doc = [
         '6. Read multiple records in 1 call with GET action=get&resource=<res>&ids=1,2,3 (MCP get_record ids=[...]); filter with operators ({"Level":{"gte":5}}) and sort=-ID in list. Keep sha256 from scenario get as baseHash.',
         '7. Author multi-object batches cleanly using symbolic "ref":"alias" and "$alias" across FKs, DSL ("[$ore/3]"), and JSON, or draft minimal patch_json (RFC 7396 merge patch) / type="copy".',
         '8. Verify patch_json server-side without writing: POST api/ai.php?action=apply_patch (MCP apply_patch), then validate & dry-run via action=validate and action=preview.',
-        '9. Submit Change Request: POST api/ai.php?action=propose with descriptive message and optional idempotency_key (confirm_dangerous=true only after reviewing dangerous_actions).',
+        '9. Submit Change Request: POST api/ai.php?action=propose with a descriptive message, preview_hash and an idempotency_key (confirm_dangerous=true only after reviewing dangerous_actions).',
         '10. Close the review loop: inspect admin feedback, reply, revise, or withdraw pending requests via GET action=request / POST action=request_reply / POST action=request_withdraw (MCP manage_change_request).',
     ],
     'operation_formats' => [
@@ -128,12 +128,26 @@ header('Content-Type: text/html; charset=utf-8');
   <link rel="stylesheet" href="../editor-core/theme/tailwind.css" />
   <script src="../editor-core/foundation/tailwind-theme.js"></script>
   <script src="../editor-core/forms/ui.js"></script>
+  <script src="../localization/index.js"></script>
+  <script src="../localization/lang_en.js"></script>
+  <script src="../localization/lang_ru.js"></script>
+  <script src="../editor-core/foundation/i18n.js"></script>
   <style>
     .ai-wrap { max-width: 1100px; margin: 0 auto; padding: 28px 18px 60px; }
     .ai-hero { border: 1px solid var(--editor-line); background: var(--editor-surface); border-radius: var(--editor-radius-lg); padding: 24px; }
     .ai-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 18px; }
     .ai-card { border: 1px solid var(--editor-line); background: var(--editor-surface); border-radius: var(--editor-radius-md); padding: 18px; }
     .ai-pre { background: var(--editor-soft-bg); border: 1px solid var(--editor-soft-border); border-radius: 10px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+    .ai-workbench-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+    .ai-workbench-grid > div { min-width: 0; }
+    .ai-workbench-input { width: 100%; margin-top: 6px; font-family: ui-monospace, monospace; }
+    .ai-review { max-height: 580px; overflow: auto; overflow-wrap: anywhere; }
+    .ai-review details { padding: 8px; border-bottom: 1px solid var(--editor-line); }
+    .ai-review summary { cursor: pointer; }
+    .ai-field-diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; }
+    .ai-field-diff section { min-width: 0; }
+    .ai-field-diff .ai-pre { max-height: 220px; }
+    .ai-review .ai-pre { margin-top: 8px; max-height: 320px; overflow: auto; }
     .ai-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid color-mix(in srgb, var(--editor-accent) 45%, transparent); color: var(--editor-accent); background: color-mix(in srgb, var(--editor-accent) 10%, transparent); }
     .ai-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 13px; }
     .ai-kv dt { color: var(--editor-text-muted); font-weight: 600; }
@@ -155,6 +169,7 @@ header('Content-Type: text/html; charset=utf-8');
           <a class="editor-btn editor-btn-secondary" href="../"><i class="fa-solid fa-arrow-left"></i><span>Open Studio</span></a>
         </div>
       </div>
+      <a class="editor-btn editor-btn-primary mt-3" href="#ai-workbench">Open CR workbench</a>
       <h1 class="text-2xl font-bold mt-3">Teeworlds-MRPG-0.6 Editor Studio — AI Connection Guide</h1>
       <p class="editor-muted-text mt-2 text-sm">
         Share this single URL (<code><?= $h($baseUrl . '/ai/') ?></code>) or <code><?= $h($baseUrl . '/llms.txt') ?></code> with any AI assistant (ChatGPT / OpenAI, Claude, Gemini, Codex, Cursor, Windsurf, VS Code, or local LLMs). Everything needed for schema discovery, cross-resource search, composite world/quest context, map screenshots, safe JSON editing, symbolic batch linking, and MCP connection is exposed here without leaking secrets.
@@ -197,20 +212,51 @@ header('Content-Type: text/html; charset=utf-8');
       <div class="text-xs editor-muted-text mt-2">Tip: paste your token below and enable “Insert token into snippets” to generate copy-ready configs in browser memory.</div>
     </section>
 
-    <section class="ai-card mt-4">
-      <h2 class="font-bold text-base mb-2"><i class="fa-solid fa-key text-accent mr-1.5"></i> Interactive Token &amp; Capabilities Check</h2>
-      <p class="text-xs editor-muted-text mb-3">Paste a guest-scoped Bearer AI token (starts with <code>esai_</code>) to verify its active scopes, tabs, and live manifest. The token stays strictly in page memory and is never stored.</p>
+    <section class="ai-card mt-4" id="ai-workbench">
+      <h2 class="font-bold text-base mb-2"><i class="fa-solid fa-key text-accent mr-1.5"></i> CR workbench</h2>
+      <p class="text-xs editor-muted-text mb-3">Use your Studio session or enter a guest-scoped AI key to review a JSON package. Eligible guest accounts can send the reviewed package to the Change Request queue.</p>
       <div class="flex flex-wrap gap-2">
-        <input id="ai-token-input" type="password" class="editor-input form-input flex-1 min-w-[240px]" placeholder="esai_..." autocomplete="off" />
+        <input id="ai-token-input" type="password" aria-label="Guest AI key" spellcheck="false" class="editor-input form-input flex-1 min-w-[240px]" placeholder="esai_..." autocomplete="off" />
         <button type="button" class="editor-btn editor-btn-primary" id="ai-test-btn"><i class="fa-solid fa-circle-check"></i><span>Test Connection</span></button>
       </div>
       <label class="inline-flex items-center gap-2 text-xs editor-muted-text mt-2 cursor-pointer">
         <input id="ai-fill-snippets" type="checkbox" />
         <span>Insert pasted token into the copyable snippets above (memory only)</span>
       </label>
-      <pre class="ai-pre mt-3 hidden" id="ai-test-out"></pre>
+      <pre class="ai-pre mt-3 hidden" id="ai-test-out" aria-live="polite"></pre>
+      <details class="mt-4">
+        <summary class="font-semibold">Find source records and related content</summary>
+        <form id="ai-search-form" class="flex flex-wrap gap-2 mt-2">
+          <input id="ai-query" class="editor-input" type="search" aria-label="Record name, ID, or filename" placeholder="Record name, ID, or filename" required maxlength="200" />
+          <button class="editor-btn editor-btn-secondary">Search Studio</button>
+        </form>
+        <p id="ai-search-status" class="text-sm mt-2" role="status"></p>
+        <div id="ai-search-result" class="ai-review"></div>
+      </details>
+      <div class="ai-workbench-grid mt-4">
+        <div>
+          <label for="ai-operations" class="font-semibold">Operations JSON</label>
+          <textarea id="ai-operations" class="editor-input ai-workbench-input" rows="15" spellcheck="false" placeholder='{"operations":[…]}'></textarea>
+          <div class="flex flex-wrap gap-2 mt-2">
+            <label class="text-sm">Import JSON <input id="ai-json-file" type="file" accept=".json,application/json" /></label>
+            <button type="button" class="editor-btn editor-btn-secondary" id="ai-format">Format JSON</button>
+            <button type="button" class="editor-btn editor-btn-primary" id="ai-preview">Preview changes</button>
+          </div>
+          <label class="block text-sm mt-4" for="ai-message">Change Request summary</label>
+          <textarea id="ai-message" class="editor-input ai-workbench-input" rows="3" maxlength="800" placeholder="Purpose, affected worlds or resources, and checks performed"></textarea>
+          <label class="text-sm mt-2" id="ai-confirm-row" hidden><input type="checkbox" id="ai-confirm"> I reviewed the changes that require confirmation</label><br>
+          <button type="button" class="editor-btn editor-btn-primary mt-2" id="ai-submit" disabled>Send for review</button>
+        </div>
+        <div>
+          <h3 class="font-semibold">Review</h3>
+          <p class="text-sm mt-2 editor-muted-text" id="ai-review-status" role="status">Preview the package to see field changes, references and warnings.</p>
+          <div id="ai-review-result" class="ai-review mt-2"></div>
+        </div>
+      </div>
     </section>
   </main>
+
+  <script src="<?= $h((parse_url($baseUrl, PHP_URL_PATH) ?? '') . '/ai/workbench.js') ?>" defer></script>
 
   <!-- Machine-readable JSON manifest embedded for HTML-only web fetchers -->
   <script type="application/json" id="ai-discovery-manifest"><?= str_replace('</', '<\/', $docJson) ?></script>

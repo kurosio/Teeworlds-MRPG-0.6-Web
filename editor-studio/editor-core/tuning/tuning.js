@@ -555,20 +555,65 @@
     metric('Levels',new Set(cells.map(c=>c.level)).size);
     const answer = node(main,'div');
     answer.setAttribute('aria-live','polite');
-    button(controls,'What to change?',async()=>{
-      const result = await request('balance.php?action=solve',{mode:'solve'});
-      answer.replaceChildren();
-      if (!result.candidates.length) node(answer,'p',result.note || 'No feasible improvement');
-      for (const candidate of result.candidates) {
-        const box=node(answer,'div',undefined,'diff');
-        node(box,'h3',candidate.label+' · '+Math.round(result.before.gold_per_hour)+' → '+Math.round(candidate.after.gold_per_hour)+' '+tr('gold/h'));
-        for (const [key,value] of Object.entries(candidate.changes)) {
-          const line=node(box,'div');
-          node(line,'code',key+' · ');
-          node(line,'span',typeof value==='number'?value:Object.entries(value).map(([k,v])=>labelFor(k)+' '+v).join(' · '));
+    const contextFilter = node(node(controls,'label',tr('Combat context')+' '),'select');
+    const levelFilter = node(node(controls,'label',tr('Level')+' '),'select');
+    contextFilter.add(new Option(tr('All contexts'),''));
+    levelFilter.add(new Option(tr('All levels'),''));
+    for (const context of new Set(cells.map(cell=>cell.context))) {
+      contextFilter.add(new Option(labelFor(context),context));
+    }
+    for (const level of new Set(cells.map(cell=>cell.level))) {
+      levelFilter.add(new Option(String(level),String(level)));
+    }
+    const solve = button(controls,'What to change?',async()=>{
+      const body = {mode:'solve'};
+      if (contextFilter.value) body.context = contextFilter.value;
+      if (levelFilter.value) body.level = Number(levelFilter.value);
+      solve.disabled = contextFilter.disabled = levelFilter.disabled = true;
+      answer.textContent = tr('Evaluating balance…');
+      try {
+        const result = await request('balance.php?action=solve',body);
+        if (view!==generation) return;
+        if (result.report_hash && result.report_hash !== hash) {
+          answer.textContent = tr('Balance settings changed. Reload the report.');
+          return;
         }
+        answer.replaceChildren();
+        if (!result.candidates.length) node(answer,'p',result.note || 'No feasible improvement');
+        for (const candidate of result.candidates) {
+          const box=node(answer,'div',undefined,'diff');
+          node(box,'h3',candidate.label+' · '+Math.round(result.before.gold_per_hour)+' → '+Math.round(candidate.after.gold_per_hour)+' '+tr('gold/h'));
+          node(box,'p',tr('Deviation score')+' '+fmt(result.before.score)+' → '+fmt(candidate.after.score));
+          const outside = candidate.after.outside_slice;
+          if (outside?.cells) {
+            const percent = value => (100*value).toFixed(1)+'%';
+            const before = result.before.outside_slice.mean_absolute_income_deviation;
+            node(box,'p',tr('Income deviation outside selection')+' '+percent(before)+' → '+percent(outside.mean_absolute_income_deviation));
+          }
+          for (const [key,value] of Object.entries(candidate.changes)) {
+            const line=node(box,'div');
+            node(line,'code',key+' · ');
+            node(line,'span',typeof value==='number'?value:Object.entries(value).map(([k,v])=>labelFor(k)+' '+v).join(' · '));
+          }
+          if (candidate.after.worst?.length) {
+            const details = node(box,'details');
+            node(details,'summary','Worst cells after the change');
+            for (const cell of candidate.after.worst) {
+              node(details,'p',`${labelFor(cell.context)} · ${tr('Level')} ${cell.level} · ${cell.build} · ×${cell.gear} · ${Math.round(cell.gold_per_hour)} / ${Math.round(cell.target)} ${tr('gold/h')}`);
+            }
+          }
+        }
+      } catch (error) {
+        answer.replaceChildren();
+        throw error;
+      } finally {
+        solve.disabled = contextFilter.disabled = levelFilter.disabled = false;
       }
-    }).disabled=stale;
+    });
+    solve.disabled=stale;
+    for (const select of [contextFilter,levelFilter]) {
+      select.addEventListener('change',()=>answer.replaceChildren());
+    }
     button(controls,'CSV',()=>{
       const keys = Object.keys(cells[0]);
       const url = URL.createObjectURL(new Blob([[keys.join(','),...cells.map(c=>keys.map(k=>c[k]).join(','))].join('\n')],{type:'text/csv'}));

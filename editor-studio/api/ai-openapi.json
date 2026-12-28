@@ -328,6 +328,10 @@
           "operations"
         ],
         "properties": {
+          "compact": {
+            "type": "boolean",
+            "description": "Preview only. Return resource counts and warnings without operation diffs or normalized operations."
+          },
           "operations": {
             "type": "array",
             "minItems": 1,
@@ -362,6 +366,11 @@
             "items": {
               "$ref": "#/components/schemas/Operation"
             }
+          },
+          "preview_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Hash returned by preview. Submitting with it rejects an edited package or stale preview with code preview_changed."
           },
           "confirm_dangerous": {
             "type": "boolean",
@@ -1788,7 +1797,7 @@
                 "audit_world_positions"
               ]
             },
-            "description": "validate: check operations (read-only, resolves symbolic ref/$alias). preview: dry-run analysis with diff (read-only). apply_patch: read-only server-side verify of patch_json. propose: submit/revise a Change Request. request_reply: post a comment to an owned CR discussion thread. request_withdraw: withdraw an owned pending Change Request. placement_check/check_points/audit_world_positions are read-only and require the same JSON POST protection."
+            "description": "validate: check operations (read-only, resolves symbolic ref/$alias). preview: read-only analysis with diff, batch counts and preview_hash. Use compact=true for a summary. apply_patch: read-only server-side verify of patch_json. propose: submit/revise a Change Request. request_reply: post a comment to an owned CR discussion thread. request_withdraw: withdraw an owned pending Change Request. placement_check/check_points/audit_world_positions are read-only and require the same JSON POST protection."
           }
         ],
         "requestBody": {

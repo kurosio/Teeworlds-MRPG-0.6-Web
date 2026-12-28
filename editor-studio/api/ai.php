@@ -933,7 +933,7 @@ try {
         $rawOps = ai_extract_operations_payload($body);
         $db = db_connect();
         try {
-            $res = ai_validate_operations($db, $rawOps, $ROLE, null, null, 500);
+            $res = ai_validate_operations($db, $rawOps, $ROLE, null, null, $IS_ADMIN ? 500 : (int)$effectiveLimits['max_operations']);
         } finally {
             $db->close();
         }
@@ -943,10 +943,11 @@ try {
             'errors' => $res['errors'],
             'warnings' => $res['warnings'],
             'resolved_refs' => $res['resolved_refs'] ?? new stdClass(),
-            'required_scopes' => $res['required_scopes'],
-            'requires_confirmation' => $res['requires_confirmation'],
-            'dangerous_actions' => $res['dangerous_actions'],
+            'required_scopes' => $res['required_scopes'] ?? [],
+            'requires_confirmation' => $res['requires_confirmation'] ?? false,
+            'dangerous_actions' => $res['dangerous_actions'] ?? [],
             'normalized_operations' => $res['normalized_operations'],
+            'placement_maps' => (object)($res['placement_maps'] ?? []),
         ]);
     }
 
@@ -978,22 +979,12 @@ try {
             if (!$IS_ADMIN) {
                 cr_assert_guest_resources($normOps);
             }
-            $analysis = ai_enrich_analysis_diffs(cr_public_analysis(cr_analyze($db, $normOps)));
+            $result = ai_preview_response($normOps, cr_analyze($db, $normOps), $val, ($body['compact'] ?? false) === true, $ROLE);
         } finally {
             $db->close();
         }
 
-        respond([
-            'ok' => true,
-            'valid' => true,
-            'analysis' => $analysis,
-            'warnings' => $val['warnings'],
-            'resolved_refs' => $val['resolved_refs'] ?? new stdClass(),
-            'required_scopes' => $val['required_scopes'],
-            'requires_confirmation' => $val['requires_confirmation'],
-            'dangerous_actions' => $val['dangerous_actions'],
-            'normalized_operations' => $val['normalized_operations'],
-        ]);
+        respond($result);
     }
 
     // ── POST propose ────────────────────────────────────────────────────────
@@ -1084,7 +1075,7 @@ try {
                 );
             }
             ai_assert_operation_scopes($val['required_scopes']);
-            if (!empty($val['requires_confirmation']) && empty($body['confirm_dangerous'])) {
+            if (!empty($val['requires_confirmation']) && ($body['confirm_dangerous'] ?? false) !== true) {
                 ai_fail(
                     'confirmation_required',
                     'Операция содержит потенциально опасные изменения (удаление, массовый пакет или критический ресурс). Проверьте dangerous_actions и повторите запрос с confirm_dangerous=true.',
@@ -1099,7 +1090,7 @@ try {
             }
             $normOps = cr_normalize_ops($val['normalized_operations'], $maxOps);
             cr_assert_guest_resources($normOps);
-            [$kept, $analysis] = cr_prepare_for_submit($db, $normOps);
+            [$kept, $analysis] = ai_prepare_reviewed_submit($db, $normOps, $val, $body);
         } finally {
             $db->close();
         }

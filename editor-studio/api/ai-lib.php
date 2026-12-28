@@ -405,7 +405,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'map_screenshot' => ['method' => 'GET', 'params' => ['world|world_id|path', 'mode=hybrid|visual|schematic?', 'target?', 'format=json|png?', 'x?', 'y?', 'radius?', 'width?', 'height?', 'highlight_x?', 'highlight_y?'], 'auth' => 'read', 'mutates' => false],
             'similar' => ['method' => 'GET', 'params' => ['resource', 'name|q', 'limit?'], 'auth' => 'read', 'mutates' => false],
             'validate' => ['method' => 'POST', 'body' => ['operations' => 'array<op>'], 'mutates' => false],
-            'preview' => ['method' => 'POST', 'body' => ['operations' => 'array<op>'], 'mutates' => false],
+            'preview' => ['method' => 'POST', 'body' => ['operations' => 'array<op>', 'compact?' => 'boolean'], 'mutates' => false],
             'apply_patch' => ['method' => 'POST', 'body' => ['resource', 'id|filename', 'patch_json', 'data?', 'baseHash?', 'expected_before?'], 'auth' => 'read', 'mutates' => false],
             'propose' => ['method' => 'POST', 'body' => ['message', 'nickname?', 'operations', 'confirm_dangerous?', 'idempotency_key?', 'request_id?', 'version?'], 'mutates' => 'sqlite_change_requests_only'],
         ],
@@ -427,7 +427,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'similar' => 'Before creating any object, find likely duplicates: GET api/ai.php?action=similar&resource=<resource>&name=<Name>. A create operation also returns warning similar_records_found when similar rows exist.',
             'read' => 'Read one or multiple records in one call: GET action=get&resource=<res>&id=<id> or &ids=1,2,3 (with include_references=1; for scenarios keep sha256 as baseHash).',
             'verify' => 'Apply patch_json server-side without writing: POST action=apply_patch {resource, id|filename, patch_json, baseHash?}. It returns before/after/diff plus the same errors action=propose would produce.',
-            'submit' => 'Validate -> preview -> propose (using ref/"$alias" to link new rows in one batch). Track admin feedback, reply, revise, or withdraw pending requests via GET action=request / POST action=request_reply / POST action=request_withdraw.',
+            'submit' => 'Validate -> preview -> propose with preview_hash (using ref/"$alias" to link new rows in one batch). Track admin feedback, reply, revise, or withdraw pending requests via GET action=request / POST action=request_reply / POST action=request_withdraw.',
         ],
         'resources_summary' => array_map(static fn(array $r): array => [
             'kind' => $r['kind'],
@@ -636,6 +636,7 @@ function ai_build_bootstrap(
             'map_analysis' => $mapEnabled,
             'search' => $canRead,
             'safe_preview' => $canRead,
+            'reviewed_batch_preview' => $canRead,
             'change_request_submission' => $canSubmitChangeRequests,
         ],
         'task_profiles' => $profiles,
@@ -2759,6 +2760,7 @@ function ai_validate_operations(
             continue;
         }
 
+        $existingRow = null;
         $rawData = is_array($raw['data'] ?? null) ? $raw['data'] : [];
         if (isset($raw['patch_json'])) {
             if (!is_array($raw['patch_json']) || ($raw['patch_json'] !== [] && array_is_list($raw['patch_json']))) {
@@ -2799,9 +2801,8 @@ function ai_validate_operations(
             'id' => $id,
             'rawData' => $rawData,
             'expected_before' => $expectedBefore,
-            'existingRow' => isset($existingRow) ? $existingRow : null,
+            'existingRow' => $existingRow,
         ];
-        unset($existingRow);
     }
 
     // 2-й проход: проверка неизвестных полей, типов, enum/set, DSL, JSON, существования записей и ссылок.
@@ -2824,6 +2825,18 @@ function ai_validate_operations(
         }
     }
     $similarBatchCache = [];
+    $placementContexts = [];
+    $placementMaps = [];
+    $loadPlacementWorld = static function (int $world) use ($db, $role, $guestPages, &$placementContexts, &$placementMaps): array {
+        if (!isset($placementContexts[$world])) {
+            $ctx = ai_placement_load_context($db, $world, null, $role, $guestPages);
+            $placementMaps[$world] = $ctx['sha256'] ?? null;
+            // Keep the most recent contexts bounded for batches spanning many maps.
+            if (count($placementContexts) >= 4) unset($placementContexts[array_key_first($placementContexts)]);
+            $placementContexts[$world] = $ctx;
+        }
+        return $placementContexts[$world];
+    };
     $batchBoardQuestIds = [];
 
     foreach ($preValidated as $idx => $item) {
@@ -2837,7 +2850,7 @@ function ai_validate_operations(
                 foreach ($scCheck['warnings'] as $w) {
                     $warnings[] = array_merge($w, ['operationIndex' => $idx, 'resource' => 'scenarios']);
                 }
-                $placementCheck = ai_placement_validate_scenario_operation($db, $item['content'], $idx, $role, $guestPages);
+                $placementCheck = ai_placement_validate_scenario_operation($db, $item['content'], $idx, $role, $guestPages, null, $loadPlacementWorld);
                 $errors = array_merge($errors, $placementCheck['errors']);
                 $warnings = array_merge($warnings, $placementCheck['warnings']);
                 $normContent = scenario_normalize_content($item['content']);
@@ -2940,7 +2953,9 @@ function ai_validate_operations(
                 is_array($existingForPlacement) ? $existingForPlacement : null,
                 $idx,
                 $role,
-                $guestPages
+                $guestPages,
+                $loadPlacementWorld,
+                $item['tempId'] ?? null
             );
             $errors = array_merge($errors, $placementCheck['errors']);
             $warnings = array_merge($warnings, $placementCheck['warnings']);
@@ -3144,16 +3159,79 @@ function ai_validate_operations(
     }
     unset($issue);
 
+    ksort($placementMaps);
     return [
         'valid' => ($errors === []),
         'errors' => $errors,
         'warnings' => $warnings,
         'normalized_operations' => $normalizedOps,
         'resolved_refs' => $resolvedRefs,
+        'placement_maps' => $placementMaps,
         'required_scopes' => array_keys($requiredScopes),
         'requires_confirmation' => $danger['requires_confirmation'],
         'dangerous_actions' => $danger['dangerous_actions'],
     ];
+}
+
+function ai_preview_hash(array $ops, array $analysis, array $validation): string
+{
+    unset($analysis['generatedAt']);
+    return hash('sha256', serialize([
+        $ops, $analysis, $validation['warnings'], $validation['dangerous_actions'], $validation['placement_maps'],
+    ]));
+}
+
+function ai_preview_response(array $ops, array $analysis, array $validation, bool $compact, string $role): array
+{
+    $public = cr_public_analysis($analysis);
+    $counts = [];
+    foreach ($analysis['operations'] as $entry) {
+        $resource = $entry['resource'];
+        $type = $entry['error'] ? 'error' : ($entry['noop'] ? 'noop' : $entry['type']);
+        $counts[$resource][$type] = ($counts[$resource][$type] ?? 0) + 1;
+    }
+    $canPropose = !$analysis['errors'] && array_sum(array_intersect_key(
+        $analysis['summary'], ['create' => 1, 'update' => 1, 'delete' => 1]
+    )) > 0;
+    $missingScopes = array_values(array_filter($validation['required_scopes'], static fn(string $scope): bool => !ai_actor_has_scope($scope)));
+    $result = [
+        'ok' => true,
+        'valid' => true,
+        'analysis' => $compact ? array_diff_key($public, ['operations' => 1]) : ai_enrich_analysis_diffs($public),
+        'preview_hash' => $canPropose ? ai_preview_hash($ops, $analysis, $validation) : null,
+        'batch' => ['counts_by_resource' => $counts, 'has_submittable_changes' => $canPropose, 'compact' => $compact],
+        'submission' => [
+            'allowed' => $canPropose && $role === EDITOR_ROLE_GUEST && !$missingScopes,
+            'missing_scopes' => $missingScopes,
+        ],
+        'placement_maps' => (object)$validation['placement_maps'],
+        'warnings' => $validation['warnings'],
+        'resolved_refs' => (object)$validation['resolved_refs'],
+        'required_scopes' => $validation['required_scopes'],
+        'requires_confirmation' => $validation['requires_confirmation'],
+        'dangerous_actions' => $validation['dangerous_actions'],
+    ];
+    if (!$compact) $result['normalized_operations'] = $validation['normalized_operations'];
+    return $result;
+}
+
+function ai_prepare_reviewed_submit(mysqli $db, array $ops, array $validation, array $payload): array
+{
+    $hash = $payload['preview_hash'] ?? null;
+    if (!array_key_exists('preview_hash', $payload)) return cr_prepare_for_submit($db, $ops);
+    if (!is_string($hash) || !preg_match('/^[a-f0-9]{64}$/D', $hash)) {
+        throw new CrInputError('Передайте preview_hash из результата предварительной проверки.', 400, [
+            'code' => 'invalid_preview_hash', 'field' => 'preview_hash',
+        ]);
+    }
+
+    $analysis = cr_analyze($db, $ops);
+    if (!hash_equals(ai_preview_hash($ops, $analysis, $validation), $hash)) {
+        throw new CrInputError('Пакет или исходные данные изменились. Повторите предварительную проверку.', 409, [
+            'code' => 'preview_changed', 'field' => 'preview_hash',
+        ]);
+    }
+    return cr_prepare_for_submit($db, $ops, $analysis);
 }
 
 /** Добавление компактного path-level JSON diff в результат анализа cr_analyze. */
