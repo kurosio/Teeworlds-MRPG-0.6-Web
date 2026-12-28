@@ -603,7 +603,7 @@ unchanged and keeps working outside the editor.
   editor?, page? }` (last message must be the user's; at most 40 messages / 60k characters
   are forwarded) → `{ ok, reply, model, actions: [{tool, label, url}], changes: [{type, resource, id, label, url, fields: [{name, before, after}]}] }`. Tools available
   to the model: `search_records`, `open_entity`, `entity_context`, `scenario_guide`,
-  `analyze_scenario`, `validate_operations`, `create_change_request`, `editor_link`,
+  `analyze_scenario`, `validate_operations`, `create_change_request`, `list_records`, `analyze_map`, `editor_link`,
   `editor_source`. `open_entity` opens a record by name/ID in one step (best match +
   context + editor URL) and is what "open the Big Pig item"-style requests resolve to.
   The loop allows max 8 rounds / 20 calls, caches identical tool calls per request
@@ -624,7 +624,12 @@ unchanged and keeps working outside the editor.
   `priming_detail` when the priming completion fails (the card shows both). Request bodies are encoded with invalid-UTF-8 substitution
   and a sanitized retry (non-finite numbers), so a stray bad byte in DB
   text or a provider reply no longer aborts the whole request with
-  "failed to build the provider request". Assistant replies render Markdown headings, lists,
+  "failed to build the provider request". Search and open tools honor the bound guest
+  identity's page permissions. Creation requests are executed end-to-end in
+  the turn: the assistant clones the closest live template (reusing its
+  world/bot IDs and coordinates as grounded facts), grounds world events
+  with `analyze_map`, iterates validate → fix → submit, and asks clarifying
+  questions only when no template or default exists. Assistant replies render Markdown headings, lists,
   and tables in the panel.
   Reads run as the current session or the bound guest (see below); `create_change_request`
   runs **only** as the bound guest and requires the user's confirmation for dangerous

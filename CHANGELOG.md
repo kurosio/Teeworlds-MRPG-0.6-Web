@@ -64,7 +64,18 @@
   `json_encode` returns false for the whole payload; request bodies are now
   encoded with invalid-UTF-8 substitution everywhere along the chat path
   (tool results and tool-call arguments included) with a sanitized retry,
-  and a terminal failure reports the exact JSON error. The chat was then split into its own independent
+  and a terminal failure reports the exact JSON error. Capability parity
+  follow-up: internal chat search/open passed `guestPages=null`, which for
+  the bound AI guest resolved to the absent session guest's empty page list
+  and denied every database resource ("Big Pig" not found while the record
+  existed) — both tools now pass the identity's guest pages. The chat also
+  gains external-API parity tools `list_records` (filter browsing of live
+  templates) and `analyze_map` (world structure/entity analysis), and the
+  system prompt now mandates executing creations to a submitted Change
+  Request in the same turn: clone the closest live template reusing its
+  world/bot IDs and coordinates as grounded facts, iterate
+  validate → fix → submit, and ask questions only when no template exists —
+  instead of ending with a prose draft and coordinate requests. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.
