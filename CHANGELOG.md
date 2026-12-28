@@ -106,7 +106,27 @@
   endings (RU/EN phrasing) and bounces them back (bounded to two nudges)
   with an execute-now instruction, and the prompt carries an explicit
   autonomy mandate reserving questions for dangerous-operation consent
-  and template-less creative decisions only. The chat was then split into its own independent
+  and template-less creative decisions only. Defaults follow-up: a
+  validated summon item still could not be submitted — the CR resource
+  gate (`cr_assert_guest_resources`) evaluated the browser session's
+  guest pages (empty for an admin session) instead of the bound service
+  guest, refusing with "Раздел «Предметы» не включён…". The gate now
+  accepts explicit identity pages/token-actor overrides and the chat
+  passes its bound identity; the guest row self-repairs to the full page
+  set on identity load, the bound token is issued with all scopes
+  (read/create/update/delete) by default, and bound chat runs on maximal
+  default limits — everything possible is on for the internal API unless
+  an administrator deliberately restricts the service guest. Authoring
+  follow-up: the assistant was taught to clone templates (copy operation)
+  and transplant their coordinates; it now authors original content —
+  templates and the guide teach formats/component fields/rules, the
+  submitted item/scenario is a fresh composition with its own name, steps
+  and values, and every position is derived from `analyze_map` of the
+  target world (overview, then regional `x`/`y`/`radius_tiles` focus;
+  pixel = tile*32+16, doors flank the arena, spawns land on structure
+  tiles). `analyze_map` gains the external API's regional parameters,
+  and copy operations are reserved for explicitly requested exact
+  duplicates. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

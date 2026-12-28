@@ -649,7 +649,19 @@ unchanged and keeps working outside the editor.
   (validate → fix → submit) in the same turn — exactly like an external
   API client drives a task to a submitted Change Request. Questions to
   the user remain only for dangerous-operation consent and template-less
-  creative decisions. Assistant replies render Markdown headings, lists,
+  creative decisions. Authoring is original and map-grounded: templates
+  teach formats and rules, the submitted artifact is composed fresh, and
+  every position is derived from `analyze_map` of the target world
+  (overview pass, then a focused `x`/`y`/`radius_tiles` region around the
+  chosen arena; pixel = tile*32+16) — template coordinates are never
+  transplanted, and a copy operation is reserved for explicitly requested
+  exact duplicates. Everything is enabled by default: the bound
+  service guest always carries all editor pages (the stored row
+  self-repairs on identity load), its token is issued with every scope
+  (read/create/update/delete), the submit-time resource gate evaluates
+  the bound identity rather than the browser session (a valid payload no
+  longer dies with "section not enabled for your guest account"), and
+  the bound chat runs on maximal default limits. Assistant replies render Markdown headings, lists,
   and tables in the panel.
   Reads run as the current session or the bound guest (see below); `create_change_request`
   runs **only** as the bound guest and requires the user's confirmation for dangerous

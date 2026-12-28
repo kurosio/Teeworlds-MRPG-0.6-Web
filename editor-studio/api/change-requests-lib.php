@@ -519,13 +519,18 @@ function cr_resource(string $key, bool $guestOnly = true): array
  * A guest may only propose changes for the editor tabs granted to its account.
  * Enforced for both preview and submit (the operation list is untrusted input).
  */
-function cr_assert_guest_resources(array $ops): void
+function cr_assert_guest_resources(array $ops, ?array $guestPagesOverride = null, ?bool $tokenActorOverride = null): void
 {
-    $allowed = editor_guest_write_resources_current();
+    // Внутренний чат действует от привязанного сервисного гостя, а не от
+    // текущей сессии: ему передают страницы/факт токен-актора явно.
+    $allowed = $guestPagesOverride !== null
+        ? editor_guest_write_resources($guestPagesOverride)
+        : editor_guest_write_resources_current();
+    $hasTokenActor = $tokenActorOverride ?? (editor_ai_token_actor() !== null);
     $resources = editor_resources();
     foreach ($ops as $op) {
         $key = (string)($op['resource'] ?? '');
-        if (!empty($resources[$key]['tuning']) && editor_ai_token_actor() === null) {
+        if (!empty($resources[$key]['tuning']) && !$hasTokenActor) {
             throw new CrInputError('Настройка доступна гостю только для чтения.', 403);
         }
         if (!in_array($key, $allowed, true)) {

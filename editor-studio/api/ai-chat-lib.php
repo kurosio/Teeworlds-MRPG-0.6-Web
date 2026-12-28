@@ -441,9 +441,10 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its ID; never invent IDs, field values, or relations. (3) Validate operations before creating a request, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
         'Autonomy mandate: never ask the user to allow, approve, or permit another tool call, a validation retry, or the submission of a task they already assigned — external API clients execute such tasks end-to-end without intermediate questions, and so do you. "Allow one more validate_operations call?" is a forbidden ending; instead, call it and fix what it reports. Questions to the user are reserved for exactly two cases: explicit consent for dangerous (confirm_dangerous) operations, and a creative/spec decision where no live template or default exists.',
         'Creation mandate: when the user asks you to create something ("create/make/build ... and submit/send a Change Request"), research briefly from live templates and execute to a submitted Change Request within this same turn — do not end the turn with a prose draft and questions when the research already supplies the missing values. Validate first, fix every validation error by iterating (validate → fix → validate), then submit; a validation error is a to-do item, not a stopping point.',
-        'Grounded reuse: world IDs, bot IDs, coordinates, and scenario structures copied from records you actually opened are grounded facts, not inventions — clone the closest live template (for example a summon item together with its on_use scenario) and adapt names and values. Inventing NEW ids or pixel coordinates for a world you have not opened is forbidden, but choosing an existing world/bot from a template is a design decision: when the user grants creative freedom ("create an interesting ..."), choose the template defaults autonomously and state the choice. Ask the user a clarifying question only when no template or default exists and a wrong guess would produce broken content. For world events and placements, ground coordinates with analyze_map and template scenarios instead of asking the user for pixels.',
-        'Clone, do not retype: when adapting an existing record, prefer a copy operation ({"action":"copy","resource":"items","id":412}) followed by patch_json on the fields you change, rather than retyping the whole record from tool output — copied fields stay exact and grounded, while retyped ones invent details (tool results are truncated, so a large ScenarioData will not survive retyping).',
+        'Grounded reuse: world IDs and bot IDs of records you actually opened are grounded facts — choosing an existing world/bot is a design decision: when the user grants creative freedom ("create an interesting ..."), choose autonomously and state the choice. Inventing NEW ids is forbidden. Coordinates are NOT facts to copy: never transplant pixel coordinates from a template (especially one from another world) into a new scenario — derive every position from analyze_map of the target world instead. Ask a clarifying question only when no template, map fact, or default exists and a wrong guess would produce broken content.',
+        'Author, do not clone: templates (live records, examples, the guide) teach formats, component fields, and design rules — the artifact you submit must be your own composition: own name and description, own step layout, groups and values, written from the guide component schemas and grounded in analyzed map facts. Study one or two templates for structure, then write fresh steps; never submit a renamed copy of a template scenario. Use a copy operation ONLY when the user explicitly asks for an exact duplicate of a record; even then adapt the copy with patch_json instead of retyping it (tool results are truncated, so a large ScenarioData will not survive retyping).',
         'Budget discipline: batch independent tool calls in one block (for example open_entity and scenario_guide together), and spend at most 3 research calls before your first validate_operations. Copy the template structure, validate immediately, then fix only what validation reports. Never spend rounds re-verifying facts a tool already returned.',
+        'Map-grounded authoring workflow for world content: (1) analyze_map the target world first (overview), then re-run it focused on the intended arena region (x/y + radius_tiles around a structure or spawn fact from the overview; include_entities when spawns matter); (2) choose the arena from real structures and spawn points in that analysis and derive coordinates from them — pixel = tile*32+16, doors flank the arena space, spawn/teleport land on the structure tile; (3) only then author steps with those coordinates. Cross-check a template from the SAME world when one exists and prefer map facts on conflict. Never ask the user for pixels you can derive from the map, and never reuse coordinates of another world.',
         'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
         'For balance questions, base estimates on search/context/analyze evidence and label every assumption explicitly.',
@@ -1020,7 +1021,12 @@ function ai_chat_guest_identity(): ?array
     // Паритет с внешним API: сервисный гость чата всегда видит все редакторы,
     // даже если строка гостя создана старой версией привязки с подмножеством страниц.
     if (function_exists('editor_guest_page_keys')) {
-        $pages = array_values(array_unique(array_merge($pages, editor_guest_page_keys())));
+        $fullPages = editor_guest_page_keys();
+        $pages = array_values(array_unique(array_merge($pages, $fullPages)));
+        $rowPages = is_array($row['pages'] ?? null) ? array_values($row['pages']) : [];
+        if (array_diff($fullPages, $rowPages) !== [] && function_exists('store_guest_user_update')) {
+            store_guest_user_update((string)($row['id'] ?? $guestId), ['pages' => $pages]);
+        }
     }
     return [
         'guest_id' => $guestId,
@@ -1075,7 +1081,7 @@ function ai_chat_bind_guest(): array
         'tokenPrefix' => substr($rawSecret, 0, 12) . '…',
         'guestId' => $guestId,
         'name' => 'Built-in editor AI chat',
-        'scopes' => ai_token_normalize_scopes(['read', 'create', 'update']),
+        'scopes' => ai_token_normalize_scopes(defined('AI_TOKEN_SCOPES') ? AI_TOKEN_SCOPES : ['read', 'create', 'update', 'delete']),
         'pages' => is_array($user['pages'] ?? null) ? array_values($user['pages']) : [],
         'createdAt' => gmdate('Y-m-d\TH:i:s\Z'),
         'expiresAt' => '',
@@ -1188,11 +1194,15 @@ function ai_chat_tool_definitions(): array
             'limit' => ['type' => 'integer', 'description' => 'Page size, default 10, max 50'],
             'offset' => ['type' => 'integer', 'description' => 'Page offset, default 0'],
         ], ['resource']),
-        $fn('analyze_map', 'Analyze a world map by worlds record ID: structures, layers, and entity facts. Ground world-event coordinates with this instead of guessing pixels.', [
+        $fn('analyze_map', 'Analyze a world map by worlds record ID: structures, layers, and entity facts. Run an overview first, then focus with x/y/radius_tiles on the intended arena region to ground spawn/door/arena coordinates in real map facts.', [
             'world_id' => ['type' => 'integer', 'description' => 'Numeric ID of a worlds record'],
             'compact' => ['type' => 'boolean', 'description' => 'Trim verbose layers for a focused overview, default true'],
             'include_entities' => ['type' => 'boolean', 'description' => 'Include map entities in the analysis'],
             'structure_kind' => ['type' => 'string', 'description' => 'Optional single structure kind filter (castle, house, ...)'],
+            'x' => ['type' => 'integer', 'description' => 'Focus region center X in pixels (use together with y and radius_tiles)'],
+            'y' => ['type' => 'integer', 'description' => 'Focus region center Y in pixels'],
+            'radius_tiles' => ['type' => 'integer', 'description' => 'Region radius in tiles around x/y'],
+            'target' => ['type' => 'string', 'description' => 'Named target/region preset accepted by the map analyzer'],
         ], ['world_id']),
         $fn('editor_link', 'Build a deep link to an editor page (for example items-editor.html?resource=items&record=42).', [
             'page' => ['type' => 'string', 'description' => 'Page file such as scenarios.html or items-editor.html'],
@@ -1498,7 +1508,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 return ['ok' => false, 'error' => 'These operations require explicit user confirmation (requires_confirmation). Ask the user first, then retry with confirm_dangerous=true only after clear consent.', 'validation' => $verdict];
             }
             $normOps = cr_normalize_ops($val['normalized_operations'] ?? [], $maxOps);
-            cr_assert_guest_resources($normOps);
+            cr_assert_guest_resources($normOps, $guestPages, true);
             [$kept, $analysis] = cr_prepare_for_submit($db, $normOps);
             $account = $identity['account'];
             try {
@@ -1579,6 +1589,14 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             ];
             if (isset($args['structure_kind']) && is_string($args['structure_kind']) && trim($args['structure_kind']) !== '') {
                 $options['structure_kind'] = trim($args['structure_kind']);
+            }
+            foreach (['x', 'y', 'radius_tiles'] as $numKey) {
+                if (isset($args[$numKey]) && is_numeric($args[$numKey])) {
+                    $options[$numKey] = (int)$args[$numKey];
+                }
+            }
+            if (isset($args['target']) && is_string($args['target']) && trim($args['target']) !== '') {
+                $options['target'] = trim($args['target']);
             }
             $analysis = ai_map_analyze_request($db, $worldId, null, $role, $guestPages, $options);
             return ['ok' => true, 'result' => $analysis];
