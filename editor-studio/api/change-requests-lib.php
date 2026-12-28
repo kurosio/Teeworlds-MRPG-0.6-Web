@@ -571,7 +571,7 @@ function cr_normalize_value(mixed $v, bool $isJson, string $col): mixed
     }
     if (is_array($v)) {
         if (!$isJson) throw new CrInputError("Поле $col не поддерживает структурированные значения");
-        $json = json_encode($v, JSON_UNESCAPED_UNICODE);
+        $json = json_encode($v, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         if ($json === false || strlen($json) > CR_MAX_VALUE_BYTES) throw new CrInputError("Поле $col: слишком большое или некорректное JSON-значение");
         return $v;
     }

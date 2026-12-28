@@ -126,7 +126,18 @@
   pixel = tile*32+16, doors flank the arena, spawns land on structure
   tiles). `analyze_map` gains the external API's regional parameters,
   and copy operations are reserved for explicitly requested exact
-  duplicates. The chat was then split into its own independent
+  duplicates. Convergence follow-up from the "Thunder Keg" transcript:
+  the turn burned its whole budget on template research and ended with
+  "next message I'll close the gap", while `create` for items kept
+  failing with a masked `invalid_data` — the validator replaced precise
+  `CrInputError` field messages with a generic internal-error text, so
+  the model could not see which field was rejected. The validator now
+  surfaces those field messages (unknown field/encoding/size/reference
+  type), JSON encoding on the shared write paths tolerates invalid
+  UTF-8, the loop injects budget checkpoints at the midpoint and near
+  the end (stop researching, validate → fix → submit), endings deferring
+  work to the next message are bounced back like permission asks, and
+  the budget rises to 16 rounds / 50 calls. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

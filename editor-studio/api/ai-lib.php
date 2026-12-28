@@ -2908,7 +2908,9 @@ function ai_validate_operations(
             try {
                 $dbData = cr_normalize_data($R, $rawData);
             } catch (Throwable $e) {
-                $addErr('invalid_data', $idx, $resKey, 'data', editor_safe_message($e));
+                // CrInputError — тексты ошибок полей ввода, безопасные и точные:
+                // модель/клиент должен видеть конкретное поле, а не «внутреннюю ошибку».
+                $addErr('invalid_data', $idx, $resKey, 'data', $e instanceof CrInputError ? $e->getMessage() : editor_safe_message($e));
                 continue;
             }
 

@@ -306,8 +306,8 @@ test('agent loop hardened: per-request dedup cache, forced final round, determin
   assert.match(lib, /function ai_chat_tool_cache_key/, 'tool-call cache key exists');
   assert.match(lib, /\$cache\[\$cacheKey\] = \$result/, 'tool results are cached per request');
   assert.match(lib, /already executed in this request/, 'duplicate calls return the cached result');
-  assert.match(lib, /\$maxRounds = 14/, 'round budget raised to external-client levels');
-  assert.match(lib, /\$maxCalls = 40/, 'call budget raised');
+  assert.match(lib, /\$maxRounds = 16/, 'round budget raised to external-client levels');
+  assert.match(lib, /\$maxCalls = 50/, 'call budget raised');
   assert.match(lib, /\$isFinalRound \? \[\] : \$tools/, 'final round runs without tools so an answer is always produced');
   assert.match(lib, /function ai_chat_agent_fallback_reply/, 'deterministic fallback exists');
   const fbAt = lib.indexOf('function ai_chat_agent_fallback_reply');
@@ -582,6 +582,21 @@ test('authoring is map-grounded: analyze_map supports regional focus, prompt der
   assert.match(lib, /pixel = tile\*32\+16/, 'prompt pins the tile-to-pixel derivation');
   assert.match(lib, /never submit a renamed copy of a template scenario/, 'prompt forbids submitting renamed clones');
   assert.match(lib, /Use a copy operation ONLY when the user explicitly asks for an exact duplicate/, 'copy is reserved for explicit duplicates');
+});
+
+test('budget converges and deferrals bounce: mid/late checkpoints, next-message promises, precise invalid_data', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf-8');
+  const aiLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf-8');
+  const crl = fs.readFileSync(path.join(ROOT, 'api/change-requests-lib.php'), 'utf-8');
+  const res = fs.readFileSync(path.join(ROOT, 'api/db-resources.php'), 'utf-8');
+  assert.match(aiLib, /\$e instanceof CrInputError \? \$e->getMessage\(\)/, 'validator surfaces the precise field message instead of a generic internal error');
+  assert.match(crl, /JSON_INVALID_UTF8_SUBSTITUTE/, 'CR value normalization tolerates invalid UTF-8 in JSON values');
+  assert.match(res, /JSON_INVALID_UTF8_SUBSTITUTE/, 'JSON column encoding tolerates invalid UTF-8');
+  assert.match(lib, /Tool budget checkpoint: half of the rounds/, 'mid-loop checkpoint stops new research');
+  assert.match(lib, /Tool budget nearly exhausted: only a few rounds remain/, 'late checkpoint forces validate-then-submit');
+  assert.match(lib, /следующем\\s\+\(\?:сообщении\|заходе\)/, 'detector catches next-message deferral promises');
+  assert.match(lib, /\$round === intdiv\(\$maxRounds, 2\)/, 'mid checkpoint fires halfway through the budget');
+  assert.match(lib, /\$round === \$maxRounds - 4/, 'late checkpoint fires near the end of the budget');
 });
 
 test('internal chat is isolated from the external AI API files', () => {
