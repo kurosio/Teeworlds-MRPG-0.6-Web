@@ -583,29 +583,54 @@ the MCP tool `manage_change_request` (`list` | `get` | `reply` | `withdraw`):
 For the web interface the analogous methods of `api/change-requests.php` are also available
 (`mine`, `get`, `messages`, `message`, `mark_read`, `withdraw`).
 
-### Built-in editor chat: `chat_status` / `chat`
+### Built-in editor chat: `chat_status` / `chat` and AI settings
 
 Every editor page has a collapsible AI assistant panel (bottom-right launcher, `Ctrl+/`
-toggles it). The panel talks to these actions; the chat **never writes data** — it only
-answers questions and drafts text, while edits still go through `validate`/`preview`/`propose`:
+toggles it). The panel talks to these actions. The assistant runs an **agent loop** with
+editor tools — it can search records, open entities, read the scenario guide, analyze
+scenario files, validate operations and create Change Requests (scenarios, content,
+balance) — and returns deep links the panel renders as action cards. It still **never
+writes data directly**: created requests are ordinary pending Change Requests reviewed by
+an administrator, exactly like the external API flow. The external REST/MCP API is
+unchanged and keeps working outside the editor.
 
-- `GET api/ai.php?action=chat_status` — `{ ok, configured, model }`: whether a chat provider
-  is configured on the server, without exposing any secrets.
+- `GET api/ai.php?action=chat_status` — `{ ok, configured, model, source, guest_bound }`:
+  whether a chat provider is configured, without exposing any secrets.
 - `POST api/ai.php?action=chat` — body `{ messages: [{role: "user"|"assistant", content}],
   editor?, page? }` (last message must be the user's; at most 40 messages / 60k characters
-  are forwarded) → `{ ok, reply, model }`.
+  are forwarded) → `{ ok, reply, model, actions: [{tool, label, url}] }`. Tools available
+  to the model: `search_records`, `entity_context`, `scenario_guide`, `analyze_scenario`,
+  `validate_operations`, `create_change_request`, `editor_link` (max 6 rounds / 12 calls).
+  Reads run as the current session or the bound guest (see below); `create_change_request`
+  runs **only** as the bound guest and requires the user's confirmation for dangerous
+  operations (`confirm_dangerous`).
 
-The provider is OpenAI-compatible and configured **only** through server environment
-variables (the key never reaches the browser):
+Provider configuration is managed on **Settings → AI assistant** (admin only) and stored
+server-side; the key is write-only over the API and never returned to the browser:
+
+- `GET api/ai.php?action=ai_chat_settings` (admin) — public settings snapshot
+  (`configured`, `source`, `base_url`, `model`, `has_key`, `guest_bound`, `last_probe`).
+- `POST api/ai.php?action=ai_chat_settings_save` (admin) — `{ api_key?, base_url?, model?,
+  clear_key? }`; an empty `api_key` keeps the saved one.
+- `POST api/ai.php?action=ai_chat_probe` (admin) — tests the provider (`GET /models`),
+  stores a snapshot (`last_probe`) and reports how many models are available: the
+  "relearn the base" check after changing the key/model.
+- `POST api/ai.php?action=ai_chat_bind_guest` / `ai_chat_unbind_guest` (admin) — creates
+  (or reuses) the service guest `AI assistant`, issues it a scoped AI token
+  (`read`/`create`/`update`) kept server-side, and binds it to the chat; unbind revokes
+  the token. The bound guest owns the Change Requests the assistant creates.
+
+Environment variables remain a fallback when no key is saved in settings (the key never
+reaches the browser either way):
 
 | Variable | Default |
 |---|---|
-| `EDITOR_STUDIO_LLM_API_KEY` | — (chat disabled without it) |
+| `EDITOR_STUDIO_LLM_API_KEY` | — (chat disabled without a saved or env key) |
 | `EDITOR_STUDIO_LLM_BASE_URL` | `https://api.openai.com/v1` |
 | `EDITOR_STUDIO_LLM_MODEL` | `gpt-4o-mini` |
 
-Without `EDITOR_STUDIO_LLM_API_KEY`, `chat_status` reports `configured: false` and `chat`
-fails with code `chat_not_configured` (HTTP 503), which the panel shows as a setup hint.
+Without any key, `chat_status` reports `configured: false` and `chat` fails with code
+`chat_not_configured` (HTTP 503), which the panel shows as a setup hint.
 
 ---
 

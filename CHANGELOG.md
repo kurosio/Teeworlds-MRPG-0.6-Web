@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- The built-in AI chat is now an agent: it searches the base, opens entities
+  with relations, reads the scenario guide, analyzes scenario files,
+  validates operations and creates Change Requests (scenarios, content,
+  balance) with deep links rendered as action cards in the panel. The
+  provider key is managed on **Settings → AI assistant** (write-only, stored
+  server-side; env vars remain a fallback), with a "test connection and
+  relearn the base" probe button and a one-click bind of the service guest
+  `AI assistant` (scoped AI token kept server-side) whose identity the
+  assistant uses to submit requests for admin review. The external
+  REST/MCP AI API is unchanged.
 - Built-in AI chat on every editor page: a collapsible assistant panel
   (`editor-core/shell/ai-chat.js`, bottom-right launcher, `Ctrl+/` toggles,
   unread badge, per-editor suggestion chips, persisted history) talking

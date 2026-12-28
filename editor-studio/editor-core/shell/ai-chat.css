@@ -80,6 +80,15 @@
 .ai-chat-msg--assistant { align-self: flex-start; background: var(--editor-surface-2, #1a1a21); border: 1px solid var(--editor-line, rgba(255,255,255,.07)); border-bottom-left-radius: 4px; }
 .ai-chat-msg--error { align-self: stretch; max-width: 100%; border: 1px solid var(--editor-danger, #f2727f); background: color-mix(in srgb, var(--editor-danger, #f2727f) 10%, var(--editor-panel, #121216)); }
 .ai-chat-msg a { color: var(--editor-primary, #818cf8); }
+.ai-chat-action {
+  align-self: stretch; display: flex; align-items: center; gap: 8px;
+  padding: 8px 11px; border-radius: 12px; font-size: 12px;
+  border: 1px solid color-mix(in srgb, var(--editor-accent, #5cc6b0) 40%, transparent);
+  background: color-mix(in srgb, var(--editor-accent, #5cc6b0) 10%, var(--editor-surface-2, #1a1a21));
+}
+.ai-chat-action a { margin-left: auto; flex: 0 0 auto; color: var(--editor-accent, #5cc6b0); font-weight: 600; text-decoration: none; }
+.ai-chat-action a:hover { text-decoration: underline; }
+
 .ai-chat-code {
   margin: 6px 0; padding: 8px 10px; border-radius: 8px; overflow-x: auto;
   background: rgba(0,0,0,.35); font-size: 12px; line-height: 1.45;

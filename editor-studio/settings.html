@@ -246,6 +246,46 @@
         </section>
       </div>
 
+      <!-- ─── AI assistant ─── -->
+      <section class="editor-panel-card editor-span-all" id="ai-chat-card">
+        <h2 class="text-lg font-semibold flex items-center gap-2">
+          <i class="fa-solid fa-robot text-accent"></i>
+          AI assistant (editor chat)
+        </h2>
+        <p class="editor-muted-text text-sm mt-1">
+          Provider for the built-in chat on every editor page. The key is stored on the server and never shown again.
+          The assistant searches and analyzes the base, validates changes and creates Change Requests
+          from the bound guest account for admin review.
+        </p>
+        <div id="ai-chat-status" class="text-sm editor-muted-text mt-3">Loading…</div>
+        <div class="grid md:grid-cols-2 gap-4 mt-4">
+          <div>
+            <label class="text-sm font-medium editor-muted-text mb-1 block" for="ai-chat-key">API key (stored on the server)</label>
+            <input id="ai-chat-key" type="password" class="w-full editor-input form-input" autocomplete="off" placeholder="sk-…" />
+          </div>
+          <div>
+            <label class="text-sm font-medium editor-muted-text mb-1 block" for="ai-chat-model">Model</label>
+            <input id="ai-chat-model" type="text" class="w-full editor-input form-input" autocomplete="off" placeholder="gpt-4o-mini" />
+          </div>
+          <div class="md:col-span-2">
+            <label class="text-sm font-medium editor-muted-text mb-1 block" for="ai-chat-base">Base URL (OpenAI-compatible)</label>
+            <input id="ai-chat-base" type="text" class="w-full editor-input form-input" autocomplete="off" placeholder="https://api.openai.com/v1" />
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2 mt-4">
+          <button id="ai-chat-save" type="button" class="editor-btn editor-btn-primary">
+            <i class="fa-solid fa-floppy-disk"></i><span>Save AI settings</span>
+          </button>
+          <button id="ai-chat-probe" type="button" class="editor-btn editor-btn-secondary">
+            <i class="fa-solid fa-satellite-dish"></i><span>Test connection and relearn the base</span>
+          </button>
+          <button id="ai-chat-bind" type="button" class="editor-btn editor-btn-secondary">
+            <i class="fa-solid fa-user-check"></i><span>Connect guest account</span>
+          </button>
+        </div>
+        <div id="ai-chat-result" class="text-sm mt-3" role="status"></div>
+      </section>
+
       <!-- ─── Sync ─── -->
       <section class="editor-panel-card editor-span-all">
         <div class="flex items-start justify-between gap-4">
@@ -1358,6 +1398,80 @@
     // Load sync profiles after init
     setTimeout(() => renderSyncProfiles(), 100);
     setTimeout(() => loadSyncMap(), 100);
+  </script>
+  <script>
+    // AI assistant settings: ключ провайдера хранится на сервере (назад не
+    // возвращается), кнопка проверки «переизучает базу» у провайдера,
+    // гостевой аккаунт даёт ассистенту право создавать запросы на изменение.
+    (() => {
+      const $ = EditorCore.Page.byId;
+      const statusEl = $('ai-chat-status'), resultEl = $('ai-chat-result');
+      const keyEl = $('ai-chat-key'), baseEl = $('ai-chat-base'), modelEl = $('ai-chat-model');
+      const saveBtn = $('ai-chat-save'), probeBtn = $('ai-chat-probe'), bindBtn = $('ai-chat-bind');
+      if (!statusEl || !saveBtn) return;
+      let guestBound = false;
+      const setBusy = (btn, on) => { if (btn) btn.disabled = on; };
+      const say = (text, isError) => {
+        resultEl.textContent = text;
+        resultEl.style.color = isError ? 'var(--editor-danger, #f2727f)' : '';
+      };
+      const applySettings = (s) => {
+        if (!s) return;
+        guestBound = s.guest_bound === true;
+        baseEl.value = s.base_url || '';
+        modelEl.value = s.model || '';
+        keyEl.placeholder = s.has_key ? 'Saved key — leave blank to keep it' : 'sk-…';
+        const label = bindBtn.querySelector('span');
+        if (label) label.textContent = guestBound ? 'Disconnect guest account' : 'Connect guest account';
+        const parts = [];
+        parts.push(s.configured ? ('Provider: ' + (s.source || 'custom') + '.') : 'Provider is not configured yet.');
+        if (s.model) parts.push('Model: ' + s.model + '.');
+        parts.push(guestBound ? ('Guest: ' + (s.guest?.name || '') + '.') : 'Guest account is not connected.');
+        if (s.last_probe?.at) parts.push('Last check: ' + s.last_probe.at + ' — ' + (s.last_probe.ok ? 'OK' : 'failed') + '.');
+        statusEl.textContent = parts.join(' ');
+      };
+      const load = async () => {
+        try {
+          const r = await EditorCore.Http.json('api/ai.php?action=ai_chat_settings');
+          if (r.ok) applySettings(r);
+          else statusEl.textContent = r.error || 'Failed to load AI settings.';
+        } catch { statusEl.textContent = 'Failed to load AI settings.'; }
+      };
+      saveBtn.addEventListener('click', async () => {
+        setBusy(saveBtn, true);
+        say('Saving…');
+        const body = { base_url: baseEl.value, model: modelEl.value };
+        if (keyEl.value.trim()) body.api_key = keyEl.value.trim();
+        const r = await EditorCore.Http.json('api/ai.php?action=ai_chat_settings_save', { method: 'POST', body: JSON.stringify(body) });
+        setBusy(saveBtn, false);
+        keyEl.value = '';
+        if (r.ok) { applySettings(r); say('Saved.'); }
+        else say(r.error || 'Failed to save AI settings.', true);
+      });
+      probeBtn.addEventListener('click', async () => {
+        setBusy(probeBtn, true);
+        say('Checking…');
+        const r = await EditorCore.Http.json('api/ai.php?action=ai_chat_probe', { method: 'POST', body: '{}', timeout: 30000 });
+        setBusy(probeBtn, false);
+        if (r.ok && r.probe) {
+          applySettings(r);
+          say(r.probe.ok
+            ? ('Connection OK: ' + (r.probe.models_available ?? '?') + ' models available; current model ' + r.probe.model + '.')
+            : ('Connection failed: ' + (r.probe.detail || '')), !r.probe.ok);
+        } else say(r.error || 'Connection failed.', true);
+      });
+      bindBtn.addEventListener('click', async () => {
+        setBusy(bindBtn, true);
+        const action = guestBound ? 'ai_chat_unbind_guest' : 'ai_chat_bind_guest';
+        const r = await EditorCore.Http.json('api/ai.php?action=' + action, { method: 'POST', body: '{}' });
+        setBusy(bindBtn, false);
+        if (r.ok) {
+          if (guestBound) { applySettings(r); say('Disconnected.'); }
+          else { await load(); say('Connected as ' + (r.guest?.name || 'AI assistant') + '.'); }
+        } else say(r.error || 'Failed to update the guest connection.', true);
+      });
+      load();
+    })();
   </script>
 </body>
 </html>

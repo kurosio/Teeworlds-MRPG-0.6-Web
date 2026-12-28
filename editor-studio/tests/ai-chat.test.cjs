@@ -200,6 +200,40 @@ test('clear button empties the conversation and storage', async (t) => {
   assert.ok(window.document.querySelector('.ai-chat-empty'), 'empty state returns');
 });
 
+test('relative editor-page links in replies become anchors', async (t) => {
+  const { dom, window } = boot({
+    chatReply: () => ({ ok: true, reply: 'Created: [the request](change-requests.html?request=cr_42) and [item](items-editor.html?resource=items&record=7).' }),
+  });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  await window.EditorCore.AiChat.send('make it');
+  const bubble = await waitFor(() => window.document.querySelector('.ai-chat-msg--assistant:not([data-typing])'), 'reply bubble');
+  const hrefs = [...bubble.querySelectorAll('a')].map(a => a.getAttribute('href'));
+  assert.deepEqual(hrefs, ['change-requests.html?request=cr_42', 'items-editor.html?resource=items&record=7']);
+});
+
+test('tool actions render as cards with editor links', async (t) => {
+  const { dom, window } = boot({
+    chatReply: () => ({
+      ok: true,
+      reply: 'Request submitted for review.',
+      actions: [
+        { tool: 'create_change_request', label: 'Change request cr_9 created', url: 'change-requests.html?request=cr_9' },
+        { tool: 'entity_context', label: 'Open in editor', url: 'items-editor.html?resource=items&record=7' },
+        { tool: 'editor_link', label: 'bad', url: 'javascript:alert(1)' },
+      ],
+    }),
+  });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  await window.EditorCore.AiChat.send('create an item');
+  const cards = await waitFor(() => [...window.document.querySelectorAll('.ai-chat-action')], 'action cards');
+  assert.equal(cards.length, 2, 'unsafe action URLs are skipped');
+  assert.match(cards[0].textContent, /Change request cr_9 created/);
+  assert.equal(cards[0].querySelector('a')?.getAttribute('href'), 'change-requests.html?request=cr_9');
+  assert.equal(cards[1].querySelector('a')?.getAttribute('href'), 'items-editor.html?resource=items&record=7');
+});
+
 test('unread badge increments when a reply arrives while collapsed', async (t) => {
   const { dom, window } = boot({ chatReply: () => ({ ok: true, reply: 'late answer' }) });
   t.after(() => dom.window.close());

@@ -917,6 +917,7 @@
                 "similar",
                 "history",
                 "request",
+                "ai_chat_settings",
                 "chat_status",
                 "placement_check",
                 "check_points",
@@ -1785,6 +1786,10 @@
                 "request_reply",
                 "request_withdraw",
                 "chat",
+                "ai_chat_unbind_guest",
+                "ai_chat_bind_guest",
+                "ai_chat_probe",
+                "ai_chat_settings_save",
                 "placement_check",
                 "check_points",
                 "audit_world_positions"

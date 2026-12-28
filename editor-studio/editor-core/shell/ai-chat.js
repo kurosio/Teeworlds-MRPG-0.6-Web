@@ -76,7 +76,7 @@
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/[^\s)]+)|(?:[a-z0-9][a-z0-9\-]*\.html(?:\?[^\s)]*)?))\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/(^|[\s(])((?:https?:\/\/)[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
 
   const renderRich = (text) => String(text ?? '').split('```').map((part, index) => {
@@ -233,6 +233,26 @@
     node.appendChild(retry);
   };
 
+  const appendAction = (action) => {
+    if (!action || typeof action.url !== 'string') return;
+    if (!(/^(https?:\/\/|\/?[a-z0-9][a-z0-9\-.\/]*\.html(\?|$))/i.test(action.url))) return;
+    const icons = { create_change_request: 'fa-list-check', entity_context: 'fa-database', editor_link: 'fa-arrow-up-right-from-square' };
+    const node = document.createElement('div');
+    node.className = 'ai-chat-action';
+    const icon = document.createElement('i');
+    icon.className = 'fa-solid ' + (icons[action.tool] || 'fa-link');
+    icon.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = String(action.label || 'Open in editor');
+    const link = document.createElement('a');
+    link.href = action.url;
+    link.textContent = 'Open';
+    node.append(icon, label, link);
+    if (els.messages.querySelector('.ai-chat-empty')) renderEmptyStateClean();
+    els.messages.appendChild(node);
+    scrollToBottom();
+  };
+
   const sendMessage = async (rawText, { retry = false } = {}) => {
     const text = String(rawText ?? '').trim();
     if (!text || sending) return;
@@ -276,6 +296,7 @@
       history.push(reply);
       persistHistory();
       appendHtml(bubbleHtml(reply));
+      if (Array.isArray(res.actions)) for (const action of res.actions) appendAction(action);
       if (!isOpen) {
         unread += 1;
         updateBadge();

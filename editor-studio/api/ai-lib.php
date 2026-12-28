@@ -398,7 +398,12 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'request_reply' => ['method' => 'POST', 'body' => ['id', 'body'], 'auth' => 'create|update', 'mutates' => 'sqlite_change_requests_only'],
             'request_withdraw' => ['method' => 'POST', 'body' => ['id'], 'auth' => 'update|delete', 'mutates' => 'sqlite_change_requests_only'],
             'chat_status' => ['method' => 'GET', 'params' => [], 'auth' => 'read', 'mutates' => false],
-            'chat' => ['method' => 'POST', 'body' => ['messages' => '[{role: user|assistant, content}], editor?, page?'], 'auth' => 'session', 'mutates' => 'external_llm_only'],
+            'chat' => ['method' => 'POST', 'body' => ['messages' => '[{role: user|assistant, content}], editor?, page?'], 'auth' => 'session', 'mutates' => 'change_requests_only_via_bound_guest'],
+            'ai_chat_settings' => ['method' => 'GET', 'params' => [], 'auth' => 'admin'],
+            'ai_chat_settings_save' => ['method' => 'POST', 'body' => ['api_key?', 'base_url?', 'model?', 'clear_key?'], 'auth' => 'admin'],
+            'ai_chat_probe' => ['method' => 'POST', 'body' => [], 'auth' => 'admin', 'mutates' => 'settings_last_probe_only'],
+            'ai_chat_bind_guest' => ['method' => 'POST', 'body' => [], 'auth' => 'admin', 'mutates' => 'guest+token'],
+            'ai_chat_unbind_guest' => ['method' => 'POST', 'body' => [], 'auth' => 'admin', 'mutates' => 'token_revoke'],
             'scenario_guide' => ['method' => 'GET', 'params' => ['section?'], 'auth' => 'read', 'mutates' => false],
             'placement_check' => ['method' => 'GET|POST', 'params' => ['kind', 'world_id|path', 'px|tile|x & y|tile_x & tile_y', 'radius?', 'id?'], 'auth' => 'read', 'mutates' => false],
             'check_points' => ['method' => 'GET|POST', 'params' => ['points[≤200]', 'world_id?|path?'], 'auth' => 'read', 'mutates' => false],
@@ -4950,19 +4955,127 @@ function ai_cr_withdraw(string $reqId, bool $isAdmin): array
 // окружении процесса (EDITOR_STUDIO_LLM_*), в браузер не попадают. Без ключа
 // action=chat отвечает chat_not_configured (503), а chat_status — false.
 
-/** Конфигурация провайдера из окружения: ключ, base URL и модель. */
+/**
+ * Конфигурация провайдера: ключ, base URL и модель.
+ * Приоритет: настройки сервера (ключ ai_chat в SQLite, заполняются со страницы
+ * настроек) → переменные окружения EDITOR_STUDIO_LLM_* → значения по умолчанию.
+ */
 function ai_chat_config(): array
 {
     $env = static fn(string $name): string => is_string(getenv($name)) ? trim((string)getenv($name)) : '';
-    $key = $env('EDITOR_STUDIO_LLM_API_KEY');
-    $base = $env('EDITOR_STUDIO_LLM_BASE_URL');
-    $model = $env('EDITOR_STUDIO_LLM_MODEL');
+    $stored = ai_chat_stored_settings();
+    $key = (string)($stored['api_key'] ?? '');
+    $base = (string)($stored['base_url'] ?? '');
+    $model = (string)($stored['model'] ?? '');
+    $source = null;
+    if ($key !== '') {
+        $source = 'settings';
+    } else {
+        $key = $env('EDITOR_STUDIO_LLM_API_KEY');
+        if ($key !== '') {
+            $source = 'env';
+        }
+    }
+    if ($base === '') {
+        $base = $env('EDITOR_STUDIO_LLM_BASE_URL');
+    }
+    if ($model === '') {
+        $model = $env('EDITOR_STUDIO_LLM_MODEL');
+    }
+    $guestToken = (string)($stored['guest_token'] ?? '');
     return [
         'configured' => $key !== '',
         'api_key' => $key,
         'base_url' => rtrim($base !== '' ? $base : 'https://api.openai.com/v1', '/'),
         'model' => $model !== '' ? $model : 'gpt-4o-mini',
+        'source' => $source,
+        'guest_bound' => $guestToken !== '' && (string)($stored['guest_id'] ?? '') !== '',
     ];
+}
+
+/** Сырые настройки чата из SQLite (только сервер; наружу — ai_chat_public_settings). */
+function ai_chat_stored_settings(): array
+{
+    if (!function_exists('store_settings_load')) {
+        return [];
+    }
+    try {
+        $all = store_settings_load();
+    } catch (Throwable) {
+        return [];
+    }
+    $stored = $all['ai_chat'] ?? [];
+    return is_array($stored) ? $stored : [];
+}
+
+/** Безопасный снимок настроек для браузера: без ключа и без токена гостя. */
+function ai_chat_public_settings(): array
+{
+    $config = ai_chat_config();
+    $stored = ai_chat_stored_settings();
+    $guest = null;
+    $guestId = (string)($stored['guest_id'] ?? '');
+    if ($guestId !== '' && function_exists('store_guest_user_get')) {
+        $row = store_guest_user_get($guestId);
+        if (is_array($row)) {
+            $guest = ['id' => (string)($row['id'] ?? $guestId), 'name' => (string)($row['name'] ?? $guestId)];
+        }
+    }
+    return [
+        'ok' => true,
+        'configured' => $config['configured'],
+        'source' => $config['source'],
+        'base_url' => (string)($stored['base_url'] ?? ''),
+        'model' => $config['model'],
+        'has_key' => (string)($stored['api_key'] ?? '') !== '',
+        'guest_bound' => $guest !== null,
+        'guest' => $guest,
+        'last_probe' => is_array($stored['last_probe'] ?? null) ? $stored['last_probe'] : null,
+    ];
+}
+
+/** Сохранение настроек провайдера (админ). Пустой ключ = оставить прежний. */
+function ai_chat_save_settings(array $input): array
+{
+    $stored = ai_chat_stored_settings();
+    $apiKey = $input['api_key'] ?? null;
+    if (is_string($apiKey)) {
+        $apiKey = trim($apiKey);
+        if ($apiKey !== '') {
+            if (strlen($apiKey) > 512) {
+                throw new CrInputError('Слишком длинный API-ключ.', 400, ['field' => 'api_key']);
+            }
+            $stored['api_key'] = $apiKey;
+        }
+    }
+    if (!empty($input['clear_key'])) {
+        unset($stored['api_key']);
+    }
+    if (isset($input['base_url']) && is_string($input['base_url'])) {
+        $base = trim($input['base_url']);
+        if ($base !== '' && !preg_match('~^https?://~i', $base)) {
+            throw new CrInputError('Base URL должен начинаться с http:// или https://.', 400, ['field' => 'base_url']);
+        }
+        if (strlen($base) > 300) {
+            throw new CrInputError('Слишком длинный Base URL.', 400, ['field' => 'base_url']);
+        }
+        $stored['base_url'] = $base;
+    }
+    if (isset($input['model']) && is_string($input['model'])) {
+        $model = trim($input['model']);
+        if (strlen($model) > 200) {
+            throw new CrInputError('Слишком длинное имя модели.', 400, ['field' => 'model']);
+        }
+        $stored['model'] = $model;
+    }
+    store_settings_set('ai_chat', $stored);
+    if (function_exists('editor_audit')) {
+        editor_audit('ai_chat.settings_save', '', [
+            'source' => ai_chat_config()['source'],
+            'model' => ai_chat_config()['model'],
+        ]);
+    }
+    return ai_chat_public_settings();
 }
 
 /** Системный промпт: кто мы, чем умеет AI API и какая страница открыта. */
@@ -4975,6 +5088,7 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         "The user currently has this page open: {$where}{$editorPart}. Answer in the user's language, concise and practical.",
         'You can explain editors, fields, relations and game mechanics, and help draft scenario JSON and Change Request payloads.',
         'Changes cannot be applied directly from this chat: edits go through the AI API Change Request flow (guest session, admin review). The API offers read/search/analyze actions (bootstrap, manifest, scenario_guide, search, context, analyze, similar, get, list, references) and write actions validate/preview/propose. For scenarios read the scenario guide: action=scenario_guide; the latest cutscene mechanics are in its "cutscenes" section.',
+        'You also have tools in this chat: search_records, entity_context, scenario_guide, analyze_scenario, validate_operations, create_change_request and editor_link. Always search or open the entity before inventing IDs; validate operations before creating a request; create_change_request submits a pending Change Request for admin review (never a direct database write) and returns its link — include that link in your answer as a Markdown link. Ask the user before retrying with confirm_dangerous=true. Use editor_link to produce editor deep links (for example items-editor.html?resource=items&record=42) and include them when referring to records. For balance questions, base estimates on search/context/analyze evidence and keep facts, measurements and assumptions separate.',
         'Never claim you changed data or ran a tool you did not run. If a fact needs the live database or map, say exactly which API action or editor page provides it.',
     ]);
 }
@@ -5052,13 +5166,22 @@ function ai_chat_extract_reply(mixed $decoded): ?string
     return is_string($content) && trim($content) !== '' ? $content : null;
 }
 
-/** Вызов провайдера (curl или stream-контекст). Секреты наружу не светит. */
-function ai_chat_call_provider(array $config, array $payload): array
+/** Короткая обрезка текста по символам (безопасна для UTF-8). */
+function ai_chat_truncate(string $text, int $limit): string
 {
-    $url = $config['base_url'] . '/chat/completions';
-    $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
-    if ($body === false) {
-        return ['ok' => false, 'status' => 0, 'error' => 'Не удалось собрать запрос к провайдеру.'];
+    if (function_exists('mb_strlen') && mb_strlen($text) > $limit) {
+        return mb_substr($text, 0, $limit);
+    }
+    return strlen($text) > $limit ? substr($text, 0, $limit) : $text;
+}
+
+/** HTTP-вызов провайдера (curl или stream-контекст). Ключ наружу не светит. */
+function ai_chat_http_json(array $config, string $method, string $path, ?array $payload, int $timeout): array
+{
+    $url = $config['base_url'] . $path;
+    $body = $payload !== null ? json_encode($payload, JSON_UNESCAPED_UNICODE) : '';
+    if ($payload !== null && $body === false) {
+        return ['ok' => false, 'status' => 0, 'decoded' => null, 'error' => 'Не удалось собрать запрос к провайдеру.'];
     }
     $headers = [
         'Authorization: Bearer ' . $config['api_key'],
@@ -5068,29 +5191,35 @@ function ai_chat_call_provider(array $config, array $payload): array
     $responseBody = '';
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $body,
-            CURLOPT_HTTPHEADER => $headers,
+        $options = [
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => $headers,
             CURLOPT_CONNECTTIMEOUT => 10,
-            CURLOPT_TIMEOUT => 120,
-        ]);
+            CURLOPT_TIMEOUT => $timeout,
+        ];
+        if (strtoupper($method) === 'POST') {
+            $options[CURLOPT_POST] = true;
+            $options[CURLOPT_POSTFIELDS] = $body;
+        }
+        curl_setopt_array($ch, $options);
         $responseBody = curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $curlError = curl_error($ch);
         curl_close($ch);
         if ($responseBody === false) {
-            return ['ok' => false, 'status' => $status, 'error' => 'Провайдер недоступен: ' . ($curlError !== '' ? $curlError : 'network error')];
+            return ['ok' => false, 'status' => $status, 'decoded' => null, 'error' => 'Провайдер недоступен: ' . ($curlError !== '' ? $curlError : 'network error')];
         }
     } else {
-        $context = stream_context_create(['http' => [
-            'method' => 'POST',
+        $http = [
+            'method' => strtoupper($method),
             'header' => implode("\r\n", $headers),
-            'content' => $body,
-            'timeout' => 120,
+            'timeout' => $timeout,
             'ignore_errors' => true,
-        ]]);
+        ];
+        if ($payload !== null) {
+            $http['content'] = $body;
+        }
+        $context = stream_context_create(['http' => $http]);
         $responseBody = file_get_contents($url, false, $context);
         foreach ($http_response_header ?? [] as $line) {
             if (preg_match('~^HTTP/\S+\s+(\d+)~', $line, $m)) {
@@ -5098,19 +5227,486 @@ function ai_chat_call_provider(array $config, array $payload): array
             }
         }
         if ($responseBody === false) {
-            return ['ok' => false, 'status' => $status, 'error' => 'Провайдер недоступен: network error'];
+            return ['ok' => false, 'status' => $status, 'decoded' => null, 'error' => 'Провайдер недоступен: network error'];
         }
     }
     $decoded = json_decode((string)$responseBody, true);
-    $reply = ai_chat_extract_reply($decoded);
-    if ($status >= 200 && $status < 300 && $reply !== null) {
-        return ['ok' => true, 'status' => $status, 'reply' => $reply];
+    $decoded = is_array($decoded) ? $decoded : null;
+    $ok = $status >= 200 && $status < 300;
+    $error = '';
+    if (!$ok) {
+        $providerError = $decoded !== null ? (string)($decoded['error']['message'] ?? $decoded['error'] ?? '') : '';
+        $error = 'Провайдер ИИ ответил с ошибкой' . ($status > 0 ? " (HTTP {$status})" : '') . (trim($providerError) !== '' ? ': ' . ai_chat_truncate(trim($providerError), 300) : '.');
     }
-    $providerError = is_array($decoded) ? (string)($decoded['error']['message'] ?? $decoded['error'] ?? '') : '';
-    $providerError = trim($providerError);
+    return ['ok' => $ok, 'status' => $status, 'decoded' => $decoded, 'error' => $error];
+}
+
+/** Вызов провайдера чата (chat/completions без инструментов). */
+function ai_chat_call_provider(array $config, array $payload): array
+{
+    $resp = ai_chat_http_json($config, 'POST', '/chat/completions', $payload, 120);
+    $reply = $resp['ok'] ? ai_chat_extract_reply($resp['decoded']) : null;
+    if ($reply !== null) {
+        return ['ok' => true, 'status' => $resp['status'], 'reply' => $reply];
+    }
     return [
         'ok' => false,
-        'status' => $status,
-        'error' => 'Провайдер ИИ ответил с ошибкой' . ($status > 0 ? " (HTTP {$status})" : '') . ($providerError !== '' ? ': ' . mb_substr($providerError, 0, 300) : '.'),
+        'status' => $resp['status'],
+        'error' => $resp['error'] !== '' ? $resp['error'] : 'Провайдер вернул неожиданный ответ.',
     ];
+}
+
+/**
+ * Проверка подключения и «переизучение базы»: пинг провайдера (/models) +
+ * снимок состояния (модель, число доступных моделей, время). Результат
+ * сохраняется в настройках и виден на странице настроек.
+ */
+function ai_chat_probe(): array
+{
+    $config = ai_chat_config();
+    $probe = [
+        'at' => gmdate('Y-m-d\TH:i:s\Z'),
+        'ok' => false,
+        'model' => $config['model'],
+        'models_available' => null,
+        'detail' => '',
+    ];
+    if (!$config['configured']) {
+        $probe['detail'] = 'Провайдер не настроен: задайте API-ключ в настройках или через EDITOR_STUDIO_LLM_API_KEY.';
+    } else {
+        $resp = ai_chat_http_json($config, 'GET', '/models', null, 20);
+        $models = is_array($resp['decoded']['data'] ?? null) ? $resp['decoded']['data'] : null;
+        $probe['models_available'] = $models !== null ? count($models) : null;
+        $probe['ok'] = $resp['ok'];
+        $probe['detail'] = $resp['ok']
+            ? 'Подключение работает; провайдер отдаёт список моделей, контекст редактора актуален.'
+            : $resp['error'];
+    }
+    $stored = ai_chat_stored_settings();
+    $stored['last_probe'] = $probe;
+    store_settings_set('ai_chat', $stored);
+    if (function_exists('editor_audit')) {
+        editor_audit('ai_chat.probe', '', ['ok' => $probe['ok'], 'model' => $probe['model']]);
+    }
+    return array_merge(ai_chat_public_settings(), ['probe' => $probe]);
+}
+
+// ── Гостевой аккаунт чата ───────────────────────────────────────────────────
+// Действия ассистента в редакторе выполняются от лица отдельного гостя
+// «AI assistant» с AI-токеном (read/create/update): так запросы на изменение
+// проходят ту же проверку и ревью администратора, что и внешние AI-клиенты.
+
+/** Идентичность привязанного гостя, если токен ещё жив; иначе null. */
+function ai_chat_guest_identity(): ?array
+{
+    $stored = ai_chat_stored_settings();
+    $guestId = trim((string)($stored['guest_id'] ?? ''));
+    $token = (string)($stored['guest_token'] ?? '');
+    if ($guestId === '' || $token === '') {
+        return null;
+    }
+    $row = function_exists('store_guest_user_get') ? store_guest_user_get($guestId) : null;
+    if (!is_array($row)) {
+        return null;
+    }
+    if (function_exists('store_ai_token_find_by_hash')) {
+        $tok = store_ai_token_find_by_hash(hash('sha256', $token));
+        $valid = is_array($tok)
+            && (string)($tok['revokedAt'] ?? '') === ''
+            && (string)($tok['guestId'] ?? '') === $guestId
+            && !(function_exists('ai_token_expired') && ai_token_expired($tok));
+        if (!$valid) {
+            return null;
+        }
+    }
+    $pages = is_array($row['pages'] ?? null) ? array_values($row['pages']) : [];
+    return [
+        'guest_id' => $guestId,
+        'pages' => $pages,
+        'account' => [
+            'id' => (string)($row['id'] ?? $guestId),
+            'login' => (string)($row['login'] ?? $guestId),
+            'name' => (string)($row['name'] ?? $guestId),
+            'pages' => $pages,
+        ],
+    ];
+}
+
+/** Создаёт (или находит) сервисного гостя и выдаёт ему AI-токен чата. */
+function ai_chat_bind_guest(): array
+{
+    $login = 'ai-assistant';
+    $user = function_exists('store_guest_user_by_login') ? store_guest_user_by_login($login) : null;
+    if (!is_array($user)) {
+        $user = [
+            'id' => $login,
+            'login' => $login,
+            'name' => 'AI assistant',
+            'enabled' => true,
+            'pages' => function_exists('editor_guest_page_keys') ? editor_guest_page_keys() : [],
+            'sessionVersion' => 1,
+        ];
+        // Случайный пароль сервисного гостя: вход по паролю никому не нужен,
+        // доступ — только по AI-токену чата.
+        $user['passwordHash'] = password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT);
+        if (!store_guest_user_insert($user)) {
+            throw new CrInputError('Не удалось создать гостевого аккаунта AI assistant.', 500);
+        }
+        $user = store_guest_user_by_login($login) ?? $user;
+    }
+    $guestId = (string)($user['id'] ?? $login);
+    $stored = ai_chat_stored_settings();
+    if (!empty($stored['guest_token_id']) && function_exists('store_ai_token_revoke')) {
+        store_ai_token_revoke((string)$stored['guest_token_id'], gmdate('Y-m-d\TH:i:s\Z'));
+    }
+    $rawSecret = 'esai_' . bin2hex(random_bytes(24));
+    $tok = [
+        'id' => ai_token_new_id(),
+        'tokenHash' => hash('sha256', $rawSecret),
+        'tokenPrefix' => substr($rawSecret, 0, 12) . '…',
+        'guestId' => $guestId,
+        'name' => 'Built-in editor AI chat',
+        'scopes' => ai_token_normalize_scopes(['read', 'create', 'update']),
+        'pages' => is_array($user['pages'] ?? null) ? array_values($user['pages']) : [],
+        'createdAt' => gmdate('Y-m-d\TH:i:s\Z'),
+        'expiresAt' => '',
+        'lastUsedAt' => '',
+        'revokedAt' => '',
+    ];
+    store_ai_token_insert($tok);
+    $stored['guest_id'] = $guestId;
+    $stored['guest_token_id'] = $tok['id'];
+    $stored['guest_token'] = $rawSecret;
+    $stored['guest_bound_at'] = gmdate('Y-m-d\TH:i:s\Z');
+    store_settings_set('ai_chat', $stored);
+    if (function_exists('editor_audit')) {
+        editor_audit('ai_chat.bind_guest', '', ['guest_id' => $guestId, 'token_id' => $tok['id']]);
+    }
+    return [
+        'ok' => true,
+        'guest' => ['id' => $guestId, 'name' => (string)($user['name'] ?? $guestId)],
+        'token_prefix' => $tok['tokenPrefix'],
+    ];
+}
+
+/** Отзывает токен гостя чата и отвязывает аккаунт. */
+function ai_chat_unbind_guest(): array
+{
+    $stored = ai_chat_stored_settings();
+    if (!empty($stored['guest_token_id']) && function_exists('store_ai_token_revoke')) {
+        store_ai_token_revoke((string)$stored['guest_token_id'], gmdate('Y-m-d\TH:i:s\Z'));
+    }
+    $guestId = (string)($stored['guest_id'] ?? '');
+    unset($stored['guest_id'], $stored['guest_token_id'], $stored['guest_token'], $stored['guest_bound_at']);
+    store_settings_set('ai_chat', $stored);
+    if (function_exists('editor_audit')) {
+        editor_audit('ai_chat.unbind_guest', '', ['guest_id' => $guestId]);
+    }
+    return array_merge(ai_chat_public_settings(), ['ok' => true]);
+}
+
+/** Ссылка на запись в её редакторе (формат deep-link студии), если известна. */
+function ai_chat_resource_url(string $resource, mixed $id): ?string
+{
+    $pages = [
+        'items' => 'items-editor.html',
+        'quests' => 'quests-editor.html',
+        'bots_info' => 'bots-info-editor.html',
+        'bots_npc' => 'bots-npc-editor.html',
+        'bots_mobs' => 'mobs-editor.html',
+        'worlds' => 'worlds-editor.html',
+        'crafts' => 'crafts-editor.html',
+        'warehouses' => 'warehouse-editor.html',
+        'dungeons' => 'dungeons-editor.html',
+        'aethers' => 'aethers-editor.html',
+        'quest_boards' => 'quest-boards-editor.html',
+        'vouchers' => 'vouchers-editor.html',
+        'nodes_collecting' => 'nodes-collecting-editor.html',
+    ];
+    if (!isset($pages[$resource]) || !is_numeric($id)) {
+        return null;
+    }
+    return $pages[$resource] . '?resource=' . $resource . '&record=' . (int)$id;
+}
+
+// ── Инструменты агента чата ─────────────────────────────────────────────────
+
+/** Определения инструментов для провайдера (OpenAI-совместимый формат). */
+function ai_chat_tool_definitions(): array
+{
+    $fn = static fn(string $name, string $description, array $properties, array $required = []): array => [
+        'type' => 'function',
+        'function' => [
+            'name' => $name,
+            'description' => $description,
+            'parameters' => ['type' => 'object', 'properties' => $properties, 'required' => $required, 'additionalProperties' => false],
+        ],
+    ];
+    return [
+        $fn('search_records', 'Search database records and scenario files by text. Use before referencing IDs.', [
+            'q' => ['type' => 'string', 'description' => 'Search query'],
+            'resources' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Optional resource whitelist (items, quests, worlds, bots_info, scenarios, ...)'],
+            'limit_per_resource' => ['type' => 'integer', 'description' => 'Max matches per resource, default 5'],
+        ], ['q']),
+        $fn('entity_context', 'Open one record (or a scenario file) with its relations and linked records.', [
+            'resource' => ['type' => 'string', 'description' => 'Resource name'],
+            'id' => ['type' => ['integer', 'string'], 'description' => 'Record ID or scenario filename'],
+        ], ['resource', 'id']),
+        $fn('scenario_guide', 'Read a section of the scenario authoring guide (cutscenes, patterns, components, ...).', [
+            'section' => ['type' => 'string', 'description' => 'Section name; omit for the table of contents'],
+        ]),
+        $fn('analyze_scenario', 'Deep-analyze a scenario file in scenarios/: links, tags, variables, design hints.', [
+            'filename' => ['type' => 'string', 'description' => 'File name such as example_08_boss_prism_titan_phases.json'],
+        ], ['filename']),
+        $fn('validate_operations', 'Validate Change Request operations (same checks as action=validate) without submitting anything.', [
+            'operations' => ['type' => 'array', 'description' => 'Operations like {"action":"create","resource":"items","data":{...}}'],
+        ], ['operations']),
+        $fn('create_change_request', 'Submit a pending Change Request as the bound AI guest (admin review required; never a direct write). Validate first. Returns the request link.', [
+            'operations' => ['type' => 'array', 'description' => 'Operations to submit'],
+            'message' => ['type' => 'string', 'description' => 'Short explanation for the reviewer'],
+            'confirm_dangerous' => ['type' => 'boolean', 'description' => 'Set true only after the user explicitly confirmed dangerous/deleting operations'],
+        ], ['operations']),
+        $fn('editor_link', 'Build a deep link to an editor page (for example items-editor.html?resource=items&record=42).', [
+            'page' => ['type' => 'string', 'description' => 'Page file such as scenarios.html or items-editor.html'],
+            'query' => ['type' => 'string', 'description' => 'Query string without leading ?, e.g. resource=items&record=42'],
+        ], ['page']),
+    ];
+}
+
+/**
+ * Исполнение одного инструмента. Идентичность: привязанный гость (если есть)
+ * или текущая сессия для чтения; создание запросов — только от гостя.
+ * $identity: ['db' => mysqli, 'role' => string, 'guest_pages' => ?array,
+ *             'account' => array, 'bound' => bool, 'limits' => array]
+ */
+function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
+{
+    $db = $identity['db'];
+    $role = (string)$identity['role'];
+    $guestPages = $identity['guest_pages'] ?? null;
+    $bound = (bool)($identity['bound'] ?? false);
+    $args = is_array($args) ? $args : [];
+
+    switch ($name) {
+        case 'search_records': {
+            $q = trim((string)($args['q'] ?? ''));
+            if ($q === '') {
+                return ['ok' => false, 'error' => 'Укажите q — текст поиска.'];
+            }
+            $resources = isset($args['resources']) && is_array($args['resources'])
+                ? array_values(array_filter(array_map('strval', $args['resources'])))
+                : null;
+            $res = ai_global_search($db, $q, $role, null, [
+                'resources' => $resources,
+                'limit_per_resource' => isset($args['limit_per_resource']) ? (int)$args['limit_per_resource'] : null,
+            ]);
+            return ['ok' => true, 'result' => $res];
+        }
+        case 'entity_context': {
+            $resource = trim((string)($args['resource'] ?? ''));
+            $id = $args['id'] ?? null;
+            if ($resource === '' || $id === null || $id === '') {
+                return ['ok' => false, 'error' => 'Нужны resource и id.'];
+            }
+            $result = ai_build_entity_context($db, $resource, $id, $role, $guestPages);
+            $url = ai_chat_resource_url($resource, $id);
+            if ($url !== null) {
+                $result['url'] = $url;
+            }
+            return ['ok' => true, 'result' => $result];
+        }
+        case 'scenario_guide': {
+            $section = trim((string)($args['section'] ?? ''));
+            if ($section === '') {
+                return ['ok' => true, 'sections' => ai_scenario_guide_sections(), 'version' => AI_SCENARIO_GUIDE_VERSION];
+            }
+            $data = ai_scenario_guide_section($section);
+            if ($data === null) {
+                return ['ok' => false, 'error' => 'Неизвестная секция гайда сценариев.', 'sections' => ai_scenario_guide_sections()];
+            }
+            return ['ok' => true, 'section' => $section, 'data' => $data];
+        }
+        case 'analyze_scenario': {
+            $filename = trim((string)($args['filename'] ?? ''));
+            if ($filename === '') {
+                return ['ok' => false, 'error' => 'Укажите filename сценария.'];
+            }
+            $analysis = ai_analyze_scenario($db, $filename, $role, $guestPages);
+            $summary = $analysis['summary'] ?? [];
+            return ['ok' => true, 'result' => [
+                'filename' => $analysis['filename'] ?? $filename,
+                'summary' => $summary,
+                'design_hints' => $analysis['design_hints'] ?? [],
+                'unknown_component_types' => $analysis['unknown_component_types'] ?? [],
+                'dependency_ok' => $analysis['dependency_ok'] ?? null,
+                'missing_references' => $analysis['missing_references'] ?? [],
+            ]];
+        }
+        case 'validate_operations':
+        case 'create_change_request': {
+            $ops = $args['operations'] ?? null;
+            if (!is_array($ops) || $ops === []) {
+                return ['ok' => false, 'error' => 'Нужен непустой массив operations.'];
+            }
+            $maxOps = (int)($identity['limits']['max_operations'] ?? 100);
+            if (count($ops) > $maxOps) {
+                return ['ok' => false, 'error' => 'Слишком много операций в одном запросе.'];
+            }
+            // Проверяем и создаём строго от лица гостя, чтобы результат совпадал
+            // с тем, что увидит и проверит администратор.
+            $val = ai_validate_operations($db, $ops, EDITOR_ROLE_GUEST, $bound ? $guestPages : null, null, $maxOps);
+            $verdict = [
+                'valid' => (bool)($val['valid'] ?? false),
+                'errors' => array_slice(is_array($val['errors'] ?? null) ? $val['errors'] : [], 0, 10),
+                'warnings' => array_slice(is_array($val['warnings'] ?? null) ? $val['warnings'] : [], 0, 10),
+                'required_scopes' => $val['required_scopes'] ?? [],
+                'requires_confirmation' => !empty($val['requires_confirmation']),
+                'as' => $bound ? 'guest' : 'current',
+            ];
+            if ($name === 'validate_operations') {
+                return ['ok' => true, 'result' => $verdict];
+            }
+            if (!$bound) {
+                return ['ok' => false, 'error' => 'Гостевой аккаунт ИИ не подключён: администратор должен нажать «Подключить гостевой аккаунт» в настройках (AI assistant). Рекомендации по операциям уже проверены валидатором.', 'validation' => $verdict];
+            }
+            if (!$verdict['valid']) {
+                return ['ok' => false, 'error' => 'Операции не прошли проверку; запрос не создан.', 'validation' => $verdict];
+            }
+            ai_assert_operation_scopes($val['required_scopes'] ?? []);
+            if (!empty($val['requires_confirmation']) && empty($args['confirm_dangerous'])) {
+                return ['ok' => false, 'error' => 'Операции требуют подтверждения пользователя (requires_confirmation). Спросите пользователя и повторите с confirm_dangerous=true только после явного согласия.', 'validation' => $verdict];
+            }
+            $normOps = cr_normalize_ops($val['normalized_operations'] ?? [], $maxOps);
+            cr_assert_guest_resources($normOps);
+            [$kept, $analysis] = cr_prepare_for_submit($db, $normOps);
+            $account = $identity['account'];
+            try {
+                $nickname = cr_validate_nickname((string)($account['name'] ?? 'AI assistant'));
+            } catch (Throwable) {
+                $nickname = 'AI assistant';
+            }
+            $messageRaw = isset($args['message']) && is_string($args['message']) ? trim($args['message']) : '';
+            $message = $messageRaw !== ''
+                ? cr_validate_message($messageRaw)
+                : 'Created by the built-in AI assistant in the editor chat.';
+            $ip = function_exists('get_request_ip') ? (string)get_request_ip() : '';
+            $res = ai_cr_submit(
+                '',
+                $account,
+                $identity['limits'],
+                $nickname,
+                $message,
+                $kept,
+                $analysis,
+                $ip,
+                cr_substr(cr_clean_text((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), false), 200),
+                'AI chat'
+            );
+            $view = cr_full_view($res['req'], false);
+            $requestId = (string)($view['id'] ?? ($res['req']['id'] ?? ''));
+            return [
+                'ok' => true,
+                'request_id' => $requestId,
+                'url' => 'change-requests.html?request=' . $requestId,
+                'status' => $view['status'] ?? null,
+                'note' => 'Запрос ожидает проверки администратора; прямая запись в базу не выполнялась.',
+            ];
+        }
+        case 'editor_link': {
+            $page = trim((string)($args['page'] ?? ''));
+            if (!preg_match('/^[a-z0-9][a-z0-9-]*\.html$/', $page) || !is_file(__DIR__ . '/../' . $page)) {
+                return ['ok' => false, 'error' => 'Страница редактора не найдена.'];
+            }
+            $query = isset($args['query']) && is_string($args['query']) ? trim($args['query'], "?& \t") : '';
+            if ($query !== '' && (!preg_match('/^[A-Za-z0-9_=&%+.\-]+$/', $query) || strlen($query) > 300)) {
+                return ['ok' => false, 'error' => 'Некорректная строка запроса ссылки.'];
+            }
+            return ['ok' => true, 'url' => $page . ($query !== '' ? '?' . $query : '')];
+        }
+    }
+    return ['ok' => false, 'error' => 'Неизвестный инструмент: ' . $name];
+}
+
+/**
+ * Агентный цикл чата: провайдер может вызывать инструменты редактора,
+ * результаты возвращаются ему же; финальный текст + список выполненных
+ * действий (со ссылками) уходят в панель.
+ */
+function ai_chat_agent_run(array $config, array $identity, array $messages, ?string $editor, ?string $page): array
+{
+    $wire = array_merge(
+        [['role' => 'system', 'content' => ai_chat_system_prompt($editor, $page)]],
+        $messages
+    );
+    $tools = ai_chat_tool_definitions();
+    $actions = [];
+    $totalCalls = 0;
+    $reply = null;
+
+    for ($round = 0; $round < 6; $round++) {
+        $payload = ['model' => $config['model'], 'messages' => $wire, 'temperature' => 0.4];
+        if ($tools !== []) {
+            $payload['tools'] = $tools;
+            $payload['tool_choice'] = 'auto';
+        }
+        $resp = ai_chat_http_json($config, 'POST', '/chat/completions', $payload, 120);
+        if (!$resp['ok']) {
+            // Часть провайдеров не умеет tools: один повторный проход без них.
+            if ($tools !== [] && $resp['status'] === 400 && stripos((string)$resp['error'], 'tool') !== false) {
+                $tools = [];
+                $round--;
+                continue;
+            }
+            return ['ok' => false, 'error' => $resp['error'] !== '' ? $resp['error'] : 'Провайдер ИИ недоступен.', 'status' => $resp['status']];
+        }
+        $message = $resp['decoded']['choices'][0]['message'] ?? null;
+        if (!is_array($message)) {
+            return ['ok' => false, 'error' => 'Провайдер вернул неожиданный ответ.', 'status' => $resp['status']];
+        }
+        $calls = is_array($message['tool_calls'] ?? null) ? $message['tool_calls'] : [];
+        if ($calls === []) {
+            $content = (string)($message['content'] ?? '');
+            $reply = trim($content) !== '' ? $content : null;
+            break;
+        }
+        $wire[] = [
+            'role' => 'assistant',
+            'content' => $message['content'] ?? null,
+            'tool_calls' => $calls,
+        ];
+        foreach ($calls as $call) {
+            $totalCalls++;
+            $fn = is_array($call['function'] ?? null) ? $call['function'] : [];
+            $toolName = (string)($fn['name'] ?? '');
+            $toolArgs = json_decode((string)($fn['arguments'] ?? '{}'), true);
+            if ($totalCalls > 12) {
+                $result = ['ok' => false, 'error' => 'Превышен бюджет инструментов в этом запросе. Завершите ответ текстом.'];
+            } else {
+                try {
+                    $result = ai_chat_execute_tool($toolName, is_array($toolArgs) ? $toolArgs : [], $identity);
+                } catch (Throwable $e) {
+                    $result = ['ok' => false, 'error' => $e->getMessage()];
+                }
+            }
+            $encoded = json_encode($result, JSON_UNESCAPED_UNICODE);
+            $wire[] = [
+                'role' => 'tool',
+                'tool_call_id' => (string)($call['id'] ?? ''),
+                'content' => ai_chat_truncate((string)$encoded, 12000),
+            ];
+            if (($result['ok'] ?? false) === true && in_array($toolName, ['create_change_request', 'editor_link', 'entity_context'], true) && is_string($result['url'] ?? null)) {
+                $actions[] = [
+                    'tool' => $toolName,
+                    'label' => $toolName === 'create_change_request'
+                        ? 'Change request ' . (string)($result['request_id'] ?? '') . ' created'
+                        : 'Open in editor',
+                    'url' => $result['url'],
+                ];
+            }
+        }
+    }
+    if ($reply === null) {
+        $reply = 'Не удалось завершить работу с инструментами в отведённом числе шагов. Попробуйте уточнить запрос.';
+    }
+    return ['ok' => true, 'reply' => $reply, 'actions' => $actions, 'model' => $config['model']];
 }
