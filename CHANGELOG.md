@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Game compatibility audit against Teeworlds-MRPG-0.6 (server): editor DB
+  columns all exist in the game DDL, the scenario guide catalog matches the
+  server component registry exactly (41 types), `use_scenario` fields match
+  the server parser, and all shipped maps are datafile v4 as the editor
+  expects. One real incompatibility fixed: `mob_control`/`on_spawn`
+  `invulnerable` is a JSON boolean in the server (`get<bool>()`), but the
+  guide, MCP/server instructions and schema texts taught the string form
+  `"true"/"false"` (valid only for `mob_attack`) — scenarios written from
+  those texts fail to load in the game. Texts corrected to booleans and the
+  scenario validator now rejects non-boolean `mob_control.invulnerable`
+  with a precise field error (the `on_spawn` check already existed).
+
+
 - Stability/performance pass: the guest-users list (`store_guest_users_all`,
   pulled by every `load_cfg(true)`) is now memoized per request and
   invalidated by each writer (insert/update/delete), joining the existing
