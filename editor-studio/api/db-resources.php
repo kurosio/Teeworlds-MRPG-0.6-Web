@@ -375,7 +375,7 @@ function encode_json_cols(array $data, array $jsonCols): array {
     if (!array_key_exists($col, $data)) continue;
     $v = $data[$col];
     if (is_array($v) || is_object($v)) {
-      $data[$col] = json_encode($v, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+      $data[$col] = json_encode($v, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
     }
   }
   return $data;

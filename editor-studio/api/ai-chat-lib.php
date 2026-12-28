@@ -1666,13 +1666,13 @@ function ai_chat_tool_cache_key(string $name, mixed $args): string
  */
 /**
  * Детектор просьбы разрешить продолжить («Разрешите ещё один вызов
- * validate_operations», "May I run one more validation?"). Такой текст —
- * ошибочный финал хода для уже выданной задачи: цикл подсказывает модели
- * исполнять дальше, а не завершаться вопросом пользователю.
+ * validate_operations») или обещания выполнить работу следующим сообщением
+ * («в следующем сообщении я…»). Такой текст — ошибочный финал хода для уже
+ * выданной задачи: цикл подсказывает модели исполнять дальше сейчас.
  */
 function ai_chat_text_asks_permission(string $text): bool
 {
-    $pattern = '/(разрешите|разрешить|позвольте|можно\s+ли|дай\s*те\s+добро|нужно\s+(?:ваше\s+)?разрешение|allow\s+(?:me|another|one\s+more)|may\s+i|shall\s+i|permission\s+to|before\s+i\s+(?:call|run|validate|submit|continue)|want\s+me\s+to\s+(?:continue|proceed|run|call|validate))/iu';
+    $pattern = '/(разрешите|разрешить|позвольте|можно\s+ли|дай\s*те\s+добро|нужно\s+(?:ваше\s+)?разрешение|allow\s+(?:me|another|one\s+more)|may\s+i|shall\s+i|permission\s+to|before\s+i\s+(?:call|run|validate|submit|continue)|want\s+me\s+to\s+(?:continue|proceed|run|call|validate)|в\s+следующем\s+(?:сообщении|заходе)|следующим\s+сообщением|next\s+(?:message|reply|turn)\s+i|закончу\s+в\s+следующем|доведу\s+в\s+следующем)/iu';
     return preg_match($pattern, $text) === 1;
 }
 
@@ -1721,9 +1721,10 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
     $cache = [];
     $totalCalls = 0;
     $permissionNudges = 0;
+    $urgencyInjected = [];
     $reply = null;
-    $maxRounds = 14;
-    $maxCalls = 40;
+    $maxRounds = 16;
+    $maxCalls = 50;
 
     for ($round = 0; $round < $maxRounds; $round++) {
         $isFinalRound = $round === $maxRounds - 1;
@@ -1733,6 +1734,14 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                 'role' => 'system',
                 'content' => 'The tool budget for this request is exhausted. Answer now in plain text using only the tool results already collected: give the final answer and include the editor links (Markdown) for anything found or created. Do not ask for more tools.',
             ];
+        }
+        if (!$isFinalRound && $round === intdiv($maxRounds, 2) && !isset($urgencyInjected['mid'])) {
+            $urgencyInjected['mid'] = true;
+            $wire[] = ['role' => 'system', 'content' => 'Tool budget checkpoint: half of the rounds of this request are spent. Converge now — stop opening new research threads (no more templates, guides or searches unless a specific validation error demands one) and move to validate_operations, then fix and create_change_request.'];
+        }
+        if (!$isFinalRound && $round === $maxRounds - 4 && !isset($urgencyInjected['late'])) {
+            $urgencyInjected['late'] = true;
+            $wire[] = ['role' => 'system', 'content' => 'Tool budget nearly exhausted: only a few rounds remain. Right now: call validate_operations with your best current payload, fix the reported errors in one follow-up call, then create_change_request. No new research calls — execute with what you already have.'];
         }
         $once = ai_chat_complete_once($config, $wire, $roundTools);
         if (!$once['ok']) {

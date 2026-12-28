@@ -655,7 +655,13 @@ unchanged and keeps working outside the editor.
   (overview pass, then a focused `x`/`y`/`radius_tiles` region around the
   chosen arena; pixel = tile*32+16) — template coordinates are never
   transplanted, and a copy operation is reserved for explicitly requested
-  exact duplicates. Everything is enabled by default: the bound
+  exact duplicates. The loop converges under budget pressure: checkpoint
+  instructions at the budget midpoint and near its end stop new research
+  and force validate → submit, endings that defer execution to the "next
+  message" are bounced back like permission asks, the budget is 16
+  rounds / 50 calls, and `invalid_data` validation errors now carry the
+  precise field message (unknown field, encoding, size, reference type)
+  instead of a generic internal-error text. Everything is enabled by default: the bound
   service guest always carries all editor pages (the stored row
   self-repairs on identity load), its token is issued with every scope
   (read/create/update/delete), the submit-time resource gate evaluates
