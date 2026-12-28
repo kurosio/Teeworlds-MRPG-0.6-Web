@@ -28,7 +28,20 @@
   tool-free with a deterministic fallback built from collected links/findings,
   the snapshot now carries a heading digest injected into the prompt, and the
   probe button runs a real priming completion whose summary is stored and
-  shown in Settings ("Model learned the base"). The chat was then split into its own independent
+  shown in Settings ("Model learned the base"). Settings save fix: the typed
+  API key is now cleared only after a successful save (previously it was
+  wiped even when the server rejected the request), typed Base URL/model are
+  never blanked by an empty response field, busy states always reset, public
+  settings echo the effective Base URL with a last-4 key hint and saved-at
+  stamp, and the card gained a working Clear key button. Professionalism and
+  visualization follow-up: all model-facing instructions (system prompt with
+  an explicit safety/workflow model, tool descriptions, priming prompt,
+  tool-result errors) are rewritten as professional English; the transport
+  caches the Anthropic system prompt, retries once on transient provider
+  failures, and tolerates empty provider tool-call IDs; the assistant's
+  answers are more visual — Markdown headings/lists/tables render styled in
+  the panel, and every created Change Request shows diff cards describing
+  what changed where, with field values before → after. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

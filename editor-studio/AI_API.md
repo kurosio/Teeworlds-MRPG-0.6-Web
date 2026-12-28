@@ -601,7 +601,7 @@ unchanged and keeps working outside the editor.
   whether a chat provider is configured, without exposing any secrets.
 - `POST api/ai-chat.php?action=chat` — body `{ messages: [{role: "user"|"assistant", content}],
   editor?, page? }` (last message must be the user's; at most 40 messages / 60k characters
-  are forwarded) → `{ ok, reply, model, actions: [{tool, label, url}] }`. Tools available
+  are forwarded) → `{ ok, reply, model, actions: [{tool, label, url}], changes: [{type, resource, id, label, url, fields: [{name, before, after}]}] }`. Tools available
   to the model: `search_records`, `open_entity`, `entity_context`, `scenario_guide`,
   `analyze_scenario`, `validate_operations`, `create_change_request`, `editor_link`,
   `editor_source`. `open_entity` opens a record by name/ID in one step (best match +
@@ -610,6 +610,15 @@ unchanged and keeps working outside the editor.
   (duplicates — including duplicate Change Request submissions — are short-circuited),
   forces a final tool-free answer round, and falls back to a reply built from the links
   and findings already collected instead of a generic step-budget error.
+  Successful `create_change_request` calls return a before/after summary per
+  operation (what changed, where, field values before → after); the chat
+  response forwards it as `changes` and the panel renders visual diff cards
+  under the reply. Model-facing instructions (system prompt, tool
+  descriptions, priming) are professional English; provider calls retry once
+  on transient failures (network/408/429/5xx), empty provider tool-call IDs
+  are replaced with generated ones, and the Anthropic system prompt is sent
+  with prompt caching. Assistant replies render Markdown headings, lists,
+  and tables in the panel.
   Reads run as the current session or the bound guest (see below); `create_change_request`
   runs **only** as the bound guest and requires the user's confirmation for dangerous
   operations (`confirm_dangerous`).
@@ -620,7 +629,12 @@ server-side; the key is write-only over the API and never returned to the browse
 - `GET api/ai-chat.php?action=ai_chat_settings` (admin) — public settings snapshot
   (`configured`, `source`, `base_url`, `model`, `has_key`, `guest_bound`, `last_probe`).
 - `POST api/ai-chat.php?action=ai_chat_settings_save` (admin) — `{ api_key?, base_url?, model?,
-  clear_key? }`; an empty `api_key` keeps the saved one.
+  provider?, preset?, clear_key? }`; an empty `api_key` keeps the saved one, `clear_key: true`
+  removes it (the Settings card has a dedicated Clear key button). The response is the public
+  settings snapshot with the **effective** `base_url` (preset/env/default resolved), a
+  last-4 `key_last4` hint and `saved_at`; the card clears the key field only after a
+  successful save and never overwrites typed values with empty response fields, so a failed
+  save keeps everything you entered.
 - `POST api/ai-chat.php?action=ai_chat_probe` (admin) — the "test / relearn the base"
   check: pings the provider (`GET /models`), rebuilds the knowledge snapshot, then runs a
   real **priming completion** (system prompt with the fresh snapshot; the model confirms
