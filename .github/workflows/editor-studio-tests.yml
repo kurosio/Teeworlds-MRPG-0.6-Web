@@ -84,7 +84,20 @@ jobs:
             if (!m) continue;
             const block = [];
             for (let j = i + 1; j < lines.length && !/^(not )?ok \d+ -/.test(lines[j]); j++) block.push(lines[j]);
-            const errLine = block.find((l) => /^\s+error:/.test(l)) || '';
+            let errText = '';
+            const errIdx = block.findIndex((l) => /^\s+error:/.test(l));
+            if (errIdx >= 0 && /\|-?\s*$/.test(block[errIdx])) {
+              const base = block[errIdx].match(/^\s+/)[0].length;
+              const parts = [];
+              for (let j = errIdx + 1; j < block.length; j++) {
+                const bl = block[j];
+                if (bl.trim() === '') continue;
+                if (bl.match(/^\s*/)[0].length <= base) break;
+                parts.push(bl.trim());
+              }
+              errText = parts.join(' ').slice(0, 900);
+            }
+            const errLine = errText ? 'error: ' + errText : (block.find((l) => /^\s+error:/.test(l)) || '');
             const locLine = block.find((l) => /^\s+location:/.test(l)) || '';
             const detail = [locLine.trim(), errLine.trim().slice(0, 600)].filter(Boolean).join(' | ');
             console.log(`::error title=${esc(m[1].slice(0, 80))}::${esc(detail || m[0])}`);
