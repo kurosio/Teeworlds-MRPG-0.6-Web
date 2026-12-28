@@ -57,7 +57,14 @@
   from saved Base URLs, the probe verifies the configured model exists in
   the provider list and retries the priming completion once, and the exact
   priming failure reason (`priming_detail`) is stored and shown in Settings
-  instead of a generic message. The chat was then split into its own independent
+  instead of a generic message. Encoding follow-up: building the provider
+  request failed outright ("Не удалось собрать запрос к провайдеру") whenever
+  the payload contained invalid UTF-8 (legacy non-UTF-8 bytes in game-DB
+  strings, provider lone surrogates) or non-finite numbers (INF/NAN), because
+  `json_encode` returns false for the whole payload; request bodies are now
+  encoded with invalid-UTF-8 substitution everywhere along the chat path
+  (tool results and tool-call arguments included) with a sanitized retry,
+  and a terminal failure reports the exact JSON error. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

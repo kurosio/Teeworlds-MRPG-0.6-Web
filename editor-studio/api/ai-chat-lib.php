@@ -551,13 +551,42 @@ function ai_chat_truncate(string $text, int $limit): string
     return strlen($text) > $limit ? substr($text, 0, $limit) : $text;
 }
 
+/**
+ * Рекурсивная замена не-JSON-чисел (INF/NAN из ответов провайдера и расчётов
+ * анализа): json_encode на них возвращает false — именно так рождалась ошибка
+ * «Не удалось собрать запрос к провайдеру» на живых данных.
+ */
+function ai_chat_sanitize_payload(mixed $value): mixed
+{
+    if (is_float($value)) {
+        return is_finite($value) ? $value : 0;
+    }
+    if (is_array($value)) {
+        $out = [];
+        foreach ($value as $key => $item) {
+            $out[$key] = ai_chat_sanitize_payload($item);
+        }
+        return $out;
+    }
+    if (is_object($value)) {
+        $vars = get_object_vars($value);
+        return $vars === [] ? new stdClass() : ai_chat_sanitize_payload($vars);
+    }
+    return $value;
+}
+
 /** HTTP-вызов провайдера (curl или stream-контекст). Ключ наружу не светит. */
 function ai_chat_http_json(array $config, string $method, string $path, ?array $payload, int $timeout): array
 {
     $url = $config['base_url'] . $path;
-    $body = $payload !== null ? json_encode($payload, JSON_UNESCAPED_UNICODE) : '';
+    // JSON_INVALID_UTF8_SUBSTITUTE: битые байты (легаси-строки БД, lone surrogates
+    // от провайдера) заменяются на U+FFFD вместо фатального false на всём запросе.
+    $body = $payload !== null ? json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) : '';
     if ($payload !== null && $body === false) {
-        return ['ok' => false, 'status' => 0, 'decoded' => null, 'error' => 'Не удалось собрать запрос к провайдеру.'];
+        $body = json_encode(ai_chat_sanitize_payload($payload), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+    if ($payload !== null && $body === false) {
+        return ['ok' => false, 'status' => 0, 'decoded' => null, 'error' => 'Не удалось собрать запрос к провайдеру: ' . json_last_error_msg()];
     }
     $headers = !empty($config['anthropic'])
         ? ['x-api-key: ' . $config['api_key'], 'anthropic-version: 2023-06-01', 'Content-Type: application/json']
@@ -1122,7 +1151,7 @@ function ai_chat_change_value(mixed $value): ?string
         return $value ? 'true' : 'false';
     }
     if (is_array($value) || is_object($value)) {
-        $text = json_encode($value, JSON_UNESCAPED_UNICODE);
+        $text = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         $text = is_string($text) ? $text : '';
     } else {
         $text = (string)$value;
@@ -1440,7 +1469,7 @@ function ai_chat_tool_cache_key(string $name, mixed $args): string
         }
         return $out;
     };
-    return $name . '|' . (string)json_encode($normalize(is_array($args) ? $args : []), JSON_UNESCAPED_UNICODE);
+    return $name . '|' . (string)json_encode($normalize(is_array($args) ? $args : []), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
 /**
@@ -1533,7 +1562,7 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                 'type' => 'function',
                 'function' => [
                     'name' => $call['name'],
-                    'arguments' => (string)json_encode($call['arguments'], JSON_UNESCAPED_UNICODE),
+                    'arguments' => (string)json_encode($call['arguments'], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
                 ],
             ], $once['tool_calls']),
         ];
@@ -1555,7 +1584,7 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                 }
                 $cache[$cacheKey] = $result;
             }
-            $encoded = json_encode($result, JSON_UNESCAPED_UNICODE);
+            $encoded = json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
             $wire[] = [
                 'role' => 'tool',
                 'tool_call_id' => (string)($call['id'] ?? ''),

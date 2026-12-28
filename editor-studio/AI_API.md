@@ -621,7 +621,10 @@ unchanged and keeps working outside the editor.
   `temperature` rejection (reasoning models) is retried once without it, a
   pasted `/chat/completions` or `/messages` suffix is stripped from saved
   Base URLs, and the probe reports `model_found` plus the exact
-  `priming_detail` when the priming completion fails (the card shows both). Assistant replies render Markdown headings, lists,
+  `priming_detail` when the priming completion fails (the card shows both). Request bodies are encoded with invalid-UTF-8 substitution
+  and a sanitized retry (non-finite numbers), so a stray bad byte in DB
+  text or a provider reply no longer aborts the whole request with
+  "failed to build the provider request". Assistant replies render Markdown headings, lists,
   and tables in the panel.
   Reads run as the current session or the bound guest (see below); `create_change_request`
   runs **only** as the bound guest and requires the user's confirmation for dangerous
