@@ -649,7 +649,13 @@ unchanged and keeps working outside the editor.
   (validate → fix → submit) in the same turn — exactly like an external
   API client drives a task to a submitted Change Request. Questions to
   the user remain only for dangerous-operation consent and template-less
-  creative decisions. Everything is enabled by default: the bound
+  creative decisions. Authoring is original and map-grounded: templates
+  teach formats and rules, the submitted artifact is composed fresh, and
+  every position is derived from `analyze_map` of the target world
+  (overview pass, then a focused `x`/`y`/`radius_tiles` region around the
+  chosen arena; pixel = tile*32+16) — template coordinates are never
+  transplanted, and a copy operation is reserved for explicitly requested
+  exact duplicates. Everything is enabled by default: the bound
   service guest always carries all editor pages (the stored row
   self-repairs on identity load), its token is issued with every scope
   (read/create/update/delete), the submit-time resource gate evaluates

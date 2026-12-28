@@ -495,7 +495,7 @@ test('chat search honors the bound guest identity; creation mandate and template
   assert.match(lib, /ai_query_db_list\(\$db, \$R,/, 'list_records reuses the external list machinery');
   assert.match(lib, /Creation mandate:/, 'prompt mandates executing creations to a submitted request');
   assert.match(lib, /Grounded reuse:/, 'prompt allows reusing IDs/coords copied from opened templates');
-  assert.match(lib, /clone the closest live template/, 'prompt teaches template cloning');
+  assert.match(lib, /never transplant pixel coordinates from a template/, 'prompt forbids transplanting template coordinates');
   assert.match(lib, /never claim that nothing was found when matches were returned/, 'prompt forbids false-negative match reports');
 });
 
@@ -511,7 +511,7 @@ test('operations go through the external-API normalization (auto tempId, ref) be
   const caseSlice = lib.slice(caseAt, caseAt + 1600);
   assert.match(caseSlice, /ai_chat_normalize_operations\(\$ops\)/, 'validate/create normalize before calling the validator');
   assert.match(lib, /'resolved_refs' => \$val\['resolved_refs'\]/, 'verdict surfaces the resolved symbolic refs');
-  assert.match(lib, /Clone, do not retype:/, 'prompt teaches copy-operation cloning over retyping');
+  assert.match(lib, /Author, do not clone:/, 'prompt teaches original authoring over cloning');
   assert.match(lib, /Budget discipline:/, 'prompt pins research-before-validate discipline');
   assert.match(lib, /…\(truncated\)/, 'tool-result truncation is visibly marked');
   assert.match(lib, /ai_chat_truncate\(\(string\)\$encoded, 20000\)/, 'tool results keep a larger window for big ScenarioData');
@@ -566,6 +566,22 @@ test('everything on by default: submit gate uses the bound identity, token gets 
   const idSlice = lib.slice(idAt, idAt + 2200);
   assert.match(idSlice, /store_guest_user_update\(\(string\)\(\$row\['id'\] \?\? \$guestId\), \['pages' => \$pages\]\)/, 'identity repairs a subset guest row to the full page set');
   assert.match(ep, /ai_effective_limits\(true, null\)/, 'bound chat runs on maximal default limits');
+});
+
+test('authoring is map-grounded: analyze_map supports regional focus, prompt derives positions from map facts', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf-8');
+  const defAt = lib.indexOf("$fn('analyze_map'");
+  const defSlice = lib.slice(defAt, defAt + 1600);
+  assert.match(defSlice, /'radius_tiles'/, 'analyze_map accepts a regional radius');
+  assert.match(defSlice, /Focus region center X in pixels/, 'analyze_map accepts a regional center');
+  const caseAt = lib.indexOf("case 'analyze_map':");
+  const caseSlice = lib.slice(caseAt, caseAt + 2200);
+  assert.match(caseSlice, /\['x', 'y', 'radius_tiles'\]/, 'executor forwards regional parameters');
+  assert.match(caseSlice, /\$options\[\$numKey\] = \(int\)\$args\[\$numKey\]/, 'regional parameters are cast to integers');
+  assert.match(lib, /Map-grounded authoring workflow/, 'prompt carries the map-grounded workflow');
+  assert.match(lib, /pixel = tile\*32\+16/, 'prompt pins the tile-to-pixel derivation');
+  assert.match(lib, /never submit a renamed copy of a template scenario/, 'prompt forbids submitting renamed clones');
+  assert.match(lib, /Use a copy operation ONLY when the user explicitly asks for an exact duplicate/, 'copy is reserved for explicit duplicates');
 });
 
 test('internal chat is isolated from the external AI API files', () => {
