@@ -49,7 +49,15 @@
   leftover deletion), settings writes substitute invalid UTF-8 instead of
   corrupting the row, the AI save verifies and repairs the persisted
   snapshot, and the card protects user-edited fields from load/probe
-  responses and refuses success unless the response confirms the stored key. The chat was then split into its own independent
+  responses and refuses success unless the response confirms the stored key.
+  Connection/probe audit follow-up: provider replies in content-part array
+  shape are now parsed (previously read as empty, failing priming), a
+  `temperature` rejection from reasoning models is retried once without the
+  parameter, a pasted `/chat/completions` or `/messages` suffix is stripped
+  from saved Base URLs, the probe verifies the configured model exists in
+  the provider list and retries the priming completion once, and the exact
+  priming failure reason (`priming_detail`) is stored and shown in Settings
+  instead of a generic message. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.
