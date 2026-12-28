@@ -288,6 +288,9 @@
           <button id="ai-chat-save" type="button" class="editor-btn editor-btn-primary">
             <i class="fa-solid fa-floppy-disk"></i><span>Save AI settings</span>
           </button>
+          <button id="ai-chat-clear-key" type="button" class="editor-btn editor-btn-secondary">
+            <i class="fa-solid fa-key"></i><span>Clear key</span>
+          </button>
           <button id="ai-chat-probe" type="button" class="editor-btn editor-btn-secondary">
             <i class="fa-solid fa-satellite-dish"></i><span>Test connection and relearn the base</span>
           </button>
@@ -1419,7 +1422,7 @@
       const $ = EditorCore.Page.byId;
       const statusEl = $('ai-chat-status'), resultEl = $('ai-chat-result');
       const keyEl = $('ai-chat-key'), baseEl = $('ai-chat-base'), modelEl = $('ai-chat-model'), providerEl = $('ai-chat-provider'), presetEl = $('ai-chat-preset');
-      const saveBtn = $('ai-chat-save'), probeBtn = $('ai-chat-probe'), bindBtn = $('ai-chat-bind');
+      const saveBtn = $('ai-chat-save'), probeBtn = $('ai-chat-probe'), bindBtn = $('ai-chat-bind'), clearKeyBtn = $('ai-chat-clear-key');
       if (!statusEl || !saveBtn) return;
       let guestBound = false;
       let presets = [];
@@ -1449,16 +1452,19 @@
           const byBase = presets.find(item => item.base_url && (s.base_url || '').startsWith(item.base_url));
           presetEl.value = s.preset || byBase?.id || 'custom';
         }
-        baseEl.value = s.base_url || '';
+        baseEl.value = s.base_url || baseEl.value || '';
         if (providerEl) providerEl.value = s.provider || 'auto';
-        modelEl.value = s.model || '';
+        modelEl.value = s.model || modelEl.value || '';
         const currentPreset = presets.find(item => item.id === presetEl?.value);
         keyEl.placeholder = hasKey ? 'Saved key — leave blank to keep it' : (currentPreset?.key_hint || 'sk-…');
+        if (clearKeyBtn) clearKeyBtn.disabled = !hasKey;
         const label = bindBtn.querySelector('span');
         if (label) label.textContent = guestBound ? 'Disconnect guest account' : 'Connect guest account';
         const parts = [];
         parts.push(s.configured ? ('Provider: ' + (s.source || 'custom') + '.') : 'Provider is not configured yet.');
         if (s.provider_resolved) parts.push('Provider: ' + s.provider_resolved + '.');
+        if (s.has_key) parts.push('Key saved: ••••' + (s.key_last4 || ''));
+        if (s.saved_at) parts.push('Saved at: ' + s.saved_at + '.');
         if (s.model) parts.push('Model: ' + s.model + '.');
         parts.push(guestBound ? ('Guest: ' + (s.guest?.name || '') + '.') : 'Guest account is not connected.');
         if (s.last_probe?.at) parts.push('Last check: ' + s.last_probe.at + ' — ' + (s.last_probe.ok ? 'OK' : 'failed') + '.');
@@ -1474,20 +1480,59 @@
         } catch { statusEl.textContent = 'Failed to load AI settings.'; }
       };
       saveBtn.addEventListener('click', async () => {
+        const typedBase = baseEl.value, typedModel = modelEl.value;
+        const hadTypedKey = keyEl.value.trim() !== '';
         setBusy(saveBtn, true);
         say('Saving…');
-        const body = { base_url: baseEl.value, model: modelEl.value, provider: providerEl ? providerEl.value : 'auto', preset: presetEl ? presetEl.value : '' };
-        if (keyEl.value.trim()) body.api_key = keyEl.value.trim();
-        const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_settings_save', { method: 'POST', body: JSON.stringify(body) });
-        setBusy(saveBtn, false);
-        keyEl.value = '';
-        if (r.ok) { applySettings(r); say('Saved.'); }
-        else say(r.error || 'Failed to save AI settings.', true);
+        try {
+          const body = { base_url: typedBase, model: typedModel, provider: providerEl ? providerEl.value : 'auto', preset: presetEl ? presetEl.value : '' };
+          if (hadTypedKey) body.api_key = keyEl.value.trim();
+          const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_settings_save', { method: 'POST', body: JSON.stringify(body) });
+          if (r.ok) {
+            // Ключ очищаем только после успешного сохранения: при ошибке всё
+            // введённое остаётся в полях, чтобы можно было поправить и повторить.
+            keyEl.value = '';
+            applySettings(r);
+            if (!baseEl.value && typedBase) baseEl.value = typedBase;
+            if (!modelEl.value && typedModel) modelEl.value = typedModel;
+            say('Saved.' + (hadTypedKey ? ' Key stored on the server.' : ''));
+          } else {
+            say(r.error || 'Failed to save AI settings.', true);
+          }
+        } catch (err) {
+          say((err && err.message) || 'Failed to save AI settings.', true);
+        } finally {
+          setBusy(saveBtn, false);
+        }
+      });
+      clearKeyBtn?.addEventListener('click', async () => {
+        setBusy(clearKeyBtn, true);
+        try {
+          const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_settings_save', { method: 'POST', body: JSON.stringify({ clear_key: true }) });
+          if (r.ok) {
+            keyEl.value = '';
+            applySettings(r);
+            say('Key cleared.');
+          } else {
+            say(r.error || 'Failed to clear the key.', true);
+          }
+        } catch (err) {
+          say((err && err.message) || 'Failed to clear the key.', true);
+        } finally {
+          setBusy(clearKeyBtn, false);
+        }
       });
       probeBtn.addEventListener('click', async () => {
         setBusy(probeBtn, true);
         say('Checking…');
-        const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_probe', { method: 'POST', body: '{}', timeout: 120000 });
+        let r;
+        try {
+          r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_probe', { method: 'POST', body: '{}', timeout: 120000 });
+        } catch (err) {
+          setBusy(probeBtn, false);
+          say((err && err.message) || 'Connection failed.', true);
+          return;
+        }
         setBusy(probeBtn, false);
         if (r.ok && r.probe) {
           applySettings(r);
@@ -1499,7 +1544,14 @@
       bindBtn.addEventListener('click', async () => {
         setBusy(bindBtn, true);
         const action = guestBound ? 'ai_chat_unbind_guest' : 'ai_chat_bind_guest';
-        const r = await EditorCore.Http.json('api/ai-chat.php?action=' + action, { method: 'POST', body: '{}' });
+        let r;
+        try {
+          r = await EditorCore.Http.json('api/ai-chat.php?action=' + action, { method: 'POST', body: '{}' });
+        } catch (err) {
+          setBusy(bindBtn, false);
+          say((err && err.message) || 'Failed to update the guest connection.', true);
+          return;
+        }
         setBusy(bindBtn, false);
         if (r.ok) {
           if (guestBound) { applySettings(r); say('Disconnected.'); }

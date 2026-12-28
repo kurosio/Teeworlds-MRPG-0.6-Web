@@ -334,6 +334,28 @@ test('probe relearns for real: fresh digest snapshot first, priming completion, 
   assert.match(settings, /Assistant knows:/, 'status line shows the last priming summary');
 });
 
+test('settings save preserves typed values: key cleared only on success, effective base_url echoed, clear-key button', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /'base_url' => \(string\)\$config\['base_url'\]/, 'public settings echo the effective base URL, not the raw stored value');
+  assert.match(lib, /'key_last4' =>/, 'admin settings expose a last-4 key hint');
+  const saveAt = lib.indexOf('function ai_chat_save_settings');
+  assert.match(lib.slice(saveAt, saveAt + 3500), /\$stored\['saved_at'\] = gmdate/, 'save stamps saved_at');
+  assert.match(lib, /\$stored\['base_url'\] = rtrim\(\$base, '\/'\)/, 'stored base URL is normalized');
+
+  const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
+  const handlerAt = settings.indexOf("saveBtn.addEventListener('click'");
+  assert.ok(handlerAt > 0, 'save handler exists');
+  const handler = settings.slice(handlerAt, handlerAt + 2200);
+  assert.ok(handler.indexOf('if (r.ok)') > -1 && handler.indexOf("keyEl.value = ''") > handler.indexOf('if (r.ok)'),
+    'the typed key is cleared only after a successful save');
+  assert.match(handler, /finally/, 'busy state is always reset');
+  assert.match(handler, /typedBase/, 'typed values are remembered across the save');
+  assert.match(settings, /s\.base_url \|\| baseEl\.value/, 'applySettings never blanks typed base/model with an empty response');
+  assert.match(settings, /id="ai-chat-clear-key"/, 'clear-key button exists in the settings card');
+  assert.match(settings, /clear_key: true/, 'clear-key button sends clear_key to the server');
+  assert.match(settings, /Key saved: ••••/, 'status line confirms the stored key');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');

@@ -148,9 +148,12 @@ function ai_chat_public_settings(): array
         'ok' => true,
         'configured' => $config['configured'],
         'source' => $config['source'],
-        'base_url' => (string)($stored['base_url'] ?? ''),
+        'base_url' => (string)$config['base_url'],
+        'base_url_stored' => (string)($stored['base_url'] ?? ''),
         'model' => $config['model'],
         'has_key' => (string)($stored['api_key'] ?? '') !== '',
+        'key_last4' => strlen((string)($stored['api_key'] ?? '')) >= 4 ? substr((string)$stored['api_key'], -4) : '',
+        'saved_at' => is_string($stored['saved_at'] ?? null) ? $stored['saved_at'] : null,
         'provider' => (string)($stored['provider'] ?? 'auto'),
         'provider_resolved' => $config['provider'],
         'preset' => (string)($stored['preset'] ?? ''),
@@ -193,7 +196,7 @@ function ai_chat_save_settings(array $input): array
         if (strlen($base) > 300) {
             throw new CrInputError('Слишком длинный Base URL.', 400, ['field' => 'base_url']);
         }
-        $stored['base_url'] = $base;
+        $stored['base_url'] = rtrim($base, '/');
     }
     if (isset($input['preset']) && is_string($input['preset'])) {
         $presetId = trim($input['preset']);
@@ -216,6 +219,7 @@ function ai_chat_save_settings(array $input): array
         }
         $stored['model'] = $model;
     }
+    $stored['saved_at'] = gmdate('Y-m-d\TH:i:s\Z');
     store_settings_set('ai_chat', $stored);
     // При подключении ключа память собирается сразу: правила редактора и
     // манифест исходников готовы к первому сообщению чата.

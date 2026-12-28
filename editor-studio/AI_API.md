@@ -620,7 +620,12 @@ server-side; the key is write-only over the API and never returned to the browse
 - `GET api/ai-chat.php?action=ai_chat_settings` (admin) — public settings snapshot
   (`configured`, `source`, `base_url`, `model`, `has_key`, `guest_bound`, `last_probe`).
 - `POST api/ai-chat.php?action=ai_chat_settings_save` (admin) — `{ api_key?, base_url?, model?,
-  clear_key? }`; an empty `api_key` keeps the saved one.
+  provider?, preset?, clear_key? }`; an empty `api_key` keeps the saved one, `clear_key: true`
+  removes it (the Settings card has a dedicated Clear key button). The response is the public
+  settings snapshot with the **effective** `base_url` (preset/env/default resolved), a
+  last-4 `key_last4` hint and `saved_at`; the card clears the key field only after a
+  successful save and never overwrites typed values with empty response fields, so a failed
+  save keeps everything you entered.
 - `POST api/ai-chat.php?action=ai_chat_probe` (admin) — the "test / relearn the base"
   check: pings the provider (`GET /models`), rebuilds the knowledge snapshot, then runs a
   real **priming completion** (system prompt with the fresh snapshot; the model confirms
