@@ -1433,6 +1433,17 @@
         resultEl.textContent = text;
         resultEl.style.color = isError ? 'var(--editor-danger, #f2727f)' : '';
       };
+      // Значения, которые applySettings последний раз сам вписал в поля.
+      // Если пользователь с тех пор поле правил, серверный снимок его не трогает:
+      // ответ load/probe/сохранения больше не может затереть несохранённые правки.
+      let appliedOnce = false;
+      const lastApplied = {};
+      const putField = (el, key, value) => {
+        if (!el) return;
+        const userEdited = appliedOnce && el.value !== (lastApplied[key] ?? '');
+        if (!userEdited) el.value = value;
+        lastApplied[key] = el.value;
+      };
       const applySettings = (s) => {
         if (!s) return;
         guestBound = s.guest_bound === true;
@@ -1450,11 +1461,11 @@
         }
         if (presetEl) {
           const byBase = presets.find(item => item.base_url && (s.base_url || '').startsWith(item.base_url));
-          presetEl.value = s.preset || byBase?.id || 'custom';
+          putField(presetEl, 'preset', s.preset || byBase?.id || 'custom');
         }
-        baseEl.value = s.base_url || baseEl.value || '';
-        if (providerEl) providerEl.value = s.provider || 'auto';
-        modelEl.value = s.model || modelEl.value || '';
+        putField(baseEl, 'base_url', s.base_url || baseEl.value || '');
+        if (providerEl) putField(providerEl, 'provider', s.provider || 'auto');
+        putField(modelEl, 'model', s.model || modelEl.value || '');
         const currentPreset = presets.find(item => item.id === presetEl?.value);
         keyEl.placeholder = hasKey ? 'Saved key — leave blank to keep it' : (currentPreset?.key_hint || 'sk-…');
         if (clearKeyBtn) clearKeyBtn.disabled = !hasKey;
@@ -1471,6 +1482,7 @@
         if (s.last_probe?.summary) parts.push('Assistant knows: ' + String(s.last_probe.summary).slice(0, 160) + '...');
         if (s.knowledge?.built_at) parts.push('Memory: ' + s.knowledge.built_at + ' (' + (s.knowledge.present_count ?? '?') + '/' + (s.knowledge.source_count ?? '?') + ' sources, ' + (s.knowledge.changed?.length ?? 0) + ' changed).');
         statusEl.textContent = parts.join(' ');
+        appliedOnce = true;
       };
       const load = async () => {
         try {
@@ -1488,13 +1500,20 @@
           const body = { base_url: typedBase, model: typedModel, provider: providerEl ? providerEl.value : 'auto', preset: presetEl ? presetEl.value : '' };
           if (hadTypedKey) body.api_key = keyEl.value.trim();
           const r = await EditorCore.Http.json('api/ai-chat.php?action=ai_chat_settings_save', { method: 'POST', body: JSON.stringify(body) });
-          if (r.ok) {
+          if (r.ok && hadTypedKey && r.has_key !== true) {
+            // Сервер ответил OK, но сохранение ключа не подтвердилось: не
+            // затираем введённое и не делаем вид, что всё сохранено.
+            if (typedBase) baseEl.value = typedBase;
+            if (typedModel) modelEl.value = typedModel;
+            say('Server did not store the key. Check the settings status and try again.', true);
+          } else if (r.ok) {
             // Ключ очищаем только после успешного сохранения: при ошибке всё
             // введённое остаётся в полях, чтобы можно было поправить и повторить.
             keyEl.value = '';
             applySettings(r);
             if (!baseEl.value && typedBase) baseEl.value = typedBase;
             if (!modelEl.value && typedModel) modelEl.value = typedModel;
+            if (typedBase && (r.base_url_stored || '') === '' && baseEl.value !== typedBase) baseEl.value = typedBase;
             say('Saved.' + (hadTypedKey ? ' Key stored on the server.' : ''));
           } else {
             say(r.error || 'Failed to save AI settings.', true);

@@ -634,7 +634,14 @@ server-side; the key is write-only over the API and never returned to the browse
   settings snapshot with the **effective** `base_url` (preset/env/default resolved), a
   last-4 `key_last4` hint and `saved_at`; the card clears the key field only after a
   successful save and never overwrites typed values with empty response fields, so a failed
-  save keeps everything you entered.
+  save keeps everything you entered. The `ai_chat` row is owned exclusively by
+  the chat library: whole-config saves (`store_settings_save`) neither
+  overwrite it from a stale snapshot nor delete it as a leftover key, settings
+  writes substitute invalid UTF-8 instead of corrupting the row, and the save
+  re-reads the persisted snapshot and repairs it once if anything clobbered
+  it — the card likewise refuses to report success unless the response
+  confirms `has_key`, and load/probe responses never overwrite fields you
+  have edited since they were last applied.
 - `POST api/ai-chat.php?action=ai_chat_probe` (admin) — the "test / relearn the base"
   check: pings the provider (`GET /models`), rebuilds the knowledge snapshot, then runs a
   real **priming completion** (system prompt with the fresh snapshot; the model confirms

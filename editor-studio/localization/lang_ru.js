@@ -4345,6 +4345,7 @@ window.EditorCoreLocalization.register({
     "Provider": "Провайдер",
     "Memory:": "Память:",
     "Memory updated:": "Память обновлена:",
+    "Server did not store the key. Check the settings status and try again.": "Сервер не сохранил ключ. Проверьте статус настроек и попробуйте ещё раз.",
     "Changes": "Изменения",
     "more": "ещё",
     "Clear key": "Убрать ключ",
