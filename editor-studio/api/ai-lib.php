@@ -579,7 +579,7 @@ function ai_build_bootstrap(
                 'Keep mob tags and actor tags separate; create each tag in the same run before reading it; check tagged wave counts against spawned counts.',
                 'Use sequential + execution_time for ordered cutscenes; distinguish tick-based execution_time/delay from second-based wait durations and timeouts.',
                 'Weapon fire must be disabled explicitly for the whole cutscene (the server never does it by itself): open it with character_restrictions (movement_disabled true, fire_disabled true), keep fire_disabled true for every shot, and clear all flags (fire_disabled false) at the end and on every exit.',
-                'In dodge phases, disable damage on the mob with mob_control (invulnerable "true"), let telegraphed mob_attack areas with prepare be the only player damage (the outline plus jittering projectile fill show the exact hit zone), and restore invulnerable "false" on every phase exit.',
+                'In dodge phases, disable damage on the mob with mob_control (invulnerable true), let telegraphed mob_attack areas with prepare be the only player damage (the outline plus jittering projectile fill show the exact hit zone), and restore invulnerable false on every phase exit.',
                 'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent. Resolve analyzer errors and review every design_hint/warning.',
             ],
         ];

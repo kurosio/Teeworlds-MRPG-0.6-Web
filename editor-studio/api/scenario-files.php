@@ -1292,6 +1292,10 @@ function scenario_validate_content(
                                     'message'=>'Выберите ровно одно условие для мобов.'];
                             }
                         }
+                        if ($cType === 'mob_control' && array_key_exists('invulnerable', $comp) && !is_bool($comp['invulnerable'])) {
+                            $errors[] = ['code'=>'invalid_field_type', 'field'=>"{$cPath}.invulnerable",
+                                'message'=>'Укажите логическое значение для invulnerable (true/false без кавычек): сервер читает его как JSON boolean, строка "true" ломает сценарий в игре.'];
+                        }
                         if ($cType === 'mob_control' && array_key_exists('hp_percent', $comp)) {
                             $hpPercent = $comp['hp_percent'];
                             if (is_int($hpPercent)) {
