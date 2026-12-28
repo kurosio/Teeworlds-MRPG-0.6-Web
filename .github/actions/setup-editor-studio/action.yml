@@ -19,7 +19,7 @@ runs:
   using: composite
   steps:
     - name: Set up Node ${{ inputs.node-version }}
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v6
       with:
         node-version: ${{ inputs.node-version }}
         cache: npm
@@ -27,7 +27,7 @@ runs:
 
     - name: Cache Playwright browsers
       if: inputs.install-playwright == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}

@@ -53,10 +53,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up editor-studio
         uses: ./.github/actions/setup-editor-studio
+
+      - name: Set up PHP 8.3 (deterministic runtime for php-spawning suites)
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, mysqli, pdo_sqlite, sqlite3
 
       - name: Check (syntax, module wiring, i18n)
         working-directory: editor-studio
@@ -64,7 +70,14 @@ jobs:
 
       - name: Run all test suites (whole editor-studio)
         working-directory: editor-studio
-        run: node --test tests/*.test.cjs
+        run: |
+          node --test --test-reporter=tap tests/*.test.cjs > /tmp/test-results.tap 2>&1
+          status=$?
+          cat /tmp/test-results.tap
+          grep -E '^not ok' /tmp/test-results.tap | head -50 | while IFS= read -r line; do
+            echo "::error title=Failing test::${line}"
+          done
+          exit $status
 
   ui-smoke:
     name: "editor-studio: UI smoke + screenshots (full editor tour)"
@@ -72,7 +85,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up editor-studio + Playwright Chromium
         uses: ./.github/actions/setup-editor-studio
@@ -83,7 +96,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring
+          extensions: mbstring, mysqli, pdo_sqlite, sqlite3
 
       - name: Serve editor-studio (real PHP stack) and run the browser UI smoke
         working-directory: ${{ github.workspace }}
@@ -116,7 +129,7 @@ jobs:
 
       - name: Upload editor screenshots and smoke log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: editor-screenshots
           path: ui-smoke-artifacts
@@ -141,20 +154,20 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       # enablement: true turns Pages on (source = GitHub Actions) if the
       # repository has no Pages site yet, so no manual Settings step is needed.
       - name: Set up Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
         with:
           enablement: true
 
       - name: Upload editor-studio as the Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: editor-studio
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
