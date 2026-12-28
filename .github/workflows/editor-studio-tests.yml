@@ -74,9 +74,24 @@ jobs:
           status=0
           node --test --test-reporter=tap tests/*.test.cjs > /tmp/test-results.tap 2>&1 || status=$?
           cat /tmp/test-results.tap
-          grep -E '^not ok' /tmp/test-results.tap | head -50 | while IFS= read -r line; do
-            echo "::error title=Failing test::${line}"
-          done || true
+          cat > /tmp/ci-annotations.mjs <<'EOF'
+          import fs from 'node:fs';
+          const lines = fs.readFileSync('/tmp/test-results.tap', 'utf8').split('\n');
+          const esc = (t) => t.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+          let emitted = 0;
+          for (let i = 0; i < lines.length && emitted < 20; i++) {
+            const m = lines[i].match(/^not ok \d+ - (.*)$/);
+            if (!m) continue;
+            const block = [];
+            for (let j = i + 1; j < lines.length && !/^(not )?ok \d+ -/.test(lines[j]); j++) block.push(lines[j]);
+            const errLine = block.find((l) => /^\s+error:/.test(l)) || '';
+            const locLine = block.find((l) => /^\s+location:/.test(l)) || '';
+            const detail = [locLine.trim(), errLine.trim().slice(0, 600)].filter(Boolean).join(' | ');
+            console.log(`::error title=${esc(m[1].slice(0, 80))}::${esc(detail || m[0])}`);
+            emitted++;
+          }
+          EOF
+          node /tmp/ci-annotations.mjs || true
           exit $status
 
   ui-smoke:
