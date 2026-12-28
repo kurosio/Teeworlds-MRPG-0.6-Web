@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Stability/performance pass: the guest-users list (`store_guest_users_all`,
+  pulled by every `load_cfg(true)`) is now memoized per request and
+  invalidated by each writer (insert/update/delete), joining the existing
+  settings-load cache — repeated config loads within a request no longer
+  rescan the guest table. The built-in PHP server (`router.php`) now sends
+  the same static cache policy as Apache (vendor assets 30 days;
+  editor-core/localization JS/CSS one hour with must-revalidate) instead of
+  no caching at all.
+
+
 - The built-in AI chat is now an agent: it searches the base, opens entities
   with relations, reads the scenario guide, analyzes scenario files,
   validates operations and creates Change Requests (scenarios, content,

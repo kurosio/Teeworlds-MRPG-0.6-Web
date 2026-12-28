@@ -481,13 +481,33 @@ function store_guest_user_from_row(array $row): array
 }
 
 /** @return list<array> строки таблицы в том же виде, что и раньше в конфиге */
+function store_guest_users_cache_access(?string $op = null, ?array $next = null): ?array
+{
+    static $cached = null;
+    if ($op === 'clear') {
+        $cached = null;
+        return null;
+    }
+    if ($op === 'set') {
+        $cached = $next;
+        return $cached;
+    }
+    return $cached;
+}
+
 function store_guest_users_all(): array
 {
+    // load_cfg(true) зовётся многократно за запрос; список гостей кешируется
+    // на запрос и сбрасывается каждой записью в таблицу (insert/update/delete).
+    $cached = store_guest_users_cache_access('get');
+    if ($cached !== null) {
+        return $cached;
+    }
     $rows = [];
     foreach (store_db()->query('SELECT * FROM guest_users ORDER BY created_at, id') as $row) {
         $rows[] = store_guest_user_from_row($row);
     }
-    return $rows;
+    return store_guest_users_cache_access('set', $rows) ?? $rows;
 }
 
 function store_guest_user_get(string $id): ?array
@@ -516,7 +536,7 @@ function store_guest_user_insert(array $user): bool
         'INSERT INTO guest_users(id, login, name, enabled, pages, password_hash, session_version, created_at, updated_at, last_login_at, limits, expires_at)
          VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
-    return $stmt->execute([
+    $ok = $stmt->execute([
         (string)$user['id'],
         strtolower((string)$user['login']),
         (string)($user['name'] ?? ''),
@@ -531,6 +551,10 @@ function store_guest_user_insert(array $user): bool
             ? (string)json_encode($user['limits'], JSON_UNESCAPED_UNICODE) : '',
         (string)($user['expiresAt'] ?? ''),
     ]);
+    if ($ok) {
+        store_guest_users_cache_access('clear');
+    }
+    return $ok;
 }
 
 /** Частичное обновление: передавайте только те поля, которые нужно изменить. */
@@ -572,14 +596,22 @@ function store_guest_user_update(string $id, array $fields): bool
     $values[] = $id;
     $stmt = store_db()->prepare('UPDATE guest_users SET ' . implode(', ', $sets) . ' WHERE id = ?');
     $stmt->execute($values);
-    return $stmt->rowCount() > 0;
+    $changed = $stmt->rowCount() > 0;
+    if ($changed) {
+        store_guest_users_cache_access('clear');
+    }
+    return $changed;
 }
 
 function store_guest_user_delete(string $id): bool
 {
     $stmt = store_db()->prepare('DELETE FROM guest_users WHERE id = ?');
     $stmt->execute([strtolower(trim($id))]);
-    return $stmt->rowCount() > 0;
+    $changed = $stmt->rowCount() > 0;
+    if ($changed) {
+        store_guest_users_cache_access('clear');
+    }
+    return $changed;
 }
 
 function store_guest_users_count(bool $enabledOnly = false): int

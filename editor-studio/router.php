@@ -61,5 +61,14 @@ if (preg_match('#^/ai/?$#i', $path) === 1) {
     return true;
 }
 
+// Статика встроенного сервера — те же политики кэша, что в apache-config.conf:
+// vendor надолго, editor-core/localization — час с must-revalidate.
+if (preg_match('#^/vendor/[^?]+\.(?:js|css|png|jpe?g|gif|svg|woff2?|ttf|ico)$#i', $path) === 1) {
+    header('Cache-Control: public, max-age=2592000');
+} elseif (preg_match('#^/(?:editor-core|localization)/#i', $path) === 1
+    && preg_match('#\.(?:js|css)$#i', $path) === 1) {
+    header('Cache-Control: public, max-age=3600, must-revalidate');
+}
+
 // Всё остальное отдаёт встроенный сервер (PHP-файлы выполняются как обычно).
 return false;
