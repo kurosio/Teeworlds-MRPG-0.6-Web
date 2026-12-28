@@ -470,6 +470,19 @@ test('probe surfaces why priming failed and whether the model exists', () => {
   assert.match(settings, /Model not found in provider list:/, 'settings UI flags a model missing from the provider list');
 });
 
+test('provider payload encoding cannot die on invalid UTF-8 or non-finite numbers', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_sanitize_payload/, 'payload sanitizer exists');
+  assert.match(lib, /is_finite\(\$value\)/, 'INF/NAN values are replaced before encoding');
+  const httpAt = lib.indexOf('function ai_chat_http_json');
+  const httpSlice = lib.slice(httpAt, httpAt + 1400);
+  assert.match(httpSlice, /JSON_INVALID_UTF8_SUBSTITUTE/, 'provider request body tolerates invalid UTF-8 bytes');
+  assert.match(httpSlice, /ai_chat_sanitize_payload\(\$payload\)/, 'failed encode retries with the sanitized payload');
+  assert.match(httpSlice, /json_last_error_msg\(\)/, 'terminal encode failure reports the JSON error');
+  const toolResultsAt = lib.indexOf("json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)");
+  assert.ok(toolResultsAt > 0, 'tool results fed back to the model use the same tolerant encoding');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');
