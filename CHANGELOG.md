@@ -2,6 +2,42 @@
 
 ## Unreleased
 
+- The built-in AI chat is now an agent: it searches the base, opens entities
+  with relations, reads the scenario guide, analyzes scenario files,
+  validates operations and creates Change Requests (scenarios, content,
+  balance) with deep links rendered as action cards in the panel. The
+  provider key is managed on **Settings → AI assistant** (write-only, stored
+  server-side; env vars remain a fallback), with a "test connection and
+  relearn the base" probe button and a one-click bind of the service guest
+  `AI assistant` (scoped AI token kept server-side) whose identity the
+  assistant uses to submit requests for admin review. Provider type
+  (OpenAI-compatible or native Anthropic/Claude, auto-detected by base URL)
+  is selectable in the same settings card, so a Claude API key works
+  directly in the chat with full tool use. The settings card opens with a
+  provider dropdown (OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek,
+  Mistral, xAI, Together, Fireworks, local Ollama/LM Studio, Custom) that
+  fills base URL, model hint and protocol type before the key field; local
+  presets need no key. Connecting a key (and every "relearn the base" probe)
+  rebuilds the editor knowledge snapshot — rules in the system prompt plus a
+  sha256 manifest of whitelisted editor sources (guide, schemas, registry,
+  docs) injected into each chat and served in full via the new
+  `editor_source` tool; repeated probes detect and report changed sources,
+  so editor updates refresh the assistant's memory. The chat was then split into its own independent
+  connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
+  fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
+  so neither contour can break the other; a guard test enforces the split.
+  The external
+  REST/MCP AI API is unchanged.
+- Built-in AI chat on every editor page: a collapsible assistant panel
+  (`editor-core/shell/ai-chat.js`, bottom-right launcher, `Ctrl+/` toggles,
+  unread badge, per-editor suggestion chips, persisted history) talking
+  through the AI API — new `action=chat_status` / `action=chat` in `ai.php`
+  proxy the conversation to an OpenAI-compatible provider configured only by
+  server environment variables (`EDITOR_STUDIO_LLM_API_KEY`,
+  `EDITOR_STUDIO_LLM_BASE_URL`, `EDITOR_STUDIO_LLM_MODEL`); without a key the
+  panel shows a setup hint. The chat never writes data — edits still go
+  through Change Requests; it answers with the current page as context and
+  renders model output safely (escaped markup, http(s) links only).
 - AI scenario contract refreshed to guide 1.5: new `cutscenes` guide section
   (camera tracks with strictly increasing key times, `at`/`execution_time_s`
   timing, manifest sounds, cinematic level balancing, skippable editor groups,

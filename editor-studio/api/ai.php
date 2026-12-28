@@ -26,6 +26,7 @@
 //                    &mode=hybrid|visual|schematic&format=json|png)
 //   similar        — поиск похожих существующих записей по названию (ресурс БД или справочник)
 //   placement_check/check_points/audit_world_positions — read-only server-aware placement audits (GET или JSON POST)
+//   Внутренний ИИ-чат редактора — отдельный endpoint api/ai-chat.php (библиотека ai-chat-lib.php).
 //
 // POST (требует Same-Origin JSON POST + X-Editor-CSRF ИЛИ Authorization: Bearer esai_...):
 //   validate         — полная проверка операций (БД + сценарии + ref/$alias + patch_json + copy) без записи
