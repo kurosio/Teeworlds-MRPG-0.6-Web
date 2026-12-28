@@ -476,3 +476,25 @@ test('delete clears the deleted record even during the operation; malformed list
   h.w.EditorCore.DbEditor.mount(h.host, { resource: 'items' });
   h.editor.destroy();
 });
+
+test('store: guest users list is memoized per request and invalidated by every writer', () => {
+  const store = fs.readFileSync(path.join(root, 'api/store.php'), 'utf8');
+  const allAt = store.indexOf('function store_guest_users_all');
+  const allSlice = store.slice(allAt, allAt + 900);
+  assert.match(allSlice, /store_guest_users_cache_access\('get'\)/, 'guest list reads the per-request cache first');
+  assert.match(allSlice, /store_guest_users_cache_access\('set', \$rows\)/, 'guest list populates the cache');
+  for (const fn of ['store_guest_user_insert', 'store_guest_user_update', 'store_guest_user_delete']) {
+    const at = store.indexOf(`function ${fn}`);
+    const slice = store.slice(at, at + 2600);
+    assert.match(slice, /store_guest_users_cache_access\('clear'\)/, `${fn} invalidates the guest cache`);
+  }
+  assert.doesNotMatch(store, /function store_guest_users_all\(\)[^}]*SELECT \* FROM guest_users(?!.*cache_access\('get'\))/s, 'no uncached full scan remains in the list loader');
+});
+
+test('router: built-in server mirrors Apache static cache policy', () => {
+  const router = fs.readFileSync(path.join(root, 'router.php'), 'utf8');
+  assert.match(router, /max-age=2592000/, 'vendor assets get the long cache lifetime');
+  assert.match(router, /max-age=3600, must-revalidate/, 'editor-core/localization assets revalidate hourly');
+  assert.match(router, /editor-core\|localization/, 'cache policy scopes to UI directories like Apache');
+});
+
