@@ -362,7 +362,7 @@
                     if (!response.ok || !result.success) throw new Error(result.error || response.error || `HTTP ${response.status}`);
                     const errors = Array.isArray(result.errors) ? result.errors : [];
                     const warnings = Array.isArray(result.warnings) ? result.warnings : [];
-                    this.cutscenes.showIssues(errors, warnings);
+                    this.cutscenes.showIssues(errors, warnings, content);
                     if (errors.length) {
                         this.showToast(`Validation found ${errors.length} error(s).`, 'error');
                     } else {

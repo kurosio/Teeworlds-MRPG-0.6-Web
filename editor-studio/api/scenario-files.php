@@ -476,19 +476,26 @@ function scenario_file_cache_access(?string $action = null, ?string $path = null
  */
 function scenario_list_files(string $search = '', ?string $baseDir = null): array
 {
+    $items = iterator_to_array(scenario_iterate_files($search, $baseDir), false);
+    usort($items, static fn(array $a, array $b): int => strcmp($a['filename'], $b['filename']));
+    return $items;
+}
+
+/** Stream file metadata and optionally the decoded document from the same cache entry. */
+function scenario_iterate_files(string $search = '', ?string $baseDir = null, bool $includeContent = false): Generator
+{
     $dir = scenario_dir($baseDir);
     $dirReal = realpath($dir);
     if ($dirReal === false || !is_dir($dirReal)) {
-        return [];
+        return;
     }
     $entries = @scandir($dirReal);
     if (!is_array($entries)) {
-        return [];
+        return;
     }
 
     $needle = trim($search);
     $needleLower = $needle !== '' ? mb_strtolower($needle, 'UTF-8') : '';
-    $items = [];
 
     foreach ($entries as $name) {
         if ($name === '.' || $name === '..' || str_starts_with($name, '.')) {
@@ -525,7 +532,7 @@ function scenario_list_files(string $search = '', ?string $baseDir = null): arra
             }
         }
 
-        $items[] = [
+        $item = [
             'filename' => $name,
             'bytes' => $size,
             'sha256' => $sha,
@@ -534,10 +541,12 @@ function scenario_list_files(string $search = '', ?string $baseDir = null): arra
             'parse_error' => $parseError,
             'summary' => $summary,
         ];
+        if ($includeContent) {
+            $item['content'] = $entry['content'];
+            $item['references'] = $entry['references'];
+        }
+        yield $item;
     }
-
-    usort($items, static fn(array $a, array $b): int => strcmp((string)$a['filename'], (string)$b['filename']));
-    return $items;
 }
 
 /**
@@ -593,7 +602,7 @@ function scenario_read_file(mixed $rawFilename, ?string $baseDir = null): array
  *
  * @return array{ok:bool, content?:array<string, mixed>, encoded?:string, code?:string, error?:string}
  */
-function scenario_normalize_content(mixed $rawContent): array
+function scenario_normalize_content(mixed $rawContent, int $maxBytes = SCENARIO_MAX_BYTES): array
 {
     if (is_string($rawContent)) {
         if (preg_match('//u', $rawContent) !== 1) {
@@ -618,8 +627,8 @@ function scenario_normalize_content(mixed $rawContent): array
     if (!is_string($encoded)) {
         return ['ok' => false, 'code' => 'invalid_json', 'error' => 'Не удалось сериализовать JSON сценария.'];
     }
-    if (strlen($encoded) > SCENARIO_MAX_BYTES) {
-        return ['ok' => false, 'code' => 'scenario_too_large', 'error' => 'Сценарий превышает максимальный размер (' . SCENARIO_MAX_BYTES . ' байт).'];
+    if (strlen($encoded) > $maxBytes) {
+        return ['ok' => false, 'code' => 'scenario_too_large', 'error' => 'Сценарий превышает максимальный размер (' . $maxBytes . ' байт).'];
     }
     return ['ok' => true, 'content' => $content, 'encoded' => $encoded];
 }
@@ -982,11 +991,12 @@ function scenario_validate_content(
     mixed $rawContent,
     ?mysqli $db = null,
     array $tempKnown = [],
-    array $deletedMap = []
+    array $deletedMap = [],
+    int $maxBytes = SCENARIO_MAX_BYTES
 ): array {
     $errors = [];
     $warnings = [];
-    $norm = scenario_normalize_content($rawContent);
+    $norm = scenario_normalize_content($rawContent, $maxBytes);
     if (!$norm['ok']) {
         $errors[] = [
             'code' => $norm['code'] ?? 'invalid_scenario_structure',

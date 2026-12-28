@@ -68,7 +68,10 @@ function scenario_cutscene_issues(array $block, string $prefix): array
     $seconds = static fn(mixed $v): bool => $number($v) && $v >= 0 && $v <= 86400;
     $ids = [];
     $actorTags = [];
-    $active = array_key_exists('groups', $block);
+    $editorGroups = $block['editor_data']['groups'] ?? [];
+    $editorCutscenes = array_filter(is_array($editorGroups) ? $editorGroups : [], static fn($group): bool =>
+        is_array($group) && ($group['cutscene'] ?? false) === true && is_string($group['id'] ?? null));
+    $active = array_key_exists('groups', $block) || $editorCutscenes !== [];
     foreach ($steps as $idx => $step) {
         if (!is_array($step) || !is_string($step['id'] ?? null)) {
             continue;
@@ -94,6 +97,7 @@ function scenario_cutscene_issues(array $block, string $prefix): array
     $membership = [];
     $groupIds = [];
     $skipTargets = [];
+    $cutsceneIds = [];
     if (!is_array($groups) || !array_is_list($groups)) {
         $add('groups_type', "$prefix.groups", 'Группы должны быть массивом.');
         $groups = [];
@@ -119,6 +123,7 @@ function scenario_cutscene_issues(array $block, string $prefix): array
             $add('group_cutscene_type', "$path.cutscene", 'Признак кат-сцены должен быть логическим значением.');
         }
         if (($group['cutscene'] ?? false) === true) {
+            $cutsceneIds[$group['id']] = true;
             if (count($positions) === count($group['steps'])) {
                 $last = max($positions);
                 if ($last - min($positions) + 1 !== count($positions)) {
@@ -130,6 +135,13 @@ function scenario_cutscene_issues(array $block, string $prefix): array
             continue;
         }
 
+    }
+
+    foreach ($editorCutscenes as $index => $group) {
+        if (!isset($cutsceneIds[$group['id']])) {
+            $add('cutscene_missing_runtime_group', "$prefix.editor_data.groups.$index.cutscene",
+                'Для голосования F3 добавьте эту кат-сцену в runtime-массив groups этого блока.', null, true);
+        }
     }
 
     $edges = [];

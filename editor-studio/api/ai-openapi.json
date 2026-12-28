@@ -322,6 +322,15 @@
           }
         ]
       },
+      "ScenarioDraftRequest": {
+        "type": "object",
+        "required": ["content"],
+        "properties": {
+          "content": {"type": "object", "description": "Unsaved scenario JSON."},
+          "source": {"type": "string", "enum": ["scenarios", "dungeons", "items", "quest_bots"]},
+          "operations": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/Operation"}, "description": "Pending operations that declare new scenario dependencies."}
+        }
+      },
       "OperationsRequest": {
         "type": "object",
         "required": [
@@ -922,6 +931,7 @@
                 "references",
                 "analyze",
                 "scenario_guide",
+                "scenario_library",
                 "map_screenshot",
                 "similar",
                 "history",
@@ -931,7 +941,7 @@
                 "audit_world_positions"
               ]
             },
-            "description": "Action to perform. bootstrap: compact permission-aware authoring-session initialization (schemas excluded by default). llms_txt: public Markdown quickstart. search: cross-resource search across all accessible tables/scenarios/maps. context: 360-degree entity neighborhood (record + outbound/inbound relations + scenario links). request: inspect a Change Request with review discussion messages. analyze: scenario corpus/file analysis (with design_hints; source=dungeons|items|quest_bots analyzes a scenario stored in the DB) or deep semantic map analysis. scenario_guide: scenario authoring guide (runtime, logic, expressions, triggers, components, patterns, pitfalls, example files, annotated DB scenarios; section= selects one part). map_screenshot: visual/hybrid/schematic PNG screenshot. similar: anti-duplicate search. placement_check/check_points/audit_world_positions: read-only server-aware placement and world audits."
+            "description": "Action to perform. bootstrap: compact permission-aware authoring-session initialization (schemas excluded by default). llms_txt: public Markdown quickstart. search: cross-resource search across all accessible tables/scenarios/maps. context: 360-degree entity neighborhood (record + outbound/inbound relations + scenario links). request: inspect a Change Request with review discussion messages. analyze: scenario corpus/file analysis (with design_hints; source=dungeons|items|quest_bots analyzes a scenario stored in the DB) or deep semantic map analysis. scenario_library: live permitted examples with source, search, optional world_id preference and limit. scenario_guide: scenario authoring guide (runtime, logic, expressions, triggers, components, patterns, pitfalls, example files, annotated DB scenarios; section= selects one part). map_screenshot: visual/hybrid/schematic PNG screenshot. similar: anti-duplicate search. placement_check/check_points/audit_world_positions: read-only server-aware placement and world audits."
           },
           {
             "name": "ids",
@@ -1420,7 +1430,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "For action=references: lookup dictionary name (items, quests, quest_boards, worlds, skills, bots, attributes). For action=analyze&resource=scenarios: dungeons, items or quest_bots — analyze the scenario stored in that record (id = record ID)."
+            "description": "For action=references: lookup dictionary name. For action=analyze&resource=scenarios: dungeons, items or quest_bots (id is the record ID). For action=scenario_library: optionally filter to scenarios, dungeons, items or quest_bots."
           },
           {
             "name": "section",
@@ -1443,6 +1453,7 @@
                 "cutscenes",
                 "experience_design",
                 "workflow",
+                "playbook",
                 "checklist"
               ]
             },
@@ -1794,10 +1805,11 @@
                 "request_withdraw",
                 "placement_check",
                 "check_points",
-                "audit_world_positions"
+                "audit_world_positions",
+                "analyze_scenario_draft"
               ]
             },
-            "description": "validate: check operations (read-only, resolves symbolic ref/$alias). preview: read-only analysis with diff, batch counts and preview_hash. Use compact=true for a summary. apply_patch: read-only server-side verify of patch_json. propose: submit/revise a Change Request. request_reply: post a comment to an owned CR discussion thread. request_withdraw: withdraw an owned pending Change Request. placement_check/check_points/audit_world_positions are read-only and require the same JSON POST protection."
+            "description": "analyze_scenario_draft: inspect an unsaved scenario and its host without writing. validate: check operations (read-only, resolves symbolic ref/$alias). preview: read-only analysis with diff, batch counts and preview_hash. Use compact=true for a summary. apply_patch: read-only server-side verify of patch_json. propose: submit/revise a Change Request. request_reply: post a comment to an owned CR discussion thread. request_withdraw: withdraw an owned pending Change Request. placement_check/check_points/audit_world_positions are read-only and require the same JSON POST protection."
           }
         ],
         "requestBody": {
@@ -1806,6 +1818,9 @@
             "application/json": {
               "schema": {
                 "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ScenarioDraftRequest"
+                  },
                   {
                     "$ref": "#/components/schemas/OperationsRequest"
                   },

@@ -216,6 +216,16 @@ $measure = static function (callable $fn) use ($db): array {
 
 // 1. Global search (uses skip_count + LIMIT+1 instead of COUNT(*)+SELECT).
 $gs = $measure(fn() => ai_global_search($db, 'Iron', 'admin', null));
+$pdo->exec("UPDATE tw_items_list SET Name = 'Iron' WHERE ID = 299");
+$pdo->exec("UPDATE tw_items_list SET Name = 'Ratio_100%' WHERE ID = 297");
+$pdo->exec("UPDATE tw_items_list SET Name = 'RatioX1000' WHERE ID = 298");
+$pdo->exec("UPDATE tw_attributes SET Name = 'Attr' WHERE ID = 10");
+$rankOpts = ['resources' => ['items'], 'limit_per_resource' => 1];
+$ranked = $measure(fn() => ai_global_search($db, 'Iron', 'admin', null, $rankOpts));
+$quick = $measure(fn() => ai_global_search($db, 'Iron', 'admin', null, $rankOpts + ['exact_total' => false]));
+$literal = ai_global_search($db, 'Ratio_100%', 'admin', null, ['resources' => ['items']]);
+$numeric = ai_global_search($db, '000299', 'admin', null, $rankOpts);
+$lookup = ai_global_search($db, 'Attr', 'admin', null, ['resources' => ['attributes'], 'limit_per_resource' => 1]);
 
 // 2. References inspect (item + scenario).
 $refItem = $measure(fn() => ai_references_inspect($db, 'items', 1, 'admin', null, '/studio/scenarios'));
@@ -295,6 +305,11 @@ $l2 = ai_schema_lookups();
 echo json_encode([
     'gs_sql' => $gs['sql'],
     'gs_matches' => count($gs['out']['top_matches'] ?? []),
+    'ranked' => $ranked,
+    'quick' => $quick,
+    'literal_ids' => array_column($literal['top_matches'], 'id'),
+    'numeric_id' => $numeric['top_matches'][0]['id'] ?? null,
+    'lookup_id' => $lookup['top_matches'][0]['id'] ?? null,
     'ref_item_sql' => $refItem['sql'],
     'ref_item_inbound' => count($refItem['out']['inbound'] ?? []),
     'ref_scen_sql' => $refScen['sql'],
@@ -336,6 +351,15 @@ echo json_encode([
     // SQL budget assertions (strict guards against N+1 regressions)
     assert.ok(data.gs_sql <= 22, `global_search SQL budget exceeded: ${data.gs_sql}`);
     assert.ok(data.gs_matches >= 10, 'global_search must still return real matches');
+    assert.equal(data.ranked.out.top_matches[0].id, 299, 'exact name outranks earlier prefix matches before LIMIT');
+    assert.deepEqual(data.quick.out.top_matches, data.ranked.out.top_matches);
+    assert.equal(data.quick.sql, 1, 'chat search fetches ranked rows without a second COUNT query');
+    assert.equal(data.ranked.sql, 2);
+    assert.equal(data.quick.out.groups.items.total_is_exact, false);
+    assert.equal(data.ranked.out.groups.items.total, 61);
+    assert.deepEqual(data.literal_ids, [297]);
+    assert.equal(data.numeric_id, 299);
+    assert.equal(data.lookup_id, 10);
     assert.ok(data.ref_item_sql <= 16, `references(items) SQL budget exceeded: ${data.ref_item_sql}`);
     assert.ok(data.ref_item_inbound > 0, 'references(items) must find inbound refs via grouped OR queries');
     assert.ok(data.ref_scen_sql <= 8, `references(scenarios) SQL budget exceeded: ${data.ref_scen_sql}`);

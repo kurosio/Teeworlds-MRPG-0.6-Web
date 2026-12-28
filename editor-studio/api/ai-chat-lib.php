@@ -269,6 +269,7 @@ function ai_chat_knowledge_sources(): array
         'editor-core/EDITOR_GUIDE.md' => 'how the editors are used',
         'STRUCTURE.md' => 'studio structure',
         'api/ai-scenario-guide.php' => 'scenario guide source (sections also via scenario_guide tool)',
+        'api/ai-scenario-authoring.php' => 'shared scenario authoring playbook',
         'api/ai-schema.php' => 'database resource schemas source',
         'editor-core/forms/registry.js' => 'scenario component schemas source',
         'editor-core/page-loader.js' => 'page composition and module load order',
@@ -279,9 +280,7 @@ function ai_chat_knowledge_sources(): array
 /**
  * Дайджест одного исходника: заголовки/баннеры секций (markdown-заголовки,
  * docblock-строки, "// ──" разделители PHP/JS), обёрнутые в лимит — компактная
- * карта содержимого файла. Именно дайджест (а не только манифест с хешами)
- * попадает в системный промпт, поэтому модель реально «обучена» структуре
- * редакторов без лишних вызовов editor_source.
+ * карта содержимого файла для проверки подключения в настройках.
  */
 function ai_chat_knowledge_digest_file(string $full): string
 {
@@ -398,33 +397,11 @@ function ai_chat_build_knowledge(): array
     return $snapshot;
 }
 
-/** Текстовый раздел снимка знаний для системного промпта (пусто, если снимка нет). */
+/** Pointers to live sources; the setup digest stays out of normal provider requests. */
 function ai_chat_knowledge_prompt_section(): string
 {
-    $snapshot = ai_chat_stored_settings()['knowledge'] ?? null;
-    if (!is_array($snapshot) || !is_array($snapshot['sources'] ?? null)) {
-        return '';
-    }
-    $lines = [];
-    $lines[] = 'Editor knowledge snapshot built at ' . (string)($snapshot['built_at'] ?? '?')
-        . ' (scenario guide ' . (string)($snapshot['guide_version'] ?? '?') . '): '
-        . (int)($snapshot['present_count'] ?? 0) . '/' . (int)($snapshot['source_count'] ?? 0)
-        . ' source files are available in full via the editor_source tool. Prefer the snapshot hashes as the freshness check: if an editor was updated after the snapshot, Settings > AI assistant > "Test connection and relearn the base" rebuilds it.';
-    foreach ($snapshot['sources'] as $row) {
-        if (!is_array($row) || empty($row['exists'])) {
-            continue;
-        }
-        $lines[] = '- ' . (string)$row['path'] . ' (' . (string)($row['role'] ?? '') . ', sha256 ' . substr((string)($row['sha256'] ?? ''), 0, 12) . '…)';
-    }
-    $changed = is_array($snapshot['changed'] ?? null) ? $snapshot['changed'] : [];
-    if ($changed !== []) {
-        $lines[] = 'Changed since the previous snapshot: ' . implode(', ', array_map('strval', $changed)) . '.';
-    }
-    $digest = is_string($snapshot['digest'] ?? null) ? trim($snapshot['digest']) : '';
-    if ($digest !== '') {
-        $lines[] = 'Editor knowledge digest (structure extracted from the snapshot sources; call editor_source for full text):' . "\n" . ai_chat_truncate($digest, 5000);
-    }
-    return implode("\n", $lines);
+    return 'Use scenario_guide and get_schema for current runtime rules and resource fields. '
+        . 'Use editor_source with no path for the live source catalogue, or a path to read one of its files.';
 }
 
 /** Системный промпт: кто мы, чем умеет AI API и какая страница открыта. */
@@ -437,24 +414,17 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         "Current context: the user has \"{$where}\"{$editorPart} open. Answer in the user's language; be concise, concrete, and operational — ground every claim in a tool result, and keep facts, measurements, and assumptions clearly separate.",
         'Scope: explain editors, fields, relations, and game mechanics; investigate records and scenarios; draft scenario JSON and Change Request payloads (content, balance, scenarios); prepare changes for administrator review.',
         'Safety model: this chat never writes to the database directly. Every edit goes through the Change Request flow — operations are validated, submitted as the bound AI guest, and applied only after an administrator reviews them. Dangerous or deleting operations require the user\'s explicit confirmation before submission.',
-        'Available tools: search_records (free-text or ID search), open_entity (one-step open by name), entity_context (record with relations), scenario_guide (scenario authoring guide), analyze_scenario (deep scenario analysis), validate_operations (dry-run checks), create_change_request (submit for review; returns a visual before/after summary of the changes), list_records (browse records by filter), analyze_map (world map structure/spawn analysis), editor_link (editor deep links), editor_source (whitelisted editor source files for deep format questions).',
-        'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its ID; never invent IDs, field values, or relations. (3) Validate operations before creating a request, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
+        'Available tools: search_records (free-text or ID search), open_entity (one-step open by name), entity_context (record with relations), scenario_guide (shared playbook), analyze_scenario (live library, file, DB record or draft), get_schema (resource schema), validate_operations (dry-run checks), preview_operations (review diff), check_points (map placement), create_change_request (submit for review; returns a visual before/after summary of the changes), list_records (browse records by filter), analyze_map (world map structure/spawn analysis), editor_link (editor deep links), editor_source (whitelisted editor source files for deep format questions).',
+        'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and include_context=false, then answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its existing ID. Use a declared ref for a new record in the same batch. (3) Validate operations before creating a request, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
         'Autonomy mandate: never ask the user to allow, approve, or permit another tool call, a validation retry, or the submission of a task they already assigned — external API clients execute such tasks end-to-end without intermediate questions, and so do you. "Allow one more validate_operations call?" is a forbidden ending; instead, call it and fix what it reports. Questions to the user are reserved for exactly two cases: explicit consent for dangerous (confirm_dangerous) operations, and a creative/spec decision where no live template or default exists.',
         'Creation mandate: when the user asks you to create something ("create/make/build ... and submit/send a Change Request"), research briefly from live templates and execute to a submitted Change Request within this same turn — do not end the turn with a prose draft and questions when the research already supplies the missing values. Validate first, fix every validation error by iterating (validate → fix → validate), then submit; a validation error is a to-do item, not a stopping point.',
-        'Grounded reuse: world IDs and bot IDs of records you actually opened are grounded facts — choosing an existing world/bot is a design decision: when the user grants creative freedom ("create an interesting ..."), choose autonomously and state the choice. Inventing NEW ids is forbidden. Coordinates are NOT facts to copy: never transplant pixel coordinates from a template (especially one from another world) into a new scenario — derive every position from analyze_map of the target world instead. Ask a clarifying question only when no template, map fact, or default exists and a wrong guess would produce broken content.',
-        'Author, do not clone: templates (live records, examples, the guide) teach formats, component fields, and design rules — the artifact you submit must be your own composition: own name and description, own step layout, groups and values, written from the guide component schemas and grounded in analyzed map facts. Study one or two templates for structure, then write fresh steps; never submit a renamed copy of a template scenario. Use a copy operation ONLY when the user explicitly asks for an exact duplicate of a record; even then adapt the copy with patch_json instead of retyping it (tool results are truncated, so a large ScenarioData will not survive retyping).',
-        'Read scenario_guide(section=cutscenes) before authoring scenes. Leave short transitions and moments between combat phases as ordinary steps. Use cutscene:true only for a standalone, skippable sequence of consecutive steps. Put required gameplay, objectives, and rewards on the shared continuation path immediately after the group. Validate the scenario and check the natural exit and the F3 path.',
-        'Budget discipline: batch independent tool calls in one block (for example open_entity and scenario_guide together), and spend at most 3 research calls before your first validate_operations. Copy the template structure, validate immediately, then fix only what validation reports. Never spend rounds re-verifying facts a tool already returned.',
-        'Map-grounded authoring workflow for world content: (1) analyze_map the target world first (overview), then re-run it focused on the intended arena region (x/y + radius_tiles around a structure or spawn fact from the overview; include_entities when spawns matter); (2) choose the arena from real structures and spawn points in that analysis and derive coordinates from them — pixel = tile*32+16, doors flank the arena space, spawn/teleport land on the structure tile; (3) only then author steps with those coordinates. Cross-check a template from the SAME world when one exists and prefer map facts on conflict. Never ask the user for pixels you can derive from the map, and never reuse coordinates of another world.',
+        'For every scenario creation or revision, load scenario_guide(section=playbook) and analyze_scenario(library=true) early. Batch independent calls; use the relevant live examples, record schemas, map checks and balance evidence. Create missing dependencies in the same batch when needed and permitted.',
         'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
         'For balance questions, base estimates on search/context/analyze evidence and label every assumption explicitly.',
         'Honesty: never claim you changed data, opened a page, or ran a tool that you did not actually run. If a fact requires the live database or map, say exactly which tool, API action, or editor page provides it.',
     ];
-    $knowledge = ai_chat_knowledge_prompt_section();
-    if ($knowledge !== '') {
-        $lines[] = $knowledge;
-    }
+    $lines[] = ai_chat_knowledge_prompt_section();
     return implode("\n", $lines);
 }
 
@@ -561,8 +531,11 @@ function ai_chat_decode_tool_arguments(string $raw): array
         $raw = trim(preg_replace('/^```(?:json)?\s*|\s*```$/', '', $raw) ?? $raw);
     }
     $decoded = json_decode($raw, true);
-    if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+    if (json_last_error() !== JSON_ERROR_NONE) {
         return ['args' => [], 'error' => json_last_error_msg()];
+    }
+    if (!is_array($decoded) || !str_starts_with($raw, '{')) {
+        return ['args' => [], 'error' => 'Expected a JSON object'];
     }
     return ['args' => $decoded, 'error' => null];
 }
@@ -631,7 +604,7 @@ function ai_chat_http_json(array $config, string $method, string $path, ?array $
         $options = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_CONNECTTIMEOUT => min(10, $timeout),
             CURLOPT_TIMEOUT => $timeout,
         ];
         if (strtoupper($method) === 'POST') {
@@ -652,6 +625,7 @@ function ai_chat_http_json(array $config, string $method, string $path, ?array $
             'header' => implode("\r\n", $headers),
             'timeout' => $timeout,
             'ignore_errors' => true,
+            'follow_location' => 0,
         ];
         if ($payload !== null) {
             $http['content'] = $body;
@@ -746,7 +720,7 @@ function ai_chat_anthropic_payload(array $config, array $wire, array $tools): ar
         'max_tokens' => 4096,
         'messages' => $messages,
     ];
-    $temperature = $config['temperature'] ?? 0.4;
+    $temperature = array_key_exists('temperature', $config) ? $config['temperature'] : 0.4;
     if ($temperature !== null) {
         $payload['temperature'] = $temperature;
     }
@@ -776,44 +750,46 @@ function ai_chat_anthropic_payload(array $config, array $wire, array $tools): ar
  * tool_calls: [{id, name, arguments(массив)}]}. Работает с OpenAI-совместимым
  * API и с нативным Anthropic (Claude).
  */
-function ai_chat_complete_once(array $config, array $wire, array $tools): array
+function ai_chat_remaining_seconds(float $deadline): int
 {
-    $once = ai_chat_complete_once_attempt($config, $wire, $tools);
-    $status = (int)($once['status'] ?? 0);
-    $transient = $status === 0 || $status === 408 || $status === 429 || $status >= 500;
-    if (!$once['ok'] && $transient) {
-        // Повторы при транзиентном сбое провайдера (сеть, rate limit, 5xx)
-        // с растущей паузой. Вызов только получает ответ модели — инструменты
-        // исполняем мы после него, поэтому повторы безопасны и не дублируют
-        // побочные эффекты.
-        foreach ([400000, 1200000] as $delay) {
-            if (function_exists('usleep')) {
-                usleep($delay);
-            }
-            $retry = ai_chat_complete_once_attempt($config, $wire, $tools);
-            if ($retry['ok'] || (int)($retry['status'] ?? 0) !== 0) {
-                return $retry;
-            }
-            $once = $retry;
+    return max(0, (int)floor($deadline - hrtime(true) / 1e9));
+}
+
+function ai_chat_complete_once(array $config, array $wire, array $tools, ?float $deadline = null): array
+{
+    $deadline ??= hrtime(true) / 1e9 + 105;
+    $run = static function (array $active) use ($wire, $tools, $deadline): array {
+        $remaining = ai_chat_remaining_seconds($deadline);
+        if ($remaining === 0) {
+            return ['ok' => false, 'status' => 504, 'error' => 'Истекло время ожидания ответа ИИ.'];
         }
+        return ai_chat_complete_once_attempt($active, $wire, $tools, $remaining);
+    };
+
+    $once = $run($config);
+    // Retry an answer request only when its failure is transient. Tool execution takes place later.
+    foreach ([400000, 1200000] as $delay) {
+        $status = (int)$once['status'];
+        $transient = $status === 0 || $status === 408 || $status === 429 || $status >= 500;
+        if ($once['ok'] || !$transient || ai_chat_remaining_seconds($deadline) <= 3) {
+            break;
+        }
+        usleep($delay);
+        $once = $run($config);
     }
-    if (!$once['ok'] && $status === 400 && stripos((string)($once['error'] ?? ''), 'temperature') !== false) {
-        // Reasoning-модели и часть провайдеров не принимают temperature:
-        // повторяем тот же ход без него.
-        $noTemp = $config;
-        $noTemp['temperature'] = null;
-        $retry = ai_chat_complete_once_attempt($noTemp, $wire, $tools);
-        if ($retry['ok']) {
-            return $retry;
-        }
+    if (!$once['ok'] && $once['status'] === 400 && stripos((string)($once['error'] ?? ''), 'temperature') !== false
+        && (!array_key_exists('temperature', $config) || $config['temperature'] !== null)) {
+        $config['temperature'] = null;
+        $once = $run($config);
+        $once['omit_temperature'] = true;
     }
     return $once;
 }
 
-function ai_chat_complete_once_attempt(array $config, array $wire, array $tools): array
+function ai_chat_complete_once_attempt(array $config, array $wire, array $tools, int $timeout): array
 {
     if (!empty($config['anthropic'])) {
-        $resp = ai_chat_http_json($config, 'POST', '/messages', ai_chat_anthropic_payload($config, $wire, $tools), 120);
+        $resp = ai_chat_http_json($config, 'POST', '/messages', ai_chat_anthropic_payload($config, $wire, $tools), $timeout);
         if (!$resp['ok']) {
             return ['ok' => false, 'status' => $resp['status'], 'error' => $resp['error'], 'content' => null, 'tool_calls' => []];
         }
@@ -827,10 +803,13 @@ function ai_chat_complete_once_attempt(array $config, array $wire, array $tools)
             if (($block['type'] ?? '') === 'text') {
                 $text .= (string)($block['text'] ?? '');
             } elseif (($block['type'] ?? '') === 'tool_use') {
+                $input = $block['input'] ?? null;
+                $validInput = is_array($input) && ($input === [] || !array_is_list($input));
                 $calls[] = [
                     'id' => trim((string)($block['id'] ?? '')) !== '' ? (string)$block['id'] : 'call_' . bin2hex(random_bytes(6)),
                     'name' => (string)($block['name'] ?? ''),
-                    'arguments' => is_array($block['input'] ?? null) ? $block['input'] : [],
+                    'arguments' => $validInput ? $input : [],
+                    'arguments_error' => $validInput ? null : 'Expected a JSON object',
                 ];
             }
         }
@@ -838,7 +817,7 @@ function ai_chat_complete_once_attempt(array $config, array $wire, array $tools)
     }
 
     $payload = ['model' => $config['model'], 'messages' => $wire];
-    $temperature = $config['temperature'] ?? 0.4;
+    $temperature = array_key_exists('temperature', $config) ? $config['temperature'] : 0.4;
     if ($temperature !== null) {
         $payload['temperature'] = $temperature;
     }
@@ -846,7 +825,7 @@ function ai_chat_complete_once_attempt(array $config, array $wire, array $tools)
         $payload['tools'] = $tools;
         $payload['tool_choice'] = 'auto';
     }
-    $resp = ai_chat_http_json($config, 'POST', '/chat/completions', $payload, 120);
+    $resp = ai_chat_http_json($config, 'POST', '/chat/completions', $payload, $timeout);
     if (!$resp['ok']) {
         return ['ok' => false, 'status' => $resp['status'], 'error' => $resp['error'], 'content' => null, 'tool_calls' => []];
     }
@@ -936,20 +915,18 @@ function ai_chat_probe(): array
     // Каждое нажатие «переизучить базу» пересобирает снимок знаний (хеши +
     // дайджест) ДО обучающего вызова: priming идёт уже по свежему снимку.
     $knowledge = ai_chat_build_knowledge();
-    // Priming: модель реально получает правила редактора и дайджест источников
-    // и подтверждает готовность кратким резюме — кнопка «test» теперь обучает,
-    // а не только пингует /models. Резюме сохраняется и показывается в UI.
-    // Пустой/битый первый ответ повторяем один раз; причина отказа priming
-    // сохраняется в priming_detail и видна в настройках, а не теряется.
+    // Keep the source digest in the setup probe, while normal turns read sources on demand.
     $primingSummary = '';
     if ($config['configured']) {
         $wire = [
-            ['role' => 'system', 'content' => ai_chat_system_prompt(null, null)],
+            ['role' => 'system', 'content' => ai_chat_system_prompt(null, null)
+                . "\nScenario guide version: " . AI_SCENARIO_GUIDE_VERSION . "\nEditor knowledge digest:\n" . ai_chat_truncate($knowledge['digest'], 5000)],
             ['role' => 'user', 'content' => 'This is a connection test and knowledge priming for the Editor Studio assistant. Reply in Russian, at most 120 words, without tool calls: (1) confirm your role — content-creation and editor assistant — and your readiness; (2) list the core operating rules you will follow (search/open before referencing IDs, the Change Request flow with admin review, no direct database writes, when to consult editor_source); (3) name the knowledge sources loaded from the snapshot and the scenario guide version; (4) in one sentence, describe how you would answer an "open the Big Pig item" request.'],
         ];
         $primingDetail = '';
+        $deadline = hrtime(true) / 1e9 + 45;
         for ($attempt = 0; $attempt < 2; $attempt++) {
-            $once = ai_chat_complete_once($config, $wire, []);
+            $once = ai_chat_complete_once($config, $wire, [], $deadline);
             if ($once['ok'] && is_string($once['content'] ?? null) && trim($once['content']) !== '') {
                 $primingSummary = ai_chat_truncate(trim($once['content']), 1200);
                 break;
@@ -1167,6 +1144,7 @@ function ai_chat_tool_definitions(): array
         $fn('open_entity', 'Open a record by name or ID in ONE step: searches, picks the best match, and returns its context plus the editor URL. Use for "open/show/find ..." requests instead of search_records + entity_context + editor_link chains.', [
             'q' => ['type' => 'string', 'description' => 'Record name, ID or search text, e.g. "Big Pig"'],
             'resource' => ['type' => 'string', 'description' => 'Optional single resource filter (items, quests, bots_info, scenarios, ...)'],
+            'include_context' => ['type' => 'boolean', 'description' => 'Load the record and related rows. Set false when only an editor link is needed.'],
         ], ['q']),
         $fn('entity_context', 'Load one record (or a scenario file) with its relations and linked records.', [
             'resource' => ['type' => 'string', 'description' => 'Resource name'],
@@ -1175,9 +1153,27 @@ function ai_chat_tool_definitions(): array
         $fn('scenario_guide', 'Read the scenario authoring guide: the table of contents, or one section (cutscenes, patterns, components, ...).', [
             'section' => ['type' => 'string', 'description' => 'Section name; omit for the table of contents'],
         ]),
-        $fn('analyze_scenario', 'Deep-analyze a scenario file in scenarios/: links, tags, variables, and design hints.', [
-            'filename' => ['type' => 'string', 'description' => 'File name such as example_08_boss_prism_titan_phases.json'],
-        ], ['filename']),
+        $fn('analyze_scenario', 'Read the live scenario library or analyze a saved scenario or unsaved draft.', [
+            'library' => ['type' => 'boolean', 'description' => 'Find examples in permitted file and DB sources.'],
+            'search' => ['type' => 'string', 'description' => 'Library keywords: mechanic, event, file name or record label.'],
+            'world_id' => ['type' => 'integer', 'description' => 'Prefer examples in this world in library mode.'],
+            'limit' => ['type' => 'integer', 'description' => 'Maximum library examples.'],
+            'content' => ['type' => 'object', 'description' => 'Unsaved scenario JSON.'],
+            'operations' => ['type' => 'array', 'description' => 'Pending dependency operations for an unsaved draft.', 'items' => ['type' => 'object']],
+            'source' => ['type' => 'string', 'enum' => ['scenarios', 'dungeons', 'items', 'quest_bots']],
+            'filename' => ['type' => 'string', 'description' => 'Saved scenario file name.'],
+            'id' => ['type' => 'integer', 'description' => 'Saved DB record ID with source.'],
+        ]),
+        $fn('get_schema', 'Read field names, types, writable fields and references for a permitted editor resource.', [
+            'resource' => ['type' => 'string'],
+        ], ['resource']),
+        $fn('preview_operations', 'Show read-only Change Request diff after running batch validation.', [
+            'operations' => ['type' => 'array', 'items' => ['type' => 'object']],
+        ], ['operations']),
+        $fn('check_points', 'Verify planned map placements in a batch. Specify the kind and x/y in pixels for each point.', [
+            'world_id' => ['type' => 'integer'],
+            'points' => ['type' => 'array', 'items' => ['type' => 'object'], 'description' => 'Points with kind, x, y and optional world_id, radius and id.'],
+        ], ['world_id', 'points']),
         $fn('validate_operations', 'Validate Change Request operations (the same checks as the AI API validate action) without submitting anything.', [
             'operations' => ['type' => 'array', 'description' => 'Operations like {"action":"create","resource":"items","data":{...}}. tempId is auto-assigned for create/copy when omitted; alternatively declare {"ref":"alias"} and reference "$alias" elsewhere. To clone an existing record use {"action":"copy","resource":"items","id":412} instead of retyping its fields.'],
         ], ['operations']),
@@ -1186,9 +1182,9 @@ function ai_chat_tool_definitions(): array
             'message' => ['type' => 'string', 'description' => 'Short explanation for the reviewer'],
             'confirm_dangerous' => ['type' => 'boolean', 'description' => 'Set true only after the user explicitly confirmed dangerous/deleting operations'],
         ], ['operations']),
-        $fn('editor_source', 'Read a whitelisted editor source file (guides, schemas, component registry) for deep format questions; content is truncated to keep the context bounded.', [
-            'path' => ['type' => 'string', 'description' => 'Whitelisted path such as SCENARIO_LOGIC.md or editor-core/forms/registry.js'],
-        ], ['path']),
+        $fn('editor_source', 'List current source paths or read a whitelisted editor source file (guides, schemas, component registry) for deep format questions; content is truncated to keep the context bounded.', [
+            'path' => ['type' => 'string', 'description' => 'Whitelisted path such as SCENARIO_LOGIC.md or editor-core/forms/registry.js. Omit for the catalogue.'],
+        ]),
         $fn('list_records', 'List records of one resource with optional field filters (for example items with Group=Usable) to browse live templates. Returns a compact page of rows plus the total count.', [
             'resource' => ['type' => 'string', 'description' => 'Resource name (items, quests, bots_info, bots_mobs, worlds, ...)'],
             'filter' => ['type' => 'object', 'description' => 'Field filters like {"Group":"Usable"} or {"Level":{"gte":10}} (same syntax as the AI API list action)'],
@@ -1199,6 +1195,7 @@ function ai_chat_tool_definitions(): array
             'world_id' => ['type' => 'integer', 'description' => 'Numeric ID of a worlds record'],
             'compact' => ['type' => 'boolean', 'description' => 'Trim verbose layers for a focused overview, default true'],
             'include_entities' => ['type' => 'boolean', 'description' => 'Include map entities in the analysis'],
+            'include_minimap' => ['type' => 'boolean', 'description' => 'Request a whole-world minimap, omitted by default in compact mode. Focused regions still include their own map.'],
             'structure_kind' => ['type' => 'string', 'description' => 'Optional single structure kind filter (castle, house, ...)'],
             'x' => ['type' => 'integer', 'description' => 'Focus region center X in pixels (use together with y and radius_tiles)'],
             'y' => ['type' => 'integer', 'description' => 'Focus region center Y in pixels'],
@@ -1373,6 +1370,8 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             $res = ai_global_search($db, $q, $role, $guestPages, [
                 'resources' => $resources,
                 'limit_per_resource' => isset($args['limit_per_resource']) ? (int)$args['limit_per_resource'] : null,
+                'exact_total' => false,
+                'max_matches' => 12,
             ]);
             return ['ok' => true, 'result' => $res];
         }
@@ -1385,23 +1384,19 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             $res = ai_global_search($db, $q, $role, $guestPages, [
                 'resources' => $resource !== '' ? [$resource] : null,
                 'limit_per_resource' => 5,
+                'max_matches' => 12,
+                'exact_total' => false,
             ]);
             $top = is_array($res['top_matches'] ?? null) ? $res['top_matches'] : [];
             if ($top === []) {
                 return ['ok' => false, 'error' => 'Nothing found for "' . $q . '". Try a different name or specify a resource.', 'searched_resources' => $res['searched_resources'] ?? []];
             }
             $best = $top[0];
-            foreach ($top as $match) {
-                if (strcasecmp(trim((string)($match['label'] ?? '')), $q) === 0) {
-                    $best = $match;
-                    break;
-                }
-            }
             $bestResource = (string)($best['resource'] ?? '');
             $bestId = $best['id'] ?? null;
             $url = $bestResource === 'scenarios' ? 'scenario-editor.html' : ai_chat_resource_url($bestResource, $bestId);
             $context = null;
-            if ($bestId !== null && $bestId !== '') {
+            if (($args['include_context'] ?? true) === true && $bestId !== null && $bestId !== '') {
                 try {
                     $context = ai_build_entity_context($db, $bestResource, $bestId, $role, $guestPages);
                 } catch (Throwable $e) {
@@ -1452,10 +1447,43 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             }
             return ['ok' => true, 'section' => $section, 'data' => $data];
         }
+        case 'get_schema': {
+            $resource = (string)($args['resource'] ?? '');
+            $schema = ai_allowed_resources($role, $guestPages, true, $resource)[$resource] ?? null;
+            return $schema === null
+                ? ['ok' => false, 'error' => 'Resource is unavailable.']
+                : ['ok' => true, 'resource' => $resource, 'result' => $schema];
+        }
+        case 'check_points': {
+            if (!ai_can_read_resource('maps', $role, $guestPages)) {
+                return ['ok' => false, 'error' => 'Map placement is not available to the current identity.'];
+            }
+            $worldId = ai_placement_parse_world_id($args['world_id'] ?? null);
+            if ($worldId === null || !is_array($args['points'] ?? null)) {
+                return ['ok' => false, 'error' => 'Provide world_id and a points array.'];
+            }
+            return ai_placement_batch_request($db, $role, $guestPages, $args['points'], $worldId);
+        }
         case 'analyze_scenario': {
+            if (($args['library'] ?? false) === true) {
+                return ['ok' => true, 'result' => ai_scenario_library($db, $args, $role, $guestPages)];
+            }
+            if (array_key_exists('content', $args)) {
+                if (is_array($args['operations'] ?? null)) {
+                    $args['operations'] = ai_chat_normalize_operations($args['operations']);
+                }
+                return ['ok' => true, 'result' => ai_analyze_scenario_draft($db, $args, $role, $guestPages)];
+            }
+            $source = (string)($args['source'] ?? 'scenarios');
+            if ($source !== 'scenarios') {
+                return ['ok' => true, 'result' => ai_analyze_embedded_scenario($db, $source, (string)($args['id'] ?? ''), $role, $guestPages)];
+            }
+            if (!ai_can_read_resource('scenarios', $role, $guestPages)) {
+                return ['ok' => false, 'error' => 'Scenario files are unavailable to this identity.'];
+            }
             $filename = trim((string)($args['filename'] ?? ''));
             if ($filename === '') {
-                return ['ok' => false, 'error' => 'Provide a scenario filename.'];
+                return ['ok' => false, 'error' => 'Provide a scenario filename or draft content.'];
             }
             $analysis = ai_analyze_scenario($db, $filename, $role, $guestPages);
             $summary = $analysis['summary'] ?? [];
@@ -1469,6 +1497,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             ]];
         }
         case 'validate_operations':
+        case 'preview_operations':
         case 'create_change_request': {
             $ops = $args['operations'] ?? null;
             if (!is_array($ops) || $ops === []) {
@@ -1498,6 +1527,16 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             if ($name === 'validate_operations') {
                 return ['ok' => true, 'result' => $verdict];
             }
+            if ($name === 'preview_operations') {
+                if (!$verdict['valid']) {
+                    return ['ok' => false, 'result' => $verdict];
+                }
+                $normOps = cr_normalize_ops($val['normalized_operations'], $maxOps);
+                cr_assert_guest_resources($normOps, $guestPages, $bound);
+                $preview = ai_preview_response($normOps, cr_analyze($db, $normOps), $val, false, EDITOR_ROLE_GUEST);
+                unset($preview['normalized_operations']);
+                return ['ok' => true, 'result' => $preview];
+            }
             if (!$bound) {
                 return ['ok' => false, 'error' => 'The bound AI guest account is not connected: an administrator must click "Connect guest account" in Settings (AI assistant). The operations have already been validated; see the validation verdict for details.', 'validation' => $verdict];
             }
@@ -1505,7 +1544,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 return ['ok' => false, 'error' => 'Operations failed validation; no Change Request was created.', 'validation' => $verdict];
             }
             ai_assert_operation_scopes($val['required_scopes'] ?? []);
-            if (!empty($val['requires_confirmation']) && empty($args['confirm_dangerous'])) {
+            if (!empty($val['requires_confirmation']) && ($args['confirm_dangerous'] ?? false) !== true) {
                 return ['ok' => false, 'error' => 'These operations require explicit user confirmation (requires_confirmation). Ask the user first, then retry with confirm_dangerous=true only after clear consent.', 'validation' => $verdict];
             }
             $normOps = cr_normalize_ops($val['normalized_operations'] ?? [], $maxOps);
@@ -1577,8 +1616,8 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             ]];
         }
         case 'analyze_map': {
-            $worldId = isset($args['world_id']) && is_numeric($args['world_id']) ? (int)$args['world_id'] : 0;
-            if ($worldId <= 0) {
+            $worldId = ai_placement_parse_world_id($args['world_id'] ?? null);
+            if ($worldId === null) {
                 return ['ok' => false, 'error' => 'Provide world_id — the numeric ID of a worlds record.'];
             }
             if (!ai_can_read_resource('maps', $role, $guestPages)) {
@@ -1588,6 +1627,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 'compact' => !isset($args['compact']) || (bool)$args['compact'],
                 'include_entities' => !empty($args['include_entities']),
             ];
+            $options['include_minimap'] = (bool)($args['include_minimap'] ?? !$options['compact']);
             if (isset($args['structure_kind']) && is_string($args['structure_kind']) && trim($args['structure_kind']) !== '') {
                 $options['structure_kind'] = trim($args['structure_kind']);
             }
@@ -1616,6 +1656,10 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
         case 'editor_source': {
             $path = trim((string)($args['path'] ?? ''));
             $sources = ai_chat_knowledge_sources();
+            if ($path === '') {
+                return ['ok' => true, 'sources' => array_filter($sources, static fn(string $path): bool =>
+                    is_file(dirname(__DIR__) . '/' . $path), ARRAY_FILTER_USE_KEY)];
+            }
             if (!isset($sources[$path])) {
                 return ['ok' => false, 'error' => 'The file is not in the editor-source whitelist.', 'available' => array_keys($sources)];
             }
@@ -1658,6 +1702,53 @@ function ai_chat_tool_cache_key(string $name, mixed $args): string
         return $out;
     };
     return $name . '|' . (string)json_encode($normalize(is_array($args) ? $args : []), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+}
+
+/** Limit provider context while keeping the result parseable and retaining diagnostics first. */
+function ai_chat_encode_tool_result(array $result): string
+{
+    $flags = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+    $limit = 20000;
+    $encoded = json_encode($result, $flags);
+    if (is_string($encoded) && strlen($encoded) <= $limit) {
+        return $encoded;
+    }
+
+    $fit = static function (mixed $value, int $budget) use (&$fit, $flags): string {
+        $encoded = json_encode($value, $flags);
+        if (is_string($encoded) && strlen($encoded) <= $budget) return $encoded;
+        if (is_string($value)) {
+            $length = $budget - 2;
+            do {
+                $encoded = json_encode(mb_strcut($value, 0, $length), $flags);
+                $length = intdiv($length, 2);
+            } while (strlen($encoded) > $budget);
+            return $encoded;
+        }
+        if (!is_array($value)) return 'null';
+
+        $list = array_is_list($value);
+        if (!$list) {
+            $priority = array_fill_keys(['ok', 'valid', 'code', 'error', 'errors', 'error_count', 'requires_confirmation',
+                'request_id', 'url', 'warnings', 'warning_count', 'summary', 'result', 'analysis'], null);
+            $value = array_replace(array_intersect_key($priority, $value), $value);
+        }
+        $parts = [];
+        $remaining = $budget - 2;
+        foreach ($value as $key => $item) {
+            $prefix = $list ? '' : json_encode($key, $flags) . ':';
+            $overhead = strlen($prefix) + (int)($parts !== []);
+            if ($remaining - $overhead < 8) break;
+            $part = $prefix . $fit($item, $remaining - $overhead);
+            $parts[] = $part;
+            $remaining -= strlen($part) + (int)(count($parts) > 1);
+        }
+        return ($list ? '[' : '{') . implode(',', $parts) . ($list ? ']' : '}');
+    };
+
+    $header = '{"tool_result_truncated":true,"truncation_note":"Some fields or rows were omitted. Use a narrower tool query when exact data is needed."';
+    $body = $fit($result, $limit - strlen($header));
+    return $header . ',' . substr($body, 1);
 }
 
 /**
@@ -1717,18 +1808,22 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
     $tools = ai_chat_tool_definitions();
     $actions = [];
     $actionUrls = [];
+    $reportedRequests = [];
     $findings = [];
     $changes = [];
     $cache = [];
     $totalCalls = 0;
     $permissionNudges = 0;
+    $confirmationRequired = false;
+    $stalledRounds = 0;
+    $deadline = hrtime(true) / 1e9 + 105;
     $urgencyInjected = [];
     $reply = null;
     $maxRounds = 16;
     $maxCalls = 50;
 
     for ($round = 0; $round < $maxRounds; $round++) {
-        $isFinalRound = $round === $maxRounds - 1;
+        $isFinalRound = $round === $maxRounds - 1 || $stalledRounds >= 2 || $totalCalls >= $maxCalls;
         $roundTools = $isFinalRound ? [] : $tools;
         if ($isFinalRound) {
             $wire[] = [
@@ -1738,31 +1833,42 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
         }
         if (!$isFinalRound && $round === intdiv($maxRounds, 2) && !isset($urgencyInjected['mid'])) {
             $urgencyInjected['mid'] = true;
-            $wire[] = ['role' => 'system', 'content' => 'Tool budget checkpoint: half of the rounds of this request are spent. Converge now — stop opening new research threads (no more templates, guides or searches unless a specific validation error demands one) and move to validate_operations, then fix and create_change_request.'];
+            $wire[] = ['role' => 'system', 'content' => 'Tool budget checkpoint: half of the rounds of this request are spent. Converge now — finish only research needed for the requested outcome. If preparing changes, move to validate_operations, then fix the issues and complete the user’s requested outcome. Submit a Change Request only if requested.'];
         }
         if (!$isFinalRound && $round === $maxRounds - 4 && !isset($urgencyInjected['late'])) {
             $urgencyInjected['late'] = true;
-            $wire[] = ['role' => 'system', 'content' => 'Tool budget nearly exhausted: only a few rounds remain. Right now: call validate_operations with your best current payload, fix the reported errors in one follow-up call, then create_change_request. No new research calls — execute with what you already have.'];
+            $wire[] = ['role' => 'system', 'content' => 'Tool budget nearly exhausted: only a few rounds remain. Right now: call validate_operations with your best current payload, fix the reported errors in one follow-up call, then submit only if the user requested changes. No new research calls — execute with what you already have.'];
         }
-        $once = ai_chat_complete_once($config, $wire, $roundTools);
+        if (ai_chat_remaining_seconds($deadline) <= 0) {
+            break;
+        }
+        $once = ai_chat_complete_once($config, $wire, $roundTools, $deadline);
+        if (!empty($once['omit_temperature'])) {
+            $config['temperature'] = null;
+        }
         if (!$once['ok']) {
             // Часть провайдеров не умеет tools: один повторный проход без них.
             if ($roundTools !== [] && $tools !== [] && $once['status'] === 400 && stripos((string)$once['error'], 'tool') !== false) {
                 $tools = [];
+                $wire[] = ['role' => 'system', 'content' => 'This model cannot use editor tools in this turn. Explain that live records and changes are unavailable; answer from verified context already present.'];
                 $round--;
                 continue;
+            }
+            if ($actions !== []) {
+                // A provider failure after submission must still return the actual request link.
+                break;
             }
             return ['ok' => false, 'error' => $once['error'] !== '' ? $once['error'] : 'Провайдер ИИ недоступен.', 'status' => $once['status']];
         }
         $calls = is_array($once['tool_calls'] ?? null) ? $once['tool_calls'] : [];
         if ($calls === []) {
             $reply = is_string($once['content'] ?? null) && trim($once['content']) !== '' ? $once['content'] : null;
-            if ($reply !== null && !$isFinalRound && $permissionNudges < 2 && ai_chat_text_asks_permission($reply)) {
+            if ($reply !== null && !$isFinalRound && $permissionNudges < 2 && !$confirmationRequired && ai_chat_text_asks_permission($reply)) {
                 // Модель завершила ход просьбой разрешить ещё один вызов —
                 // для уже выданной задачи это не финал: подсказываем исполнять.
                 $permissionNudges++;
                 $wire[] = ['role' => 'assistant', 'content' => $reply];
-                $wire[] = ['role' => 'system', 'content' => 'Do not ask for permission: the user already assigned this task, exactly like an external API client would execute it. Continue NOW — your next message must be a tool call: re-run validate_operations with the corrected payload, fix every reported error, then call create_change_request. Only use prose to ask the user when a genuinely user-owned decision blocks you (dangerous-operation consent, or a creative choice with no live template default).'];
+                $wire[] = ['role' => 'system', 'content' => 'Do not ask for permission: the user already assigned this task, exactly like an external API client would execute it. Continue NOW — your next message must be a tool call: re-run validate_operations with the corrected payload, fix every reported error, then complete the requested outcome. Submit only if the user asked for changes. Only use prose to ask the user when a genuinely user-owned decision blocks you (dangerous-operation consent, or a creative choice with no live template default).'];
                 $reply = null;
                 continue;
             }
@@ -1785,6 +1891,7 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                 ],
             ], $once['tool_calls']),
         ];
+        $callsBeforeRound = $totalCalls;
         foreach ($once['tool_calls'] as $call) {
             $toolName = (string)$call['name'];
             $toolArgs = is_array($call['arguments'] ?? null) ? $call['arguments'] : [];
@@ -1796,7 +1903,7 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
             } elseif (isset($cache[$cacheKey])) {
                 $result = $cache[$cacheKey];
                 $result['note'] = 'This exact tool call was already executed in this request; reuse this cached result instead of calling again.';
-            } elseif ($totalCalls >= $maxCalls) {
+            } elseif ($totalCalls >= $maxCalls || ai_chat_remaining_seconds($deadline) <= 0) {
                 $result = ['ok' => false, 'error' => 'Tool budget exhausted for this request (' . $maxCalls . ' calls). Finish with a text answer based on the results already collected.'];
             } else {
                 $totalCalls++;
@@ -1806,12 +1913,15 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                     $result = ['ok' => false, 'error' => $e->getMessage()];
                 }
                 $cache[$cacheKey] = $result;
+                if (in_array($toolName, ['validate_operations', 'preview_operations', 'create_change_request'], true)) {
+                    $validation = $result['validation'] ?? $result['result'] ?? [];
+                    $confirmationRequired = !empty($validation['requires_confirmation']);
+                }
             }
-            $encoded = json_encode($result, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
             $wire[] = [
                 'role' => 'tool',
                 'tool_call_id' => (string)($call['id'] ?? ''),
-                'content' => ai_chat_truncate((string)$encoded, 20000),
+                'content' => ai_chat_encode_tool_result($result),
             ];
             if (($result['ok'] ?? false) === true) {
                 if ($toolName === 'search_records' && is_array($result['result']['top_matches'] ?? null)) {
@@ -1823,7 +1933,11 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                     $findings[] = (string)($result['opened']['label'] ?? '') . ' (' . (string)($result['opened']['resource'] ?? '') . ' #' . (string)($result['opened']['id'] ?? '') . ')';
                 }
                 if ($toolName === 'create_change_request' && is_array($result['changes'] ?? null)) {
-                    $changes = array_merge($changes, $result['changes']);
+                    $requestId = (string)($result['request_id'] ?? '');
+                    if ($requestId !== '' && !isset($reportedRequests[$requestId])) {
+                        $reportedRequests[$requestId] = true;
+                        $changes = array_merge($changes, $result['changes']);
+                    }
                 }
                 if (in_array($toolName, ['create_change_request', 'editor_link', 'entity_context', 'open_entity'], true) && is_string($result['url'] ?? null) && $result['url'] !== '' && !isset($actionUrls[$result['url']])) {
                     $actionUrls[$result['url']] = true;
@@ -1840,6 +1954,7 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                 }
             }
         }
+        $stalledRounds = $totalCalls === $callsBeforeRound ? $stalledRounds + 1 : 0;
     }
     if ($reply === null || trim($reply) === '') {
         $reply = ai_chat_agent_fallback_reply($actions, $findings);

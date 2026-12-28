@@ -934,14 +934,12 @@
             else document.getElementById(`step-card-${id}`)?.scrollIntoView({ block: 'center' });
         }
 
-        showIssues(errors, warnings) {
-            const payload = this.editor.buildScenarioContent();
+        showIssues(errors, warnings, payload = this.editor.buildScenarioContent()) {
             const locate = issue => {
-                if (issue.step_id) return issue;
                 const path = /^content(?:\.(on_[^.]+))?\.steps(?:\[(\d+)\]|\.(\d+))/.exec(issue.field || '');
                 if (!path) return issue;
                 const block = path[1] ? payload[path[1]] : payload;
-                return { ...issue, step_id: block?.steps?.[Number(path[2] ?? path[3])]?.id };
+                return { ...issue, step_id: block?.steps?.[Number(path[2] ?? path[3])]?.id ?? issue.step_id };
             };
             errors = errors.map(locate);
             warnings = warnings.map(locate);

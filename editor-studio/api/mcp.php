@@ -333,13 +333,18 @@ function mcp_tool_catalog(): array
         ],
         [
             'name' => 'analyze_scenario',
-            'description' => 'Deep analysis of scenario JSON files: per-step component inventory (known/legacy/unknown), outbound references resolved against the game DB (missing items/quests/bots/worlds are flagged), inbound links, which other scenarios reuse the same components, and design_hints (gameplay mistakes the validator does not catch). With source=dungeons|items|quest_bots analyzes a scenario stored in the DB. Omit id for a corpus-wide overview (component histogram + missing dependencies across all scenarios).',
+            'description' => 'Deep analysis of scenario JSON files: per-step component inventory (known/legacy/unknown), outbound references resolved against the game DB (missing items/quests/bots/worlds are flagged), inbound links, which other scenarios reuse the same components, and design_hints (gameplay mistakes the validator does not catch). With source=dungeons|items|quest_bots analyzes a scenario stored in the DB. Pass content for an unsaved draft, optionally with its source host. Omit id and content for a corpus-wide overview (component histogram + missing dependencies across all scenarios).',
             'annotations' => $ro + ['title' => 'Analyze Scenario(s)'],
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
                     'id' => ['type' => 'string', 'description' => 'Scenario filename to analyze, or the record ID when source is set. Omit for corpus-wide analysis.'],
-                    'source' => ['type' => 'string', 'enum' => ['dungeons', 'items', 'quest_bots'], 'description' => 'Analyze a scenario stored in the game DB (dungeons.Scenario, items.ScenarioData, quest_bots.ScenarioData) of record id: which blocks the server runs, validation, missing references and design_hints.'],
+                    'content' => ['type' => 'object', 'description' => 'Unsaved scenario JSON. Returns validation, host compatibility and design hints.'],
+                    'operations' => ['type' => 'array', 'description' => 'Pending create/copy operations declaring draft dependencies.', 'items' => ['type' => 'object']],
+                    'source' => ['type' => 'string', 'enum' => ['scenarios', 'dungeons', 'items', 'quest_bots'], 'description' => 'Host of the draft, or source of the saved record. Use scenarios for standalone files.'],
+                    'library' => ['type' => 'boolean', 'description' => 'Search current scenario examples across permitted hosts.'],
+                    'world_id' => ['type' => 'integer', 'description' => 'Prefer examples in this world when library=true.'],
+                    'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'description' => 'Maximum library examples.'],
                     'search' => ['type' => 'string', 'description' => 'Corpus mode only: filter scenario files by filename/component/event substring.'],
                 ],
                 'additionalProperties' => false,
@@ -650,20 +655,9 @@ function mcp_prompt_message(string $name, array $args): string
             . "11. Recommend the smallest coherent change set. Compare conservative and ambitious alternatives when consequences are material; explain expected experience, pacing, fairness and economy impacts, plus regression risks and owner decisions required. Do not blindly increase stats, XP, drop rates or rewards to solve a difficulty/grind symptom.\n"
             . "12. Return a journey report: stage map and milestones; baseline/cohorts; source formulas; normalized time/effort and difficulty curve; bottlenecks/spikes/skips; viable and dominant routes/builds; before/after estimates; dependencies affected/unaffected; exact proposed field deltas; sensitivity/confidence; unresolved gaps; and checks actually run. Validation/preview prove API acceptance, not enjoyment or balance.\n"
             . "13. Apply only requested, evidence-supported deltas using minimal patch_json/data; run apply_patch, relevant analyzers, validate_operations and preview_operations. Do not submit unless explicitly requested and permitted; never claim an unrun simulation, playtest, telemetry result or convergence.\n",
-        'design_mrpg_scenario' => "MRPG Scenario Experience Design & Runtime-Safe Authoring ({$argTxt}):\n"
-            . "1. Initialize once if needed. Read bootstrap.scenario_design_framework and confirm scenario_design_quality is available. Use only ACL-visible resources and the requested host.\n"
-            . "2. Resolve the real host and run scope before design: dungeon base steps; item on_got/on_lost/on_equip/on_unequip/on_use; quest-bot on_recieve_objectives/on_complete_objectives/on_end; or standalone scenario file. Each on_* block is a separate run with its own step IDs, variables, mob tags, actor tags, triggers and editor_data.groups.\n"
-            . "3. Read get_scenario_guide(section='experience_design'), patterns, components, pitfalls and examples. Compare two or three closest examples by primary player verb and encounter structure; inspect their exact JSON and re-read any live DB examples with get_record. Reuse verified techniques, never copy a full sequence and merely rename it.\n"
-            . "4. Write a design brief before JSON: player promise, audience/party, primary player verb, core loop, signature mechanic, meaningful agency/consequence, pacing and failure/recovery behavior. Choose one primary archetype and at most one or two supporting mechanics. Avoid the default dialogue -> three waves -> boss unless it is genuinely the requested experience.\n"
-            . "5. Deliberately vary at least one meaningful dimension from the closest examples when the task allows it: player verb (investigate/explore/escort/defend/solve/capture/dodge/survive/coordinate/fight), encounter shape, pacing, player choice, actor role, world geometry or resolution. Do not add components just to look creative.\n"
-            . "6. Choose only documented mechanics: use choice for a 2–4 option chat choice (not an improvised chat-code menu), rank_ending for a settled score, world_objective for the documented defend/escort/boss-HP objectives, mob_attack for telegraphed spatial threats, and actors/triggers only where they change player decisions or state. Verify every field against the live component catalogue/schema; do not invent enum values or mode strings.\n"
-            . "7. Plan the full step/link graph first. Give every step a unique ID; keep all links inside the current run. Define completion_logic deliberately (all_of parallel, any_of first completion wins and may cut off siblings, sequential ordered). Draw explicit success, failure, timeout, retry and completion paths; merge branches only when their state/consequence is equivalent.\n"
-            . "8. Make mechanics fair and completable: every wait/objective timeout has the intended outcome; every loop takes time and has an exit; every tag/actor is created before use in the same run. EXPRESSION SUPPORT RULE: defeat_mobs.kill_target and survival duration accept integer literals or scenario expressions and are evaluated once when the objective starts, using the current player count, variables and mob-tag context. Use formulas such as min(16, 10 + 2 * players) directly in kill_target. Other documented expression fields include mobs[].count/level/power, wait.duration and timeout. In wave mode, untagged mobs respawn until the evaluated kill_target is reached; tagged mobs do not respawn, so ensure the target does not exceed their initial tagged spawn count. For wave mode with tagged mobs, kill_target cannot exceed the initial spawned count. Variable reads have a real write; choice has an unconditional option and a timeout fallback; score is final before rank_ending; every boss phase changes player counterplay and gives area attacks a prepare window. For flexible damage, mob_attack.damage accepts a formula evaluated per hit participant with target_hp, target_max_hp, target_hp_pct, \${var} and pct(percent, base) (e.g. \"pct(25, target_max_hp)\"). Use mob_distance to route adaptive attacks before they start: measure the closest live source-mob/target pair (participants by default, or a different target_tag), then use 1–8 strictly increasing inclusive radius thresholds with one step_id per branch. The first matching threshold wins; add no_target_step_id for no live pair and out_of_range_step_id for a target beyond the final threshold. Keep the attack components in the destination steps, not in the same all_of step as the distance gate. For mob_attack rect/line/cone, default to direction='target': mob anchors face the nearest live participant and player anchors face the nearest tagged mob; use direction='angle' only for an explicitly requested fixed direction. target_range=0 means unlimited target acquisition; otherwise skip a directional area unless a live target is inside that range. target_range does not replace the cone reach or hit radius. Directional shapes automatically pin tagged mobs in place for the component's active lifetime, using movement-only freeze so incoming damage remains enabled. For circles, use freeze=true only when the user asks for an immobile attacker. Never set invulnerable unless the user explicitly asks for a shield. Keep mob_attack strikes finite (normally 1–3) with interval >= 0.5 seconds; strikes=0 is an intentional sustained loop and is forbidden unless explicitly requested. Do not combine indefinite strikes with prepare=0 by default. Use call_step_id for a reusable phase: the called step runs once, then the run continues with the caller's own successor. Leave the called step without a link, because an explicit link, timeout_step_id or goto inside it leaves the phase without returning; timeout_step_id and goto on the caller skip the call; recursive calls are refused by the server.\n"
-            . "9. Keep runtime units exact: execution_time/delay are ticks (50 = 1 second); wait/timeout/duration are seconds. Use only supported expression functions and built-ins. CUTSCENE RULE: a cutscene does not block weapon shots by itself — open every cutscene with character_restrictions (movement_disabled true, fire_disabled true), keep fire_disabled true until the last shot, and clear all flags (fire_disabled false) at the end and on every exit. DODGE PHASE RULE: when a boss enters a dodge phase, disable damage on that mob for the whole phase with mob_control (tag, invulnerable true), make telegraphed mob_attack areas with prepare the only player damage (the freeze-type outline and jittering projectile fill show the exact hit zone, switching to an urgent shotgun outline before impact; players dodge outside it), and restore invulnerable false at the end and on every exit branch. Clear character_restrictions on every exit. Teleport only within the current world. End world success with scenario_complete and dungeon success with dungeon_complete; failure must not grant success rewards.\n"
-            . "10. Build JSON from the graph using current IDs, map points and exact schema fields. Verify every position with analyze_map + a focused screenshot + placement_check/check_points. For DB bot/item/quest IDs, read the live records.\n"
-            . "11. Run analyze_scenario on the draft. Fix every error, then resolve or justify every design_hint/warning; re-run analyze_scenario after structural changes until the final result has zero errors and no unexplained hints. If the analyzer is unavailable, state that validation is unverified—never claim zero errors.\n"
-            . "12. Run validate_operations -> preview_operations; resolve all errors, inspect dangerous_actions, warnings and the exact diff. Submit only when explicitly requested and permitted.\n"
-            . "13. Report the brief, selected archetype, primary verb, signature mechanic, what makes it distinct from the closest examples, flow/branches, host and actual analyzer/validation results. Separate verified runtime correctness from subjective design quality.\n",
+        'design_mrpg_scenario' => "MRPG Scenario Authoring ({$argTxt}):\n"
+            . "Use bootstrap_editor, get_scenario_guide(section='playbook'), and analyze_scenario(library=true) for the current corpus. Use get_record, get_schema, find_similar, analyze_map, get_map_screenshot, check_points, validate_operations and preview_operations as called for by the playbook.\n"
+            . implode("\n", ai_scenario_authoring_rules()) . "\n",
         'safe_json_patch_edit' => "MRPG Safe JSON Patch Workflow ({$argTxt}):\n"
             . "1. Call `get_record(resource=..., id=..., include_references=true)` (keep `sha256` as `baseHash` for scenarios; note current field values for `expected_before`).\n"
             . "2. Draft a minimal RFC 7396 `patch_json` touching only the keys that must change (never send full replacement blobs unless required).\n"
@@ -1086,8 +1080,8 @@ try {
     if ($toolName === 'get_schema') {
         ai_require_scope('read');
         $incEx = array_key_exists('include_examples', $args) ? (bool)$args['include_examples'] : true;
-        $allowed = ai_allowed_resources($ROLE, null, $incEx);
         $target = trim((string)($args['resource'] ?? ''));
+        $allowed = ai_allowed_resources($ROLE, null, $incEx, $target !== '' ? $target : null);
         if ($target !== '') {
             if (!isset($allowed[$target])) {
                 mcp_respond_rpc($rpcId, mcp_tool_result(['ok' => false, 'code' => 'resource_forbidden', 'error' => "Ресурс «{$target}» недоступен или неизвестен."], true));
@@ -1400,7 +1394,29 @@ try {
         mcp_respond_rpc($rpcId, mcp_tool_result(['ok' => true, 'section' => $section, 'version' => AI_SCENARIO_GUIDE_VERSION, 'content' => $part]));
     }
 
-    if ($toolName === 'analyze_scenario' && trim((string)($args['source'] ?? '')) !== '') {
+    if ($toolName === 'analyze_scenario' && ($args['library'] ?? false) === true) {
+        ai_require_scope('read');
+        $db = db_connect();
+        try {
+            $library = ai_scenario_library($db, $args, $ROLE);
+        } finally {
+            $db->close();
+        }
+        mcp_respond_rpc($rpcId, mcp_tool_result($library));
+    }
+
+    if ($toolName === 'analyze_scenario' && array_key_exists('content', $args)) {
+        ai_require_scope('read');
+        $db = db_connect();
+        try {
+            $report = ai_analyze_scenario_draft($db, $args, $ROLE);
+        } finally {
+            $db->close();
+        }
+        mcp_respond_rpc($rpcId, mcp_tool_result($report));
+    }
+
+    if ($toolName === 'analyze_scenario' && !in_array(($args['source'] ?? ''), ['', 'scenarios'], true)) {
         ai_require_scope('read');
         $db = db_connect();
         try {

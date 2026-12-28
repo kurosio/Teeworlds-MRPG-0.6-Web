@@ -139,36 +139,39 @@ mainRepoTest('editor can represent every registered server scenario component', 
   });
 });
 
-mainRepoTest('scenario timing uses server ticks and saves execution_time for every component', () => {
+mainRepoTest('scenario timing preserves legacy ticks and authored seconds when saving', async (t) => {
   const html = read('scenario-editor.html');
   const registry = read('editor-core/forms/registry.js');
-  const component = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/component.h'), 'utf8');
+  const component = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/component.cpp'), 'utf8');
   const step = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_step.cpp'), 'utf8');
   assert.match(component, /m_ExecutionTimeTick--/);
-  // a negative delay means "no timer at all", so a step without `delay` never waits
+  const componentHeader = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/component.h'), 'utf8');
+  assert.match(componentHeader, /ParseScenarioSeconds\(j, "execution_time_s"\)/);
   assert.match(step, /m_DelayTicks < 0/);
   assert.match(step, /\(CurrentTick - m_StartTick\) >= m_DelayTicks/);
   assert.doesNotMatch(html + registry, /(?:Delay|Run time|Minimum completion time) \(ms\)/);
-  assert.match(html, /Delay \(ticks\)/);
+
   const context = { window: {} };
   vm.runInNewContext(registry, context);
   for (const [type, schema] of Object.entries(context.window.EditorCore.schemas.componentSchemas)) {
-    assert.match(schema.fields.execution_time.label, /\(ticks\)$/, `${type}: execution time uses server ticks`);
+    assert.match(schema.fields.execution_time.label, /\(ticks\)$/, `${type}: legacy execution time uses server ticks`);
   }
-  const method = html.slice(html.indexOf('            buildScenarioContent() {'), html.indexOf('            // Build the standalone'));
-  assert.ok(method.includes('buildScenarioContent()'));
-  // the method clones the steps through the shared helper, so the sandbox needs it
-  const sandbox = { EditorCore: { utils: { cloneData: (value) => JSON.parse(JSON.stringify(value)) } } };
-  const instance = vm.runInNewContext(`new (class { ${method} })()`, sandbox);
-  instance.scenarioData = { steps: [{ id: 'a', delay: 100, components: [{ type: 'teleport', execution_time: 75, position: { x: 1, y: 2 } }] }], editor_data: {} };
-  instance.currentMode = 'universal';
-  instance.normalizeGroup = value => value;
-  instance.isKnownScenarioEvent = () => false;
-  instance.getComponentLinkFields = () => [];
-  instance.buildBlueprintBlock = () => null;
-  const result = plain(instance.buildScenarioContent());
-  assert.equal(result.steps[0].delay, 100);
-  assert.equal(result.steps[0].components[0].execution_time, 75);
+
+  const { bootEditor } = require('./helpers/page-boot.cjs');
+  const legacy = { id: 'legacy', delay: 100, components: [{ type: 'wait', duration: 1, execution_time: 75 }] };
+  const authored = { id: 'authored', delay_s: 2.5, components: [{ type: 'wait', duration: 1, execution_time_s: 1.5, at: 0.5 }] };
+  const { editor, posts } = await bootEditor(t, { files: { 'timings.json': { steps: [legacy, authored] } } });
+  for (let i = 0; i < 50 && editor.currentFilename !== 'timings.json'; i++) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(editor.currentFilename, 'timings.json');
+  await editor.saveScenario();
+  const [savedLegacy, savedAuthored] = posts.at(-1).content.steps;
+  assert.equal(savedLegacy.delay, 100);
+  assert.equal(savedLegacy.components[0].execution_time, 75);
+  assert.equal(savedAuthored.delay_s, 2.5);
+  assert.equal(savedAuthored.components[0].execution_time_s, 1.5);
+  assert.equal(savedAuthored.components[0].at, 0.5);
 });
 
 mainRepoTest('scenario branch components, component defaults, completion_logic, vouchers, and NPC roles match server C++', () => {
@@ -244,8 +247,9 @@ mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadc
   // The editor stores the policy as a fraction and edits it in percent.
   const html = read('scenario-editor.html');
   assert.match(html, /sc-group-policy-panel/);
-  assert.match(html, /basePayload\.group_policy = EditorCore\.utils\.cloneData\(this\.scenarioData\.group_policy\)/);
-  assert.match(html, /payload\.group_policy === undefined/);
+  const persistence = read('editor-core/scenario/scenario-editor-persistence.js');
+  assert.match(persistence, /basePayload\.group_policy = EditorCore\.utils\.cloneData\(this\.scenarioData\.group_policy\)/);
+  assert.match(persistence, /payload\.group_policy === undefined/);
 
   const baseCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_base.cpp'), 'utf8');
   // Percent form above 1 (50 -> 0.5) and the requirement clamped to the roster.
@@ -259,15 +263,15 @@ mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadc
   assert.match(attacksH, /m_Shape == "ring"/);
   assert.match(attacksH, /CreateCircleExplosion\(Count, BlastRadius/);
   // Freeze pins the core position too, and movement-disabled zeroes gravity.
-  assert.match(attacksH, /pChr->PinPosition\(Frozen\.Pos\)/);
+  assert.match(baseCpp, /pChr->PinPosition\(It->second\.m_Pos\)/);
   const characterCpp = fs.readFileSync(path.join(repo, 'src/game/server/entities/character.cpp'), 'utf8');
   assert.match(characterCpp, /pTuningParams->m_Gravity = 0\.0f;/);
   assert.match(characterCpp, /void CCharacter::PinPosition\(vec2 Pos\)/);
   const actionsH = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/impl/components/actions.h'), 'utf8');
   assert.match(actionsH, /j\.value\("fire_disabled", false\)/);
-  assert.match(characterCpp, /if\(m_ScenarioFireDisabled \|\| m_ReloadTimer != 0\)/);
-  assert.match(attacksH, /CreateLaser\(From, To, LASERTYPE_FREEZE\)/);
-  assert.match(attacksH, /SetMarkerLaserType\(LASERTYPE_SHOTGUN\)/);
+  assert.match(characterCpp, /if\(IsCinematic\(\) \|\| m_ScenarioFireDisabled \|\| m_ReloadTimer != 0\)/);
+  assert.match(attacksH, /CreateLaser\(From, To, LASERTYPE_SHOTGUN\)/);
+  assert.match(attacksH, /SetMarkerLaserType\(LASERTYPE_DRAGGER\)/);
   assert.match(attacksH, /CreateAreaFill\(\)/);
   assert.match(attacksH, /CScenarioTargetExprContext Context\(\*Scenario\(\), pPlayer\)/);
   const exprCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/base/scenario_expr.cpp'), 'utf8');
@@ -282,7 +286,8 @@ mainRepoTest('group policy percent, mob attack gating, freeze pinning and broadc
   assert.match(fs.readFileSync(path.join(repo, 'src/test/scenario_expr.cpp'), 'utf8'), /ScenarioExpr, MobAttackDamageNames/);
   assert.match(fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/entities/scenario_visuals.h'), 'utf8'), /MinSegments = 8, int MaxSegments = 12/);
   const areaFillH = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/entities/attack_area_fill.h'), 'utf8');
-  assert.match(areaFillH, /SnapProjectile\(SnappingClient, ID, pFill->m_Sampler\(\)/);
+  assert.match(areaFillH, /Pos = pFill->m_Sampler\(SnappingClient, static_cast<int>\(i\)\)/);
+  assert.match(areaFillH, /SnapProjectile\(SnappingClient, vIDs\[i\], \*Pos,/);
   const objectiveCpp = fs.readFileSync(path.join(repo, 'src/game/server/core/scenarios/entities/world_objective.cpp'), 'utf8');
   assert.doesNotMatch(objectiveCpp, /LASERTYPE_DOOR/);
   assert.match(objectiveCpp, /LASERTYPE_FREEZE/);

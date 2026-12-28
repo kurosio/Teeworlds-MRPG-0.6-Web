@@ -47,11 +47,13 @@ require_once __DIR__ . '/db-history-lib.php';
 $action = (string)($_GET['action'] ?? '');
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $placementReadActions = ['placement_check', 'check_points', 'audit_world_positions'];
+$postReadActions = ['analyze_scenario_draft'];
 $writeActions = ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw'];
 
 // Keep every existing read action on GET. Placement reads additionally accept
 // same-origin JSON POST; unknown POST requests still get the legacy 405.
-if (($method !== 'GET' && !in_array($action, $writeActions, true) && !in_array($action, $placementReadActions, true))
+if (($method !== 'GET' && !in_array($action, $writeActions, true) && !in_array($action, $placementReadActions, true) && !in_array($action, $postReadActions, true))
+    || (in_array($action, $postReadActions, true) && $method !== 'POST')
     || (in_array($action, $placementReadActions, true) && !in_array($method, ['GET', 'POST'], true))) {
     respond(['ok' => false, 'code' => 'method_not_allowed', 'error' => 'Метод запроса не поддерживается'], 405);
 }
@@ -136,7 +138,7 @@ if ($action === 'discovery') {
 $ROLE = bootstrap_editor_api_roles([EDITOR_ROLE_ADMIN, EDITOR_ROLE_GUEST], true);
 $IS_ADMIN = $ROLE === EDITOR_ROLE_ADMIN;
 
-if ($method === 'POST' && in_array($action, $placementReadActions, true)) {
+if ($method === 'POST' && in_array($action, [...$placementReadActions, ...$postReadActions], true)) {
     require_same_origin_json_post();
 }
 guard_write_actions($action, ['validate', 'preview', 'apply_patch', 'propose', 'request_reply', 'request_withdraw']);
@@ -204,6 +206,28 @@ try {
         ai_require_scope('read');
     }
 
+    if ($action === 'scenario_library') {
+        $db = db_connect();
+        try {
+            $library = ai_scenario_library($db, $_GET, $ROLE);
+        } finally {
+            $db->close();
+        }
+        respond($library);
+    }
+
+    if ($action === 'analyze_scenario_draft') {
+        ai_require_scope('read');
+        $draft = ai_read_body();
+        $db = db_connect();
+        try {
+            $report = ai_analyze_scenario_draft($db, $draft, $ROLE);
+        } finally {
+            $db->close();
+        }
+        respond($report);
+    }
+
     $account = $IS_ADMIN ? null : editor_guest_user();
     $effectiveLimits = ai_effective_limits($IS_ADMIN, $account);
 
@@ -244,8 +268,8 @@ try {
     // ── GET resources ───────────────────────────────────────────────────────
     if ($action === 'resources') {
         $includeExamples = ((string)($_GET['include_examples'] ?? '1')) !== '0';
-        $allowed = ai_allowed_resources($ROLE, null, $includeExamples);
         $target = trim((string)($_GET['resource'] ?? ''));
+        $allowed = ai_allowed_resources($ROLE, null, $includeExamples, $target !== '' ? $target : null);
         if ($target !== '') {
             if (!isset(editor_resources()[$target]) && !isset(ai_schema_lookups()[$target]) && !in_array($target, ['scenarios', 'maps'], true)) {
                 ai_fail('unknown_resource', "Неизвестный ресурс «{$target}».", 404, 'resource');

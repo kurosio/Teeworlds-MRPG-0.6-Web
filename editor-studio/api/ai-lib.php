@@ -11,6 +11,7 @@ require_once __DIR__ . '/db-core.php';
 require_once __DIR__ . '/map-datafile.php';
 require_once __DIR__ . '/ai-schema.php';
 require_once __DIR__ . '/ai-scenario-guide.php';
+require_once __DIR__ . '/ai-scenario-library.php';
 require_once __DIR__ . '/map-analysis.php';
 require_once __DIR__ . '/map-render.php';
 require_once __DIR__ . '/change-requests-lib.php';
@@ -186,11 +187,15 @@ function ai_table_to_resource_map(): array
 }
 
 /** Формирование каталога ресурсов (только разрешённых текущей сессии). */
-function ai_allowed_resources(string $role, ?array $guestPages = null, bool $includeExamples = true): array
+function ai_allowed_resources(string $role, ?array $guestPages = null, bool $includeExamples = true, ?string $onlyResource = null): array
 {
     static $cache = [];
     $scopes = ai_actor_scopes();
     $cacheKey = $role . '|' . ($guestPages === null ? '*' : implode(',', $guestPages)) . '|' . implode(',', $scopes) . '|' . ($includeExamples ? '1' : '0');
+    if ($onlyResource !== null) {
+        if (isset($cache[$cacheKey])) return array_intersect_key($cache[$cacheKey], [$onlyResource => true]);
+        $cacheKey .= '|' . $onlyResource;
+    }
     if (isset($cache[$cacheKey])) {
         return $cache[$cacheKey];
     }
@@ -199,7 +204,7 @@ function ai_allowed_resources(string $role, ?array $guestPages = null, bool $inc
     $out = [];
 
     foreach (editor_resources() as $key => $R) {
-        if (!ai_can_read_resource($key, $role, $guestPages)) {
+        if (($onlyResource !== null && $key !== $onlyResource) || !ai_can_read_resource($key, $role, $guestPages)) {
             continue;
         }
         $meta = ai_schema_for_resource($key) ?? [];
@@ -232,7 +237,7 @@ function ai_allowed_resources(string $role, ?array $guestPages = null, bool $inc
     }
 
     foreach (ai_schema_lookups() as $key => $L) {
-        if (!ai_can_read_resource($key, $role, $guestPages)) {
+        if (($onlyResource !== null && $key !== $onlyResource) || !ai_can_read_resource($key, $role, $guestPages)) {
             continue;
         }
         $out[$key] = [
@@ -248,7 +253,7 @@ function ai_allowed_resources(string $role, ?array $guestPages = null, bool $inc
         ];
     }
 
-    if (ai_can_read_resource('scenarios', $role, $guestPages)) {
+    if (($onlyResource === null || $onlyResource === 'scenarios') && ai_can_read_resource('scenarios', $role, $guestPages)) {
         $scEntry = [
             'kind' => 'file',
             'resource' => 'scenarios',
@@ -270,7 +275,7 @@ function ai_allowed_resources(string $role, ?array $guestPages = null, bool $inc
         $out['scenarios'] = $scEntry;
     }
 
-    if (ai_can_read_resource('maps', $role, $guestPages)) {
+    if (($onlyResource === null || $onlyResource === 'maps') && ai_can_read_resource('maps', $role, $guestPages)) {
         $out['maps'] = [
             'kind' => 'map_metadata',
             'resource' => 'maps',
@@ -405,6 +410,8 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'map_screenshot' => ['method' => 'GET', 'params' => ['world|world_id|path', 'mode=hybrid|visual|schematic?', 'target?', 'format=json|png?', 'x?', 'y?', 'radius?', 'width?', 'height?', 'highlight_x?', 'highlight_y?'], 'auth' => 'read', 'mutates' => false],
             'similar' => ['method' => 'GET', 'params' => ['resource', 'name|q', 'limit?'], 'auth' => 'read', 'mutates' => false],
             'validate' => ['method' => 'POST', 'body' => ['operations' => 'array<op>'], 'mutates' => false],
+            'scenario_library' => ['method' => 'GET', 'params' => ['search?', 'source?', 'world_id?', 'limit?'], 'auth' => 'read', 'mutates' => false],
+            'analyze_scenario_draft' => ['method' => 'POST', 'body' => ['content' => 'object', 'source?' => 'scenarios|dungeons|items|quest_bots', 'operations?' => 'array<op>'], 'auth' => 'read', 'mutates' => false],
             'preview' => ['method' => 'POST', 'body' => ['operations' => 'array<op>', 'compact?' => 'boolean'], 'mutates' => false],
             'apply_patch' => ['method' => 'POST', 'body' => ['resource', 'id|filename', 'patch_json', 'data?', 'baseHash?', 'expected_before?'], 'auth' => 'read', 'mutates' => false],
             'propose' => ['method' => 'POST', 'body' => ['message', 'nickname?', 'operations', 'confirm_dangerous?', 'idempotency_key?', 'request_id?', 'version?'], 'mutates' => 'sqlite_change_requests_only'],
@@ -421,7 +428,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'orient' => 'Orient in 1 call via GET action=search&q=<term> (cross-resource search) and GET action=context&resource=worlds|quests|items|bots_info&id=<id> (complete related snapshot).',
             'content_quality' => 'For every create/edit, read bootstrap.content_quality_framework and apply only relevant checks for the changed domains: purpose, duplicates, dependencies/reachability, quest semantics, scenario control flow, map placement and runtime text. Use current guide/server semantics; validate/preview alone does not prove content quality.',
             'balance_analysis' => 'For gameplay/economy tuning, read bootstrap.balance_framework and use MCP prompt balance_mrpg_content. Verify current runtime mechanics and live baselines, trace the relevant acquisition/consumption graph, normalize effective time/value, model combat only when relevant, propagate downstream effects, assess sensitivity and report confidence. Never treat validate/preview as proof of balance.',
-            'scenario_authoring' => 'Before writing a scenario read GET action=scenario_guide (runtime semantics, component catalogue, patterns, pitfalls, annotated example files and live DB scenarios); analyze a DB scenario with GET action=analyze&resource=scenarios&source=dungeons|items|quest_bots&id=<id>.',
+            'scenario_authoring' => 'Read GET action=scenario_guide&section=playbook and refresh GET action=scenario_library before creating or revising a scenario. Inspect relevant examples, use current map and record data, analyze the unsaved draft, then validate and preview the full batch.',
             'scenario_design' => 'For new or redesigned scenarios, read bootstrap.scenario_design_framework and guide section experience_design. Write a player-experience brief, compare 2–3 closest examples by player verb and encounter structure, select one archetype plus at most two supporting mechanics, vary a meaningful dimension where appropriate, use only registered components/fields, then iteratively analyze and resolve errors/design_hints before validate/preview.',
             'analyze' => 'Inspect scenarios (GET action=analyze&resource=scenarios[&id=file.json]) and world maps (GET action=analyze&resource=maps&world=<id> + GET action=map_screenshot&world=<id>&target=overview) before authoring.',
             'similar' => 'Before creating any object, find likely duplicates: GET api/ai.php?action=similar&resource=<resource>&name=<Name>. A create operation also returns warning similar_records_found when similar rows exist.',
@@ -568,20 +575,8 @@ function ai_build_bootstrap(
     if ($scenarioEnabled) {
         $workflows['scenario'] = [
             'purpose' => 'Create or revise a runtime-compatible scenario blueprint.',
-            'steps' => ['get_scenario_guide(section=runtime|logic|components|patterns|pitfalls)', 'read target scenario or owning DB record', 'analyze_scenario', 'get_schema for linked DB resources', 'draft steps/events/links', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
-            'quality' => [
-                'Read scenario_design_framework and guide section experience_design before designing a new scenario; define a distinct player promise, primary verb, core loop and signature mechanic.',
-                'Compare two or three closest examples by player verb and encounter structure; avoid a renamed copy and vary a meaningful design dimension when the task allows it.',
-                'Use only components, fields, aliases and features exposed by the live scenario schema/guide and matching server runtime.',
-                'Treat every on_* event block as an independent run with its own steps, variables, tags, actors and triggers.',
-                'Design the step/link graph before filling components; every wait, loop, objective and branch needs a valid success/failure/timeout route.',
-                'Use call_step_id for reusable phase steps: the called step runs once, then the run continues with the caller\'s own successor. An explicit link, timeout_step_id or goto inside the phase leaves it without returning; recursive calls are refused by the server.',
-                'Keep mob tags and actor tags separate; create each tag in the same run before reading it; check tagged wave counts against spawned counts.',
-                'Use sequential + execution_time for ordered cutscenes; distinguish tick-based execution_time/delay from second-based wait durations and timeouts.',
-                'Weapon fire must be disabled explicitly for the whole cutscene (the server never does it by itself): open it with character_restrictions (movement_disabled true, fire_disabled true), keep fire_disabled true for every shot, and clear all flags (fire_disabled false) at the end and on every exit.',
-                'In dodge phases, disable damage on the mob with mob_control (invulnerable true), let telegraphed mob_attack areas with prepare be the only player damage (the outline plus jittering projectile fill show the exact hit zone), and restore invulnerable false on every phase exit.',
-                'Keep step IDs, link targets, trigger scopes and referenced DB IDs consistent. Resolve analyzer errors and review every design_hint/warning.',
-            ],
+            'steps' => ['get_scenario_guide(section=playbook)', 'analyze_scenario(library=true)', 'read target and relevant live examples', 'research map, balance and dependencies', 'design or patch steps', 'analyze_scenario(content=...)', 'validate_operations', 'preview_operations', 'propose_changes when requested and permitted'],
+            'quality' => ai_scenario_authoring_rules(),
         ];
     }
     if ($mapEnabled) {
@@ -696,12 +691,13 @@ function ai_build_bootstrap(
             'available' => $scenarioEnabled,
             'principle' => 'Design a distinct player experience from verified runtime mechanics. Variety comes from player verbs, decisions, spatial objectives, encounter rhythm and consequences—not from increasing component count.',
             'entrypoints' => [
-                'guide' => 'get_scenario_guide(section=experience_design|patterns|examples|components|pitfalls)',
-                'design_prompt' => 'design_mrp_scenario',
+                'guide' => 'get_scenario_guide(section=playbook|experience_design|patterns|examples|components|pitfalls)',
+                'design_prompt' => 'design_mrpg_scenario',
+                'library' => 'analyze_scenario(library=true) | REST action=scenario_library',
                 'analysis' => 'analyze_scenario',
             ],
             'resources' => array_values(array_intersect($resourceKeys, ['scenarios', 'dungeons', 'items', 'quest_bots', 'worlds', 'quests', 'bots_info', 'bots_mobs', 'maps'])),
-            'required_brief' => ['player_promise', 'host_and_audience', 'primary_player_verb', 'core_loop', 'signature_mechanic', 'agency_and_consequence', 'pacing', 'failure_and_recovery'],
+            'required_brief' => ai_scenario_authoring_playbook()['brief'],
             'design_policy' => [
                 'Choose one primary archetype and at most one or two supporting mechanics; scale complexity to the requested scenario.',
                 'Compare two or three closest examples by player verb and encounter structure. Reuse verified techniques, not whole step sequences.',
@@ -978,6 +974,33 @@ function ai_paginate_slice(array $rows, int $total, int $limit, int $offset, int
     ];
 }
 
+/** Literal LIKE pattern for ranked searches. List filters keep their existing wildcard semantics. */
+function ai_search_literal(string $query): string
+{
+    return strtr($query, ['!' => '!!', '%' => '!%', '_' => '!_']);
+}
+
+/** Rank before LIMIT, so popular prefixes cannot hide an exact name or ID. */
+function ai_search_order(string $query, string $pk, ?string $label, string $fallback): array
+{
+    $parts = [];
+    $params = [];
+    if (ctype_digit($query)) {
+        $parts[] = "CASE WHEN CAST(`$pk` AS CHAR) = ? THEN 0 ELSE 1 END";
+        $params[] = ltrim($query, '0') ?: '0';
+    }
+    if ($label !== null) {
+        $label = editor_identifier($label, 'label');
+        $parts[] = "CASE WHEN LOWER(`$label`) = LOWER(?) THEN 0"
+            . " WHEN LOWER(`$label`) LIKE LOWER(?) ESCAPE '!' THEN 1"
+            . " WHEN LOWER(`$label`) LIKE LOWER(?) ESCAPE '!' THEN 2 ELSE 3 END";
+        $params[] = $query;
+        $params[] = ai_search_literal($query) . '%';
+        $params[] = '%' . ai_search_literal($query) . '%';
+    }
+    return [implode(', ', [...$parts, $fallback]), $params];
+}
+
 /** Безопасная выборка списка из БД с фильтрами и проекцией колонок. */
 function ai_query_db_list(mysqli $db, array $R, array $opts): array
 {
@@ -993,14 +1016,21 @@ function ai_query_db_list(mysqli $db, array $R, array $opts): array
     $params = [];
 
     $search = trim((string)($opts['search'] ?? ''));
+    $ranked = $search !== '' && !empty($opts['rank_search']);
     if ($search !== '' && !empty($R['search'])) {
-        $like = '%' . $search . '%';
+        $like = '%' . ($ranked ? ai_search_literal($search) : $search) . '%';
+        $escape = $ranked ? " ESCAPE '!'" : '';
         $parts = [];
         foreach ($R['search'] as $col) {
             $colId = editor_identifier($col, 'column');
-            $parts[] = "CAST(`$colId` AS CHAR) LIKE ?";
+            $parts[] = "CAST(`$colId` AS CHAR) LIKE ?$escape";
             $types .= 's';
             $params[] = $like;
+        }
+        if ($ranked && ctype_digit($search)) {
+            $parts[] = "CAST(`$pk` AS CHAR) = ?";
+            $types .= 's';
+            $params[] = ltrim($search, '0') ?: '0';
         }
         $where[] = '(' . implode(' OR ', $parts) . ')';
     }
@@ -1178,7 +1208,8 @@ function ai_query_db_list(mysqli $db, array $R, array $opts): array
 
     $limit = clamp_int($opts['limit'] ?? 50, 1, 500, 50);
     $offset = clamp_int($opts['offset'] ?? 0, 0, 10000000, 0);
-    $skipCount = !empty($opts['skip_count']);
+    $exactTotal = ($opts['exact_total'] ?? true) !== false;
+    $skipCount = !$exactTotal || !empty($opts['skip_count']);
     $fetchLimit = $skipCount ? ($limit + 1) : $limit;
 
     $total = null;
@@ -1197,13 +1228,17 @@ function ai_query_db_list(mysqli $db, array $R, array $opts): array
         $stmtCount->close();
     }
 
+    $orderParams = [];
+    if ($ranked) {
+        [$order, $orderParams] = ai_search_order($search, $pk, $R['label'] ?? null, $order);
+    }
     $sql = "SELECT $colSql FROM `$table`$whereSql ORDER BY $order LIMIT ? OFFSET ?";
     $stmt = $db->prepare($sql);
     if ($stmt === false) {
         throw new RuntimeException($db->error ?: 'Ошибка подготовки выборки');
     }
-    $allTypes = $types . 'ii';
-    $allParams = array_merge($params, [$fetchLimit, $offset]);
+    $allTypes = $types . str_repeat('s', count($orderParams)) . 'ii';
+    $allParams = array_merge($params, $orderParams, [$fetchLimit, $offset]);
     $stmt->bind_param($allTypes, ...$allParams);
     $stmt->execute();
     $res = $stmt->get_result();
@@ -1215,8 +1250,13 @@ function ai_query_db_list(mysqli $db, array $R, array $opts): array
     }
     $stmt->close();
 
+    $hasMore = $skipCount && count($rows) > $limit;
+    if (!$exactTotal) {
+        if ($hasMore) array_pop($rows);
+        $total = $offset + count($rows) + (int)$hasMore;
+    }
     if ($total === null) {
-        if (count($rows) > $limit) {
+        if ($hasMore) {
             array_pop($rows);
             $countSql = "SELECT COUNT(*) FROM `$table`$whereSql";
             $stmtCount = $db->prepare($countSql);
@@ -1236,7 +1276,9 @@ function ai_query_db_list(mysqli $db, array $R, array $opts): array
         }
     }
 
-    return ai_paginate_slice($rows, $total, $limit, $offset, (int)($opts['max_bytes'] ?? AI_DEFAULT_RESPONSE_MAX_BYTES));
+    $page = ai_paginate_slice($rows, $total, $limit, $offset, (int)($opts['max_bytes'] ?? AI_DEFAULT_RESPONSE_MAX_BYTES));
+    if (!$exactTotal) $page['total_is_exact'] = !$hasMore && ($offset === 0 || $rows !== []);
+    return $page;
 }
 
 /** Чтение справочника (attributes / skills / lookup sources). */
@@ -1267,18 +1309,27 @@ function ai_query_lookup(mysqli $db, string $source, array $opts): array
     $types = '';
     $params = [];
     $search = trim((string)($opts['search'] ?? ''));
+    $ranked = $search !== '' && !empty($opts['rank_search']);
     if ($search !== '') {
-        $like = '%' . $search . '%';
-        $where[] = "(CAST(`$idCol` AS CHAR) LIKE ? OR `$labelCol` LIKE ?)";
+        $like = '%' . ($ranked ? ai_search_literal($search) : $search) . '%';
+        $escape = $ranked ? " ESCAPE '!'" : '';
+        $condition = "CAST(`$idCol` AS CHAR) LIKE ?$escape OR `$labelCol` LIKE ?$escape";
         $types .= 'ss';
         $params[] = $like;
         $params[] = $like;
+        if ($ranked && ctype_digit($search)) {
+            $condition .= " OR CAST(`$idCol` AS CHAR) = ?";
+            $types .= 's';
+            $params[] = ltrim($search, '0') ?: '0';
+        }
+        $where[] = "($condition)";
     }
 
     $whereSql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
     $limit = clamp_int($opts['limit'] ?? 200, 1, 1000, 200);
     $offset = clamp_int($opts['offset'] ?? 0, 0, 10000000, 0);
-    $skipCount = !empty($opts['skip_count']);
+    $exactTotal = ($opts['exact_total'] ?? true) !== false;
+    $skipCount = !$exactTotal || !empty($opts['skip_count']);
     $fetchLimit = $skipCount ? ($limit + 1) : $limit;
 
     $total = null;
@@ -1292,8 +1343,13 @@ function ai_query_lookup(mysqli $db, string $source, array $opts): array
         $stmtCount->close();
     }
 
-    $stmt = $db->prepare("SELECT $colSql FROM `$table`$whereSql ORDER BY `$idCol` ASC LIMIT ? OFFSET ?");
-    $stmt->bind_param($types . 'ii', ...array_merge($params, [$fetchLimit, $offset]));
+    $order = "`$idCol` ASC";
+    $orderParams = [];
+    if ($ranked) {
+        [$order, $orderParams] = ai_search_order($search, $idCol, $labelCol, $order);
+    }
+    $stmt = $db->prepare("SELECT $colSql FROM `$table`$whereSql ORDER BY $order LIMIT ? OFFSET ?");
+    $stmt->bind_param($types . str_repeat('s', count($orderParams)) . 'ii', ...array_merge($params, $orderParams, [$fetchLimit, $offset]));
     $stmt->execute();
     $rows = [];
     $items = [];
@@ -1304,8 +1360,16 @@ function ai_query_lookup(mysqli $db, string $source, array $opts): array
     }
     $stmt->close();
 
+    $hasMore = $skipCount && count($rows) > $limit;
+    if (!$exactTotal) {
+        if ($hasMore) {
+            array_pop($rows);
+            array_pop($items);
+        }
+        $total = $offset + count($rows) + (int)$hasMore;
+    }
     if ($total === null) {
-        if (count($rows) > $limit) {
+        if ($hasMore) {
             array_pop($rows);
             array_pop($items);
             $stmtCount = $db->prepare("SELECT COUNT(*) FROM `$table`$whereSql");
@@ -1321,6 +1385,7 @@ function ai_query_lookup(mysqli $db, string $source, array $opts): array
     }
 
     $page = ai_paginate_slice($rows, $total, $limit, $offset, (int)($opts['max_bytes'] ?? AI_DEFAULT_RESPONSE_MAX_BYTES));
+    if (!$exactTotal) $page['total_is_exact'] = !$hasMore && ($offset === 0 || $rows !== []);
     $page['items'] = array_slice($items, 0, count($page['rows']));
     return $page;
 }
@@ -1771,6 +1836,7 @@ function ai_resolve_targets_batch(mysqli $db, array $pairs, string $role, ?array
         $labelCol = $group['label'];
         $ids = array_keys($group['ids']);
         $found = [];
+        $checked = [];
 
         if (ai_table_exists($db, $table) && $ids !== []) {
             $tableId = editor_identifier($table, 'table');
@@ -1778,21 +1844,28 @@ function ai_resolve_targets_batch(mysqli $db, array $pairs, string $role, ?array
             foreach (array_chunk($ids, 200) as $chunk) {
                 $ph = implode(', ', array_fill(0, count($chunk), '?'));
                 $stmt = $db->prepare("SELECT $cols FROM `$tableId` WHERE `$pkCol` IN ($ph)");
-                if ($stmt) {
+                if (!$stmt) {
+                    continue;
+                }
+                try {
                     $stmt->bind_param(str_repeat('i', count($chunk)), ...$chunk);
-                    $stmt->execute();
-                    $res = $stmt->get_result();
+                    $res = $stmt->execute() ? $stmt->get_result() : false;
+                    if (!$res) {
+                        continue;
+                    }
+                    foreach ($chunk as $id) $checked[$id] = true;
                     while ($row = $res->fetch_assoc()) {
                         $rid = (int)$row[$pkCol];
                         $found[$rid] = ($labelCol !== null && isset($row[$labelCol])) ? (string)$row[$labelCol] : null;
                     }
+                } finally {
                     $stmt->close();
                 }
             }
         }
 
         foreach ($group['keys'] as $outKey => [$targetRes, $id]) {
-            $exists = array_key_exists($id, $found);
+            $exists = isset($checked[$id]) ? array_key_exists($id, $found) : null;
             $out[$outKey] = [
                 'target_table' => $table,
                 'target_resource' => $targetRes,
@@ -3826,6 +3899,113 @@ function ai_embedded_scenario_hosts(): array
     ];
 }
 
+/** Resolve each referenced record once, with the caller's read and lookup permissions. */
+function ai_scenario_reference_report(mysqli $db, array $refs, string $role, ?array $guestPages = null): array
+{
+    $targets = ai_resolve_targets_batch($db, $refs, $role, $guestPages);
+    $errors = [];
+    $missing = [];
+    $unverified = 0;
+    foreach ($refs as $ref) {
+        $target = $targets[$ref['target'] . ':' . $ref['id']] ?? null;
+        if (($target['accessible'] ?? false) && ($target['exists'] ?? null) === false) {
+            $missing[] = $ref;
+            $errors[] = [
+                'code' => 'missing_reference', 'field' => 'content.' . $ref['path'],
+                'message' => "Запись #{$ref['id']} не найдена в ресурсе «{$target['target_resource']}».",
+            ];
+        } elseif (!($target['accessible'] ?? false) || ($target['exists'] ?? null) !== true) {
+            ++$unverified;
+        }
+    }
+    return ['errors' => $errors, 'missing' => $missing, 'unverified' => $unverified];
+}
+
+function ai_analyze_scenario_draft(mysqli $db, array $input, string $role, ?array $guestPages = null): array
+{
+    $host = $input['source'] ?? 'scenarios';
+    $hosts = ai_embedded_scenario_hosts();
+    if (!is_string($host) || ($host !== 'scenarios' && !isset($hosts[$host]))) {
+        throw new CrInputError('Укажите поддерживаемый ресурс сценария.', 400, [
+            'code' => 'unsupported_resource', 'field' => 'source', 'allowed' => ['scenarios', ...array_keys($hosts)],
+        ]);
+    }
+    if (!ai_can_read_resource($host, $role, $guestPages)) {
+        throw new CrInputError('Доступ к ресурсу сценария запрещён.', 403, ['code' => 'resource_forbidden', 'field' => 'source']);
+    }
+    $content = $input['content'] ?? null;
+    if (!is_array($content)) {
+        throw new CrInputError('Передайте черновик сценария как объект content.', 400, [
+            'code' => 'invalid_scenario_structure', 'field' => 'content',
+        ]);
+    }
+
+    $dependencyErrors = [];
+    $tempKnown = [];
+    if (isset($input['operations']) && $input['operations'] !== []) {
+        $operations = ai_extract_operations_payload($input);
+        if (count($operations) > 100) {
+            throw new CrInputError('Слишком много операций для анализа черновика.', 400, ['code' => 'too_many_operations']);
+        }
+        // Resolve declarations with the same rules as the full Change Request validator.
+        // Draft analysis checks the scenario; validating dependency records remains a separate step.
+        $declarations = [];
+        foreach ($operations as $index => $op) {
+            if (!is_array($op) || !is_string($op['resource'] ?? null)) {
+                throw new CrInputError('Некорректная операция зависимости.', 400, ['code' => 'invalid_operation', 'field' => "operations.$index"]);
+            }
+            $declarations[] = array_intersect_key($op, ['type' => true, 'resource' => true, 'tempId' => true, 'ref' => true]);
+        }
+        $draftIndex = count($declarations);
+        $resolution = ai_resolve_symbolic_refs([...$declarations, ['resource' => 'scenarios', 'content' => $content]]);
+        $dependencyErrors = $resolution['errors'];
+        $content = $resolution['ops'][$draftIndex]['content'];
+        foreach (array_slice($resolution['ops'], 0, $draftIndex) as $op) {
+            if (in_array($op['type'] ?? '', ['create', 'copy'], true)
+                && isset(editor_resources()[$op['resource'] ?? ''])
+                && is_guest_temp_id((int)($op['tempId'] ?? 0))) {
+                $id = (int)$op['tempId'];
+                if (isset($tempKnown[$id])) {
+                    $dependencyErrors[] = ['code' => 'duplicate_temp_id', 'field' => 'operations', 'message' => "Повторяется временный ID #{$id}."];
+                }
+                $tempKnown[$id] = $op['resource'];
+            }
+        }
+    }
+    $report = scenario_validate_content($content, tempKnown: $tempKnown);
+    $report['errors'] = [...$dependencyErrors, ...$report['errors']];
+    $designHints = [];
+    $runs = [];
+    if ($report['errors'] === []) {
+        $designHints = ai_scenario_design_hints($content);
+        foreach (ai_scenario_runs($content) as $scope => $run) {
+            $executed = $host === 'scenarios' ? null : ($host === 'dungeons' ? $scope === '' : in_array($scope, $hosts[$host]['blocks'], true));
+            $key = $scope === '' ? 'steps' : $scope;
+            $runs[$key] = [
+                'steps' => count($run['steps']),
+                'triggers' => count($run['triggers']),
+                'executed_by_server' => $executed,
+            ];
+            if ($executed === false) {
+                $report['warnings'][] = [
+                    'code' => 'scenario_block_not_executed', 'field' => "content.{$key}",
+                    'message' => "Ресурс «{$host}» не запускает этот блок сценария.",
+                ];
+            }
+        }
+    }
+    $refs = array_filter($report['references'], static fn(array $ref): bool => !is_guest_temp_id((int)$ref['id']));
+    $referenceReport = ai_scenario_reference_report($db, $refs, $role, $guestPages);
+    $report['errors'] = [...$report['errors'], ...$referenceReport['errors']];
+
+    return [
+        'ok' => true, 'mode' => 'draft', 'source' => $host, 'valid' => $report['errors'] === [],
+        'summary' => $report['summary'], 'runs' => (object)$runs,
+        'errors' => $report['errors'], 'warnings' => $report['warnings'], 'design_hints' => $designHints,
+        'references_total' => count($report['references']), 'unverified_references' => $referenceReport['unverified'],
+    ];
+}
+
 /**
  * Analysis of a scenario that lives in a DB column (dungeons.Scenario, items.ScenarioData,
  * quest_bots.ScenarioData): how the server will run it, validation, references and design hints.
@@ -3898,8 +4078,10 @@ function ai_analyze_embedded_scenario(mysqli $db, string $resource, string $rawI
         ];
     }
 
-    $check = scenario_validate_content($content, $db);
-    $out['errors'] = $check['errors'];
+    $check = scenario_validate_content($content);
+    $refs = array_filter($check['references'], static fn(array $ref): bool => !is_guest_temp_id((int)$ref['id']));
+    $referenceReport = ai_scenario_reference_report($db, $refs, $role, $guestPages);
+    $out['errors'] = [...$check['errors'], ...$referenceReport['errors']];
     $out['warnings'] = $check['warnings'];
     $hints = ai_scenario_design_hints($content);
     foreach ($out['runs'] as $scope => $info) {
@@ -3916,18 +4098,9 @@ function ai_analyze_embedded_scenario(mysqli $db, string $resource, string $rawI
     }
     $out['design_hints'] = $hints;
 
-    $refs = scenario_extract_references($content);
-    $pairs = array_map(static fn(array $r): array => ['target' => (string)$r['target'], 'id' => (int)$r['id']], $refs);
-    $resolved = $pairs !== [] ? ai_resolve_targets_batch($db, $pairs, $role, $guestPages) : [];
-    $missing = [];
-    foreach ($refs as $ref) {
-        $t = $resolved[$ref['target'] . ':' . (int)$ref['id']] ?? null;
-        if (is_array($t) && ($t['accessible'] ?? false) && ($t['exists'] ?? null) === false) {
-            $missing[] = ['path' => (string)$ref['path'], 'target' => (string)$ref['target'], 'id' => (int)$ref['id']];
-        }
-    }
-    $out['references_total'] = count($refs);
-    $out['missing_references'] = $missing;
+    $out['references_total'] = count($check['references']);
+    $out['missing_references'] = $referenceReport['missing'];
+    $out['unverified_references'] = $referenceReport['unverified'];
     $out['guide'] = 'GET action=scenario_guide&section=db_examples';
     return $out;
 }
@@ -3939,8 +4112,7 @@ function ai_analyze_embedded_scenario(mysqli $db, string $resource, string $rawI
  */
 function ai_analyze_scenario_corpus(mysqli $db, string $role, ?array $guestPages = null, ?string $scenariosDir = null, string $search = ''): array
 {
-    $files = scenario_list_files($search, $scenariosDir);
-    $totalFiles = count($files);
+    $totalFiles = 0;
     $MAX_SCANNED = 200;
     $scanned = 0;
     $truncated = false;
@@ -3954,10 +4126,11 @@ function ai_analyze_scenario_corpus(mysqli $db, string $role, ?array $guestPages
     $collectedRefs = []; // [['filename' => ..., 'path' => ..., 'target' => ..., 'id' => int], ...]
     $batchPairs = [];
 
-    foreach ($files as $meta) {
+    foreach (scenario_iterate_files($search, $scenariosDir, true) as $meta) {
+        ++$totalFiles;
         if ($scanned >= $MAX_SCANNED) {
             $truncated = true;
-            break;
+            continue;
         }
         $scanned++;
         if (!($meta['valid_json'] ?? false)) {
@@ -3968,11 +4141,7 @@ function ai_analyze_scenario_corpus(mysqli $db, string $role, ?array $guestPages
         foreach (($summary['component_types'] ?? []) as $type) {
             $componentUsage[$type] = ($componentUsage[$type] ?? 0) + 1;
         }
-        $read = scenario_read_file((string)$meta['filename'], $scenariosDir);
-        if (!$read['ok']) {
-            continue;
-        }
-        foreach (($read['references'] ?? scenario_extract_references($read['content'])) as $ref) {
+        foreach ($meta['references'] as $ref) {
             $refTotal++;
             $target = (string)$ref['target'];
             $id = (int)$ref['id'];
@@ -3982,7 +4151,7 @@ function ai_analyze_scenario_corpus(mysqli $db, string $role, ?array $guestPages
             $tableStats[$target]['references']++;
             $tableStats[$target]['unique'][$id] = true;
             $collectedRefs[] = [
-                'filename' => (string)$read['filename'],
+                'filename' => (string)$meta['filename'],
                 'path' => (string)$ref['path'],
                 'target' => $target,
                 'id' => $id,
@@ -4312,7 +4481,8 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
         throw new CrInputError('Укажите строку поиска q.', 400, ['code' => 'missing_required_field', 'field' => 'q']);
     }
     $qLower = mb_strtolower($q, 'UTF-8');
-    $isNumeric = preg_match('/^\d+$/', $q) === 1;
+    $numericId = ctype_digit($q) ? (ltrim($q, '0') ?: '0') : null;
+    $exactTotals = ($opts['exact_total'] ?? true) !== false;
     $limitPerRes = clamp_int($opts['limit_per_resource'] ?? null, 1, 20, 5);
     $maxMatches = clamp_int($opts['max_matches'] ?? null, 5, 100, 40);
 
@@ -4336,7 +4506,7 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
                 ]);
             }
         }
-        $candidates = $requestedResources;
+        $candidates = array_values(array_unique($requestedResources));
     }
 
     $groups = [];
@@ -4353,9 +4523,19 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
             $files = scenario_list_files($q);
             if ($files !== []) {
                 $items = [];
+                $fileScore = static function (array $file) use ($qLower): int {
+                    $name = mb_strtolower($file['filename'], 'UTF-8');
+                    return match (true) {
+                        $name === $qLower || $name === $qLower . '.json' => 100,
+                        str_starts_with($name, $qLower) => 85,
+                        str_contains($name, $qLower) => 80,
+                        default => 60,
+                    };
+                };
+                usort($files, static fn(array $a, array $b): int => $fileScore($b) <=> $fileScore($a)
+                    ?: strcmp($a['filename'], $b['filename']));
                 foreach (array_slice($files, 0, $limitPerRes) as $f) {
-                    $fn = (string)$f['filename'];
-                    $score = strtolower($fn) === $qLower ? 100 : (str_contains(strtolower($fn), $qLower) ? 80 : 60);
+                    $fn = $f['filename'];
                     $entry = [
                         'resource' => 'scenarios',
                         'id' => $fn,
@@ -4365,7 +4545,7 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
                             'steps_count' => $f['summary']['steps_count'] ?? 0,
                             'scenario_mode' => $f['summary']['scenario_mode'] ?? null,
                         ],
-                        '_score' => $score,
+                        '_score' => $fileScore($f),
                     ];
                     $items[] = array_diff_key($entry, ['_score' => 1]);
                     $flat[] = $entry;
@@ -4380,13 +4560,13 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
             if (!ai_table_exists($db, (string)$L['table'])) {
                 continue;
             }
-            $res = ai_query_lookup($db, $resKey, ['search' => $q, 'limit' => $limitPerRes, 'offset' => 0, 'skip_count' => true]);
+            $res = ai_query_lookup($db, $resKey, ['search' => $q, 'limit' => $limitPerRes, 'offset' => 0, 'skip_count' => true, 'rank_search' => true, 'exact_total' => $exactTotals]);
             if ($res['rows'] !== []) {
                 $items = [];
                 foreach ($res['rows'] as $row) {
                     $id = $row[$L['pk']] ?? null;
                     $label = (string)($row[$L['label']] ?? ('#' . $id));
-                    $score = ($isNumeric && (string)$id === $q) ? 100
+                    $score = ($numericId !== null && (string)$id === $numericId) ? 100
                         : (mb_strtolower($label, 'UTF-8') === $qLower ? 95
                         : (str_starts_with(mb_strtolower($label, 'UTF-8'), $qLower) ? 82 : 65));
                     $entry = [
@@ -4399,7 +4579,7 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
                     $items[] = array_diff_key($entry, ['_score' => 1]);
                     $flat[] = $entry;
                 }
-                $groups[$resKey] = ['title' => (string)$L['title'], 'total' => (int)$res['total'], 'items' => $items];
+                $groups[$resKey] = ['title' => (string)$L['title'], 'total' => (int)$res['total'], 'items' => $items] + array_intersect_key($res, ['total_is_exact' => true]);
             }
             continue;
         }
@@ -4426,6 +4606,8 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
             'offset' => 0,
             'decode' => false,
             'skip_count' => true,
+            'rank_search' => true,
+            'exact_total' => $exactTotals,
         ]);
         if ($res['rows'] !== []) {
             $items = [];
@@ -4435,7 +4617,7 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
                     ? (string)$row[$labelCol]
                     : ($R['title'] . ' #' . $id);
                 $lblLower = mb_strtolower($label, 'UTF-8');
-                $score = ($isNumeric && (string)$id === $q) ? 100
+                $score = ($numericId !== null && (string)$id === $numericId) ? 100
                     : ($lblLower === $qLower ? 96
                     : (str_starts_with($lblLower, $qLower) ? 85
                     : (str_contains($lblLower, $qLower) ? 72 : 55)));
@@ -4449,8 +4631,15 @@ function ai_global_search(mysqli $db, string $query, string $role, ?array $guest
                 $items[] = array_diff_key($entry, ['_score' => 1]);
                 $flat[] = $entry;
             }
-            $groups[$resKey] = ['title' => (string)$R['title'], 'total' => (int)$res['total'], 'items' => $items];
+            $groups[$resKey] = ['title' => (string)$R['title'], 'total' => (int)$res['total'], 'items' => $items] + array_intersect_key($res, ['total_is_exact' => true]);
         }
+    }
+
+    if (!$exactTotals) {
+        foreach ($groups as $key => &$group) {
+            $group['total_is_exact'] = $key === 'scenarios' || !empty($group['total_is_exact']);
+        }
+        unset($group);
     }
 
     usort($flat, static function (array $a, array $b): int {

@@ -276,13 +276,17 @@
                     delete layout.reroutes[key];
                 }
             }
+            const rename = ids => {
+                const index = ids.indexOf(oldId);
+                if (index >= 0) ids[index] = newId;
+            };
+            rename(this.scenarioData.editor_data.ungrouped_steps || []);
+            for (const order of Object.values(this.scenarioData.authoredOrder || {})) {
+                rename(order.ids);
+                rename(order.displayed);
+            }
             const groups = this.scenarioData.editor_data.groups;
-            groups.forEach(g => {
-                const index = g.steps.indexOf(oldId);
-                if (index > -1) {
-                    g.steps[index] = newId;
-                }
-            });
+            groups.forEach(group => rename(group.steps));
         },
 
         initAllSortables() {

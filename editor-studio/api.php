@@ -125,7 +125,7 @@ if ($method === 'POST') {
             echo json_encode(['success' => false, 'error' => 'Не передано содержимое сценария'], JSON_UNESCAPED_UNICODE);
             exit;
         }
-        $result = scenario_validate_content($data['content']);
+        $result = scenario_validate_content($data['content'], maxBytes: SCENARIO_EDITOR_MAX_BYTES);
         echo json_encode([
             'success' => true,
             'valid' => empty($result['errors']),
@@ -161,14 +161,23 @@ if ($method === 'POST') {
             respond(['success' => false, 'error' => 'Не передано содержимое сценария'], 400);
         }
         $decoded = $data['content'];
-        if (is_array($decoded)) {
-            [$errors, $warnings] = scenario_cutscene_document_issues($decoded);
-            if ($errors !== []) {
-                respond(['success' => false, 'error' => 'Исправьте ошибки кат-сцены.',
-                    'errors' => $errors, 'warnings' => $warnings], 422);
-            }
+        if ($revisioned) {
+            $check = scenario_validate_content($decoded, maxBytes: SCENARIO_EDITOR_MAX_BYTES);
+            $errors = $check['errors'];
+            $warnings = $check['warnings'];
+        } else {
+            [$errors, $warnings] = is_array($decoded) ? scenario_cutscene_document_issues($decoded) : [[], []];
         }
-        $content = json_encode($decoded, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        if ($errors !== []) {
+            respond(['success' => false, 'error' => 'Исправьте ошибки сценария.',
+                'errors' => $errors, 'warnings' => $warnings], 422);
+        }
+        // The validator uses associative arrays. Serialize the submitted JSON shape so empty objects stay objects.
+        $submitted = $decoded;
+        if ($revisioned) {
+            $submitted = is_string($decoded) ? json_decode($decoded) : json_decode($raw)->content;
+        }
+        $content = json_encode($submitted, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
         if ($content === false) {
             respond(['success' => false, 'error' => 'Не удалось сериализовать сценарий.'], 400);
         }
@@ -206,7 +215,7 @@ if ($method === 'POST') {
         respond(['success' => false, 'error' => 'Не удалось сохранить файл на сервере.'], 500);
     }
     fclose($lock);
-    respond(['success' => true, 'sha256' => hash('sha256', $content),
+    respond(['success' => true, 'sha256' => hash('sha256', $content), 'warnings' => $warnings,
         'message' => 'Файл ' . $filename . ' успешно сохранен.']);
 }
 

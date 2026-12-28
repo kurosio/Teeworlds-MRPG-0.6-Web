@@ -72,7 +72,7 @@ test('experience design framework covers distinct archetypes using only register
   const data = php(t, 'echo json_encode(["guide" => ai_scenario_guide(), "design" => ai_scenario_guide_experience_design(), "patterns" => ai_scenario_guide_patterns(), "section" => ai_scenario_guide_section("experience_design")]);');
   if (!data) return;
   const design = data.design;
-  assert.equal(data.guide.version, '1.5');
+  assert.equal(data.guide.version, '1.6');
   assert.ok(design.principle && design.design_brief && design.variety_dimensions);
   for (const archetype of [
     'social_investigation', 'exploration_and_discovery', 'logic_and_route_puzzle',
@@ -276,10 +276,14 @@ test('REST, MCP and OpenAPI publish the guide with the same sections', t => {
 
   const mcp = read('api/mcp.php');
   for (const needle of ["'name' => 'get_scenario_guide'", "'name' => 'design_mrpg_scenario'", "'design_mrpg_scenario' =>",
-    "'mrpg://scenario-guide'", "'source' => ['type' => 'string', 'enum' => ['dungeons', 'items', 'quest_bots']"]) {
+    "'mrpg://scenario-guide'", "'source' => ['type' => 'string', 'enum' => ['scenarios', 'dungeons', 'items', 'quest_bots']"]) {
     assert.ok(mcp.includes(needle), `mcp.php: ${needle}`);
   }
-  assert.ok(mcp.includes('EXPRESSION SUPPORT RULE: defeat_mobs.kill_target and survival duration accept integer literals or scenario expressions'));
+  assert.ok(mcp.includes('implode("\\n", ai_scenario_authoring_rules())'));
+  const playbook = php(t, 'echo json_encode(ai_scenario_guide_section("playbook"));');
+  assert.match(playbook.balance_and_combat.join(' '), /defeat_mobs.kill_target and survival duration accept integer literals or scenario expressions/);
+  assert.match(playbook.dependencies.join(' '), /same Change Request/);
+  assert.match(playbook.study.join(' '), /live scenario library/);
   const ai = read('api/ai.php');
   assert.ok(ai.includes("$action === 'scenario_guide'") && ai.includes('ai_analyze_embedded_scenario('));
   assert.ok(read('ai/index.php').includes("'get_scenario_guide'"));
