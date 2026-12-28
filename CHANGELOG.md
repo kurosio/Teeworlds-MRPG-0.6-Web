@@ -17,7 +17,12 @@
   provider dropdown (OpenAI, Claude, Gemini, OpenRouter, Groq, DeepSeek,
   Mistral, xAI, Together, Fireworks, local Ollama/LM Studio, Custom) that
   fills base URL, model hint and protocol type before the key field; local
-  presets need no key. The chat was then split into its own independent
+  presets need no key. Connecting a key (and every "relearn the base" probe)
+  rebuilds the editor knowledge snapshot — rules in the system prompt plus a
+  sha256 manifest of whitelisted editor sources (guide, schemas, registry,
+  docs) injected into each chat and served in full via the new
+  `editor_source` tool; repeated probes detect and report changed sources,
+  so editor updates refresh the assistant's memory. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

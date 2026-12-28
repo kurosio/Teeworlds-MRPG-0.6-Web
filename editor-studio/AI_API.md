@@ -645,6 +645,17 @@ reaches the browser either way):
 | `EDITOR_STUDIO_LLM_BASE_URL` | `https://api.openai.com/v1` |
 | `EDITOR_STUDIO_LLM_MODEL` | `gpt-4o-mini` |
 
+**Editor knowledge snapshot (memory).** Connecting a key (settings save) and every
+`ai_chat_probe` ("relearn the base") rebuild a snapshot stored in settings: the editor
+rules are always in the system prompt, and the snapshot adds a manifest of whitelisted
+editor sources (`SCENARIO_LOGIC.md`, `AI_API.md`, `EDITOR_GUIDE.md`, `STRUCTURE.md`,
+scenario guide/schema sources, component registry, page loader, OpenAPI) with sha256
+hashes. The snapshot section is injected into every chat system prompt; full source
+texts are served on demand by the `editor_source` tool. Re-running the probe recomputes
+hashes, so editor updates since the previous snapshot are detected and reported
+(`knowledge.changed` in the probe response, `knowledge` in `ai_chat_settings`) and the
+model sees the fresh manifest on its next message.
+
 Without any key, `chat_status` reports `configured: false` and `chat` fails with code
 `chat_not_configured` (HTTP 503), which the panel shows as a setup hint.
 

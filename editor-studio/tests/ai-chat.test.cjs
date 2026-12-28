@@ -268,6 +268,25 @@ test('provider presets cover current AI APIs; settings picks one before the key'
   assert.match(settings, /presetEl\.value/, 'choosing a provider fills the form for the key');
 });
 
+test('editor knowledge snapshot: primed on key save, rebuilt on relearn, sources via editor_source', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_build_knowledge/, 'knowledge builder exists');
+  assert.match(lib, /function ai_chat_knowledge_sources/, 'source whitelist exists');
+  assert.match(lib, /hash_file\('sha256'/, 'sources are hashed for freshness detection');
+  assert.match(lib, /\$changed\[\] = \$path/, 'changed sources are detected against the previous snapshot');
+  const saveAt = lib.indexOf('function ai_chat_save_settings');
+  assert.match(lib.slice(saveAt, saveAt + 3500), /ai_chat_build_knowledge\(\)/, 'saving a key primes the memory immediately');
+  const probeAt = lib.indexOf('function ai_chat_probe');
+  assert.match(lib.slice(probeAt, probeAt + 4000), /ai_chat_build_knowledge\(\)/, 'every relearn rebuilds the snapshot');
+  assert.match(lib, /ai_chat_knowledge_prompt_section/, 'snapshot is injected into the system prompt');
+  assert.match(lib, /case 'editor_source'/, 'editor_source tool reads whitelisted sources');
+  assert.match(lib, /'SCENARIO_LOGIC\.md' =>/, 'scenario sources are in the whitelist');
+  assert.match(lib, /'editor-core\/forms\/registry\.js' =>/, 'component registry source is in the whitelist');
+  const settings = fs.readFileSync(path.join(ROOT, 'settings.html'), 'utf8');
+  assert.match(settings, /s\.knowledge/, 'settings show the knowledge snapshot state');
+  assert.match(settings, /Memory updated:/, 'probe result reports the memory refresh');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');

@@ -4343,6 +4343,8 @@ window.EditorCoreLocalization.register({
     "models available; current model": "моделей доступно; текущая модель",
     "Provider:": "Провайдер:",
     "Provider": "Провайдер",
+    "Memory:": "Память:",
+    "Memory updated:": "Память обновлена:",
     "Provider type": "Тип провайдера",
     "Auto (detect by Base URL)": "Авто (по Base URL)",
     "OpenAI-compatible": "Совместимый с OpenAI",

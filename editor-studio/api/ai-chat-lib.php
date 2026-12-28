@@ -158,6 +158,13 @@ function ai_chat_public_settings(): array
         'guest_bound' => $guest !== null,
         'guest' => $guest,
         'last_probe' => is_array($stored['last_probe'] ?? null) ? $stored['last_probe'] : null,
+        'knowledge' => is_array($stored['knowledge'] ?? null) ? [
+            'built_at' => $stored['knowledge']['built_at'] ?? null,
+            'guide_version' => $stored['knowledge']['guide_version'] ?? null,
+            'source_count' => $stored['knowledge']['source_count'] ?? null,
+            'present_count' => $stored['knowledge']['present_count'] ?? null,
+            'changed' => array_values(array_slice(is_array($stored['knowledge']['changed'] ?? null) ? $stored['knowledge']['changed'] : [], 0, 20)),
+        ] : null,
     ];
 }
 
@@ -210,6 +217,11 @@ function ai_chat_save_settings(array $input): array
         $stored['model'] = $model;
     }
     store_settings_set('ai_chat', $stored);
+    // При подключении ключа память собирается сразу: правила редактора и
+    // манифест исходников готовы к первому сообщению чата.
+    if (ai_chat_config()['configured']) {
+        ai_chat_build_knowledge();
+    }
     if (function_exists('editor_audit')) {
         editor_audit('ai_chat.settings_save', '', [
             'source' => ai_chat_config()['source'],
@@ -219,19 +231,122 @@ function ai_chat_save_settings(array $input): array
     return ai_chat_public_settings();
 }
 
+/**
+ * Исходники редактора, доступные ассистенту для детального обучения:
+ * путь (от корня studio) => роль. Полные тексты отдаёт инструмент
+ * editor_source; в снимок знаний попадают только манифест и хеши.
+ */
+function ai_chat_knowledge_sources(): array
+{
+    return [
+        'SCENARIO_LOGIC.md' => 'scenario format and component reference',
+        'AI_API.md' => 'AI API contract (external and in-editor chat)',
+        'editor-core/EDITOR_GUIDE.md' => 'how the editors are used',
+        'STRUCTURE.md' => 'studio structure',
+        'api/ai-scenario-guide.php' => 'scenario guide source (sections also via scenario_guide tool)',
+        'api/ai-schema.php' => 'database resource schemas source',
+        'editor-core/forms/registry.js' => 'scenario component schemas source',
+        'editor-core/page-loader.js' => 'page composition and module load order',
+        'api/ai-openapi.json' => 'external AI API OpenAPI specification',
+    ];
+}
+
+/**
+ * Собирает (или пересобирает) снимок знаний редактора: манифест исходников
+ * с sha256, версию гайда сценариев и список файлов, изменившихся с прошлого
+ * снимка. Вызывается при сохранении ключа провайдера и при каждом probe
+ * («переизучить базу»), поэтому повторный probe подхватывает обновления
+ * редакторов без перезапуска сервера.
+ */
+function ai_chat_build_knowledge(): array
+{
+    $root = dirname(__DIR__);
+    $stored = ai_chat_stored_settings();
+    $previous = is_array($stored['knowledge'] ?? null) ? $stored['knowledge'] : [];
+    $prevHashes = [];
+    foreach ((is_array($previous['sources'] ?? null) ? $previous['sources'] : []) as $row) {
+        if (is_array($row) && is_string($row['path'] ?? null)) {
+            $prevHashes[$row['path']] = (string)($row['sha256'] ?? '');
+        }
+    }
+    $sources = [];
+    $changed = [];
+    $present = 0;
+    foreach (ai_chat_knowledge_sources() as $path => $role) {
+        $full = $root . '/' . $path;
+        if (!is_file($full)) {
+            $sources[] = ['path' => $path, 'role' => $role, 'exists' => false, 'bytes' => 0, 'sha256' => ''];
+            continue;
+        }
+        $hash = (string)hash_file('sha256', $full);
+        $present++;
+        if (($prevHashes[$path] ?? null) !== $hash) {
+            $changed[] = $path;
+        }
+        $sources[] = [
+            'path' => $path,
+            'role' => $role,
+            'exists' => true,
+            'bytes' => (int)filesize($full),
+            'sha256' => $hash,
+        ];
+    }
+    $snapshot = [
+        'built_at' => gmdate('Y-m-d\TH:i:s\Z'),
+        'guide_version' => defined('AI_SCENARIO_GUIDE_VERSION') ? (string)AI_SCENARIO_GUIDE_VERSION : null,
+        'source_count' => count($sources),
+        'present_count' => $present,
+        'changed' => $changed,
+        'sources' => $sources,
+    ];
+    $stored['knowledge'] = $snapshot;
+    store_settings_set('ai_chat', $stored);
+    return $snapshot;
+}
+
+/** Текстовый раздел снимка знаний для системного промпта (пусто, если снимка нет). */
+function ai_chat_knowledge_prompt_section(): string
+{
+    $snapshot = ai_chat_stored_settings()['knowledge'] ?? null;
+    if (!is_array($snapshot) || !is_array($snapshot['sources'] ?? null)) {
+        return '';
+    }
+    $lines = [];
+    $lines[] = 'Editor knowledge snapshot built at ' . (string)($snapshot['built_at'] ?? '?')
+        . ' (scenario guide ' . (string)($snapshot['guide_version'] ?? '?') . '): '
+        . (int)($snapshot['present_count'] ?? 0) . '/' . (int)($snapshot['source_count'] ?? 0)
+        . ' source files are available in full via the editor_source tool. Prefer the snapshot hashes as the freshness check: if an editor was updated after the snapshot, Settings > AI assistant > "Test connection and relearn the base" rebuilds it.';
+    foreach ($snapshot['sources'] as $row) {
+        if (!is_array($row) || empty($row['exists'])) {
+            continue;
+        }
+        $lines[] = '- ' . (string)$row['path'] . ' (' . (string)($row['role'] ?? '') . ', sha256 ' . substr((string)($row['sha256'] ?? ''), 0, 12) . '…)';
+    }
+    $changed = is_array($snapshot['changed'] ?? null) ? $snapshot['changed'] : [];
+    if ($changed !== []) {
+        $lines[] = 'Changed since the previous snapshot: ' . implode(', ', array_map('strval', $changed)) . '.';
+    }
+    return implode("\n", $lines);
+}
+
 /** Системный промпт: кто мы, чем умеет AI API и какая страница открыта. */
 function ai_chat_system_prompt(?string $editor, ?string $page): string
 {
     $where = trim((string)$page) !== '' ? trim((string)$page) : 'Editor Studio';
     $editorPart = trim((string)$editor) !== '' ? ' (editor key: "' . trim((string)$editor) . '")' : '';
-    return implode("\n", [
+    $lines = [
         'You are the built-in assistant of Editor Studio, a web admin panel for the Teeworlds MRPG game database and scenario editor.',
         "The user currently has this page open: {$where}{$editorPart}. Answer in the user's language, concise and practical.",
         'You can explain editors, fields, relations and game mechanics, and help draft scenario JSON and Change Request payloads.',
         'Changes cannot be applied directly from this chat: edits go through the AI API Change Request flow (guest session, admin review). The API offers read/search/analyze actions (bootstrap, manifest, scenario_guide, search, context, analyze, similar, get, list, references) and write actions validate/preview/propose. For scenarios read the scenario guide: action=scenario_guide; the latest cutscene mechanics are in its "cutscenes" section.',
-        'You also have tools in this chat: search_records, entity_context, scenario_guide, analyze_scenario, validate_operations, create_change_request and editor_link. Always search or open the entity before inventing IDs; validate operations before creating a request; create_change_request submits a pending Change Request for admin review (never a direct database write) and returns its link — include that link in your answer as a Markdown link. Ask the user before retrying with confirm_dangerous=true. Use editor_link to produce editor deep links (for example items-editor.html?resource=items&record=42) and include them when referring to records. For balance questions, base estimates on search/context/analyze evidence and keep facts, measurements and assumptions separate.',
+        'You also have tools in this chat: search_records, entity_context, scenario_guide, analyze_scenario, validate_operations, create_change_request, editor_link and editor_source (read whitelisted editor source files for detailed learning). Always search or open the entity before inventing IDs; validate operations before creating a request; create_change_request submits a pending Change Request for admin review (never a direct database write) and returns its link — include that link in your answer as a Markdown link. Ask the user before retrying with confirm_dangerous=true. Use editor_link to produce editor deep links (for example items-editor.html?resource=items&record=42) and include them when referring to records. For balance questions, base estimates on search/context/analyze evidence and keep facts, measurements and assumptions separate.',
         'Never claim you changed data or ran a tool you did not run. If a fact needs the live database or map, say exactly which API action or editor page provides it.',
-    ]);
+    ];
+    $knowledge = ai_chat_knowledge_prompt_section();
+    if ($knowledge !== '') {
+        $lines[] = $knowledge;
+    }
+    return implode("\n", $lines);
 }
 
 /**
@@ -568,13 +683,20 @@ function ai_chat_probe(): array
             ? 'Подключение работает; провайдер отдаёт список моделей, контекст редактора актуален.'
             : $resp['error'];
     }
+    // Каждое нажатие «переизучить базу» пересобирает снимок знаний:
+    // хеши сравниваются с предыдущим, изменившиеся файлы попадут в changed.
+    $knowledge = ai_chat_build_knowledge();
     $stored = ai_chat_stored_settings();
     $stored['last_probe'] = $probe;
     store_settings_set('ai_chat', $stored);
     if (function_exists('editor_audit')) {
         editor_audit('ai_chat.probe', '', ['ok' => $probe['ok'], 'model' => $probe['model']]);
     }
-    return array_merge(ai_chat_public_settings(), ['probe' => $probe]);
+    return array_merge(ai_chat_public_settings(), [
+        'probe' => $probe,
+        'knowledge_changed' => $knowledge['changed'],
+        'knowledge_built_at' => $knowledge['built_at'],
+    ]);
 }
 
 // ── Гостевой аккаунт чата ───────────────────────────────────────────────────
@@ -752,6 +874,9 @@ function ai_chat_tool_definitions(): array
             'message' => ['type' => 'string', 'description' => 'Short explanation for the reviewer'],
             'confirm_dangerous' => ['type' => 'boolean', 'description' => 'Set true only after the user explicitly confirmed dangerous/deleting operations'],
         ], ['operations']),
+        $fn('editor_source', 'Read a whitelisted editor source file (guides, schemas, registry) for detailed learning; content is truncated to keep the context bounded.', [
+            'path' => ['type' => 'string', 'description' => 'Whitelisted path such as SCENARIO_LOGIC.md or editor-core/forms/registry.js'],
+        ], ['path']),
         $fn('editor_link', 'Build a deep link to an editor page (for example items-editor.html?resource=items&record=42).', [
             'page' => ['type' => 'string', 'description' => 'Page file such as scenarios.html or items-editor.html'],
             'query' => ['type' => 'string', 'description' => 'Query string without leading ?, e.g. resource=items&record=42'],
@@ -908,6 +1033,29 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 return ['ok' => false, 'error' => 'Некорректная строка запроса ссылки.'];
             }
             return ['ok' => true, 'url' => $page . ($query !== '' ? '?' . $query : '')];
+        }
+        case 'editor_source': {
+            $path = trim((string)($args['path'] ?? ''));
+            $sources = ai_chat_knowledge_sources();
+            if (!isset($sources[$path])) {
+                return ['ok' => false, 'error' => 'Файл не входит в белый список источников редактора.', 'available' => array_keys($sources)];
+            }
+            $full = dirname(__DIR__) . '/' . $path;
+            if (!is_file($full)) {
+                return ['ok' => false, 'error' => 'Файл источника не найден на сервере.'];
+            }
+            $content = (string)file_get_contents($full);
+            $limit = 12000;
+            $truncated = function_exists('mb_strlen') ? mb_strlen($content) > $limit : strlen($content) > $limit;
+            return [
+                'ok' => true,
+                'path' => $path,
+                'role' => $sources[$path],
+                'sha256' => (string)hash_file('sha256', $full),
+                'bytes' => (int)filesize($full),
+                'truncated' => $truncated,
+                'content' => ai_chat_truncate($content, $limit),
+            ];
         }
     }
     return ['ok' => false, 'error' => 'Неизвестный инструмент: ' . $name];

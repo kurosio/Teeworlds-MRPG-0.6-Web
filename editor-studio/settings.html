@@ -1461,6 +1461,7 @@
         if (s.model) parts.push('Model: ' + s.model + '.');
         parts.push(guestBound ? ('Guest: ' + (s.guest?.name || '') + '.') : 'Guest account is not connected.');
         if (s.last_probe?.at) parts.push('Last check: ' + s.last_probe.at + ' — ' + (s.last_probe.ok ? 'OK' : 'failed') + '.');
+        if (s.knowledge?.built_at) parts.push('Memory: ' + s.knowledge.built_at + ' (' + (s.knowledge.present_count ?? '?') + '/' + (s.knowledge.source_count ?? '?') + ' sources, ' + (s.knowledge.changed?.length ?? 0) + ' changed).');
         statusEl.textContent = parts.join(' ');
       };
       const load = async () => {
@@ -1489,7 +1490,7 @@
         if (r.ok && r.probe) {
           applySettings(r);
           say(r.probe.ok
-            ? ('Connection OK: ' + (r.probe.models_available ?? '?') + ' models available; current model ' + r.probe.model + '.')
+            ? ('Connection OK: ' + (r.probe.models_available ?? '?') + ' models available; current model ' + r.probe.model + '.' + (r.knowledge_built_at ? ' Memory updated: ' + r.knowledge_built_at + ' (' + (r.knowledge_changed?.length ?? 0) + ' changed).' : ''))
             : ('Connection failed: ' + (r.probe.detail || '')), !r.probe.ok);
         } else say(r.error || 'Connection failed.', true);
       });
