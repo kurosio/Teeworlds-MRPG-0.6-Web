@@ -22,7 +22,9 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
-const REPO = path.join(ROOT, '..', '..');
+const workspace = path.resolve(ROOT, '../..');
+const serverCheckout = path.join(workspace, 'Teeworlds-MRPG-0.6');
+const REPO = process.env.MRPG_SERVER_ROOT || (fs.existsSync(serverCheckout) ? serverCheckout : workspace);
 
 let loadNodeRuntime = null;
 let PHP = null;
@@ -37,6 +39,7 @@ function mountStudio(php, extraMaps = []) {
   php.mkdir('/studio');
   php.mkdir('/studio/api');
   php.mkdir('/studio/editor-core');
+  php.mkdir('/studio/editor-core/data');
   php.mkdir('/studio/scenarios');
   php.mkdir('/studio/maps');
   php.writeFile(

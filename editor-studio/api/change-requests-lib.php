@@ -1351,9 +1351,9 @@ function cr_analyze(mysqli $db, array $ops): array
 }
 
 /** Drop no-op updates; returns [ops, analysis] re-indexed. */
-function cr_prepare_for_submit(mysqli $db, array $ops): array
+function cr_prepare_for_submit(mysqli $db, array $ops, ?array $analysis = null): array
 {
-    $analysis = cr_analyze($db, $ops);
+    $analysis ??= cr_analyze($db, $ops);
     if ($analysis['errors']) {
         throw new CrInputError(implode("\n", $analysis['errors']), 409, ['analysis' => cr_public_analysis($analysis)]);
     }
@@ -1375,6 +1375,9 @@ function cr_prepare_for_submit(mysqli $db, array $ops): array
         throw new CrInputError('Изменения совпадают с текущими данными — запрашивать нечего.');
     }
     $final = cr_analyze($db, array_map(fn($o) => array_diff_key($o, ['before' => 1]), $kept));
+    if ($final['errors']) {
+        throw new CrInputError(implode("\n", $final['errors']), 409, ['analysis' => cr_public_analysis($final)]);
+    }
     return [$kept, $final];
 }
 

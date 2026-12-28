@@ -29,7 +29,9 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
-const REPO_ROOT = path.resolve(ROOT, '../..');
+const workspace = path.resolve(ROOT, '../..');
+const serverCheckout = path.join(workspace, 'Teeworlds-MRPG-0.6');
+const REPO_ROOT = process.env.MRPG_SERVER_ROOT || (fs.existsSync(serverCheckout) ? serverCheckout : workspace);
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 let loadNodeRuntime = null;
@@ -162,6 +164,7 @@ async function createModernSandbox() {
   php.mkdir('/studio/api');
   php.mkdir('/studio/data');
   php.mkdir('/studio/editor-core');
+  php.mkdir('/studio/editor-core/data');
   php.mkdir('/studio/scenarios');
   php.mkdir('/studio/maps');
 
@@ -729,10 +732,46 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     assert.equal(itemPrev.status, 200, itemPrev.text);
     assert.equal(itemPrev.json.requires_confirmation, false);
 
-    const itemProp = await execRoute(php, { urlPath: '/api/ai.php', method: 'POST', headers: authHeaders, query: { action: 'propose' }, body: itemCreateBody });
+    assert.match(itemPrev.json.preview_hash, /^[a-f0-9]{64}$/);
+    assert.deepEqual(itemPrev.json.batch.counts_by_resource, {items: {create: 1}});
+    assert.equal(itemPrev.json.submission.allowed, true);
+    const mcpPreview = await execRoute(php, {
+      urlPath: '/mcp', method: 'POST', headers: authHeaders,
+      body: {jsonrpc: '2.0', id: 201, method: 'tools/call', params: {
+        name: 'preview_operations',
+        arguments: {operations: itemCreateBody.operations, compact: true},
+      }},
+    });
+    const compact = mcpPreview.json.result.structuredContent;
+    assert.equal(compact.preview_hash, itemPrev.json.preview_hash);
+    assert.equal(compact.analysis.operations, undefined);
+    assert.equal(compact.normalized_operations, undefined);
+
+    const modified = structuredClone(itemCreateBody);
+    modified.operations[0].data.InitialPrice++;
+    const stale = await execRoute(php, {
+      urlPath: '/api/ai.php', method: 'POST', headers: authHeaders, query: {action: 'propose'},
+      body: {...modified, preview_hash: compact.preview_hash},
+    });
+    assert.equal(stale.status, 409, stale.text);
+    assert.equal(stale.json.code, 'preview_changed');
+
+    const itemProp = await execRoute(php, {
+      urlPath: '/api/ai.php', method: 'POST', headers: authHeaders, query: {action: 'propose'},
+      body: {...itemCreateBody, preview_hash: compact.preview_hash},
+    });
     assert.equal(itemProp.status, 200, itemProp.text);
     assert.equal(itemProp.json.request.author, undefined, 'guest view must strip raw author object');
     const itemReqId = itemProp.json.request.id;
+    const mcpRetry = await execRoute(php, {
+      urlPath: '/mcp', method: 'POST', headers: authHeaders,
+      body: {jsonrpc: '2.0', id: 202, method: 'tools/call', params: {
+        name: 'propose_changes',
+        arguments: {...itemCreateBody, preview_hash: compact.preview_hash},
+      }},
+    });
+    assert.equal(mcpRetry.json.result.structuredContent.duplicate, true);
+    assert.equal(mcpRetry.json.result.structuredContent.request.id, itemReqId);
 
     const adminItemReq = await execRoute(php, { urlPath: '/api/change-requests.php', role: 'admin', query: { action: 'get', id: itemReqId } });
     assert.equal(adminItemReq.json.request.author.via, 'ai_token');
@@ -748,6 +787,31 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     });
     assert.equal(createdItemRow.json.total, 1);
     const newItemId = createdItemRow.json.rows[0].ID;
+
+    const updatePayload = {
+      message: 'Refine the item description',
+      operations: [{type: 'update', resource: 'items', id: newItemId, data: {Description: 'Foraged in deep caves'}}],
+    };
+    const beforeUpdate = await execRoute(php, {
+      urlPath: '/api/ai.php', method: 'POST', headers: authHeaders, query: {action:'preview'},
+      body: updatePayload,
+    });
+    assert.match(beforeUpdate.json.preview_hash, /^[a-f0-9]{64}$/);
+    const dbEdit = async description => php.run({code: `<?php
+      $db = new PDO('sqlite:/studio/data/game.sqlite');
+      $db->prepare('UPDATE tw_items_list SET Description = ? WHERE ID = ?')
+          ->execute([${JSON.stringify(description)}, ${Number(newItemId)}]);
+    `});
+    await dbEdit('Edited during review');
+    const changedSource = await execRoute(php, {
+      urlPath: '/mcp', method: 'POST', headers: authHeaders,
+      body: {jsonrpc: '2.0', id: 203, method: 'tools/call', params: {
+        name: 'propose_changes',
+        arguments: {...updatePayload, preview_hash: beforeUpdate.json.preview_hash},
+      }},
+    });
+    assert.equal(changedSource.json.result.structuredContent.code, 'preview_changed');
+    await dbEdit(itemCreateBody.operations[0].data.Description);
 
     // ── SCENARIO 7: Create world scenario + cross-referenced item via MCP ───────────
     const mcpProposeScene = await execRoute(php, {

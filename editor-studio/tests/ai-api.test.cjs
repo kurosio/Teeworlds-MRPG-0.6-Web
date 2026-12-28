@@ -13,7 +13,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const REPO_ROOT = path.resolve(ROOT, '../..');
+const workspace = path.resolve(ROOT, '../..');
+const serverCheckout = path.join(workspace, 'Teeworlds-MRPG-0.6');
+const REPO_ROOT = process.env.MRPG_SERVER_ROOT || (fs.existsSync(serverCheckout) ? serverCheckout : workspace);
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 let loadNodeRuntime = null;
@@ -197,6 +199,7 @@ async function createPhpSandbox(withSqliteMocks = false) {
   php.mkdir('/studio/api');
   php.mkdir('/studio/data');
   php.mkdir('/studio/editor-core');
+  php.mkdir('/studio/editor-core/data');
   php.mkdir('/studio/scenarios');
   php.mkdir('/studio/maps');
 

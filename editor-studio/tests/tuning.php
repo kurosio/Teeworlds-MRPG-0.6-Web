@@ -99,6 +99,17 @@ foreach ([[57,95],[44,75]] as [$coefficient,$exponent]) {
     check($best[0]['after']['score'] < $fit['before']['score'] && !$best[0]['after']['violations'],'synthetic improvement');
     if ($coefficient===57) check(3*$best[0]['after']['score'] <= $fit['before']['score'],'threefold improvement on overpayment');
 }
+// A point solve must report violations caused in an unselected context.
+$tight = $rows;
+$tight['targets.tolerance']['Value'] = '5';
+$ttk = $values['ctx.ttk'];
+++$ttk['map'];
+$spill = tuning_solve($tight, ['stale'=>false], [
+    'mode'=>'simulate', 'level'=>60, 'context'=>'dungeon', 'changes'=>['ctx.ttk'=>$ttk],
+]);
+check($spill['after']['outside_slice']['regressions'] > 0, 'detect off-slice time regressions');
+check($spill['before']['outside_slice']['regressions'] === 0, 'baseline has no off-slice regressions');
+rejected(fn()=>tuning_solve($rows,$report,['mode'=>'unknown']),'режим');
 // Small integer settings move by at least one storage unit (adds 1 -> 2 at 15%),
 // otherwise a percentage limit would freeze them forever.
 $addsProbe = $values['ctx.adds'];

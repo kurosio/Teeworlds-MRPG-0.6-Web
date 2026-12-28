@@ -13,6 +13,8 @@ function ai_placement_db_spec(string $resource): ?array
         'quest_bots' => ['kind' => 'quest_bot', 'x' => 'PosX', 'y' => 'PosY'],
         'bots_mobs' => ['kind' => 'mob', 'x' => 'PositionX', 'y' => 'PositionY', 'radius' => 'Radius'],
         'warehouses' => ['kind' => 'warehouse', 'x' => 'PosX', 'y' => 'PosY'],
+        'aethers' => ['kind' => 'point', 'x' => 'TeleX', 'y' => 'TeleY'],
+        'dungeons' => ['kind' => 'point', 'x' => 'DoorX', 'y' => 'DoorY'],
         'quest_boards' => ['kind' => 'quest_board', 'x' => 'PosX', 'y' => 'PosY'],
     ];
     return $specs[$resource] ?? null;
@@ -48,6 +50,12 @@ function ai_placement_validation_result(array $result, int $operationIndex, stri
         $issue['path'] = isset($issue['field']) ? $fieldPrefix . '.' . $issue['field'] : $fieldPrefix;
         $issue['message_ru'] ??= $issue['message'] ?? '';
         $issue['hint'] ??= 'Проверьте placement и повторите validate.';
+        $issue['placement'] = [
+            'verdict' => $result['verdict'],
+            'spawn_mode' => $result['spawn_mode'] ?? null,
+            'map_sha256' => $result['map']['sha256'] ?? null,
+            'nearest_standable' => $result['nearest_standable'] ?? null,
+        ];
         if (($issue['severity'] ?? 'error') === 'error') {
             $errors[] = $issue;
         } else {
@@ -66,11 +74,13 @@ function ai_placement_validate_db_operation(
     ?array $existingRow,
     int $operationIndex,
     string $role,
-    ?array $guestPages
+    ?array $guestPages,
+    ?callable $loadWorld = null,
+    ?int $tempId = null
 ): array {
     $empty = ['errors' => [], 'warnings' => []];
     $spec = ai_placement_db_spec($resource);
-    if ($spec === null || !ai_placement_db_touched($resource, $rawData)) {
+    if ($spec === null || $operationType === 'delete' || !ai_placement_db_touched($resource, $rawData)) {
         return $empty;
     }
     if (!ai_can_read_resource('maps', $role, $guestPages)) {
@@ -109,12 +119,27 @@ function ai_placement_validate_db_operation(
     }
 
     try {
-        $ctx = ai_placement_load_context($db, (int)$world, null, $role, $guestPages);
+        $ctx = $loadWorld ? $loadWorld((int)$world) : ai_placement_load_context($db, (int)$world, null, $role, $guestPages);
         if (empty($ctx['available'])) {
             $warning = ai_placement_issue('placement_map_unavailable', (string)($ctx['reason'] ?? 'Карта мира недоступна.'), 'warn', 'WorldID', ['suggested_fix' => 'Настройте maps_dir/map-api и повторите validate.']);
             return ['errors' => [], 'warnings' => [array_merge($warning, ['operationIndex' => $operationIndex, 'op_index' => $operationIndex, 'resource' => $resource])]];
         }
-        $input = ['px' => [$x, $y], 'id' => (int)($record['ID'] ?? 0)];
+        $input = ['px' => [$x, $y], 'id' => $operationType === 'create'
+            ? ($tempId ?? GUEST_TEMP_ID_BASE) : (int)($record['ID'] ?? 0)];
+        if (in_array($spec['kind'], ['warehouse', 'quest_board'], true)) {
+            $key = $spec['kind'] === 'warehouse' ? 'warehouses' : 'quest_boards_all';
+            $rows = $ctx[$key];
+            $candidate = ['id' => $input['id'], 'x' => $x, 'y' => $y, 'world_id' => (int)$world];
+            foreach ($rows as $offset => $row) {
+                if ((int)($row['id'] ?? $row['ID'] ?? 0) === $input['id']) {
+                    $rows[$offset] = $candidate;
+                    $candidate = null;
+                    break;
+                }
+            }
+            if ($candidate !== null) $rows[] = $candidate;
+            $ctx[$key] = $rows;
+        }
         if (isset($spec['radius'])) {
             $input['radius'] = ai_placement_numeric_int($record[$spec['radius']] ?? 0) ?? 0;
         }
@@ -123,17 +148,11 @@ function ai_placement_validate_db_operation(
             $warning = ai_placement_issue((string)($result['code'] ?? 'placement_invalid'), (string)($result['message'] ?? 'Некорректная placement'), 'warn', $spec['x']);
             return ['errors' => [], 'warnings' => [array_merge($warning, ['operationIndex' => $operationIndex, 'op_index' => $operationIndex, 'resource' => $resource])]];
         }
-        $checked = ai_placement_validation_result($result, $operationIndex, $resource);
-        // Keep a compact machine-readable audit trail in addition to issues.
-        foreach ($checked['errors'] as &$issue) {
-            $issue['placement'] = ['verdict' => $result['verdict'], 'spawn_mode' => $result['spawn_mode'] ?? null, 'map_sha256' => $ctx['sha256']];
+        foreach ($result['issues'] as &$issue) {
+            if (in_array($issue['field'] ?? null, [null, 'PosX', 'PositionX'], true)) $issue['field'] = $spec['x'];
         }
         unset($issue);
-        foreach ($checked['warnings'] as &$issue) {
-            $issue['placement'] = ['verdict' => $result['verdict'], 'spawn_mode' => $result['spawn_mode'] ?? null, 'map_sha256' => $ctx['sha256']];
-        }
-        unset($issue);
-        return $checked;
+        return ai_placement_validation_result($result, $operationIndex, $resource);
     } catch (Throwable $e) {
         $warning = ai_placement_issue('placement_map_error', 'Не удалось выполнить placement: ' . $e->getMessage(), 'warn', 'WorldID');
         return ['errors' => [], 'warnings' => [array_merge($warning, ['operationIndex' => $operationIndex, 'op_index' => $operationIndex, 'resource' => $resource])]];
@@ -202,7 +221,8 @@ function ai_placement_validate_scenario_operation(
     int $operationIndex,
     string $role,
     ?array $guestPages,
-    ?int $defaultWorld = null
+    ?int $defaultWorld = null,
+    ?callable $loadWorld = null
 ): array {
     $empty = ['errors' => [], 'warnings' => []];
     if (!is_array($content) || !ai_can_read_resource('maps', $role, $guestPages)) {
@@ -231,7 +251,7 @@ function ai_placement_validate_scenario_operation(
         }
         try {
             if (!isset($contexts[$world])) {
-                $contexts[$world] = ai_placement_load_context($db, (int)$world, null, $role, $guestPages);
+                $contexts[$world] = $loadWorld ? $loadWorld((int)$world) : ai_placement_load_context($db, (int)$world, null, $role, $guestPages);
             }
             $ctx = $contexts[$world];
             if (empty($ctx['available'])) {
