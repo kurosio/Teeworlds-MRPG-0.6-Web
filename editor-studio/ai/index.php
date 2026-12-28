@@ -256,7 +256,7 @@ header('Content-Type: text/html; charset=utf-8');
     </section>
   </main>
 
-  <script src="../editor-core/shell/ai-workbench.js" defer></script>
+  <script src="<?= $h((parse_url($baseUrl, PHP_URL_PATH) ?? '') . '/ai/workbench.js') ?>" defer></script>
 
   <!-- Machine-readable JSON manifest embedded for HTML-only web fetchers -->
   <script type="application/json" id="ai-discovery-manifest"><?= str_replace('</', '<\/', $docJson) ?></script>

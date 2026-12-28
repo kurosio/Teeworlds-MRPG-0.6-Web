@@ -5,6 +5,7 @@
   const input = get('operations');
   if (!input) return;
 
+  const studioPath = location.pathname.replace(/\/ai(?:\/index\.php|\/)?$/, '/');
   const key = get('token-input');
   const message = get('message');
   const status = get('review-status');
@@ -63,7 +64,7 @@
     const body = payload === undefined ? undefined : JSON.stringify(payload);
     if (body && new TextEncoder().encode(body).length > maxBytes) throw Error('The request exceeds the 2 MiB limit.');
     const token = key.value.trim();
-    const response = await fetch('../api/ai.php?' + new URLSearchParams({action, ...params}), {
+    const response = await fetch(studioPath + 'api/ai.php?' + new URLSearchParams({action, ...params}), {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         ...(body !== undefined && {'Content-Type': 'application/json'}),
@@ -264,7 +265,7 @@
     status.textContent = 'Change Request queued.';
     result.replaceChildren();
     const link = append(result, 'a', `Open request ${sent.request.id}`);
-    link.href = '../change-requests.html?request=' + encodeURIComponent(sent.request.id);
+    link.href = studioPath + 'change-requests.html?request=' + encodeURIComponent(sent.request.id);
     link.className = 'editor-btn editor-btn-secondary';
   }));
   sync();

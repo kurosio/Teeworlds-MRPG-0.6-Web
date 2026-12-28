@@ -11,7 +11,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test('CR workbench previews with scoped authorization and requires a fresh review after edits', async () => {
   const page = read('ai/index.php').match(/<section[^>]*id="ai-workbench">[\s\S]*?<\/section>/)[0];
-  const {window} = new JSDOM(page, {runScripts: 'outside-only', url: 'https://studio.example/ai/'});
+  const {window} = new JSDOM(page, {runScripts: 'outside-only', url: 'https://studio.example/studio/ai'});
   try {
     const calls = [];
     const hash = 'a'.repeat(64);
@@ -31,7 +31,7 @@ test('CR workbench previews with scoped authorization and requires a fresh revie
       if (calls.filter(call => call.url.endsWith('propose')).length === 1) throw Error('Connection interrupted');
       return {ok: false, json: async () => ({ok: false, code: 'preview_changed', error: 'Preview expired'})};
     };
-    window.eval(read('editor-core/shell/ai-workbench.js'));
+    window.eval(read('ai/workbench.js'));
     const get = name => window.document.getElementById('ai-' + name);
     const set = (name, value) => {
       const field = get(name);
@@ -43,6 +43,7 @@ test('CR workbench previews with scoped authorization and requires a fresh revie
     set('message', 'New content package');
     get('preview').click();
     await tick();
+    assert.equal(calls[0].url, '/studio/api/ai.php?action=preview');
     assert.equal(calls[0].options.credentials, 'omit');
     assert.equal(calls[0].options.headers.Authorization, 'Bearer esai_test_key');
     assert.equal(get('submit').disabled, true);
