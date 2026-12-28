@@ -441,6 +441,8 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its ID; never invent IDs, field values, or relations. (3) Validate operations before creating a request, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
         'Creation mandate: when the user asks you to create something ("create/make/build ... and submit/send a Change Request"), research briefly from live templates and execute to a submitted Change Request within this same turn — do not end the turn with a prose draft and questions when the research already supplies the missing values. Validate first, fix every validation error by iterating (validate → fix → validate), then submit; a validation error is a to-do item, not a stopping point.',
         'Grounded reuse: world IDs, bot IDs, coordinates, and scenario structures copied from records you actually opened are grounded facts, not inventions — clone the closest live template (for example a summon item together with its on_use scenario) and adapt names and values. Inventing NEW ids or pixel coordinates for a world you have not opened is forbidden, but choosing an existing world/bot from a template is a design decision: when the user grants creative freedom ("create an interesting ..."), choose the template defaults autonomously and state the choice. Ask the user a clarifying question only when no template or default exists and a wrong guess would produce broken content. For world events and placements, ground coordinates with analyze_map and template scenarios instead of asking the user for pixels.',
+        'Clone, do not retype: when adapting an existing record, prefer a copy operation ({"action":"copy","resource":"items","id":412}) followed by patch_json on the fields you change, rather than retyping the whole record from tool output — copied fields stay exact and grounded, while retyped ones invent details (tool results are truncated, so a large ScenarioData will not survive retyping).',
+        'Budget discipline: batch independent tool calls in one block (for example open_entity and scenario_guide together), and spend at most 3 research calls before your first validate_operations. Copy the template structure, validate immediately, then fix only what validation reports. Never spend rounds re-verifying facts a tool already returned.',
         'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
         'For balance questions, base estimates on search/context/analyze evidence and label every assumption explicitly.',
@@ -549,9 +551,9 @@ function ai_chat_extract_reply(mixed $decoded): ?string
 function ai_chat_truncate(string $text, int $limit): string
 {
     if (function_exists('mb_strlen') && mb_strlen($text) > $limit) {
-        return mb_substr($text, 0, $limit);
+        return mb_substr($text, 0, $limit) . "\n…(truncated)";
     }
-    return strlen($text) > $limit ? substr($text, 0, $limit) : $text;
+    return strlen($text) > $limit ? substr($text, 0, $limit) . "\n…(truncated)" : $text;
 }
 
 /**
@@ -984,6 +986,11 @@ function ai_chat_guest_identity(): ?array
         }
     }
     $pages = is_array($row['pages'] ?? null) ? array_values($row['pages']) : [];
+    // Паритет с внешним API: сервисный гость чата всегда видит все редакторы,
+    // даже если строка гостя создана старой версией привязки с подмножеством страниц.
+    if (function_exists('editor_guest_page_keys')) {
+        $pages = array_values(array_unique(array_merge($pages, editor_guest_page_keys())));
+    }
     return [
         'guest_id' => $guestId,
         'pages' => $pages,
@@ -1017,6 +1024,13 @@ function ai_chat_bind_guest(): array
             throw new CrInputError('Не удалось создать гостевого аккаунта AI assistant.', 500);
         }
         $user = store_guest_user_by_login($login) ?? $user;
+    } elseif (function_exists('editor_guest_page_keys') && function_exists('store_guest_user_update')) {
+        $fullPages = editor_guest_page_keys();
+        $current = is_array($user['pages'] ?? null) ? array_values($user['pages']) : [];
+        if (array_diff($fullPages, $current) !== []) {
+            store_guest_user_update((string)$user['id'], ['pages' => $fullPages]);
+            $user['pages'] = $fullPages;
+        }
     }
     $guestId = (string)($user['id'] ?? $login);
     $stored = ai_chat_stored_settings();
@@ -1127,7 +1141,7 @@ function ai_chat_tool_definitions(): array
             'filename' => ['type' => 'string', 'description' => 'File name such as example_08_boss_prism_titan_phases.json'],
         ], ['filename']),
         $fn('validate_operations', 'Validate Change Request operations (the same checks as the AI API validate action) without submitting anything.', [
-            'operations' => ['type' => 'array', 'description' => 'Operations like {"action":"create","resource":"items","data":{...}}'],
+            'operations' => ['type' => 'array', 'description' => 'Operations like {"action":"create","resource":"items","data":{...}}. tempId is auto-assigned for create/copy when omitted; alternatively declare {"ref":"alias"} and reference "$alias" elsewhere. To clone an existing record use {"action":"copy","resource":"items","id":412} instead of retyping its fields.'],
         ], ['operations']),
         $fn('create_change_request', 'Submit a pending Change Request as the bound AI guest (admin review required; never a direct database write). Validate first. Returns the request link plus a before/after summary of every change.', [
             'operations' => ['type' => 'array', 'description' => 'Operations to submit'],
@@ -1154,6 +1168,52 @@ function ai_chat_tool_definitions(): array
             'query' => ['type' => 'string', 'description' => 'Query string without leading ?, e.g. resource=items&record=42'],
         ], ['page']),
     ];
+}
+
+/**
+ * Нормализация операций перед валидацией — паритет с внешним API
+ * (ai_extract_operations_payload в REST/MCP): action → type, авто-назначение
+ * tempId для create/copy без явного tempId. Дополнительно для чата: tempId/ref,
+ * ошибочно положенные в data, поднимаются на уровень операции; строковый
+ * нечисловой tempId трактуется как символическая ссылка (ref).
+ */
+function ai_chat_normalize_operations(array $ops): array
+{
+    foreach ($ops as $idx => $op) {
+        if (!is_array($op)) {
+            continue;
+        }
+        if (isset($op['data']) && is_array($op['data'])) {
+            foreach (['tempId', 'ref'] as $key) {
+                if (array_key_exists($key, $op['data']) && !array_key_exists($key, $op)) {
+                    $op[$key] = $op['data'][$key];
+                }
+                unset($op['data'][$key]);
+            }
+        }
+        if (isset($op['tempId']) && is_string($op['tempId'])) {
+            if (is_numeric($op['tempId'])) {
+                $op['tempId'] = (int)$op['tempId'];
+            } else {
+                if (!isset($op['ref']) && preg_match('/^[A-Za-z_][A-Za-z0-9_-]{0,47}$/', trim($op['tempId'])) === 1) {
+                    $op['ref'] = trim($op['tempId']);
+                }
+                unset($op['tempId']);
+            }
+        }
+        if (($op['tempId'] ?? null) === '') {
+            unset($op['tempId']);
+        }
+        $ops[$idx] = $op;
+    }
+    if (function_exists('ai_extract_operations_payload')) {
+        try {
+            $ops = ai_extract_operations_payload(['operations' => $ops]);
+        } catch (Throwable) {
+            // Не список операций — оставляем как есть, валидатор даст точную ошибку.
+        }
+    }
+    return $ops;
 }
 
 /** Одно значение для diff-карточки чата: скаляр строкой (с обрезкой), null — как есть. */
@@ -1367,6 +1427,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             if (count($ops) > $maxOps) {
                 return ['ok' => false, 'error' => 'Too many operations in one request.'];
             }
+            $ops = ai_chat_normalize_operations($ops);
             // Проверяем и создаём строго от лица гостя, чтобы результат совпадал
             // с тем, что увидит и проверит администратор.
             $val = ai_validate_operations($db, $ops, EDITOR_ROLE_GUEST, $bound ? $guestPages : null, null, $maxOps);
@@ -1376,6 +1437,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 'warnings' => array_slice(is_array($val['warnings'] ?? null) ? $val['warnings'] : [], 0, 10),
                 'required_scopes' => $val['required_scopes'] ?? [],
                 'requires_confirmation' => !empty($val['requires_confirmation']),
+                'resolved_refs' => $val['resolved_refs'] ?? [],
                 'as' => $bound ? 'guest' : 'current',
             ];
             if ($name === 'validate_operations') {
@@ -1585,8 +1647,8 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
     $cache = [];
     $totalCalls = 0;
     $reply = null;
-    $maxRounds = 8;
-    $maxCalls = 20;
+    $maxRounds = 14;
+    $maxCalls = 40;
 
     for ($round = 0; $round < $maxRounds; $round++) {
         $isFinalRound = $round === $maxRounds - 1;
@@ -1651,7 +1713,7 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
             $wire[] = [
                 'role' => 'tool',
                 'tool_call_id' => (string)($call['id'] ?? ''),
-                'content' => ai_chat_truncate((string)$encoded, 12000),
+                'content' => ai_chat_truncate((string)$encoded, 20000),
             ];
             if (($result['ok'] ?? false) === true) {
                 if ($toolName === 'search_records' && is_array($result['result']['top_matches'] ?? null)) {
