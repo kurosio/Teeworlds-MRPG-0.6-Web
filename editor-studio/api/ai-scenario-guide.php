@@ -1262,7 +1262,9 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
             }
         }
 
-        if ($cinematicBalance !== 0) {
+        // Only a surplus of opens leaks: closes on mutually exclusive exits (normal end, timeout/fail)
+        // legitimately outnumber opens — each exit closes the level its own path opened.
+        if ($cinematicBalance > 0) {
             $push('cinematic_unbalanced', 'warning', $prefix, "Cinematic levels opened {$cinematicBalance} more time(s) than closed in this run: the restriction leaks past the cutscene. Close every level on every exit.");
         }
         if ($scope === '' && in_array($mode, ['world', 'dungeon'], true) && !$hasCompletion) {

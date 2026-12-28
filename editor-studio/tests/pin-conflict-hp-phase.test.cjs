@@ -258,7 +258,7 @@ test('unknown_mob_tag, pin_conflict warning and hp_phases docs match requirement
   assert.equal(out.guide_distinct.length, 0);
   assert.equal(out.save_conflict_errors.length, 0);
   assert.equal(out.save_conflict_warnings.length, 1);
-  assert.equal(out.save_conflict_warnings[0].field, 'steps[0].components[2]');
+  assert.equal(out.save_conflict_warnings[0].field, 'content.steps[0].components[2]');
   assert.equal(out.save_conflict_warnings[0].message, expectedMsg);
   assert.equal(out.save_distinct_warnings.length, 0);
   assert.equal(out.hp_bad.length, 1);
