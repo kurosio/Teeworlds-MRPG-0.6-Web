@@ -71,12 +71,12 @@ jobs:
       - name: Run all test suites (whole editor-studio)
         working-directory: editor-studio
         run: |
-          node --test --test-reporter=tap tests/*.test.cjs > /tmp/test-results.tap 2>&1
-          status=$?
+          status=0
+          node --test --test-reporter=tap tests/*.test.cjs > /tmp/test-results.tap 2>&1 || status=$?
           cat /tmp/test-results.tap
           grep -E '^not ok' /tmp/test-results.tap | head -50 | while IFS= read -r line; do
             echo "::error title=Failing test::${line}"
-          done
+          done || true
           exit $status
 
   ui-smoke:
