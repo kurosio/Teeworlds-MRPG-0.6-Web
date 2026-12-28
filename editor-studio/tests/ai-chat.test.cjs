@@ -356,6 +356,82 @@ test('settings save preserves typed values: key cleared only on success, effecti
   assert.match(settings, /Key saved: ••••/, 'status line confirms the stored key');
 });
 
+test('change requests render as before/after diff cards with safe links only', async (t) => {
+  const { dom, window } = boot({
+    chatReply: () => ({
+      ok: true,
+      reply: 'Updated the item.',
+      actions: [{ tool: 'create_change_request', label: 'Change request cr_1 created', url: 'change-requests.html?request=cr_1' }],
+      changes: [
+        { type: 'update', resource: 'items', id: 7, label: 'Big Pig', url: 'items-editor.html?resource=items&record=7', fields: [
+          { name: 'InitialPrice', before: '100', after: '120' },
+          { name: 'Group', before: null, after: 'weapon' },
+        ] },
+        { type: 'delete', resource: 'quests', id: 3, label: 'Old quest', url: 'javascript:alert(1)', fields: [
+          { name: 'Name', before: 'Old quest', after: null },
+        ] },
+      ],
+      changes_total: 3,
+    }),
+  });
+  t.after(() => dom.window.close());
+  window.EditorCore.AiChat.open();
+  await window.EditorCore.AiChat.send('raise the price');
+  const cards = await waitFor(() => [...window.document.querySelectorAll('.ai-chat-change')], 'diff cards');
+  assert.equal(cards.length, 2, 'one card per changed record');
+  assert.match(cards[0].querySelector('.ai-chat-change-badge').textContent, /Update/);
+  assert.match(cards[0].textContent, /Big Pig/);
+  assert.equal(cards[0].querySelector('.ai-chat-change-before').textContent, '100', 'before value is shown');
+  assert.equal(cards[0].querySelector('.ai-chat-change-after').textContent, '120', 'after value is shown');
+  const hrefs = [...window.document.querySelectorAll('.ai-chat-change a')].map(a => a.getAttribute('href'));
+  assert.deepEqual(hrefs, ['items-editor.html?resource=items&record=7'], 'unsafe change URLs render no link');
+  assert.match(window.document.querySelector('.ai-chat-changes-head').textContent, /Changes/);
+  assert.match(window.document.querySelector('.ai-chat-changes-more').textContent, /\+1 more/, 'overflow beyond the rendered cards is indicated');
+});
+
+test('renderRich renders headings, lists and tables as styled blocks', async (t) => {
+  const { dom, window } = boot();
+  t.after(() => dom.window.close());
+  const html = window.EditorCore.AiChat.renderRich('# Title\nplain **bold**\n- one\n- two\n\n| Name | Price |\n|---|---|\n| Pig | 120 |');
+  assert.match(html, /ai-chat-h/, 'heading block');
+  assert.match(html, /<li>one<\/li>/, 'list items');
+  assert.match(html, /<strong>bold<\/strong>/, 'inline formatting still works');
+  assert.match(html, /<table class="ai-chat-table">/, 'table block');
+  assert.match(html, /<th>Name<\/th>/);
+  assert.match(html, /<td>120<\/td>/);
+});
+
+test('model instructions are professional English; transport caches prompt and retries transient failures', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  const promptAt = lib.indexOf('function ai_chat_system_prompt');
+  const promptSlice = lib.slice(promptAt, lib.indexOf('\n}\n', promptAt));
+  assert.doesNotMatch(promptSlice, /[а-яёА-ЯЁ]/, 'system prompt carries no Russian text');
+  assert.match(promptSlice, /Safety model/, 'prompt documents the Change Request safety model');
+  assert.match(promptSlice, /before\/after/, 'prompt tells the model to describe before/after changes');
+  const toolsAt = lib.indexOf('function ai_chat_tool_definitions');
+  const toolsSlice = lib.slice(toolsAt, lib.indexOf('\n}\n', toolsAt));
+  assert.doesNotMatch(toolsSlice, /[а-яёА-ЯЁ]/, 'tool definitions carry no Russian text');
+  assert.match(lib, /'cache_control' => \['type' => 'ephemeral'\]/, 'Anthropic system prompt is cached');
+  assert.match(lib, /function ai_chat_complete_once_attempt/, 'single-attempt transport is factored out for retry');
+  assert.match(lib, /\$status === 429/, 'transient provider failures (429) are retried once');
+  assert.match(lib, /bin2hex\(random_bytes\(6\)\)/, 'empty provider tool-call ids get generated fallbacks');
+});
+
+test('server builds before/after change summaries and passes them to the panel', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_changes_summary/, 'change summary builder exists');
+  assert.match(lib, /'changes' => ai_chat_changes_summary\(\$kept\)/, 'created requests carry the diff summary');
+  assert.match(lib, /\$changes = array_merge\(\$changes, \$result\['changes'\]\)/, 'agent loop collects changes across rounds');
+  const endpoint = fs.readFileSync(path.join(ROOT, 'api/ai-chat.php'), 'utf8');
+  assert.match(endpoint, /'changes' => \$run\['changes'\]/, 'chat response passes changes to the widget');
+  const widget = coreSource('ai-chat.js');
+  assert.match(widget, /appendChanges/, 'widget renders diff cards');
+  const css = coreSource('ai-chat.css');
+  assert.match(css, /\.ai-chat-change-before/, 'before values are styled');
+  assert.match(css, /\.ai-chat-change-after/, 'after values are styled');
+  assert.match(css, /\.ai-chat-table/, 'markdown tables in replies are styled');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');

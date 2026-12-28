@@ -4345,6 +4345,8 @@ window.EditorCoreLocalization.register({
     "Provider": "Провайдер",
     "Memory:": "Память:",
     "Memory updated:": "Память обновлена:",
+    "Changes": "Изменения",
+    "more": "ещё",
     "Clear key": "Убрать ключ",
     "Key cleared.": "Ключ убран.",
     "Failed to clear the key.": "Не удалось убрать ключ.",

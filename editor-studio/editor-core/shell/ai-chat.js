@@ -79,13 +79,49 @@
     .replace(/\[([^\]]+)\]\(((?:https?:\/\/[^\s)]+)|(?:[a-z0-9][a-z0-9\-]*\.html(?:\?[^\s)]*)?))\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/(^|[\s(])((?:https?:\/\/)[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
 
+  const renderBlocks = (part) => {
+    const lines = String(part).split('\n');
+    let html = '';
+    let listOpen = false;
+    let needsBreak = false;
+    const closeList = () => { if (listOpen) { html += '</ul>'; listOpen = false; } };
+    const pushBlock = (chunk) => { closeList(); html += chunk; needsBreak = false; };
+    const pushText = (chunk) => { if (needsBreak) html += '<br>'; html += chunk; needsBreak = true; };
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (trimmed.startsWith('|') && i + 1 < lines.length && /^\|?[\s:|-]+\|?$/.test(lines[i + 1].trim()) && lines[i + 1].includes('-')) {
+        const rows = [trimmed];
+        i += 1;
+        while (i + 1 < lines.length && lines[i + 1].trim().startsWith('|')) { i += 1; rows.push(lines[i].trim()); }
+        const renderRow = (row, tag) => '<tr>' + row.replace(/^\||\|$/g, '').split('|').map(cell => `<${tag}>${renderInline(escapeHtml(cell.trim()))}</${tag}>`).join('') + '</tr>';
+        pushBlock('<div class="ai-chat-table-wrap"><table class="ai-chat-table">' + renderRow(rows[0], 'th') + rows.slice(1).map(r => renderRow(r, 'td')).join('') + '</table></div>');
+        continue;
+      }
+      const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
+      if (heading) {
+        pushBlock(`<div class="ai-chat-h">${renderInline(escapeHtml(heading[2]))}</div>`);
+        continue;
+      }
+      const item = trimmed.match(/^[-*]\s+(.+)$/) || trimmed.match(/^\d+[.)]\s+(.+)$/);
+      if (item) {
+        if (!listOpen) { html += '<ul class="ai-chat-list">'; listOpen = true; needsBreak = false; }
+        html += `<li>${renderInline(escapeHtml(item[1]))}</li>`;
+        continue;
+      }
+      if (trimmed === '') { closeList(); needsBreak = true; continue; }
+      pushText(renderInline(escapeHtml(lines[i])));
+    }
+    closeList();
+    return html;
+  };
+
   const renderRich = (text) => String(text ?? '').split('```').map((part, index) => {
     if (index % 2 === 1) {
       const lines = part.split('\n');
       if (lines.length && /^[a-z0-9_-]*$/i.test(lines[0].trim())) lines.shift();
       return `<pre class="ai-chat-code">${escapeHtml(lines.join('\n'))}</pre>`;
     }
-    return renderInline(escapeHtml(part)).replace(/\n/g, '<br>');
+    return renderBlocks(part);
   }).join('');
 
   let els = null;
@@ -233,10 +269,13 @@
     node.appendChild(retry);
   };
 
+  const isSafeChatUrl = (url) => typeof url === 'string'
+    && (/^(https?:\/\/|\/?[a-z0-9][a-z0-9\-.\/]*\.html(\?|$))/i.test(url));
+
   const appendAction = (action) => {
     if (!action || typeof action.url !== 'string') return;
-    if (!(/^(https?:\/\/|\/?[a-z0-9][a-z0-9\-.\/]*\.html(\?|$))/i.test(action.url))) return;
-    const icons = { create_change_request: 'fa-list-check', entity_context: 'fa-database', editor_link: 'fa-arrow-up-right-from-square' };
+    if (!isSafeChatUrl(action.url)) return;
+    const icons = { create_change_request: 'fa-list-check', entity_context: 'fa-database', open_entity: 'fa-folder-open', editor_link: 'fa-arrow-up-right-from-square' };
     const node = document.createElement('div');
     node.className = 'ai-chat-action';
     const icon = document.createElement('i');
@@ -250,6 +289,83 @@
     node.append(icon, label, link);
     if (els.messages.querySelector('.ai-chat-empty')) renderEmptyStateClean();
     els.messages.appendChild(node);
+    scrollToBottom();
+  };
+
+  const appendChanges = (changes, total) => {
+    if (!Array.isArray(changes) || changes.length === 0) return;
+    const badges = { create: ['Create', 'is-create'], update: ['Update', 'is-update'], delete: ['Delete', 'is-delete'] };
+    const displayValue = (value) => (value === null || value === undefined || value === '') ? '—' : String(value);
+    const root = document.createElement('div');
+    root.className = 'ai-chat-changes';
+    const head = document.createElement('div');
+    head.className = 'ai-chat-changes-head';
+    const headIcon = document.createElement('i');
+    headIcon.className = 'fa-solid fa-list-check';
+    headIcon.setAttribute('aria-hidden', 'true');
+    const headText = document.createElement('span');
+    headText.textContent = 'Changes';
+    head.append(headIcon, headText);
+    root.appendChild(head);
+    for (const change of changes) {
+      if (!change || typeof change !== 'object') continue;
+      const card = document.createElement('div');
+      card.className = 'ai-chat-change';
+      const cardHead = document.createElement('div');
+      cardHead.className = 'ai-chat-change-head';
+      const [badgeText, badgeClass] = badges[change.type] || badges.update;
+      const badge = document.createElement('span');
+      badge.className = 'ai-chat-change-badge ' + badgeClass;
+      badge.textContent = badgeText;
+      const title = document.createElement('span');
+      title.className = 'ai-chat-change-title';
+      const label = String(change.label || '');
+      const resource = String(change.resource || '');
+      title.textContent = label ? `${label} · ${resource}` : resource;
+      cardHead.append(badge, title);
+      if (typeof change.url === 'string' && isSafeChatUrl(change.url)) {
+        const link = document.createElement('a');
+        link.href = change.url;
+        link.textContent = 'Open';
+        link.className = 'ai-chat-change-link';
+        cardHead.appendChild(link);
+      }
+      card.appendChild(cardHead);
+      const rows = document.createElement('div');
+      rows.className = 'ai-chat-change-rows';
+      const fields = Array.isArray(change.fields) ? change.fields : [];
+      for (const field of fields) {
+        if (!field || typeof field !== 'object') continue;
+        const row = document.createElement('div');
+        row.className = 'ai-chat-change-row';
+        const name = document.createElement('span');
+        name.className = 'ai-chat-change-field';
+        name.textContent = String(field.name || '');
+        const before = document.createElement('span');
+        before.className = 'ai-chat-change-before';
+        before.textContent = displayValue(field.before);
+        const arrow = document.createElement('i');
+        arrow.className = 'fa-solid fa-arrow-right ai-chat-change-arrow';
+        arrow.setAttribute('aria-hidden', 'true');
+        const after = document.createElement('span');
+        after.className = 'ai-chat-change-after';
+        after.textContent = displayValue(field.after);
+        row.append(name, before, arrow, after);
+        rows.appendChild(row);
+      }
+      card.appendChild(rows);
+      root.appendChild(card);
+    }
+    const shown = root.querySelectorAll('.ai-chat-change').length;
+    const totalCount = Number.isInteger(total) && total > shown ? total : shown;
+    if (totalCount > shown) {
+      const more = document.createElement('div');
+      more.className = 'ai-chat-changes-more';
+      more.textContent = '+' + (totalCount - shown) + ' more';
+      root.appendChild(more);
+    }
+    if (els.messages.querySelector('.ai-chat-empty')) renderEmptyStateClean();
+    els.messages.appendChild(root);
     scrollToBottom();
   };
 
@@ -297,6 +413,7 @@
       persistHistory();
       appendHtml(bubbleHtml(reply));
       if (Array.isArray(res.actions)) for (const action of res.actions) appendAction(action);
+      if (Array.isArray(res.changes)) appendChanges(res.changes, res.changes_total);
       if (!isOpen) {
         unread += 1;
         updateBadge();

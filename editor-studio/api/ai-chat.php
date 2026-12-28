@@ -145,6 +145,7 @@ try {
             'reply' => $run['reply'],
             'model' => $run['model'],
             'actions' => $run['actions'],
+            'changes' => $run['changes'] ?? [],
         ]);
     }
 
