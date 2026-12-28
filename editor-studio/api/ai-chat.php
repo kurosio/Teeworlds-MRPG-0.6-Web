@@ -131,7 +131,9 @@ try {
                 'guest_pages' => $guest['pages'] ?? null,
                 'account' => $guest['account'] ?? $account,
                 'bound' => $guest !== null,
-                'limits' => $effectiveLimits,
+                // Привязанный сервисный гость работает на максимальных
+                // лимитах по умолчанию, а не на лимитах сессионного аккаунта.
+                'limits' => $guest !== null ? ai_effective_limits(true, null) : $effectiveLimits,
             ];
             $run = ai_chat_agent_run($chatConfig, $identity, $normalized['messages'], $editor, $page);
         } finally {

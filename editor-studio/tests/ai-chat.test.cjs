@@ -554,6 +554,20 @@ test('the assistant executes assigned tasks without asking permission (external-
   assert.match(lib, /external API clients execute such tasks end-to-end/, 'prompt anchors the parity expectation');
 });
 
+test('everything on by default: submit gate uses the bound identity, token gets all scopes, guest row self-repairs', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf-8');
+  const crl = fs.readFileSync(path.join(ROOT, 'api/change-requests-lib.php'), 'utf-8');
+  const ep = fs.readFileSync(path.join(ROOT, 'api/ai-chat.php'), 'utf-8');
+  assert.match(crl, /function cr_assert_guest_resources\(array \$ops, \?array \$guestPagesOverride/, 'submit gate accepts explicit identity pages');
+  assert.match(crl, /editor_guest_write_resources\(\$guestPagesOverride\)/, 'gate derives write resources from the override pages');
+  assert.match(lib, /cr_assert_guest_resources\(\$normOps, \$guestPages, true\)/, 'chat submits under the bound guest identity, not the browser session');
+  assert.match(lib, /ai_token_normalize_scopes\(defined\('AI_TOKEN_SCOPES'\) \? AI_TOKEN_SCOPES/, 'bound token receives every scope by default');
+  const idAt = lib.indexOf('function ai_chat_guest_identity');
+  const idSlice = lib.slice(idAt, idAt + 2200);
+  assert.match(idSlice, /store_guest_user_update\(\(string\)\(\$row\['id'\] \?\? \$guestId\), \['pages' => \$pages\]\)/, 'identity repairs a subset guest row to the full page set');
+  assert.match(ep, /ai_effective_limits\(true, null\)/, 'bound chat runs on maximal default limits');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');

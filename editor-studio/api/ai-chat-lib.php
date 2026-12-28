@@ -1020,7 +1020,12 @@ function ai_chat_guest_identity(): ?array
     // Паритет с внешним API: сервисный гость чата всегда видит все редакторы,
     // даже если строка гостя создана старой версией привязки с подмножеством страниц.
     if (function_exists('editor_guest_page_keys')) {
-        $pages = array_values(array_unique(array_merge($pages, editor_guest_page_keys())));
+        $fullPages = editor_guest_page_keys();
+        $pages = array_values(array_unique(array_merge($pages, $fullPages)));
+        $rowPages = is_array($row['pages'] ?? null) ? array_values($row['pages']) : [];
+        if (array_diff($fullPages, $rowPages) !== [] && function_exists('store_guest_user_update')) {
+            store_guest_user_update((string)($row['id'] ?? $guestId), ['pages' => $pages]);
+        }
     }
     return [
         'guest_id' => $guestId,
@@ -1075,7 +1080,7 @@ function ai_chat_bind_guest(): array
         'tokenPrefix' => substr($rawSecret, 0, 12) . '…',
         'guestId' => $guestId,
         'name' => 'Built-in editor AI chat',
-        'scopes' => ai_token_normalize_scopes(['read', 'create', 'update']),
+        'scopes' => ai_token_normalize_scopes(defined('AI_TOKEN_SCOPES') ? AI_TOKEN_SCOPES : ['read', 'create', 'update', 'delete']),
         'pages' => is_array($user['pages'] ?? null) ? array_values($user['pages']) : [],
         'createdAt' => gmdate('Y-m-d\TH:i:s\Z'),
         'expiresAt' => '',
@@ -1498,7 +1503,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 return ['ok' => false, 'error' => 'These operations require explicit user confirmation (requires_confirmation). Ask the user first, then retry with confirm_dangerous=true only after clear consent.', 'validation' => $verdict];
             }
             $normOps = cr_normalize_ops($val['normalized_operations'] ?? [], $maxOps);
-            cr_assert_guest_resources($normOps);
+            cr_assert_guest_resources($normOps, $guestPages, true);
             [$kept, $analysis] = cr_prepare_for_submit($db, $normOps);
             $account = $identity['account'];
             try {
