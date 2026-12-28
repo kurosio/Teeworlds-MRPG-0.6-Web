@@ -75,7 +75,30 @@
   Request in the same turn: clone the closest live template reusing its
   world/bot IDs and coordinates as grounded facts, iterate
   validate → fix → submit, and ask questions only when no template exists —
-  instead of ending with a prose draft and coordinate requests. The chat was then split into its own independent
+  instead of ending with a prose draft and coordinate requests. Parity
+  follow-up from the next transcript ("Oink Omen" summon): the first
+  creation turn exhausted the 8-round tool budget on research and stopped
+  at a prose draft, and the retry died on `invalid_temp_id` because the
+  chat executor skipped the external path's operation extraction
+  (auto-assigned tempId for create/copy, `action`→`type`). Chat
+  validate/create now run the same normalization plus a chat-specific
+  hoisting pass (tempId/ref misplaced into `data` are lifted to operation
+  level; a string tempId becomes a symbolic ref), the loop budget rises to
+  14 rounds / 40 calls with prompt-level research discipline (batch calls,
+  at most 3 research calls before the first validation), tool results keep
+  a 20 000-character window with a visible truncation marker, the prompt
+  teaches copy-operation cloning instead of retyping truncated records,
+  and the bound service guest always carries the full editor page set —
+  the same rights as a full-access external API token. Quality pass:
+  malformed tool-call arguments (typically a large operations payload cut
+  by the provider's output limit) were silently decoded as empty
+  arguments and executed, producing confusing downstream errors — they
+  are now reported to the model with the exact JSON error and a
+  resend/split instruction without executing the call; transient provider
+  failures retry twice with growing backoff (400 ms → 1.2 s);
+  validation verdicts show up to 25 errors plus totals instead of a
+  flat 10; `open_entity` promotes an exact case-insensitive name match
+  over the fuzzy ranking so "Big Pig" opens Big Pig, not Big Pig Tail. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

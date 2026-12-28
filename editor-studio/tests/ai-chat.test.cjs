@@ -306,8 +306,8 @@ test('agent loop hardened: per-request dedup cache, forced final round, determin
   assert.match(lib, /function ai_chat_tool_cache_key/, 'tool-call cache key exists');
   assert.match(lib, /\$cache\[\$cacheKey\] = \$result/, 'tool results are cached per request');
   assert.match(lib, /already executed in this request/, 'duplicate calls return the cached result');
-  assert.match(lib, /\$maxRounds = 8/, 'round budget raised');
-  assert.match(lib, /\$maxCalls = 20/, 'call budget raised');
+  assert.match(lib, /\$maxRounds = 14/, 'round budget raised to external-client levels');
+  assert.match(lib, /\$maxCalls = 40/, 'call budget raised');
   assert.match(lib, /\$isFinalRound \? \[\] : \$tools/, 'final round runs without tools so an answer is always produced');
   assert.match(lib, /function ai_chat_agent_fallback_reply/, 'deterministic fallback exists');
   const fbAt = lib.indexOf('function ai_chat_agent_fallback_reply');
@@ -497,6 +497,47 @@ test('chat search honors the bound guest identity; creation mandate and template
   assert.match(lib, /Grounded reuse:/, 'prompt allows reusing IDs/coords copied from opened templates');
   assert.match(lib, /clone the closest live template/, 'prompt teaches template cloning');
   assert.match(lib, /never claim that nothing was found when matches were returned/, 'prompt forbids false-negative match reports');
+});
+
+test('operations go through the external-API normalization (auto tempId, ref) before validation', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_normalize_operations/, 'chat-side operation normalizer exists');
+  assert.match(lib, /ai_extract_operations_payload\(\['operations' => \$ops\]\)/, 'normalizer reuses the REST/MCP extraction (action alias + auto tempId)');
+  const fnAt = lib.indexOf('function ai_chat_normalize_operations');
+  const fnSlice = lib.slice(fnAt, fnAt + 2400);
+  assert.match(fnSlice, /\$op\['data'\]\[\$key\]/, 'tempId/ref misplaced into data are hoisted to the operation level');
+  assert.match(fnSlice, /preg_match\('\/\^\[A-Za-z_\]/, 'string tempId is treated as a symbolic ref alias');
+  const caseAt = lib.indexOf("case 'validate_operations':");
+  const caseSlice = lib.slice(caseAt, caseAt + 1600);
+  assert.match(caseSlice, /ai_chat_normalize_operations\(\$ops\)/, 'validate/create normalize before calling the validator');
+  assert.match(lib, /'resolved_refs' => \$val\['resolved_refs'\]/, 'verdict surfaces the resolved symbolic refs');
+  assert.match(lib, /Clone, do not retype:/, 'prompt teaches copy-operation cloning over retyping');
+  assert.match(lib, /Budget discipline:/, 'prompt pins research-before-validate discipline');
+  assert.match(lib, /…\(truncated\)/, 'tool-result truncation is visibly marked');
+  assert.match(lib, /ai_chat_truncate\(\(string\)\$encoded, 20000\)/, 'tool results keep a larger window for big ScenarioData');
+});
+
+test('bound AI guest always carries the full editor page set (external API parity)', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  const idAt = lib.indexOf('function ai_chat_guest_identity');
+  const idSlice = lib.slice(idAt, idAt + 1600);
+  assert.match(idSlice, /editor_guest_page_keys\(\)/, 'identity unions the full page catalog into the guest pages');
+  assert.match(lib, /store_guest_user_update\(\(string\)\$user\['id'\], \['pages' => \$fullPages\]\)/, 'rebinding repairs a stale guest row to the full page set');
+});
+
+test('quality pass: malformed tool arguments surface, exact-name promotion, deeper verdicts, backoff retries', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_decode_tool_arguments/, 'tool arguments decode through a dedicated helper');
+  assert.match(lib, /json_last_error_msg\(\)/, 'decode failure reports the exact JSON error');
+  assert.match(lib, /'arguments_error' => \$decodedArgs\['error'\]/, 'OpenAI tool calls carry the decode error');
+  assert.match(lib, /Tool arguments are not valid JSON:/, 'agent loop answers malformed calls without executing them');
+  assert.match(lib, /probably truncated by the provider output limit/, 'error tells the model to resend complete payloads');
+  assert.match(lib, /foreach \(\[400000, 1200000\] as \$delay\)/, 'transient retries use growing backoff');
+  assert.match(lib, /'error_count' => count\(\$allErrors\)/, 'verdict reports the total error count');
+  assert.match(lib, /array_slice\(\$allErrors, 0, 25\)/, 'verdict shows up to 25 errors for batch fixing');
+  const openAt = lib.indexOf("case 'open_entity':");
+  const openSlice = lib.slice(openAt, openAt + 2200);
+  assert.match(openSlice, /strcasecmp\(trim\(\(string\)\(\$match\['label'\]/, 'open_entity promotes an exact case-insensitive name match');
 });
 
 test('internal chat is isolated from the external AI API files', () => {
