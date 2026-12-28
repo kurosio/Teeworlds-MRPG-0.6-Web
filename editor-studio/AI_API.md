@@ -638,7 +638,12 @@ unchanged and keeps working outside the editor.
   the chat the same editor rights as a full-access external token. The
   tool budget is 14 rounds / 40 calls; the prompt teaches copy-operation
   cloning over retyping truncated records and at most 3 research calls
-  before the first validation. Assistant replies render Markdown headings, lists,
+  before the first validation. Tool arguments that fail JSON decoding (typically truncated by the
+  provider's output limit) are reported to the model verbatim instead of
+  being executed as empty arguments; transient provider failures retry
+  twice with growing backoff; validation verdicts carry up to 25 errors
+  with totals; `open_entity` promotes an exact case-insensitive name
+  match over fuzzy ranking. Assistant replies render Markdown headings, lists,
   and tables in the panel.
   Reads run as the current session or the bound guest (see below); `create_change_request`
   runs **only** as the bound guest and requires the user's confirmation for dangerous

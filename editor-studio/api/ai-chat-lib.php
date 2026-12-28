@@ -539,6 +539,31 @@ function ai_chat_content_text(mixed $content): ?string
 }
 
 /** Достаёт текст ответа из распарсенного JSON провайдера. */
+/**
+ * Декодирование аргументов tool-вызова провайдера. Битый JSON (обычно —
+ * обрезанные лимитом ответа провайдера большие operations) раньше молча
+ * превращался в пустые аргументы; теперь возвращается точная ошибка, и
+ * цикл сообщает её модели вместо исполнения вызова с пустыми данными.
+ *
+ * @return array{args: array, error: ?string}
+ */
+function ai_chat_decode_tool_arguments(string $raw): array
+{
+    $raw = trim($raw);
+    if ($raw === '') {
+        return ['args' => [], 'error' => null];
+    }
+    // Часть провайдеров оборачивает JSON в markdown-ограждение.
+    if (str_starts_with($raw, '```')) {
+        $raw = trim(preg_replace('/^```(?:json)?\s*|\s*```$/', '', $raw) ?? $raw);
+    }
+    $decoded = json_decode($raw, true);
+    if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+        return ['args' => [], 'error' => json_last_error_msg()];
+    }
+    return ['args' => $decoded, 'error' => null];
+}
+
 function ai_chat_extract_reply(mixed $decoded): ?string
 {
     if (!is_array($decoded)) {
@@ -754,15 +779,19 @@ function ai_chat_complete_once(array $config, array $wire, array $tools): array
     $status = (int)($once['status'] ?? 0);
     $transient = $status === 0 || $status === 408 || $status === 429 || $status >= 500;
     if (!$once['ok'] && $transient) {
-        // Один повтор при транзиентном сбое провайдера (сеть, rate limit, 5xx).
-        // Вызов только получает ответ модели — инструменты исполняем мы после
-        // него, поэтому повтор безопасен и не дублирует побочные эффекты.
-        if (function_exists('usleep')) {
-            usleep(400000);
-        }
-        $retry = ai_chat_complete_once_attempt($config, $wire, $tools);
-        if ($retry['ok'] || (int)($retry['status'] ?? 0) !== 0) {
-            return $retry;
+        // Повторы при транзиентном сбое провайдера (сеть, rate limit, 5xx)
+        // с растущей паузой. Вызов только получает ответ модели — инструменты
+        // исполняем мы после него, поэтому повторы безопасны и не дублируют
+        // побочные эффекты.
+        foreach ([400000, 1200000] as $delay) {
+            if (function_exists('usleep')) {
+                usleep($delay);
+            }
+            $retry = ai_chat_complete_once_attempt($config, $wire, $tools);
+            if ($retry['ok'] || (int)($retry['status'] ?? 0) !== 0) {
+                return $retry;
+            }
+            $once = $retry;
         }
     }
     if (!$once['ok'] && $status === 400 && stripos((string)($once['error'] ?? ''), 'temperature') !== false) {
@@ -826,11 +855,12 @@ function ai_chat_complete_once_attempt(array $config, array $wire, array $tools)
     $rawCalls = is_array($message['tool_calls'] ?? null) ? $message['tool_calls'] : [];
     foreach ($rawCalls as $call) {
         $fn = is_array($call['function'] ?? null) ? $call['function'] : [];
-        $decodedArgs = json_decode((string)($fn['arguments'] ?? '{}'), true);
+        $decodedArgs = ai_chat_decode_tool_arguments((string)($fn['arguments'] ?? '{}'));
         $calls[] = [
             'id' => trim((string)($call['id'] ?? '')) !== '' ? (string)$call['id'] : 'call_' . bin2hex(random_bytes(6)),
             'name' => (string)($fn['name'] ?? ''),
-            'arguments' => is_array($decodedArgs) ? $decodedArgs : [],
+            'arguments' => $decodedArgs['args'],
+            'arguments_error' => $decodedArgs['error'],
         ];
     }
     $content = ai_chat_content_text($message['content'] ?? null);
@@ -1349,6 +1379,12 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 return ['ok' => false, 'error' => 'Nothing found for "' . $q . '". Try a different name or specify a resource.', 'searched_resources' => $res['searched_resources'] ?? []];
             }
             $best = $top[0];
+            foreach ($top as $match) {
+                if (strcasecmp(trim((string)($match['label'] ?? '')), $q) === 0) {
+                    $best = $match;
+                    break;
+                }
+            }
             $bestResource = (string)($best['resource'] ?? '');
             $bestId = $best['id'] ?? null;
             $url = $bestResource === 'scenarios' ? 'scenario-editor.html' : ai_chat_resource_url($bestResource, $bestId);
@@ -1361,7 +1397,10 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 }
             }
             $alternatives = [];
-            foreach (array_slice($top, 1, 3) as $match) {
+            foreach (array_values(array_filter($top, static fn(array $m): bool => ($m['resource'] ?? '') !== $bestResource || ($m['id'] ?? null) !== $bestId)) as $match) {
+                if (count($alternatives) >= 3) {
+                    break;
+                }
                 $alternatives[] = [
                     'resource' => (string)($match['resource'] ?? ''),
                     'id' => $match['id'] ?? null,
@@ -1431,10 +1470,14 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             // Проверяем и создаём строго от лица гостя, чтобы результат совпадал
             // с тем, что увидит и проверит администратор.
             $val = ai_validate_operations($db, $ops, EDITOR_ROLE_GUEST, $bound ? $guestPages : null, null, $maxOps);
+            $allErrors = is_array($val['errors'] ?? null) ? $val['errors'] : [];
+            $allWarnings = is_array($val['warnings'] ?? null) ? $val['warnings'] : [];
             $verdict = [
                 'valid' => (bool)($val['valid'] ?? false),
-                'errors' => array_slice(is_array($val['errors'] ?? null) ? $val['errors'] : [], 0, 10),
-                'warnings' => array_slice(is_array($val['warnings'] ?? null) ? $val['warnings'] : [], 0, 10),
+                'errors' => array_slice($allErrors, 0, 25),
+                'error_count' => count($allErrors),
+                'warnings' => array_slice($allWarnings, 0, 15),
+                'warning_count' => count($allWarnings),
                 'required_scopes' => $val['required_scopes'] ?? [],
                 'requires_confirmation' => !empty($val['requires_confirmation']),
                 'resolved_refs' => $val['resolved_refs'] ?? [],
@@ -1695,7 +1738,11 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
             $toolName = (string)$call['name'];
             $toolArgs = is_array($call['arguments'] ?? null) ? $call['arguments'] : [];
             $cacheKey = ai_chat_tool_cache_key($toolName, $toolArgs);
-            if (isset($cache[$cacheKey])) {
+            if (!empty($call['arguments_error'])) {
+                // Аргументы не распарсились (обычно — обрезка провайдером):
+                // вызов НЕ исполняем и не кешируем, а говорим модели причину.
+                $result = ['ok' => false, 'error' => 'Tool arguments are not valid JSON: ' . $call['arguments_error'] . '. The arguments were probably truncated by the provider output limit — resend the call with the complete payload; for large operation sets, split them into smaller batches.'];
+            } elseif (isset($cache[$cacheKey])) {
                 $result = $cache[$cacheKey];
                 $result['note'] = 'This exact tool call was already executed in this request; reuse this cached result instead of calling again.';
             } elseif ($totalCalls >= $maxCalls) {

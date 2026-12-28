@@ -89,7 +89,16 @@
   a 20 000-character window with a visible truncation marker, the prompt
   teaches copy-operation cloning instead of retyping truncated records,
   and the bound service guest always carries the full editor page set —
-  the same rights as a full-access external API token. The chat was then split into its own independent
+  the same rights as a full-access external API token. Quality pass:
+  malformed tool-call arguments (typically a large operations payload cut
+  by the provider's output limit) were silently decoded as empty
+  arguments and executed, producing confusing downstream errors — they
+  are now reported to the model with the exact JSON error and a
+  resend/split instruction without executing the call; transient provider
+  failures retry twice with growing backoff (400 ms → 1.2 s);
+  validation verdicts show up to 25 errors plus totals instead of a
+  flat 10; `open_entity` promotes an exact case-insensitive name match
+  over the fuzzy ranking so "Big Pig" opens Big Pig, not Big Pig Tail. The chat was then split into its own independent
   connection files (`api/ai-chat.php` endpoint + `api/ai-chat-lib.php`),
   fully separated from the external AI API (`api/ai.php`/`api/mcp.php`)
   so neither contour can break the other; a guard test enforces the split.

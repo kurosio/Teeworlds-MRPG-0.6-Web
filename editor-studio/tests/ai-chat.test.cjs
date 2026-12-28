@@ -525,6 +525,21 @@ test('bound AI guest always carries the full editor page set (external API parit
   assert.match(lib, /store_guest_user_update\(\(string\)\$user\['id'\], \['pages' => \$fullPages\]\)/, 'rebinding repairs a stale guest row to the full page set');
 });
 
+test('quality pass: malformed tool arguments surface, exact-name promotion, deeper verdicts, backoff retries', () => {
+  const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
+  assert.match(lib, /function ai_chat_decode_tool_arguments/, 'tool arguments decode through a dedicated helper');
+  assert.match(lib, /json_last_error_msg\(\)/, 'decode failure reports the exact JSON error');
+  assert.match(lib, /'arguments_error' => \$decodedArgs\['error'\]/, 'OpenAI tool calls carry the decode error');
+  assert.match(lib, /Tool arguments are not valid JSON:/, 'agent loop answers malformed calls without executing them');
+  assert.match(lib, /probably truncated by the provider output limit/, 'error tells the model to resend complete payloads');
+  assert.match(lib, /foreach \(\[400000, 1200000\] as \$delay\)/, 'transient retries use growing backoff');
+  assert.match(lib, /'error_count' => count\(\$allErrors\)/, 'verdict reports the total error count');
+  assert.match(lib, /array_slice\(\$allErrors, 0, 25\)/, 'verdict shows up to 25 errors for batch fixing');
+  const openAt = lib.indexOf("case 'open_entity':");
+  const openSlice = lib.slice(openAt, openAt + 2200);
+  assert.match(openSlice, /strcasecmp\(trim\(\(string\)\(\$match\['label'\]/, 'open_entity promotes an exact case-insensitive name match');
+});
+
 test('internal chat is isolated from the external AI API files', () => {
   const external = fs.readFileSync(path.join(ROOT, 'api/ai.php'), 'utf8');
   const externalLib = fs.readFileSync(path.join(ROOT, 'api/ai-lib.php'), 'utf8');
