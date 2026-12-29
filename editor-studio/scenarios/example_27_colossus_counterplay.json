@@ -79,7 +79,7 @@
               "bot_id": 51,
               "count": 1,
               "boss": true,
-              "power": "100 + 20 * players",
+              "power": 120,
               "level": "max_level"
             }
           ]

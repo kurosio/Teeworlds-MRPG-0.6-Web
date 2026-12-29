@@ -146,14 +146,14 @@
               "bot_id": 70,
               "count": "2 + players",
               "level": "max_level",
-              "power": "8 + 2 * players",
+              "power": 10,
               "boss": false
             },
             {
               "bot_id": 71,
               "count": 3,
               "level": "max_level",
-              "power": "10 + 2 * players",
+              "power": 12,
               "boss": false,
               "drops": [
                 {
@@ -198,7 +198,7 @@
               "bot_id": 71,
               "count": 3,
               "level": "max_level",
-              "power": "10 + 2 * players",
+              "power": 12,
               "boss": false,
               "drops": [
                 {
@@ -275,7 +275,7 @@
               "bot_id": 35,
               "count": 1,
               "level": "max_level + 3",
-              "power": "70 + 15 * players",
+              "power": 85,
               "boss": true
             }
           ]
@@ -320,7 +320,7 @@
               "bot_id": 33,
               "count": "players",
               "level": "max_level",
-              "power": "15 + 3 * players",
+              "power": 18,
               "boss": false
             }
           ]

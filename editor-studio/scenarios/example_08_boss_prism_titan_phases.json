@@ -169,7 +169,7 @@
               "bot_id": 1118,
               "count": 1,
               "level": "max_level + 5",
-              "power": "120 + 20 * players",
+              "power": 140,
               "boss": true,
               "Behavior": [
                 "skills_tank"
@@ -249,7 +249,7 @@
               "bot_id": 1091,
               "count": "1 + players",
               "level": "max_level",
-              "power": "15 + 3 * players",
+              "power": 18,
               "boss": false
             }
           ]
@@ -316,7 +316,7 @@
               "bot_id": 1091,
               "count": "2 + players",
               "level": "max_level",
-              "power": "15 + 3 * players",
+              "power": 18,
               "boss": false
             }
           ]
@@ -427,7 +427,7 @@
               "bot_id": 1089,
               "count": "players",
               "level": "max_level",
-              "power": "25 + 5 * players",
+              "power": 30,
               "boss": false
             }
           ]
@@ -470,7 +470,7 @@
               "bot_id": 1091,
               "count": 2,
               "level": "max_level",
-              "power": "30 + 5 * players",
+              "power": 35,
               "boss": false
             }
           ]

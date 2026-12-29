@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ai-lib.php';
 require_once __DIR__ . '/db-history-lib.php';
+require_once __DIR__ . '/balance-model.php';
 
 const MCP_PROTOCOL_VERSION = '2024-11-05';
 const MCP_SUPPORTED_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
@@ -90,6 +91,10 @@ function mcp_tool_catalog(): array
         $tuning[] = ['name'=>$name,'description'=>$description,'annotations'=>$name==='tuning_read'?$writeSafe:$ro,
             'inputSchema'=>['type'=>'object','properties'=>(object)array_map(fn($type)=>['type'=>$type],$fields),'additionalProperties'=>false]];
     }
+    $tuning[] = ['name'=>'tuning_encounter',
+        'description'=>'Сравнение боя до и после изменения Mob Power, профиля или сложности на одинаковых эталонных сборках. Без записи.',
+        'annotations'=>$ro,'inputSchema'=>['type'=>'object','properties'=>tuning_encounter_fields(),
+            'required'=>['context','level','before'],'additionalProperties'=>false]];
     return [
         ...(getenv('MRPG_TUNING_MCP') === '0' ? [] : $tuning),
         [
@@ -952,7 +957,7 @@ try {
     $args = is_array($rpcParams['arguments'] ?? null) ? $rpcParams['arguments'] : [];
 
     // ── Tool handlers ───────────────────────────────────────────────────────
-    if (in_array($toolName, ['tuning_read','tuning_report','tuning_content','tuning_solve'], true)) {
+    if (in_array($toolName, ['tuning_read','tuning_report','tuning_content','tuning_solve','tuning_encounter'], true)) {
         if (getenv('MRPG_TUNING_MCP') === '0') {
             mcp_respond_rpc($rpcId, mcp_tool_result(['error'=>'Инструменты настройки отключены'],true));
         }
@@ -976,6 +981,7 @@ try {
             mcp_respond_rpc($rpcId, mcp_tool_result([
                 'units'=>'x100: 50 = 0.50. Проценты задаются целыми числами; целые числа можно слать как 60.0 или "60".',
                 'workflow'=>'tuning_report → гипотеза → tuning_solve mode=simulate → tuning_content для затронутых записей → одна заявка tuning_read action=propose → одобрение человеком → повторный tuning_report.',
+                'encounters'=>'Для конкретной встречи вызовите tuning_encounter с контекстом, уровнем, before.mob_power и предлагаемыми after. Для карты Power задаёт максимальное HP. Сравнение не требует обновлять снимок отчёта.',
                 'proposal'=>'changes: объект ключ → полное новое значение (карты передаются целиком). В message укажите было → станет, причину, ожидаемый эффект и откат.',
                 'ai_keys'=>['ctx.ttk','ctx.ttd','ctx.adds','ctx.gear_e','ctx.party_q','ctx.reward_mult','rewards.gold_k','rewards.reward_exponent','mobs.profiles'],
                 'limits'=>"До {$helpLimit}% на координату от текущего значения (для целых настроек — минимум ±1 единица хранения). Цели, кривые, tolerance, лимиты и структура закрыты для ИИ."
@@ -985,6 +991,14 @@ try {
         try {
             $rows = tuning_rows($db);
             $settings = tuning_values($rows);
+            if ($toolName === 'tuning_encounter') {
+                try {
+                    $comparison = tuning_encounter($settings, $args);
+                } catch (InvalidArgumentException $e) {
+                    throw new CrInputError($e->getMessage());
+                }
+                mcp_respond_rpc($rpcId, mcp_tool_result($comparison));
+            }
             if ($toolName === 'tuning_content') {
                 $resource = ['item'=>'items','mob'=>'bots_mobs','quest'=>'quests','craft'=>'crafts'][$args['type'] ?? ''] ?? '';
                 if (!$resource || !ai_can_read_resource($resource,$ROLE)

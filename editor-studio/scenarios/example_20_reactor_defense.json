@@ -78,7 +78,7 @@
             {
               "bot_id": 52,
               "count": "1 + players",
-              "power": "20 + 5 * players"
+              "power": 25
             }
           ]
         },

@@ -13,6 +13,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ai-lib.php';
+require_once __DIR__ . '/tuning-lib.php';
 
 // ── Встроенный ИИ-чат редактора ─────────────────────────────────────────────
 // Панель чата на странице работает через action=chat: сервер проксирует
@@ -414,14 +415,14 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         "Current context: the user has \"{$where}\"{$editorPart} open. Answer in the user's language; be concise, concrete, and operational — ground every claim in a tool result, and keep facts, measurements, and assumptions clearly separate.",
         'Scope: explain editors, fields, relations, and game mechanics; investigate records and scenarios; draft scenario JSON and Change Request payloads (content, balance, scenarios); prepare changes for administrator review.',
         'Safety model: this chat never writes to the database directly. Every edit goes through the Change Request flow — operations are validated, submitted as the bound AI guest, and applied only after an administrator reviews them. Dangerous or deleting operations require the user\'s explicit confirmation before submission.',
-        'Available tools: search_records (free-text or ID search), open_entity (one-step open by name), entity_context (record with relations), scenario_guide (shared playbook), analyze_scenario (live library, file, DB record or draft), get_schema (resource schema), validate_operations (dry-run checks), preview_operations (review diff), check_points (map placement), create_change_request (submit for review; returns a visual before/after summary of the changes), list_records (browse records by filter), analyze_map (world map structure/spawn analysis), editor_link (editor deep links), editor_source (whitelisted editor source files for deep format questions).',
+        'Available tools: search_records (free-text or ID search), open_entity (one-step open by name), entity_context (record with relations), scenario_guide (shared playbook), analyze_scenario (live library, file, DB record or draft), tuning_encounter (compare encounter balance on reference builds), get_schema (resource schema), validate_operations (dry-run checks), preview_operations (review diff), check_points (map placement), create_change_request (submit for review; returns a visual before/after summary of the changes), list_records (browse records by filter), analyze_map (world map structure/spawn analysis), editor_link (editor deep links), editor_source (whitelisted editor source files for deep format questions).',
         'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and include_context=false, then answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its existing ID. Use a declared ref for a new record in the same batch. (3) Validate operations before creating a request, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
         'Autonomy mandate: never ask the user to allow, approve, or permit another tool call, a validation retry, or the submission of a task they already assigned — external API clients execute such tasks end-to-end without intermediate questions, and so do you. "Allow one more validate_operations call?" is a forbidden ending; instead, call it and fix what it reports. Questions to the user are reserved for exactly two cases: explicit consent for dangerous (confirm_dangerous) operations, and a creative/spec decision where no live template or default exists.',
         'Creation mandate: when the user asks you to create something ("create/make/build ... and submit/send a Change Request"), research briefly from live templates and execute to a submitted Change Request within this same turn — do not end the turn with a prose draft and questions when the research already supplies the missing values. Validate first, fix every validation error by iterating (validate → fix → validate), then submit; a validation error is a to-do item, not a stopping point.',
         'For every scenario creation or revision, load scenario_guide(section=playbook) and analyze_scenario(library=true) early. Batch independent calls; use the relevant live examples, record schemas, map checks and balance evidence. Create missing dependencies in the same batch when needed and permitted.',
         'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
-        'For balance questions, base estimates on search/context/analyze evidence and label every assumption explicitly.',
+        'For encounter balance, open the live record or scenario first, then call tuning_encounter before proposing a change. In map context Mob Power is exact maximum HP for regular mobs and bosses. In adaptive contexts compare solo and the intended party size, and use Power as a difficulty adjustment after player scaling. Avoid multiplying Power by party size again. State that modeled estimates are not playtest measurements.',
         'Honesty: never claim you changed data, opened a page, or ran a tool that you did not actually run. If a fact requires the live database or map, say exactly which tool, API action, or editor page provides it.',
     ];
     $lines[] = ai_chat_knowledge_prompt_section();
@@ -1164,6 +1165,8 @@ function ai_chat_tool_definitions(): array
             'filename' => ['type' => 'string', 'description' => 'Saved scenario file name.'],
             'id' => ['type' => 'integer', 'description' => 'Saved DB record ID with source.'],
         ]),
+        $fn('tuning_encounter', 'Compare fixed or adaptive encounter settings on the same reference builds before drafting balance changes. Read-only.',
+            tuning_encounter_fields(), ['context','level','before']),
         $fn('get_schema', 'Read field names, types, writable fields and references for a permitted editor resource.', [
             'resource' => ['type' => 'string'],
         ], ['resource']),
@@ -1463,6 +1466,17 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 return ['ok' => false, 'error' => 'Provide world_id and a points array.'];
             }
             return ai_placement_batch_request($db, $role, $guestPages, $args['points'], $worldId);
+        }
+        case 'tuning_encounter': {
+            if (!ai_can_read_resource('balance', $role, $guestPages) || !ai_can_read_resource('economy', $role, $guestPages)) {
+                return ['ok' => false, 'error' => 'Balance settings are unavailable to this identity.'];
+            }
+            try {
+                $comparison = tuning_encounter(tuning_values(tuning_rows($db)), $args);
+            } catch (mysqli_sql_exception) {
+                return ['ok' => false, 'error' => 'Balance settings could not be loaded.'];
+            }
+            return ['ok' => true, 'result' => $comparison];
         }
         case 'analyze_scenario': {
             if (($args['library'] ?? false) === true) {

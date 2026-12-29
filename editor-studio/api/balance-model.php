@@ -98,9 +98,9 @@ function tuning_simulate(array $settings, array $request = []): array
         throw new InvalidArgumentException('gear.readiness_min превышает gear.readiness_max');
     }
     $boss = $profile === 'boss' || ($request['boss'] ?? false) === true;
-    $mobPower = array_key_exists('mob_power', $request)
-        ? (int) min($settings['mobs.max_power'] ?? 10000, max($settings['mobs.min_power'] ?? 1, $integer('mob_power', 1, 1, 1000000)))
-        : null;
+    $mobPower = array_key_exists('mob_power', $request) ? $integer('mob_power', 1, 1, 2147483647) : null;
+    $adaptivePower = $mobPower === null ? 100
+        : (int) min($settings['mobs.max_power'] ?? 10000, max($settings['mobs.min_power'] ?? 1, $mobPower));
     $mobLevel = array_key_exists('mob_level', $request) ? $integer('mob_level', 1, 1, 10000) : null;
     $scale = $integer('scale', 100, 1, 1000);
     $party = $integer('party', 1, 1, 64);
@@ -113,7 +113,7 @@ function tuning_simulate(array $settings, array $request = []): array
     }
     $depthFactor = 1 + log1p($depth * $settings['dungeon.depth_mult'] / 100);
     $difficulty = tuning_curve($settings['dungeon.tier_mult'], $tier) / 100 * $depthFactor;
-    $powerBias = (($mobPower ?? 100) - 100) / (($mobPower ?? 100) + 100);
+    $powerBias = ($adaptivePower - 100) / ($adaptivePower + 100);
     $tierReward = tuning_curve($settings['dungeon.tier_reward'], $tier) / 100;
     if (!is_finite($difficulty) || $difficulty <= 0 || !is_finite($tierReward)) {
         throw new InvalidArgumentException('Кривые подземелья дают недопустимую сложность');
@@ -124,6 +124,7 @@ function tuning_simulate(array $settings, array $request = []): array
         $power = tuning_curve($settings['targets.player_power_curve'], $level);
         $target = tuning_curve($settings['targets.gold_per_hour_curve'], $level);
         $mobLevelPower = $mobLevel === null ? $power : tuning_curve($settings['targets.player_power_curve'], $mobLevel);
+        $fixedPower = $mobPower ?? (int) round(min(2147483647, max(1, $mobLevelPower * 18)));
         if (!is_finite($power) || $power <= 0 || !is_finite($target) || $target <= 0) {
             throw new InvalidArgumentException("Кривые уровня $level должны быть положительными");
         }
@@ -142,15 +143,13 @@ function tuning_simulate(array $settings, array $request = []): array
                 foreach ([.7, .9, 1., 1.3] as $build) {
                     $attack = $power * $gear * $build * 1.5;
                     $ehp = $power * $gear * (26000 / 600) / $build;
-                    $referenceAttack = $map ? ($mobPower === null ? $mobLevelPower * 1.5 : $mobPower / 12) : $attack;
-                    if ($map && $boss) $referenceAttack = max($referenceAttack, $mobLevelPower * 1.5);
-                    $referenceHealth = $map ? ($mobPower === null ? $mobLevelPower * (26000 / 600) : max(1, intdiv($mobPower, 40)) * 35) : $ehp;
-                    $hp = $referenceAttack * ($boss ? max(60 * $size, $healthSeconds) * ($map ? 1. : 1.2 + .2 * $bias)
+                    $referenceHealth = $map ? ($mobPower === null ? $mobLevelPower * (26000 / 600) : max(1, intdiv($fixedPower, 40)) * 35) : $ehp;
+                    $hp = $map ? (float) $fixedPower : $attack * ($boss ? max(60 * $size, $healthSeconds) * (1.2 + .2 * $bias)
                         : $healthSeconds * (1 + .25 * $bias));
                     $referenceDamage = $boss ? $referenceHealth / 10 * ($map ? 1. : .90 + .10 * $bias)
                         : $referenceHealth / $survival * $factor * $damagePercent / 100 * (1 + .15 * $bias)
                             / ($context === 'dungeon' ? sqrt($depthFactor) : 1.);
-                    $dps = $boss ? $ehp * ($referenceDamage / $referenceHealth) : $referenceDamage;
+                    $dps = $referenceDamage;
                     $threat = sqrt($hp * $referenceDamage);
                     $gold = $settings['rewards.gold_k'] / 100 * ($threat / 10) ** ($settings['rewards.reward_exponent'] / 100)
                         * $settings['ctx.reward_mult'][$context] / 100 * ($context === 'dungeon' ? $tierReward : 1);
@@ -162,12 +161,85 @@ function tuning_simulate(array $settings, array $request = []): array
                         throw new InvalidArgumentException('Модель боя дала неконечный результат: проверьте кривые и коэффициенты контекстов');
                     }
                     $rows[] = compact('level', 'gear', 'context', 'build', 'hp', 'dps', 'threat', 'gold', 'ttk', 'ttd', 'target') + [
-                        'gold_per_hour' => $hour, 'deviation' => $hour / $target - 1, 'manual_override' => $scale !== 100 || (!$map && $mobPower !== null && $mobPower !== 100),
-                        'outside' => abs($ttk / ($boss ? ($map ? 60 : 72) : $time) - 1) > $limit || abs($ttd / ($boss ? ($map ? 10 : 10 / .90) : $survival) - 1) > $limit,
+                        'gold_per_hour' => $hour, 'deviation' => $hour / $target - 1, 'manual_override' => $scale !== 100 || (!$map && $adaptivePower !== 100),
+                        'outside' => abs($ttk / ($boss && !$map ? 72 : $time) - 1) > $limit || abs($ttd / ($boss && !$map ? 10 / .90 : $survival) - 1) > $limit,
                     ];
                 }
             }
         }
     }
     return $rows;
+}
+
+function tuning_encounter_fields(): array
+{
+    $settings = ['type'=>'object','additionalProperties'=>false,'properties'=>[
+        'mob_power'=>['type'=>'integer','minimum'=>1,'maximum'=>2147483647],
+        'profile'=>['type'=>'string'], 'boss'=>['type'=>'boolean'],
+        'scale'=>['type'=>'integer','minimum'=>1,'maximum'=>1000],
+        'tier'=>['type'=>'integer','minimum'=>1,'maximum'=>3],
+        'depth'=>['type'=>'integer','minimum'=>0,'maximum'=>100],
+    ]];
+    return [
+        'context'=>['type'=>'string','enum'=>['map','scenario','dungeon','quest']],
+        'level'=>['type'=>'integer','minimum'=>1,'maximum'=>10000],
+        'party'=>['type'=>'integer','minimum'=>1,'maximum'=>64,'description'=>'Compare solo and this party size. Default 4.'],
+        'before'=>$settings + ['required'=>['mob_power']], 'after'=>$settings,
+    ];
+}
+
+/** Compare actual content inputs on identical reference builds. */
+function tuning_encounter(array $settings, array $args): array
+{
+    $fields = tuning_encounter_fields();
+    $context = $args['context'] ?? null;
+    if (!in_array($context, $fields['context']['enum'], true)) {
+        throw new InvalidArgumentException('Укажите контекст боя: map, scenario, dungeon или quest');
+    }
+    $level = tuning_request_int($args['level'] ?? null, 'level', 1, 10000);
+    $party = tuning_request_int($args['party'] ?? 4, 'party', 1, 64);
+    $before = $args['before'] ?? null;
+    $after = array_key_exists('after', $args) ? $args['after'] : [];
+    $allowed = $fields['before']['properties'];
+    if (!is_array($before) || !array_key_exists('mob_power', $before) || !is_array($after)
+        || array_diff_key($before, $allowed) || array_diff_key($after, $allowed)) {
+        throw new InvalidArgumentException('Нужен before.mob_power. В before и after допустимы только mob_power, profile, boss, scale, tier и depth');
+    }
+    foreach ([$before, $after] as $config) {
+        if (array_key_exists('boss', $config) && !is_bool($config['boss'])) {
+            throw new InvalidArgumentException('boss должен быть логическим значением');
+        }
+        foreach ($config as $key => $value) {
+            if ($allowed[$key]['type'] === 'integer') {
+                tuning_request_int($value, $key, $allowed[$key]['minimum'], $allowed[$key]['maximum']);
+            }
+        }
+    }
+    $candidate = array_replace($before, $after);
+    $cohorts = [];
+    foreach ($context === 'map' || $party === 1 ? [1] : [1, $party] as $size) {
+        $reference = ['context'=>$context,'level'=>$level,'party'=>$size];
+        $input = static fn(array $config): array => $reference + $config + [
+            'profile'=>!empty($config['boss']) ? 'boss' : ($context === 'quest' ? 'quest' : 'trash'),
+        ];
+        $baseline = tuning_simulate($settings, $input($before));
+        $proposal = $after === [] ? $baseline : tuning_simulate($settings, $input($candidate));
+        $sample = ['party'=>$size,'builds'=>count($baseline),'metrics'=>[]];
+        foreach (['hp','dps','ttk','ttd','gold'] as $metric) {
+            $from = array_column($baseline, $metric);
+            $to = array_column($proposal, $metric);
+            $deltas = array_map(fn($a, $b) => round(100 * ($b / $a - 1), 2), $from, $to);
+            $sample['metrics'][$metric] = [
+                'before'=>[min($from), max($from)], 'after'=>[min($to), max($to)],
+                'change_pct'=>[min($deltas), max($deltas)],
+            ];
+        }
+        $cohorts[] = $sample;
+    }
+    return [
+        'evidence'=>'reference_model', 'context'=>$context, 'level'=>$level,
+        'scaling'=>$context === 'map' ? 'fixed_hp_from_power' : 'adaptive_after_player_scaling',
+        'before'=>$before, 'after'=>$candidate, 'cohorts'=>$cohorts,
+        'limits'=>'Synthetic builds. No player telemetry, overlapping mechanics, healing, avoidance or live damage-cap validation.',
+    ];
 }
