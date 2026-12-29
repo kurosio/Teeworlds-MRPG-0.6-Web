@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Mercenary Squad",
+    "focus": "A long squad encounter combines shared lives, a checkpoint, and four actor roles.",
+    "try": "Follow the recovery route and inspect the actor roles during regrouping."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "groups": [

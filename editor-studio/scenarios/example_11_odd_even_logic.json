@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Odd or Even",
+    "focus": "A compact mini-game combines random values, modulo tests, a score and a bounded retry.",
+    "try": "Choose both answers and trace score and streak after each attempt."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "groups": [

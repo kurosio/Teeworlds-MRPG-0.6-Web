@@ -1,0 +1,152 @@
+{
+  "example": {
+    "title": "Forge Pressure Trial",
+    "focus": "A player-anchored warning zone and a damage trigger distinguish a clean dodge from a hit.",
+    "try": "Place the warden on a safe tile in your arena. Stand in the warning during one attempt and dodge it during another."
+  },
+  "scenario_mode": "world",
+  "steps": [
+    {
+      "id": "brief",
+      "msg_info": "Prepare for the pressure burst",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "hits",
+          "operation": "set",
+          "value": 0
+        },
+        {
+          "type": "spawn_mobs",
+          "tag": "forge_warden",
+          "keep": "scenario",
+          "position": {
+            "x": 320,
+            "y": 200
+          },
+          "radius": 16,
+          "mobs": [
+            {
+              "bot_id": 1,
+              "count": 1
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "A pressure burst marks the floor in two seconds. Dodge when it appears."
+        },
+        {
+          "type": "wait",
+          "duration": 2
+        }
+      ]
+    },
+    {
+      "id": "steady_warden",
+      "msg_info": "Enter the marked training lane",
+      "components": [
+        {
+          "type": "mob_control",
+          "tag": "forge_warden",
+          "behavior": "idle"
+        }
+      ]
+    },
+    {
+      "id": "burst",
+      "msg_info": "Dodge the marked circle",
+      "components": [
+        {
+          "type": "mob_attack",
+          "anchor": "player",
+          "shape": "circle",
+          "radius": 128,
+          "prepare": 2,
+          "damage": "pct(12, target_max_hp)",
+          "strikes": 1,
+          "tag": "forge_warden"
+        }
+      ]
+    },
+    {
+      "id": "score",
+      "msg_info": "Read the damage counter",
+      "components": [
+        {
+          "type": "check",
+          "expr": "${hits} == 0",
+          "pass_step_id": "clean",
+          "fail_step_id": "hit"
+        }
+      ]
+    },
+    {
+      "id": "clean",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Clean run. No hits recorded."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "hit",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The trial recorded ${hits} hit(s)."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ],
+  "triggers": [
+    {
+      "event": "CharacterDamage",
+      "filter": {
+        "participant": true
+      },
+      "do": {
+        "variable": "hits",
+        "operation": "add",
+        "value": 1
+      }
+    }
+  ],
+  "editor_data": {
+    "groups": [
+      {
+        "id": "trial",
+        "name": "Pressure trial",
+        "steps": [
+          "brief",
+          "steady_warden",
+          "burst",
+          "score"
+        ]
+      },
+      {
+        "id": "outcomes",
+        "name": "Outcomes",
+        "steps": [
+          "clean",
+          "hit"
+        ]
+      }
+    ]
+  }
+}

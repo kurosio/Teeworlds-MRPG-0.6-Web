@@ -499,6 +499,7 @@
             if (!card) return;
             const msg = card.querySelector('.msg-info-input');
             if (msg && msg !== document.activeElement) msg.value = step.msg_info || '';
+            this.updateStepObjective(card, step);
             const delay = card.querySelector('.step-delay-input');
             if (delay && delay !== document.activeElement) delay.value = step.delay_s ?? (step.delay ? step.delay / 50 : '');
             this.updateStepDelayDisplay(card, step.delay_s ?? (step.delay || 0) / 50);

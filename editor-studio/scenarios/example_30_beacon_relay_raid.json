@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Beacon Relay Raid",
+    "focus": "The group chooses which relay to secure first; the boss gate waits for both.",
+    "try": "Run both relay orders and compare the shared finale."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "variables": [

@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Dynamic Boss",
+    "focus": "A phased boss uses a death counter and HP checks to route its attacks.",
+    "try": "Compare the low-HP transition with the death-limit route."
+  },
   "triggers": [
     {
       "event": "CharacterDeath",

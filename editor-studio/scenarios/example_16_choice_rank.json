@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Choice and Rank",
+    "focus": "A choice stores a score and a later step converts the final value into an ending.",
+    "try": "Choose every option and wait out the choice once to see the fallback."
+  },
   "scenario_mode": "universal",
   "steps": [
     {
@@ -62,7 +67,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "You chose the cautious route. Score: ${score}."
+          "text": "You chose the cautious route. Score: ${score}. Rank index: ${rank}."
         },
         {
           "type": "scenario_complete",
@@ -77,7 +82,7 @@
         {
           "type": "message",
           "mode": "chat",
-          "text": "You helped the villagers. Score: ${score}."
+          "text": "You helped the villagers. Score: ${score}. Rank index: ${rank}."
         },
         {
           "type": "scenario_complete",

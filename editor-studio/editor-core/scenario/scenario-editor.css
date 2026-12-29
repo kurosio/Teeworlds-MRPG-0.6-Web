@@ -597,8 +597,7 @@
             .step-links-badge{ font-size:10px; padding:4px 7px; margin-right:4px; }
         }
 
-        /* Collapsed step preview: a one-line summary (message, components,
-           outgoing links) so a folded card is still scannable at a glance. */
+        /* Components and outgoing links remain visible when a step is folded. */
         .step-card .step-header .title .step-id-display{ flex:0 0 auto; }
         .step-collapsed-preview{
             display:none; flex:1 1 140px; min-width:0;
@@ -960,7 +959,7 @@
         /* Row controls stay faintly visible so they can be discovered, and
            light up on hover, keyboard focus or selection. */
         @media (hover: hover) {
-            .step-header > .controls-container, .component-item > .controls-container { opacity: .35; transition: opacity .12s ease; }
+            .step-header > .controls-container, .component-item > .controls-container { opacity: .72; transition: opacity .12s ease; }
             .step-header:is(:hover, :focus-within) > .controls-container,
             .step-card.is-selected .step-header > .controls-container,
             .component-item:is(:hover, :focus-within, .is-selected) > .controls-container { opacity: 1; }
@@ -968,4 +967,3 @@
         @media (prefers-reduced-motion: reduce) {
             .step-header > .controls-container, .component-item > .controls-container { transition: none; }
         }
-    

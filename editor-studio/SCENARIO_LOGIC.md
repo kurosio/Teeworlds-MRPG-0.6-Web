@@ -549,6 +549,11 @@ Open an example JSON file from the scenario editor. The coordinates are illustra
 | [Beacon Relay Raid](scenarios/example_30_beacon_relay_raid.json) | Choose the first beacon, solve route-specific sentinel fights, unlock the boss gate after both relays, and report route order. |
 | [Adaptive Distance Boss](scenarios/example_31_mob_distance_adaptive_boss.json) | Routes a boss into close, medium and long-range attacks by live Mob Distance; handles no target/out of range and re-evaluates after each pattern. |
 | [Court Verdict Cutscene](scenarios/example_32_court_verdict_cutscene.json) | Modern cutscene toolkit: cinematic levels with fire disabled, camera tracks (points and actor-following), manifest sounds, a skippable editor group, and a group-vote choice with a tie route. |
+| [Dispatch Rehearsal](scenarios/example_33_dispatch_rehearsal.json) | Reuse a briefing with `call_step_id`; both routes return to their own successor and timeout has a fallback. |
+| [Signal Quorum](scenarios/example_34_signal_quorum.json) | Start with a unanimous dungeon beacon objective, then allow an active-roster quorum after a grace period. |
+| [Archive Projection](scenarios/example_35_archive_projection.json) | Use consecutive timed shots and a shared continuation that releases character restrictions and commits scene progress. |
+| [Repair Voucher Events](scenarios/example_36_repair_voucher_events.json) | Keep item acquisition, use and loss isolated; exchange an inventory material with a timeout. |
+| [Forge Pressure Trial](scenarios/example_37_forge_pressure_trial.json) | Combine a player-anchored telegraph, HP-scaled damage and a participant damage trigger. |
 
 ### world_objective
 

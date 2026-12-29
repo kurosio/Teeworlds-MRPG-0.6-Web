@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Distance Adaptive Boss",
+    "focus": "Live distance routes the next attack to a close, medium or long-range pattern.",
+    "try": "Move between bands and try both no-target and out-of-range recovery."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "groups": [

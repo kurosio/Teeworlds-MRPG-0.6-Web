@@ -48,6 +48,7 @@ for (const name of files) {
   test(`example ${name} is a valid scenario`, () => {
     const data = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
     assert.ok(['universal', 'world', 'dungeon', 'default'].includes(data.scenario_mode), 'scenario_mode');
+    for (const field of ['title', 'focus', 'try']) assert.ok(data.example?.[field]?.trim(), `example.${field}`);
     const allIds = new Set();
     for (const [scope, run] of runs(data)) {
       const where = scope || 'base';

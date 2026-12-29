@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Expedition Renown",
+    "focus": "Decisions update renown before an ascending rank table selects the ending.",
+    "try": "Reach each renown threshold and compare the reported ending rank."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "variables": [
@@ -123,9 +128,9 @@
           "result_variable": "ending_rank",
           "ranks": [
             {
-              "min_score": 8,
-              "step_id": "famous",
-              "label": "Legend"
+              "min_score": 0,
+              "step_id": "unknown",
+              "label": "Unknown"
             },
             {
               "min_score": 5,
@@ -133,9 +138,9 @@
               "label": "Respected"
             },
             {
-              "min_score": 0,
-              "step_id": "unknown",
-              "label": "Unknown"
+              "min_score": 8,
+              "step_id": "famous",
+              "label": "Legend"
             }
           ],
           "default_step_id": "unknown"

@@ -42,6 +42,7 @@
             const { groups, ungroupedSteps } = this.getCurrentViewState();
             this.editorContainer.innerHTML = '';
             this.renderScenarioOverview(groups, ungroupedSteps);
+            this.renderScenarioExample();
             this.updateTriggerCount();
             this.updateGroupPolicyCount();
             if (this.triggerPanel?.open) this.renderTriggers();
@@ -508,8 +509,6 @@
             const preview = stepCard?.querySelector?.('.step-collapsed-preview');
             if (!preview || !step) return;
             const parts = [];
-            const msg = String(step.msg_info || '').trim();
-            if (msg) parts.push(`“${msg.length > 42 ? `${msg.slice(0, 42)}…` : msg}”`);
             const comps = (Array.isArray(step.components) ? step.components : []).filter(Boolean);
             if (comps.length) {
                 const names = [...new Set(comps
@@ -532,6 +531,28 @@
             preview.title = preview.textContent;
         },
 
+        renderScenarioExample() {
+            const panel = document.getElementById('scenario-example');
+            const example = this.scenarioData.baseMetadata?.example;
+            if (!panel) return;
+            panel.hidden = typeof example?.title !== 'string' || !example.title.trim();
+            if (panel.hidden) return;
+            panel.querySelector('h2').textContent = example.title;
+            for (const field of ['focus', 'try']) {
+                const description = panel.querySelector(`[data-example-${field}]`);
+                const text = typeof example[field] === 'string' ? example[field].trim() : '';
+                description.hidden = !text;
+                description.textContent = text;
+            }
+        },
+
+        updateStepObjective(stepCard, step) {
+            const objective = stepCard.querySelector('.sc-step-objective');
+            if (!objective) return;
+            objective.textContent = String(step.msg_info || '').trim();
+            objective.hidden = !objective.textContent;
+        },
+
         createStepElement(step) {
             const stepCard = this.templates.step.content.cloneNode(true).firstElementChild;
             stepCard.id = `step-card-${step.id}`;
@@ -541,6 +562,7 @@
             stepCard.querySelector('.step-delay-input').value = step.delay_s ?? (step.delay ? step.delay / 50 : '');
             this.updateStepDelayDisplay(stepCard, step.delay_s ?? (step.delay || 0) / 50);
             stepCard.querySelector('.msg-info-input').value = step.msg_info || '';
+            this.updateStepObjective(stepCard, step);
             stepCard.querySelector('.call-step-input').value = step.call_step_id || '';
             this.updateStepCallDisplay(stepCard, step);
             this.applyStepLogicVisuals(stepCard, step);
@@ -668,7 +690,7 @@
             item.dataset.category = info.category || '';
             item.dataset.kind = this.componentKind(info);
             item.querySelector('.component-icon').className = `component-icon ${info.icon}`;
-            item.querySelector('.component-type').textContent = info.name;
+            item.querySelector('.component-type').textContent = this.translateText(info.name);
             item.querySelector('.component-summary').innerHTML = this.getComponentSummary(component);
             
             const colorClass = { info: 'border-l-blue-500', interactive: 'border-l-orange-500', combat: 'border-l-red-500', camera: 'border-l-teal-500' }[info.class] || 'editor-hairline-l';

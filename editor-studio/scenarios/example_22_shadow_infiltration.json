@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Shadow Infiltration",
+    "focus": "A staging sequence leads into a stealth choice with a detection fallback.",
+    "try": "Test the quiet and alarm routes and check that both restore player control."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "variables": [

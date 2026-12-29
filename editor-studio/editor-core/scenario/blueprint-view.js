@@ -1022,6 +1022,7 @@
       inPin.className = 'bp-pin bp-pin-in';
       inPin.style.setProperty('--bp-pin-color', 'var(--bp-wire-exec)');
       header.appendChild(inPin);
+      if (step.msg_info) header.title = String(step.msg_info);
       node.appendChild(header);
 
       // body

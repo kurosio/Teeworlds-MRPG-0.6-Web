@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Aether Item Events",
+    "focus": "The five item hooks are separate runs with their own messaging and decisions.",
+    "try": "Compare equip, unequip and use; trace the random-use fallback."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "groups": [],

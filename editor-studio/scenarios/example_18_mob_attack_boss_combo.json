@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Boss Attack Combo",
+    "focus": "A boss sequence demonstrates repeated and simultaneous attacks with phase changes.",
+    "try": "Compare the counterplay for successive and overlapping attack areas."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "groups": [

@@ -257,7 +257,7 @@ function scenario_cutscene_issues(array $block, string $prefix): array
                 if ($speaker !== '' && (!is_string($speaker) || !isset($actorTags[$speaker]))) {
                     $add('cutscene_actor_tag', "$cp.actor_tag", 'Тег актёра не найден в сценарии.', $id);
                 }
-                if ($speaker === '' && isset($membership[$id])) {
+                if ($speaker === '' && in_array(($component['mode'] ?? 'chat'), ['chat', 'say'], true) && isset($membership[$id])) {
                     $add('message_without_actor', $cp, 'У реплики в кат-сцене не указан актёр.', $id, true);
                 }
             }

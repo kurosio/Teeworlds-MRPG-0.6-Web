@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Campfire Dispute",
+    "focus": "Three chat choices and actor dialogue lead to different social outcomes.",
+    "try": "Pick each response and inspect how the outcome reads the chosen value."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "groups": [

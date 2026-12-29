@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Court Verdict",
+    "focus": "An F3-skippable scene leads to a shared continuation, releases controls and starts a verdict vote.",
+    "try": "Watch the scene normally and skip it; both paths should return control before the vote."
+  },
   "scenario_mode": "world",
   "steps": [
     {
@@ -230,7 +235,7 @@
         {
           "type": "message",
           "mode": "broadcast",
-          "text": "The gate grinds shut. The court disperses.",
+          "text": "Verdict ${verdict}: the gate grinds shut. The court disperses.",
           "component_id": "cmp_msg_shut"
         },
         {

@@ -629,6 +629,17 @@
                         return `${actorTag}${goal} · ${T('Mob templates: {0}', [data.mobs?.length || 0])}`;
                     }
                     case 'wait': return T('Wait: <b>{0}</b> sec.', [this.formulaHtml(data.duration)]);
+                    case 'choice':
+                    case 'rank_ending': {
+                        const entries = data.type === 'choice' ? data.options : data.ranks;
+                        if (!Array.isArray(entries) || !entries.length) return '';
+                        const shown = entries.slice(0, 3).map(entry => {
+                            const label = entry?.label || (entry?.min_score ?? '?');
+                            return `${E(label)} → <b>${E(entry?.step_id || '?')}</b>`;
+                        });
+                        if (entries.length > shown.length) shown.push(`+${entries.length - shown.length}`);
+                        return shown.join(' · ') + this.formatBranchSuffix(data);
+                    }
                     case 'follow_camera': return T('To the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.smooth ? T('smoothly') : T('instantly')]);
                     case 'condition_movement': return T('Reach the point (<b>{0}, {1}</b>), {2}', [E(data.position?.x), E(data.position?.y), data.entire_group ? T('the whole group') : T('one player')]) + this.formatBranchSuffix(data);
                     case 'teleport': return T('To the point (<b>{0}, {1}</b>)', [E(data.position?.x), E(data.position?.y)]);

@@ -495,8 +495,8 @@
                     // header logic mini-badge cycles the logic
                     if (e.target.closest('.step-logic-badge')) { this.cycleCompletionLogic(stepId); return; }
                     // the step timer chip opens the settings where the timer lives
-                    const timerChip = e.target.closest('.sc-step-timer');
-                    if (timerChip) { this.openStepQuickPopover(stepId, timerChip.getBoundingClientRect()); return; }
+                    const settings = e.target.closest('.sc-step-timer, .step-settings-btn');
+                    if (settings) { this.openStepQuickPopover(stepId, settings.getBoundingClientRect()); return; }
                     // click the ID chip in the header to rename inline
                     if (e.target.closest('.step-header .step-id-display')) {
                         e.stopPropagation();
@@ -546,7 +546,10 @@
                     const step = this.findStep(stepId);
                     if (!step) return;
                     if (e.target.matches('.step-id-input')) this.debouncedUpdate(step, e.target.value);
-                    else if (e.target.matches('.msg-info-input')) step.msg_info = e.target.value;
+                    else if (e.target.matches('.msg-info-input')) {
+                        step.msg_info = e.target.value;
+                        this.updateStepObjective(stepCard, step);
+                    }
                     else if (e.target.matches('.step-delay-input')) {
                         delete step.delay;
                         step.delay_s = Number(e.target.value) || 0;

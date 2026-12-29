@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Colossus Counterplay",
+    "focus": "Damage and death triggers coordinate boss shields, waves, and area attacks.",
+    "try": "Observe how the approach changes from circle to line and cone patterns."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "variables": [

@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Relic Recovery",
+    "focus": "A pickup trigger tracks progress while an inventory objective verifies and consumes fragments.",
+    "try": "Compare eligible pickups with the objective timeout and inventory failure paths."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "variables": [

@@ -1,0 +1,100 @@
+{
+  "example": {
+    "title": "Signal Quorum",
+    "focus": "A dungeon beacon begins with a unanimous objective and switches to a living-roster quorum after 15 seconds.",
+    "try": "Use a safe beacon location in your dungeon. Compare fast unanimous activation, relaxed quorum and retreat."
+  },
+  "scenario_mode": "dungeon",
+  "steps": [
+    {
+      "id": "rally",
+      "msg_info": "Rally at the beacon",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Stand at the beacon together. The minimum crew changes after the first 15 seconds."
+        },
+        {
+          "type": "wait",
+          "duration": 2
+        }
+      ]
+    },
+    {
+      "id": "signal",
+      "msg_info": "Hold the signal with the required crew",
+      "components": [
+        {
+          "type": "activate_point",
+          "position": {
+            "x": 2600,
+            "y": 900
+          },
+          "radius": 144,
+          "duration": 3,
+          "entire_group": true,
+          "action_text": "Hold the beacon",
+          "timeout": 40,
+          "pass_step_id": "secured",
+          "fail_step_id": "retreat"
+        }
+      ]
+    },
+    {
+      "id": "secured",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The relay has acknowledged the signal."
+        },
+        {
+          "type": "dungeon_complete"
+        }
+      ]
+    },
+    {
+      "id": "retreat",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The watch has closed. Return to the entrance."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    }
+  ],
+  "group_policy": {
+    "resolve_after": 15,
+    "min_participants": 2,
+    "min_ratio": 0.5
+  },
+  "editor_data": {
+    "groups": [
+      {
+        "id": "objective",
+        "name": "Beacon objective",
+        "steps": [
+          "rally",
+          "signal"
+        ]
+      },
+      {
+        "id": "results",
+        "name": "Outcomes",
+        "steps": [
+          "secured",
+          "retreat"
+        ]
+      }
+    ]
+  }
+}

@@ -841,7 +841,7 @@ test('collapsed step header previews message, components and outgoing links', ()
     const cardA = e.createStepElement(stepA);
     assert.ok(cardA.classList.contains('is-collapsed'));
     const preview = cardA.querySelector('.step-collapsed-preview');
-    assert.match(preview.textContent, /Find the reactor/);
+    assert.match(cardA.querySelector('.sc-step-objective').textContent, /Find the reactor/);
     assert.match(preview.textContent, /3 component\(s\):/);
     assert.match(preview.textContent, /→ b, gone, other/);
     const cardB = e.createStepElement(stepB);

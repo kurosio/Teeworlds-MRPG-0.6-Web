@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Pass Ambush",
+    "focus": "Camera staging introduces companions before tagged combat and a participant-loss route.",
+    "try": "Check when control returns to players and what happens on retreat."
+  },
   "scenario_mode": "world",
   "editor_data": {
     "groups": [

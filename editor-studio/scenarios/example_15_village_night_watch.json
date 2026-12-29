@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Village Night Watch",
+    "focus": "Parallel pickups and a lantern challenge alter the night defense and its pressure.",
+    "try": "Complete the preparation and compare the defense with the alternate route."
+  },
   "scenario_mode": "world",
   "editor_data": {
     "groups": [
