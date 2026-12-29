@@ -10,6 +10,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/db-core.php';
 require_once __DIR__ . '/map-datafile.php';
 require_once __DIR__ . '/ai-schema.php';
+require_once __DIR__ . '/balance-model.php';
 require_once __DIR__ . '/ai-scenario-guide.php';
 require_once __DIR__ . '/ai-scenario-library.php';
 require_once __DIR__ . '/map-analysis.php';
@@ -725,7 +726,7 @@ function ai_build_bootstrap(
         'tuning_framework' => [
             'available' => isset($resourceSet['balance'], $resourceSet['economy']),
             'guide' => 'editor-studio/docs/AI_BALANCE_GUIDE.md',
-            'tools' => ['tuning_read', 'tuning_report', 'tuning_content', 'tuning_solve', 'tuning_encounter'],
+            'tools' => ['tuning_read', 'tuning_report', 'tuning_content', 'tuning_solve', 'tuning_encounter', 'tuning_loot'],
             'workflow' => 'tuning_report (check stale) → hypothesis → tuning_solve mode=simulate with candidate changes → tuning_content for every affected item/mob/quest/craft → tuning_read action=propose as ONE change request → human approval → repeat tuning_report after approval. tuning_read action=help returns the live per-coordinate limit.',
             'ai_keys' => ['ctx.ttk', 'ctx.ttd', 'ctx.adds', 'ctx.gear_e', 'ctx.party_q', 'ctx.reward_mult', 'rewards.gold_k', 'rewards.reward_exponent', 'mobs.profiles'],
             'rules' => [
@@ -736,6 +737,8 @@ function ai_build_bootstrap(
                 'Point-tune with a context/level filter in tuning_solve; violations in unrelated slices do not block a focused solve, and the response explains empty candidate lists.',
                 'tuning_report accepts context/level filters for a bounded point-diagnosis slice; tuning_solve simulate returns before/after worst cells so hypotheses iterate against concrete slices, not one aggregate.',
                 'For a targeted encounter, run tuning_encounter on the baseline and proposed inputs. For global settings, use tuning_solve mode=simulate. Distinguish model evidence from playtest observations.',
+                'For mob loot, use tuning_loot and compare similar attainable sources. Percentages are 0–100. Choose a chance from a stated acquisition goal (eligible kills and probability) plus the intended item role. Keep estimated drop-value share as an economic review signal; never lower a chance merely to meet that indicator.',
+                'Reuse settings_hash when checking a follow-up hypothesis. If settings changed, refresh the baseline. In solver results distinguish remaining violations from new or worsened regressions.',
                 'Full operational protocol (discovery chain, step-by-step flow, lever table, worked example): editor-studio/docs/AI_BALANCE_GUIDE.md — follow it for every tuning task.',
             ],
         ],
@@ -4916,13 +4919,15 @@ function ai_build_entity_context(mysqli $db, string $resource, int|string $id, s
         if (ai_can_read_resource('bots_mobs', $role, $guestPages) && ai_table_exists($db, 'tw_bots_mobs')) {
             $rawMobs = ai_ctx_fetch_rows(
                 $db,
-                'SELECT `ID`, `BotID`, `WorldID`, `Level`, `Boss`, `it_drop_count`, `it_drop_chance` FROM `tw_bots_mobs` WHERE `it_drop_0` = ? OR `it_drop_1` = ? OR `it_drop_2` = ? OR `it_drop_3` = ? OR `it_drop_4` = ? ORDER BY `ID` ASC LIMIT 40',
+                'SELECT `ID`, `BotID`, `WorldID`, `Level`, `Boss`, `it_drop_count`, `it_drop_chance`, `it_drop_0`, `it_drop_1`, `it_drop_2`, `it_drop_3`, `it_drop_4` FROM `tw_bots_mobs` WHERE `it_drop_0` = ? OR `it_drop_1` = ? OR `it_drop_2` = ? OR `it_drop_3` = ? OR `it_drop_4` = ? ORDER BY `ID` ASC LIMIT 40',
                 'iiiii',
                 [$recId, $recId, $recId, $recId, $recId]
             );
             $botNames = ai_ctx_bot_names($db, array_column($rawMobs, 'BotID'), $role, $guestPages);
             foreach ($rawMobs as $m) {
                 $m['BotName'] = $botNames[(int)$m['BotID']] ?? null;
+                $itemLoot = tuning_drop_pacing($m)['items'];
+                $m['item_drop'] = array_column($itemLoot, null, 'item_id')[$recId] ?? null;
                 $droppedBy[] = $m;
             }
         }

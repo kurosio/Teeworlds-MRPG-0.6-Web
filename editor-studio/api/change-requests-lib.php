@@ -567,7 +567,7 @@ function cr_normalize_value(mixed $v, bool $isJson, string $col): mixed
     if (is_string($v)) {
         if (preg_match('//u', $v) !== 1) throw new CrInputError("Поле $col: некорректная кодировка (ожидается UTF-8)");
         if (strlen($v) > CR_MAX_VALUE_BYTES) throw new CrInputError("Поле $col: слишком большое значение");
-        return $v;
+        return in_array($col, ['it_drop_count','it_drop_chance'], true) ? trim($v) : $v;
     }
     if (is_array($v)) {
         if (!$isJson) throw new CrInputError("Поле $col не поддерживает структурированные значения");
@@ -1250,18 +1250,24 @@ function cr_analyze(mysqli $db, array $ops): array
                 'items'=>['InitialPrice','AT1','AT2','ATValue1','ATValue2'],
                 'crafts'=>['Price','RequiredItems','ItemValue'],
                 'quests'=>['Money','EstimatedMinutes','RecommendedLevel'],
-                'bots_mobs'=>['Power','Level','Boss','Profile','Scale','it_drop_0','it_drop_1','it_drop_2','it_drop_3','it_drop_4','it_drop_count','it_drop_chance'],
+                'bots_mobs'=>['Power','Level','WorldID','Boss','Profile','Scale','it_drop_0','it_drop_1','it_drop_2','it_drop_3','it_drop_4','it_drop_count','it_drop_chance'],
             };
             $changed = array_filter($fields,fn($key)=>array_key_exists($key,$op['data'])
                 && !editor_values_equal($op['data'][$key],$current[$key] ?? null));
             if ($changed && $settings['verify.enabled']) {
                 try {
-                    $check = tuning_content($db, $proposedSettings ?? $settings, $op['resource'], array_replace($current ?? [], $op['data']));
+                    $checkCombat = $op['resource'] !== 'bots_mobs' || $op['type'] === 'create'
+                        || (bool)array_filter($changed, fn($key)=>!str_starts_with($key, 'it_drop_'));
+                    $check = tuning_content($db, $proposedSettings ?? $settings, $op['resource'],
+                        array_replace($current ?? [], $op['data']), $checkCombat);
                 } catch (InvalidArgumentException $e) {
                     throw new CrInputError($e->getMessage());
                 }
                 if (isset($check['missing']) && (int)($op['data']['Money'] ?? $current['Money'] ?? 0) > 0) {
                     $check['issues'][] = $check['missing'];
+                }
+                foreach ($check['warnings'] ?? [] as $warning) {
+                    $entry['warnings'][] = ['severity'=>'warning','text'=>$warning];
                 }
                 foreach ($check['issues'] as $issue) {
                     $entry['warnings'][] = ['severity'=>'danger','text'=>$issue];

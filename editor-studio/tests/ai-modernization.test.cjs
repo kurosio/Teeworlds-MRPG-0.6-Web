@@ -563,9 +563,9 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
       urlPath: '/mcp', method: 'POST', headers: authHeaders,
       body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
     });
-    assert.equal(mcpTools.json.result.tools.length, 28);
+    assert.equal(mcpTools.json.result.tools.length, 30);
     const mcpToolNames = mcpTools.json.result.tools.map((t) => t.name);
-    for (const tool of ['tuning_read', 'tuning_report', 'tuning_content', 'tuning_solve', 'tuning_encounter', 'bootstrap_editor', 'search_editor', 'get_context', 'manage_change_request', 'analyze_scenario', 'analyze_map', 'get_map_screenshot', 'find_similar', 'apply_patch']) {
+    for (const tool of ['tuning_read', 'tuning_report', 'tuning_content', 'tuning_solve', 'tuning_encounter', 'tuning_loot', 'bootstrap_editor', 'search_editor', 'get_context', 'manage_change_request', 'analyze_scenario', 'analyze_map', 'get_map_screenshot', 'find_similar', 'apply_patch']) {
       assert.ok(mcpToolNames.includes(tool), `tools/list должен включать ${tool}`);
     const balancePrompt = await execRoute(php, {
       urlPath: '/mcp', method: 'POST', headers: authHeaders,

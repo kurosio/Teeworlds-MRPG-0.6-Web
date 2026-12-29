@@ -19,6 +19,38 @@ function tuning_score(array $cells): float
     return $mse + max(0, $mse - $mean * $mean);
 }
 
+function tuning_solve_fields(): array
+{
+    return [
+        'mode'=>['type'=>'string','enum'=>['solve','simulate']],
+        'changes'=>['type'=>'object','description'=>'Full proposed values for permitted tuning keys. Required in simulate mode.'],
+        'context'=>['type'=>'string','enum'=>['map','scenario','dungeon','quest']],
+        'level'=>['type'=>'integer','minimum'=>1,'maximum'=>10000],
+    ] + tuning_snapshot_field();
+}
+
+function tuning_run_analysis(mysqli $db, array $rows, string $toolName, array $args): array
+{
+    $hash = tuning_settings_hash($rows);
+    if (array_key_exists('settings_hash', $args) && $args['settings_hash'] !== $hash) {
+        throw new CrInputError('Настройки баланса изменились. Повторите исходную проверку.', 409,
+            ['code'=>'balance_snapshot_changed']);
+    }
+    if ($toolName === 'tuning_solve') {
+        $report = tuning_fingerprint($db,$rows);
+        if ($report['stale']) throw new CrInputError('Отчёт устарел. Пересчитайте его.', 409, ['code'=>'stale_report']);
+        $result = tuning_solve($rows,$report,$args);
+    } else {
+        $settings = tuning_values($rows);
+        $result = match ($toolName) {
+            'tuning_encounter' => tuning_encounter($settings,$args),
+            'tuning_loot' => tuning_loot($db,$settings,$args),
+            default => throw new InvalidArgumentException('Неизвестный анализ баланса'),
+        };
+    }
+    return $result + ['settings_hash'=>$hash];
+}
+
 function tuning_solve(array $rows, array $report, array $args): array
 {
     if ($report['stale']) throw new InvalidArgumentException('Отчёт устарел. Пересчитайте его.');
@@ -35,26 +67,25 @@ function tuning_solve(array $rows, array $report, array $args): array
         throw new InvalidArgumentException('Неизвестный контекст боя');
     }
     if (isset($filter['level'])) {
-        $filter['level'] = tuning_request_int($filter['level'], 'level', 1, 100);
+        $filter['level'] = tuning_request_int($filter['level'], 'level', 1, 10000);
     }
     $memo = [];
-    $outsideBaseline = [];
+    $baselineMetrics = [];
     $tolerance = $initial['targets.tolerance'] / 100;
-    // $exact=false is for solver candidate trials: a candidate with any
-    // violation is rejected regardless of its score, so evaluation stops at
-    // the first violation instead of simulating/collecting the whole grid.
-    // Base and simulate-mode evaluations stay exact (reported counts and the
-    // worst-cell list must be complete) and run first, seeding the memo.
-    $evaluate = static function (array $values, bool $exact = true) use ($filter, $initial, $tolerance, &$outsideBaseline, &$memo): array {
+    $evaluate = static function (array $values, bool $exact = true) use ($filter, $initial, $tolerance, &$baselineMetrics, &$memo): array {
         $key = json_encode($values, JSON_THROW_ON_ERROR);
         if (isset($memo[$key])) return $memo[$key];
         $cells = tuning_simulate($values);
-        $baseline = $values === $initial;
+        if (isset($filter['level']) && !in_array($filter['level'], array_column($cells,'level'), true)) {
+            $cells = array_merge($cells, tuning_simulate($values, ['level'=>$filter['level']]));
+            usort($cells, fn($a,$b)=>$a['level'] <=> $b['level']);
+        }
+        $isBaseline = $values === $initial;
         $previous = [];
         $monotonic = 0;
         $corridor = 0;
         $selected = [];
-        $outsideCount = $outsideRegressions = 0;
+        $insideRegressions = $outsideCount = $outsideRegressions = 0;
         $outsideDeviation = 0.;
         foreach ($cells as $index => $cell) {
             $context = $cell['context'];
@@ -69,22 +100,26 @@ function tuning_solve(array $rows, array $report, array $args): array
             foreach (['ttk', 'ttd'] as $metric) {
                 $metrics[$metric] = max(0, abs($cell[$metric] / $initial['ctx.'.$metric][$context] - 1) - $tolerance);
             }
+            $regressions = 0;
+            if ($isBaseline) {
+                $baselineMetrics[$index] = $metrics;
+            } else {
+                foreach ($metrics as $metric => $excess) {
+                    if ($excess > $baselineMetrics[$index][$metric] + 1e-9) ++$regressions;
+                }
+            }
             if ($inFilter) {
+                $insideRegressions += $regressions;
                 $monotonic += (int)($metrics['hp'] > 0) + (int)($metrics['dps'] > 0);
                 $corridor += (int)($metrics['ttk'] > 0) + (int)($metrics['ttd'] > 0);
                 $selected[] = $cell;
             } else {
                 ++$outsideCount;
                 $outsideDeviation += abs($cell['deviation']);
-                if ($baseline) $outsideBaseline[$index] = $metrics;
-                foreach ($metrics as $metric => $excess) {
-                    if ($excess > $outsideBaseline[$index][$metric] + 1e-9) ++$outsideRegressions;
-                }
+                $outsideRegressions += $regressions;
             }
-            if (!$exact && $monotonic + $corridor + $outsideRegressions > 0) {
-                return $memo[$key] = [
-                    'score'=>INF, 'violations'=>$monotonic + $corridor + $outsideRegressions,
-                ];
+            if (!$exact && $insideRegressions + $outsideRegressions > 0) {
+                return $memo[$key] = ['score'=>INF, 'regressions'=>$insideRegressions + $outsideRegressions];
             }
         }
         if (!$selected) throw new InvalidArgumentException('Уровень или контекст отсутствует в отчёте');
@@ -98,6 +133,8 @@ function tuning_solve(array $rows, array $report, array $args): array
         );
         return $memo[$key] = [
             'score'=>tuning_score($selected), 'violations'=>$monotonic + $corridor + $outsideRegressions,
+            'regressions'=>$insideRegressions + $outsideRegressions,
+            'selected_regressions'=>$insideRegressions,
             'outside_slice' => [
                 'cells' => $outsideCount,
                 'regressions' => $outsideRegressions,
@@ -158,7 +195,7 @@ function tuning_solve(array $rows, array $report, array $args): array
                         $ratio = $axis === null ? $try[$key]/$initial[$key] : $try[$key][$axis]/$initial[$key][$axis];
                         $j += $penalty * ($ratio-1)**2;
                     }
-                    if (!$result['violations'] && $j < $cost) {
+                    if (!$result['regressions'] && $j < $cost) {
                         $values = $try;
                         $cost = $j;
                         $best = $result;
@@ -178,10 +215,6 @@ function tuning_solve(array $rows, array $report, array $args): array
     // Explain an empty result instead of leaving the caller to guess: the split
     // counters in "before" show whether the corridor, monotonicity, the change
     // limit or the penalty made every candidate lose.
-    $note = $candidates ? null : ($base['violations'] > 0
-        ? 'Нет допустимых кандидатов: базовые нарушения в выбранном срезе (монотонность: '
-            . $base['monotonic_violations'] . ', коридор TTK/TTD: ' . $base['corridor_violations']
-            . ') не исправляются доступными ключами. Проверьте кривые силы и целевые времена.'
-        : 'Нет допустимых кандидатов: ни одно изменение в пределах лимита не улучшает оценку без нарушений в срезе или ухудшения TTK/TTD и монотонности за его пределами.');
+    $note = $candidates ? null : 'В пределах лимита нет улучшения оценки без новых или усилившихся нарушений TTK/TTD и монотонности.';
     return ['report_hash'=>$report['hash'] ?? null,'slice'=>$filter,'before'=>$base,'candidates'=>$candidates,'note'=>$note];
 }

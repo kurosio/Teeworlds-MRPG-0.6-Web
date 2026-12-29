@@ -12,7 +12,8 @@ window.attachTuningCheck = function (save, resource, read) {
     try {
       const result = await EditorCore.Http.json('api/balance.php?action=content', {method:'POST', body:{resource,row}});
       if (!result.ok) return EditorCore.UI.toast(result.error,'warning');
-      const text = result.issues?.length ? result.issues.join('\n') : result.missing || 'Check passed';
+      const notices = [...(result.issues ?? []), ...(result.warnings ?? [])];
+      const text = notices.length ? notices.join('\n') : result.missing || 'Check passed';
       const dialog = document.createElement('dialog');
       const title = document.createElement('strong');
       title.textContent = text;

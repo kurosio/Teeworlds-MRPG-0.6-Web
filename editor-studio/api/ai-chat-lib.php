@@ -13,7 +13,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/ai-lib.php';
-require_once __DIR__ . '/tuning-lib.php';
+require_once __DIR__ . '/balance-solve.php';
 
 // ── Встроенный ИИ-чат редактора ─────────────────────────────────────────────
 // Панель чата на странице работает через action=chat: сервер проксирует
@@ -422,7 +422,7 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         'For every scenario creation or revision, load scenario_guide(section=playbook) and analyze_scenario(library=true) early. Batch independent calls; use the relevant live examples, record schemas, map checks and balance evidence. Create missing dependencies in the same batch when needed and permitted.',
         'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
-        'For encounter balance, open the live record or scenario first, then call tuning_encounter before proposing a change. In map context Mob Power is exact maximum HP for regular mobs and bosses. In adaptive contexts compare solo and the intended party size, and use Power as a difficulty adjustment after player scaling. Avoid multiplying Power by party size again. State that modeled estimates are not playtest measurements.',
+        'For loot changes, use tuning_loot to compare player acquisition pace before submitting. Mob chances use 0–100 percent (5 means 5%). Compare similar sources and intended item use. The estimated drop-value share is advisory; do not lower chances just to satisfy it. For encounter balance, open the live record or scenario first, then call tuning_encounter before proposing a change. In map context Mob Power is exact maximum HP for regular mobs and bosses. In adaptive contexts compare solo and the intended party size, and use Power as a difficulty adjustment after player scaling. Avoid multiplying Power by party size again. For global coefficient changes, run tuning_solve mode=simulate and report remaining violations separately from regressions. Reuse the settings_hash from the baseline in follow-up balance calls; if it changed, re-read before proposing. State that modeled estimates are not playtest measurements.',
         'Honesty: never claim you changed data, opened a page, or ran a tool that you did not actually run. If a fact requires the live database or map, say exactly which tool, API action, or editor page provides it.',
     ];
     $lines[] = ai_chat_knowledge_prompt_section();
@@ -1167,6 +1167,10 @@ function ai_chat_tool_definitions(): array
         ]),
         $fn('tuning_encounter', 'Compare fixed or adaptive encounter settings on the same reference builds before drafting balance changes. Read-only.',
             tuning_encounter_fields(), ['context','level','before']),
+        $fn('tuning_loot', 'Compare current and proposed mob drops. Returns percentage chances, expected items and kills to first drop. Use a target pace before choosing a chance.',
+            tuning_loot_fields()),
+        $fn('tuning_solve', 'Test changes to shared combat and reward settings or search for a candidate. Read-only; report remaining violations separately from regressions.',
+            tuning_solve_fields()),
         $fn('get_schema', 'Read field names, types, writable fields and references for a permitted editor resource.', [
             'resource' => ['type' => 'string'],
         ], ['resource']),
@@ -1467,16 +1471,22 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             }
             return ai_placement_batch_request($db, $role, $guestPages, $args['points'], $worldId);
         }
-        case 'tuning_encounter': {
-            if (!ai_can_read_resource('balance', $role, $guestPages) || !ai_can_read_resource('economy', $role, $guestPages)) {
-                return ['ok' => false, 'error' => 'Balance settings are unavailable to this identity.'];
+        case 'tuning_loot':
+        case 'tuning_encounter':
+        case 'tuning_solve': {
+            if (!ai_can_read_resource('balance', $role, $guestPages) || !ai_can_read_resource('economy', $role, $guestPages)
+                || ($name === 'tuning_loot' && !ai_can_read_resource('bots_mobs', $role, $guestPages))) {
+                return ['ok' => false, 'error' => 'The required balance data is unavailable to this identity.'];
             }
             try {
-                $comparison = tuning_encounter(tuning_values(tuning_rows($db)), $args);
+                return ['ok' => true, 'result' => tuning_run_analysis($db, tuning_rows($db), $name, $args)];
+            } catch (CrInputError $e) {
+                return ['ok' => false, 'error' => $e->getMessage(), 'code' => $e->extra['code'] ?? 'bad_request', 'details' => $e->extra];
+            } catch (InvalidArgumentException $e) {
+                return ['ok' => false, 'error' => $e->getMessage(), 'code' => 'invalid_data'];
             } catch (mysqli_sql_exception) {
                 return ['ok' => false, 'error' => 'Balance settings could not be loaded.'];
             }
-            return ['ok' => true, 'result' => $comparison];
         }
         case 'analyze_scenario': {
             if (($args['library'] ?? false) === true) {
