@@ -85,7 +85,7 @@ function mcp_tool_catalog(): array
     foreach ([
         'tuning_read'=>['Настройка баланса: action=help (правила и ключи), read (текущие значения) или propose (заявка через changes+message; только разрешённые ключи, значения в единицах хранения)', ['action'=>'string','changes'=>'object','message'=>'string']],
         'tuning_report'=>['Отчёт модели боя: без аргументов — агрегаты по осям level/gear/context/build и 10 худших ячеек; с context и/или level — ячейки среза для точечной диагностики; stale=true значит нужен пересчёт в UI', ['context'=>'string','level'=>'integer']],
-        'tuning_content'=>['Точечная проверка записи item/mob/quest/craft: цена vs ECU, доля дропа, золото/угроза или доход квеста в час; передайте id и/или draft', ['type'=>'string','id'=>'integer','draft'=>'object']],
+        'tuning_content'=>['Точечная проверка записи item/mob/quest/craft: цена vs ECU, доля дропа, золото/угроза или доход квеста в час; передайте id и/или draft', ['type'=>'string','id'=>'integer','draft'=>'object','settings_hash'=>'string']],
     ] as $name=>[$description,$fields]) {
         $tuning[] = ['name'=>$name,'description'=>$description,'annotations'=>$name==='tuning_read'?$writeSafe:$ro,
             'inputSchema'=>['type'=>'object','properties'=>(object)array_map(fn($type)=>['type'=>$type],$fields),'additionalProperties'=>false]];
@@ -94,7 +94,7 @@ function mcp_tool_catalog(): array
         'description'=>'Подбор коэффициентов без записи. mode=simulate проверяет changes. Отчёт отдельно показывает существующие отклонения и регрессии.',
         'annotations'=>$ro,'inputSchema'=>['type'=>'object','properties'=>tuning_solve_fields(),'additionalProperties'=>false]];
     $tuning[] = ['name'=>'tuning_encounter',
-        'description'=>'Сравнение боя до и после изменения Mob Power, профиля или сложности на одинаковых эталонных сборках. Без записи.',
+        'description'=>'Сравнение боя до и после изменения Mob Power, профиля или сложности на эталонных сборках и по данным группы (roster). Укажите active_mobs для одновременных атак. Проверьте warnings и most_exposed. Без записи.',
         'annotations'=>$ro,'inputSchema'=>['type'=>'object','properties'=>tuning_encounter_fields(),
             'required'=>['context','level','before'],'additionalProperties'=>false]];
     $tuning[] = ['name'=>'tuning_loot',
@@ -1008,17 +1008,11 @@ try {
             }
             $settings = tuning_values($rows);
             if ($toolName === 'tuning_content') {
-                $resource = ['item'=>'items','mob'=>'bots_mobs','quest'=>'quests','craft'=>'crafts'][$args['type'] ?? ''] ?? '';
-                if (!$resource || !ai_can_read_resource($resource,$ROLE)
-                    || ($resource === 'crafts' && !ai_can_read_resource('items',$ROLE))) {
-                    throw new CrInputError('Нет доступа к контенту',403);
+                try {
+                    $result = ai_tuning_content($db,$rows,$args,$ROLE);
+                } catch (InvalidArgumentException $e) {
+                    throw new CrInputError($e->getMessage());
                 }
-                if (isset($args['draft']) && !is_array($args['draft'])) {
-                    throw new CrInputError('draft должен быть объектом');
-                }
-                $row = isset($args['id']) ? crud_fetch_row($db,editor_resources()[$resource],(int)$args['id']) : [];
-                if ($row === null) throw new CrInputError('Запись не найдена');
-                $result = tuning_content($db,$settings,$resource,array_replace($row,$args['draft'] ?? []));
                 mcp_respond_rpc($rpcId,mcp_tool_result($result));
             }
             if ($toolName === 'tuning_report') {
@@ -1032,7 +1026,11 @@ try {
                     $level = isset($args['level']) ? tuning_request_int($args['level'], 'level', 1, 10000) : null;
                     $fields = ['level','gear','build','context','ttk','ttd','gold_per_hour','target','deviation','outside'];
                     $cells = [];
-                    foreach (($report['cells'] ?? []) as $cell) {
+                    $source = $report['cells'] ?? [];
+                    if (!$report['stale'] && $level !== null && !in_array($level,array_column($source,'level'),true)) {
+                        $source = tuning_simulate($settings,['level'=>$level]);
+                    }
+                    foreach ($source as $cell) {
                         if (isset($args['context']) && $cell['context'] !== $args['context']) continue;
                         if ($level !== null && $cell['level'] !== $level) continue;
                         $cells[] = array_intersect_key($cell, array_flip($fields));

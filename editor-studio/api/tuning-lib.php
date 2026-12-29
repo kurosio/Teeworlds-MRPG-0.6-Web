@@ -225,10 +225,50 @@ function tuning_loot(mysqli $db, array $settings, array $args): array
         if (!is_numeric($target) || !is_finite((float)$target) || $target <= 0 || $target > 100) {
             throw new InvalidArgumentException('target_probability_pct должен быть больше 0 и не больше 100');
         }
+        foreach (['before','after'] as $side) {
+            if (!isset($result[$side])) continue;
+            foreach ($result[$side]['metrics']['loot']['items'] as &$item) {
+                $p = $item['chance_per_kill_pct'] / 100;
+                $item['probability_by_goal_pct'] = -100 * expm1($kills * log1p(-$p));
+                $item['meets_goal'] = $target == 100 ? $p >= 1 : $kills * log1p(-$p) <= log1p(-$target / 100);
+            }
+            unset($item);
+        }
         $result['goal'] = ['kills'=>$kills,'probability_pct'=>(float)$target,
             'required_single_slot_chance_pct'=>-100 * expm1(log1p(-$target / 100) / $kills)];
     }
     return $result;
+}
+
+function tuning_mob_reference(mysqli $db, array $settings, array $row): array
+{
+    $scale = $row['Scale'] ?? 100;
+    if (is_float($scale) && floor($scale) === $scale) $scale = (int)$scale;
+    $profile = ($row['Profile'] ?? '') ?: (!empty($row['Boss']) ? 'boss' : 'trash');
+    $profiles = is_array($settings['mobs.profiles'] ?? null) ? array_keys($settings['mobs.profiles']) : [];
+    if (!isset($settings['mobs.profiles'][$profile]) || !filter_var($scale, FILTER_VALIDATE_INT) || $scale < 1 || $scale > 1000)
+        throw new InvalidArgumentException('Profile или Scale вне диапазона. Доступные профили: ' . implode(', ', $profiles));
+    $level = max(1, (int)($row['Level'] ?? 1));
+    $context = $row['context'] ?? 'map';
+    if (!isset($row['context']) && isset($row['WorldID'])) {
+        $world = crud_fetch_row($db, editor_resources()['worlds'], (int)$row['WorldID']);
+        $context = ($world['Type'] ?? '') === 'dungeon' ? 'dungeon' : 'map';
+    }
+    $request = ['profile'=>$profile,'scale'=>(int)$scale,'context'=>$context,
+        'level'=>$level,'tier'=>(int)($row['tier'] ?? 1),'depth'=>(int)($row['depth'] ?? 0),
+        'party'=>(int)($row['party'] ?? 1),'boss'=>!empty($row['Boss'])];
+    if (isset($row['Power'])) {
+        $request['mob_power'] = max(1, (int)$row['Power']);
+    }
+    $cells = tuning_simulate($settings, $request);
+    // Reference cell: nominal gear and build. Selecting by value keeps this
+    // correct if the sampled gear/build lists ever change order.
+    $metrics = null;
+    foreach ($cells as $cell) {
+        if ($cell['gear'] === 1. && $cell['build'] === 1.) { $metrics = $cell; break; }
+    }
+    $metrics ??= $cells[6];
+    return $metrics;
 }
 
 function tuning_content(mysqli $db, array $settings, string $resource, array $row, bool $checkCombat = true): array
@@ -253,37 +293,16 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
         $low = ceil($ecu * $settings['targets.price_min'] / 100);
         $high = floor($ecu * $settings['targets.price_max'] / 100);
         $metrics = compact('price','ecu','low','high');
+        if ($resource === 'crafts') {
+            $units = tuning_request_int($row['ItemValue'] ?? 1, 'ItemValue', 1, 2147483647);
+            $metrics += ['units'=>$units,'fee_per_unit'=>$price / $units,'ingredient_ecu_per_unit'=>$ecu / $units];
+        }
         if ($ecu > 0 && ($price < $low || $price > $high)) {
             $issues[] = 'Цена ' . tuning_fmt_num($price) . ' при ECU ' . tuning_fmt_num((float)$ecu)
                 . ', допустимо ' . tuning_fmt_num((float)$low) . '–' . tuning_fmt_num((float)$high);
         }
     } elseif ($resource === 'bots_mobs') {
-        $scale = $row['Scale'] ?? 100;
-        if (is_float($scale) && floor($scale) === $scale) $scale = (int)$scale;
-        $profile = ($row['Profile'] ?? '') ?: (!empty($row['Boss']) ? 'boss' : 'trash');
-        $profiles = is_array($settings['mobs.profiles'] ?? null) ? array_keys($settings['mobs.profiles']) : [];
-        if (!isset($settings['mobs.profiles'][$profile]) || !filter_var($scale, FILTER_VALIDATE_INT) || $scale < 1 || $scale > 1000)
-            throw new InvalidArgumentException('Profile или Scale вне диапазона. Доступные профили: ' . implode(', ', $profiles));
-        $level = max(1, (int)($row['Level'] ?? 1));
-        $context = $row['context'] ?? 'map';
-        if (!isset($row['context']) && isset($row['WorldID'])) {
-            $world = crud_fetch_row($db, editor_resources()['worlds'], (int)$row['WorldID']);
-            $context = ($world['Type'] ?? '') === 'dungeon' ? 'dungeon' : 'map';
-        }
-        $request = ['profile'=>$profile,'scale'=>(int)$scale,'context'=>$context,
-            'level'=>$level,'tier'=>(int)($row['tier'] ?? 1),'depth'=>(int)($row['depth'] ?? 0),
-            'party'=>(int)($row['party'] ?? 1),'boss'=>!empty($row['Boss'])];
-        if (isset($row['Power'])) {
-            $request['mob_power'] = max(1, (int)$row['Power']);
-        }
-        $cells = tuning_simulate($settings, $request);
-        // Reference cell: nominal gear and build. Selecting by value keeps this
-        // correct if the sampled gear/build lists ever change order.
-        $metrics = null;
-        foreach ($cells as $cell) {
-            if ($cell['gear'] === 1. && $cell['build'] === 1.) { $metrics = $cell; break; }
-        }
-        $metrics ??= $cells[6];
+        $metrics = tuning_mob_reference($db,$settings,$row);
         $metrics['loot'] = tuning_drop_pacing($row);
         $metrics['loot_gold_per_kill'] = tuning_loot_gold($settings,$row,$metrics['gold']);
         $metrics['loot_gold_basis'] = ($settings['mobs.mode'] ?? 'off') === 'targets' ? 'reference_model' : 'legacy_base_formula';
@@ -304,9 +323,14 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
         $level = (int)($row['level'] ?? $row['RecommendedLevel'] ?? 0);
         if ($minutes <= 0 || $level <= 0) return ['metrics'=>[], 'issues'=>[], 'missing'=>'Для оценки нужны длительность и уровень задания'];
         $hour = (float)($row['Money'] ?? $row['money'] ?? 0) * 60 / $minutes;
-        $target = tuning_simulate($settings, ['level'=>$level])[0]['target'];
-        $metrics = compact('hour','target');
-        if (abs($hour / $target - 1) > $settings['targets.tolerance']/100) {
+        $target = tuning_curve($settings['targets.gold_per_hour_curve'], tuning_request_int($level,'level',1,10000));
+        $ideal = $target * $minutes / 60;
+        $tolerance = $settings['targets.tolerance'];
+        $metrics = compact('hour','target') + ['target_money'=>round($ideal),
+            'money_min'=>ceil($target * $minutes * (100-$tolerance) / 6000),
+            'money_max'=>floor($target * $minutes * (100+$tolerance) / 6000)];
+        if ($metrics['money_min'] > $metrics['money_max']) $warnings[] = 'В заданном диапазоне нет целой награды';
+        if (abs($hour / $target - 1) > $tolerance/100 + 1e-12) {
             $issues[] = sprintf('Доход %.0f в час при цели %.0f', $hour, $target);
         }
     } else throw new InvalidArgumentException('Неизвестный тип контента');
@@ -360,27 +384,26 @@ function tuning_validate_pairs(array $values): void
     }
 }
 
-// Compare each drop table with the same neutral map encounter at its nearest sampled level.
-function tuning_drop_report(mysqli $db, array $cells, array $settings): array
+// Match the single-record check without querying the world and item tables per mob.
+function tuning_drop_report(mysqli $db, array $settings): array
 {
-    $reference = [];
-    foreach ($cells as $cell) {
-        if ($cell['context']==='map' && $cell['gear']==1 && $cell['build']==1) $reference[$cell['level']] = $cell['gold'];
-    }
-    if (!$reference) return [];
     $prices = array_column($db->query('SELECT ID,InitialPrice FROM tw_items_list')->fetch_all(MYSQLI_ASSOC),'InitialPrice','ID');
-    $mobs = $db->query('SELECT ID,Level,Power,Scale,it_drop_count,it_drop_chance,it_drop_0,it_drop_1,it_drop_2,it_drop_3,it_drop_4 FROM tw_bots_mobs ORDER BY Level,ID');
+    $mobs = $db->query("SELECT m.*, IF(w.Type='dungeon','dungeon','map') AS context
+        FROM tw_bots_mobs m LEFT JOIN tw_worlds w ON w.ID=m.WorldID ORDER BY m.Level,m.ID");
     $rows = [];
     while ($mob = $mobs->fetch_assoc()) {
-        $level = (int)$mob['Level'];
-        $nearest = array_key_first($reference);
-        foreach ($reference as $sample=>$gold) {
-            if (abs($level-$sample) < abs($level-$nearest)) $nearest = $sample;
+        $level = max(1,(int)$mob['Level']);
+        $base = ['id'=>(int)$mob['ID'],'level'=>$level,'reference_level'=>$level,'context'=>$mob['context'],
+            'limit'=>$settings['targets.drop_share'],'manual_override'=>(int)$mob['Scale']!==100];
+        try {
+            $modeled = ($settings['mobs.mode'] ?? 'off') === 'targets'
+                ? tuning_mob_reference($db,$settings,$mob)['gold'] : 0.;
+            $gold = tuning_loot_gold($settings,$mob,$modeled);
+            $share = tuning_drop_share($db,$mob,$gold,$prices);
+            $rows[] = $base + ['share'=>$share,'gold_per_kill'=>$gold,'outside'=>$share>$base['limit']];
+        } catch (InvalidArgumentException $e) {
+            $rows[] = $base + ['share'=>null,'outside'=>true,'error'=>$e->getMessage()];
         }
-        $share = tuning_drop_share($db,$mob,tuning_loot_gold($settings,$mob,$reference[$nearest]),$prices);
-        $rows[] = ['id'=>(int)$mob['ID'],'level'=>$level,'reference_level'=>$nearest,'share'=>$share,
-            'limit'=>$settings['targets.drop_share'],'outside'=>$share>$settings['targets.drop_share'],
-            'manual_override'=>(int)$mob['Scale']!==100];
     }
     return $rows;
 }

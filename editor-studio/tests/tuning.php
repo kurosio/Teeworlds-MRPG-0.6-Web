@@ -92,6 +92,51 @@ $staleComparison = ai_chat_execute_tool('tuning_encounter', $adaptiveArgs + ['se
     ['db'=>$db,'role'=>EDITOR_ROLE_ADMIN]);
 check(!$staleComparison['ok'] && $staleComparison['code'] === 'balance_snapshot_changed', 'changed model baseline is rejected');
 rejected(fn()=>tuning_encounter($values, array_replace($adaptiveArgs, ['after'=>['level'=>60]])), 'допустимы');
+$mixed = ['context'=>'scenario','level'=>60,'before'=>['mob_power'=>100,'active_mobs'=>1],
+    'after'=>['active_mobs'=>4],'roster'=>[['level'=>10,'hp'=>100,'dps'=>100],['level'=>60,'hp'=>9000,'dps'=>400]]];
+$wave = tuning_encounter($values,$mixed);
+$group = $wave['roster_check'];
+check($group['party'] === 2 && $group['after']['most_exposed']['player_index'] === 0, 'most exposed participant');
+check($group['after']['hp_per_mob'] === $group['before']['hp_per_mob']
+    && $group['after']['pack_ttk_seconds'] === 4 * $group['before']['pack_ttk_seconds'], 'actual wave size independent of per-mob budget');
+check($group['after']['most_exposed']['first_burst_after_budget'] === 18, 'shared burst budget across attackers');
+check($wave['cohorts'][1]['metrics']['ttd']['change_pct'] === [-75.,-75.], 'four simultaneous attacks');
+$roster = tuning_roster($values,$mixed['roster']);
+check($roster['readiness'] === (1.+sqrt(400*9000)/600)/2, 'per-player readiness before averaging');
+$bossCheck = tuning_encounter($values,array_replace($mixed,['before'=>['mob_power'=>100,'boss'=>true],'after'=>['mob_power'=>400]]));
+check($bossCheck['roster_check']['before']['pack_ttk_seconds'] === 72.0
+    && $bossCheck['roster_check']['after']['most_exposed']['base_hit'] === 10, 'boss target health and rounding');
+$fixed = tuning_encounter($values,array_replace($mixed,['context'=>'map','before'=>['mob_power'=>500000000],'after'=>[]]));
+check($fixed['roster_check']['before']['pack_ttk_seconds'] === 1000000.0, 'fixed map HP and combined party DPS');
+$clipped = tuning_encounter($values,['context'=>'dungeon','level'=>10000,'before'=>['mob_power'=>2000000],'after'=>['mob_power'=>4000000]]);
+check(in_array('power_change_has_no_effect',$clipped['warnings']) && in_array('reference_level_above_curve',$clipped['warnings']), 'clamped input and plateau');
+rejected(fn()=>tuning_encounter($values,$mixed+['party'=>4]),'party');
+rejected(fn()=>tuning_encounter($values,array_replace($mixed,['roster'=>[]])),'roster');
+rejected(fn()=>tuning_encounter($values,array_replace($mixed,['roster'=>[['level'=>1,'hp'=>1,'dps'=>INF]]])),'dps');
+rejected(fn()=>tuning_encounter($values,array_replace($mixed,['before'=>['mob_power'=>100,'active_mobs'=>0]])),'active_mobs');
+rejected(fn()=>tuning_encounter($values,array_replace($mixed,['context'=>'quest','after'=>['boss'=>true]])),'quest');
+foreach (['map','quest','scenario','dungeon'] as $context) {
+    foreach ([1, 17, 100, 10000] as $level) {
+        foreach ([1, 4, 64] as $size) {
+            foreach ($context === 'quest' ? [false] : [false,true] as $boss) {
+                $probe = tuning_encounter($values, [
+                    'context'=>$context,'level'=>$level,
+                    'roster'=>array_fill(0,$size,['level'=>$level,'hp'=>2147483647,'dps'=>1e12]),
+                    'before'=>['mob_power'=>1,'boss'=>$boss],
+                    'after'=>['mob_power'=>2147483647],
+                ]);
+                json_encode($probe, JSON_THROW_ON_ERROR);
+                $check = $probe['roster_check'];
+                check($check['after']['hp_per_mob'] === ($context === 'map' ? 2147483647 : 100000000), 'fixed vs adaptive HP ceiling');
+                foreach ($probe['cohorts'] as $sample) {
+                    check($sample['metrics']['ttk']['change_pct'][0] >= 0
+                        && $sample['metrics']['ttd']['change_pct'][1] <= 0, 'power monotonicity');
+                }
+            }
+        }
+    }
+}
+
 $fixedWorld = tuning_content($db,$values,'bots_mobs',['Level'=>5,'Power'=>100,'WorldID'=>1]);
 $dungeonWorld = tuning_content($db,$values,'bots_mobs',['Level'=>5,'Power'=>100,'WorldID'=>2]);
 check($fixedWorld['metrics']['context'] === 'map' && $dungeonWorld['metrics']['context'] === 'dungeon', 'infer scaling from stored world type');
@@ -135,8 +180,30 @@ $id = $db->query('SELECT ID FROM tw_items_list WHERE AT1=1 AND ATValue1>0 LIMIT 
 $craft = tuning_content($db,$values,'crafts',['Price'=>0,'RequiredItems'=>"[$id/2]"]);
 check($craft['metrics']['ecu']>0 && count($craft['issues'])===1,'craft gate');
 $report = tuning_fingerprint($db,$rows,true);
-$drops = tuning_drop_report($db,$report['cells'],$values);
+$drops = tuning_drop_report($db,$values);
 check(count($drops)===(int)$db->query('SELECT COUNT(*) FROM tw_bots_mobs')->fetch_row()[0],'drop grid');
+$batch = tuning_content($db,$values,'crafts',['Price'=>90,'ItemValue'=>3,'RequiredItems'=>"[$id/2]"]);
+check($batch['metrics']['fee_per_unit'] == 30 && $batch['metrics']['ingredient_ecu_per_unit'] == $craft['metrics']['ecu']/3, 'batch craft costs');
+$admin = ['db'=>$db,'role'=>EDITOR_ROLE_ADMIN];
+$preview = ai_chat_execute_tool('tuning_content',['type'=>'item','id'=>$id,'draft'=>['InitialPrice'=>777]],$admin);
+check($preview['ok'] && isset($preview['result']['before']['metrics']) && $preview['result']['metrics']['price'] == 777, 'compare live item and draft');
+$questPreview = ai_chat_execute_tool('tuning_content',['type'=>'quest','draft'=>['Money'=>283,'EstimatedMinutes'=>10,'RecommendedLevel'=>17]],$admin);
+check($questPreview['ok'] && $questPreview['result']['metrics']['money_min'] == 185
+    && $questPreview['result']['metrics']['money_max'] == 382 && !$questPreview['result']['issues'], 'integer quest payout band');
+$denied = ai_chat_execute_tool('tuning_content',['type'=>'item','id'=>$id],['db'=>$db,'role'=>EDITOR_ROLE_GUEST,'guest_pages'=>[]]);
+check(!$denied['ok'], 'content ACL');
+$goal = $loot['result']['after']['metrics']['loot']['items'][0];
+check(!$goal['meets_goal'] && abs($goal['probability_by_goal_pct']-100*(1-.99**20))<1e-8,'actual acquisition by target');
+$targetSettings = array_replace($values,['mobs.mode'=>'targets']);
+$targetDrops = tuning_drop_report($db,$targetSettings);
+foreach (array_slice($targetDrops,0,10) as $entry) {
+    $record = crud_fetch_row($db,editor_resources()['bots_mobs'],$entry['id']);
+    $single = tuning_content($db,$targetSettings,'bots_mobs',$record);
+    check($entry['gold_per_kill'] === $single['metrics']['loot_gold_per_kill'] && $entry['share'] === $single['metrics']['drop_share'], 'report matches single record');
+}
+$zeroGear = $rows;
+$zeroGear['ctx.gear_e']['Value'] = json_encode(array_replace($values['ctx.gear_e'],['dungeon'=>0]));
+json_encode(tuning_solve($zeroGear,$report,$request),JSON_THROW_ON_ERROR);
 for ($i=0;$i<3;$i++) check($report===tuning_fingerprint($db,$rows,true),'stable fingerprint');
 check((int)$db->query('SELECT COUNT(*) FROM tw_balance_fingerprint')->fetch_row()[0]===3,'retention');
 $changed = $rows;
