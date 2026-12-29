@@ -121,7 +121,7 @@ function ai_schema_tables(): array
                 'it_drop_3' => ['type' => 'int', 'nullable' => true, 'min' => 0, 'ref' => 'tw_items_list'],
                 'it_drop_4' => ['type' => 'int', 'nullable' => true, 'min' => 0, 'ref' => 'tw_items_list'],
                 'it_drop_count' => ['type' => 'pipe_int5', 'nullable' => false, 'max_length' => 64, 'default' => '|0|0|0|0|0|'],
-                'it_drop_chance' => ['type' => 'pipe_float5', 'nullable' => false, 'max_length' => 64, 'default' => '|0|0|0|0|0|'],
+                'it_drop_chance' => ['type' => 'pipe_float5', 'nullable' => false, 'max_length' => 64, 'default' => '|0|0|0|0|0|', 'description' => 'Independent base chance per eligible kill, in percent 0–100. Write 5 for 5%, not 0.05.'],
             ],
         ],
         'bots_npc' => [
@@ -613,6 +613,9 @@ function ai_validate_pipe_vector(mixed $value, bool $allowFloat): ?string
     $numRe = $allowFloat ? '(?:\d+(?:\.\d+)?)' : '\d+';
     if (preg_match('/^\|' . $numRe . '\|' . $numRe . '\|' . $numRe . '\|' . $numRe . '\|' . $numRe . '\|$/', trim($value)) !== 1) {
         return 'Ожидается ровно 5 неотрицательных чисел в формате |n0|n1|n2|n3|n4|.';
+    }
+    if ($allowFloat && max(array_map('floatval', explode('|', trim(trim($value), '|')))) > 100) {
+        return 'Шанс дропа задаётся в процентах от 0 до 100.';
     }
     return null;
 }
@@ -1365,7 +1368,7 @@ function ai_schema_cookbook(): array
             'warehouses.Trades' => "Multiline groups starting with *GroupName and entries [ItemID/Qty(Price)] or [ItemID/Qty(Price/AltItemID)], e.g.:\n*Weapons\n[12/1(500)]",
             'nodes_collecting.Properties' => 'One or more [ItemID/Chance] or [ItemID/Qty/Chance] entries, e.g. "[14/100] [15/2/12.5]"',
             'bots_mobs.it_drop_count' => '5 pipe-delimited integers: "|1|2|0|0|0|"',
-            'bots_mobs.it_drop_chance' => '5 pipe-delimited floats: "|100|15.5|0|0|0|"',
+            'bots_mobs.it_drop_chance' => 'Five independent percentage chances (0–100): "|100|15.5|0|0|0|" means 100%, 15.5%, then three disabled slots.',
         ],
         'filtering_and_sorting' => [
             'exact' => '{"WorldID": 0, "Group": "Equipment"}',

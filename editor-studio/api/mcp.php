@@ -4,7 +4,7 @@
 //
 // Supports MCP protocol 2024-11-05 / 2025-03-26 / 2025-06-18:
 //   - initialize, ping
-//   - tools/list, tools/call (28 typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
+//   - tools/list, tools/call (typed MRPG tools with MCP annotations, global search, composite context, semantic map analysis & PNG screenshots, symbolic refs, and Change Request lifecycle)
 //   - resources/list, resources/templates/list, resources/read (dynamic schemas + cookbook + manifest + OpenAPI + llms.txt + entity context)
 //   - prompts/list, prompts/get (tailored model-agnostic MRPG workflow prompts)
 //
@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/ai-lib.php';
 require_once __DIR__ . '/db-history-lib.php';
-require_once __DIR__ . '/balance-model.php';
+require_once __DIR__ . '/balance-solve.php';
 
 const MCP_PROTOCOL_VERSION = '2024-11-05';
 const MCP_SUPPORTED_VERSIONS = ['2024-11-05', '2025-03-26', '2025-06-18'];
@@ -86,15 +86,20 @@ function mcp_tool_catalog(): array
         'tuning_read'=>['Настройка баланса: action=help (правила и ключи), read (текущие значения) или propose (заявка через changes+message; только разрешённые ключи, значения в единицах хранения)', ['action'=>'string','changes'=>'object','message'=>'string']],
         'tuning_report'=>['Отчёт модели боя: без аргументов — агрегаты по осям level/gear/context/build и 10 худших ячеек; с context и/или level — ячейки среза для точечной диагностики; stale=true значит нужен пересчёт в UI', ['context'=>'string','level'=>'integer']],
         'tuning_content'=>['Точечная проверка записи item/mob/quest/craft: цена vs ECU, доля дропа, золото/угроза или доход квеста в час; передайте id и/или draft', ['type'=>'string','id'=>'integer','draft'=>'object']],
-        'tuning_solve'=>['Подбор коэффициентов без записи: mode=solve (кандидаты с оценкой, худшими ячейками и причинами отказа) или mode=simulate с changes для проверки гипотезы; ответ содержит before/after с worst-ячейками среза; необязательные context/level', ['mode'=>'string','changes'=>'object','context'=>'string','level'=>'integer']],
     ] as $name=>[$description,$fields]) {
         $tuning[] = ['name'=>$name,'description'=>$description,'annotations'=>$name==='tuning_read'?$writeSafe:$ro,
             'inputSchema'=>['type'=>'object','properties'=>(object)array_map(fn($type)=>['type'=>$type],$fields),'additionalProperties'=>false]];
     }
+    $tuning[] = ['name'=>'tuning_solve',
+        'description'=>'Подбор коэффициентов без записи. mode=simulate проверяет changes. Отчёт отдельно показывает существующие отклонения и регрессии.',
+        'annotations'=>$ro,'inputSchema'=>['type'=>'object','properties'=>tuning_solve_fields(),'additionalProperties'=>false]];
     $tuning[] = ['name'=>'tuning_encounter',
         'description'=>'Сравнение боя до и после изменения Mob Power, профиля или сложности на одинаковых эталонных сборках. Без записи.',
         'annotations'=>$ro,'inputSchema'=>['type'=>'object','properties'=>tuning_encounter_fields(),
             'required'=>['context','level','before'],'additionalProperties'=>false]];
+    $tuning[] = ['name'=>'tuning_loot',
+        'description'=>'Проверка темпа добычи: шансы в процентах, количество за убийство, убийства до первого дропа и расчёт шанса для указанной цели. Без записи.',
+        'annotations'=>$ro,'inputSchema'=>['type'=>'object','properties'=>tuning_loot_fields(),'additionalProperties'=>false]];
     return [
         ...(getenv('MRPG_TUNING_MCP') === '0' ? [] : $tuning),
         [
@@ -957,7 +962,7 @@ try {
     $args = is_array($rpcParams['arguments'] ?? null) ? $rpcParams['arguments'] : [];
 
     // ── Tool handlers ───────────────────────────────────────────────────────
-    if (in_array($toolName, ['tuning_read','tuning_report','tuning_content','tuning_solve','tuning_encounter'], true)) {
+    if (in_array($toolName, ['tuning_read','tuning_report','tuning_content','tuning_solve','tuning_encounter','tuning_loot'], true)) {
         if (getenv('MRPG_TUNING_MCP') === '0') {
             mcp_respond_rpc($rpcId, mcp_tool_result(['error'=>'Инструменты настройки отключены'],true));
         }
@@ -990,15 +995,18 @@ try {
         $db = db_connect();
         try {
             $rows = tuning_rows($db);
-            $settings = tuning_values($rows);
-            if ($toolName === 'tuning_encounter') {
+            if (in_array($toolName, ['tuning_loot','tuning_encounter','tuning_solve'], true)) {
+                if ($toolName === 'tuning_loot' && !ai_can_read_resource('bots_mobs', $ROLE)) {
+                    throw new CrInputError('Нет доступа к мобам', 403);
+                }
                 try {
-                    $comparison = tuning_encounter($settings, $args);
+                    $analysis = tuning_run_analysis($db,$rows,$toolName,$args);
                 } catch (InvalidArgumentException $e) {
                     throw new CrInputError($e->getMessage());
                 }
-                mcp_respond_rpc($rpcId, mcp_tool_result($comparison));
+                mcp_respond_rpc($rpcId, mcp_tool_result($analysis));
             }
+            $settings = tuning_values($rows);
             if ($toolName === 'tuning_content') {
                 $resource = ['item'=>'items','mob'=>'bots_mobs','quest'=>'quests','craft'=>'crafts'][$args['type'] ?? ''] ?? '';
                 if (!$resource || !ai_can_read_resource($resource,$ROLE)
@@ -1013,14 +1021,8 @@ try {
                 $result = tuning_content($db,$settings,$resource,array_replace($row,$args['draft'] ?? []));
                 mcp_respond_rpc($rpcId,mcp_tool_result($result));
             }
-            if ($toolName === 'tuning_report' || $toolName === 'tuning_solve') {
+            if ($toolName === 'tuning_report') {
                 $report = tuning_fingerprint($db,$rows);
-                if ($toolName === 'tuning_solve') {
-                    if ($report['stale']) {
-                        throw new CrInputError('Отчёт устарел. Пересчитайте его.', 409, ['code' => 'stale_report']);
-                    }
-                    mcp_respond_rpc($rpcId,mcp_tool_result(tuning_solve($rows,$report,$args)));
-                }
                 if (isset($args['context']) || isset($args['level'])) {
                     // Point diagnosis: bounded slice of the snapshot cells
                     // (context+level = 12) instead of the summary-only view.

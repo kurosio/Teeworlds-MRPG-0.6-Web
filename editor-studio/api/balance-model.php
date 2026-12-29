@@ -171,6 +171,11 @@ function tuning_simulate(array $settings, array $request = []): array
     return $rows;
 }
 
+function tuning_snapshot_field(): array
+{
+    return ['settings_hash'=>['type'=>'string','description'=>'Optional hash from earlier balance evidence. A changed snapshot requires a new baseline.']];
+}
+
 function tuning_encounter_fields(): array
 {
     $settings = ['type'=>'object','additionalProperties'=>false,'properties'=>[
@@ -185,7 +190,7 @@ function tuning_encounter_fields(): array
         'level'=>['type'=>'integer','minimum'=>1,'maximum'=>10000],
         'party'=>['type'=>'integer','minimum'=>1,'maximum'=>64,'description'=>'Compare solo and this party size. Default 4.'],
         'before'=>$settings + ['required'=>['mob_power']], 'after'=>$settings,
-    ];
+    ] + tuning_snapshot_field();
 }
 
 /** Compare actual content inputs on identical reference builds. */
@@ -242,4 +247,52 @@ function tuning_encounter(array $settings, array $args): array
         'before'=>$before, 'after'=>$candidate, 'cohorts'=>$cohorts,
         'limits'=>'Synthetic builds. No player telemetry, overlapping mechanics, healing, avoidance or live damage-cap validation.',
     ];
+}
+
+function tuning_drop_slots(array $row): array
+{
+    $counts = sscanf((string)($row['it_drop_count'] ?? ''), '|%d|%d|%d|%d|%d|');
+    $chances = sscanf((string)($row['it_drop_chance'] ?? ''), '|%f|%f|%f|%f|%f|');
+    $slots = [];
+    for ($i = 0; $i < 5; ++$i) {
+        $id = (int)($row["it_drop_$i"] ?? 0);
+        $count = (int)($counts[$i] ?? 0);
+        if ($id <= 0 || $count <= 0) continue;
+        $slots[] = ['slot'=>$i,'item_id'=>$id,'quantity'=>$count,
+            'chance_pct'=>max(0., min(100., (float)($chances[$i] ?? 0)))];
+    }
+    return $slots;
+}
+
+function tuning_drop_pacing(array $row): array
+{
+    $slots = tuning_drop_slots($row);
+    $items = [];
+    foreach ($slots as $slot) {
+        $id = $slot['item_id'];
+        $p = $slot['chance_pct'] / 100.;
+        $items[$id] ??= ['item_id'=>$id,'log_miss'=>0.,'items_per_kill'=>0.];
+        $items[$id]['log_miss'] += log1p(-$p);
+        $items[$id]['items_per_kill'] += $slot['quantity'] * $p;
+    }
+    foreach ($items as &$item) {
+        $logMiss = $item['log_miss'];
+        $p = -expm1($logMiss);
+        unset($item['log_miss']);
+        $item += ['chance_per_kill_pct'=>100 * $p,'mean_kills'=>$p > 0 ? 1 / $p : null,
+            'p50_kills'=>$p >= 1 ? 1 : ($p > 0 ? ceil(log(.5) / $logMiss) : null),
+            'p90_kills'=>$p >= 1 ? 1 : ($p > 0 ? ceil(log(.1) / $logMiss) : null)];
+    }
+    unset($item);
+    return ['slots'=>$slots,'items'=>array_values($items)];
+}
+
+function tuning_loot_fields(): array
+{
+    return [
+        'id'=>['type'=>'integer','minimum'=>1,'description'=>'Mob record ID. Omit for a new loot table.'],
+        'draft'=>['type'=>'object','description'=>'Proposed mob fields, including the drop slots, counts and percentage vector.'],
+        'target_kills'=>['type'=>'integer','minimum'=>1,'maximum'=>1000000,'description'=>'Optional eligible kills by which a player should obtain at least one drop.'],
+        'target_probability_pct'=>['type'=>'number','exclusiveMinimum'=>0,'maximum'=>100,'description'=>'Probability of getting at least one drop by target_kills. Default 90%.'],
+    ] + tuning_snapshot_field();
 }

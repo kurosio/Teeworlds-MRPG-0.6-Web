@@ -87,6 +87,10 @@ foreach ($adaptive['result']['cohorts'] as $cohort) {
 }
 $forbidden = ai_chat_execute_tool('tuning_encounter', $adaptiveArgs, ['db'=>$db,'role'=>EDITOR_ROLE_GUEST,'guest_pages'=>[]]);
 check(!$forbidden['ok'], 'cannot read tuning settings without permissions');
+check($adaptive['result']['settings_hash'] === tuning_settings_hash($rows), 'tool returns the settings snapshot');
+$staleComparison = ai_chat_execute_tool('tuning_encounter', $adaptiveArgs + ['settings_hash'=>str_repeat('0',64)],
+    ['db'=>$db,'role'=>EDITOR_ROLE_ADMIN]);
+check(!$staleComparison['ok'] && $staleComparison['code'] === 'balance_snapshot_changed', 'changed model baseline is rejected');
 rejected(fn()=>tuning_encounter($values, array_replace($adaptiveArgs, ['after'=>['level'=>60]])), 'допустимы');
 $fixedWorld = tuning_content($db,$values,'bots_mobs',['Level'=>5,'Power'=>100,'WorldID'=>1]);
 $dungeonWorld = tuning_content($db,$values,'bots_mobs',['Level'=>5,'Power'=>100,'WorldID'=>2]);
@@ -101,7 +105,32 @@ check(str_contains($item['issues'][0],'Цена 120 при ECU 400'),'item messa
 $quest = tuning_content($db,$values,'quests',['Money'=>10000,'EstimatedMinutes'=>10,'RecommendedLevel'=>17]);
 check($quest['metrics']['target']==1700 && count($quest['issues'])===1,'quest gate');
 $mob = tuning_content($db,$values,'bots_mobs',['Level'=>17,'it_drop_0'=>1,'it_drop_chance'=>'|100|','it_drop_count'=>'|100000|']);
-check($mob['metrics']['level']===17 && $mob['metrics']['drop_share']>35 && count($mob['issues'])>=1,'mob gate');
+check($mob['metrics']['level']===17 && $mob['metrics']['drop_share']>35 && $mob['warnings'], 'drop value is advisory');
+$dropOnly = tuning_content($db,$values,'bots_mobs',['Level'=>17,'Power'=>100,'it_drop_0'=>1,
+    'it_drop_chance'=>'|100|0|0|0|0|','it_drop_count'=>'|100|0|0|0|0|'],false);
+check(!$dropOnly['issues'] && $dropOnly['warnings'], 'loot-only edits ignore unrelated combat ratio');
+check($dropOnly['metrics']['loot_gold_per_kill'] === 9., 'loot share uses runtime base gold with targets disabled');
+$dropPace = tuning_drop_pacing(['it_drop_0'=>1,'it_drop_1'=>1,'it_drop_2'=>2,
+    'it_drop_chance'=>'|1|10|0|0|0|','it_drop_count'=>'|1|2|1|0|0|']);
+check(abs($dropPace['items'][0]['chance_per_kill_pct']-10.9)<1e-8, 'repeat item rolls combine independently');
+check(abs($dropPace['items'][0]['items_per_kill']-.21)<1e-8 && $dropPace['items'][0]['p90_kills'] === 20., 'quantity and repeat slots');
+check($dropPace['items'][1]['p90_kills'] === null, 'disabled loot has no finite wait');
+$lootArgs = ['draft'=>['Level'=>17,'Power'=>100,'it_drop_0'=>1,
+    'it_drop_chance'=>'|1|0|0|0|0|','it_drop_count'=>'|1|0|0|0|0|'],'target_kills'=>20];
+$loot = ai_chat_execute_tool('tuning_loot', $lootArgs, ['db'=>$db,'role'=>EDITOR_ROLE_ADMIN]);
+check($loot['ok'] && $loot['result']['after']['metrics']['loot']['items'][0]['p90_kills'] === 230., 'AI sees long tail at 1 percent');
+check(abs($loot['result']['goal']['required_single_slot_chance_pct'] - 10.8749) < .001, 'derive chance from a kill target');
+check($loot['result']['settings_hash'] === $adaptive['result']['settings_hash'], 'loot and combat use the same snapshot');
+$invalidLoot = ai_chat_execute_tool('tuning_loot', ['draft'=>['it_drop_chance'=>'|501|0|0|0|0|']],
+    ['db'=>$db,'role'=>EDITOR_ROLE_ADMIN]);
+check(!$invalidLoot['ok'] && $invalidLoot['code'] === 'invalid_data', 'draft chance is validated before modeling');
+check(ai_validate_pipe_vector('|1|0.05|100|0|0|',true) === null && ai_validate_pipe_vector('|101|0|0|0|0|',true) !== null, 'percent units and valid range');
+$mobId = (int)$db->query('SELECT ID FROM tw_bots_mobs ORDER BY ID LIMIT 1')->fetch_row()[0];
+$dropOps = cr_normalize_ops([['type'=>'update','resource'=>'bots_mobs','id'=>$mobId,
+    'data'=>['it_drop_0'=>1,'it_drop_count'=>' |100|0|0|0|0| ','it_drop_chance'=>' |100|0|0|0|0| ']]],40);
+check($dropOps[0]['data']['it_drop_chance'] === '|100|0|0|0|0|', 'strip padding before persisting the server pipe format');
+$dropAnalysis = cr_analyze($db,$dropOps);
+check(!$dropAnalysis['errors'] && $dropAnalysis['summary']['warning'] > 0, 'advisory loot warning does not block the change request');
 $id = $db->query('SELECT ID FROM tw_items_list WHERE AT1=1 AND ATValue1>0 LIMIT 1')->fetch_row()[0];
 $craft = tuning_content($db,$values,'crafts',['Price'=>0,'RequiredItems'=>"[$id/2]"]);
 check($craft['metrics']['ecu']>0 && count($craft['issues'])===1,'craft gate');
@@ -153,6 +182,16 @@ $fixed = tuning_solve($tight, ['stale'=>false], [
     'mode'=>'simulate', 'level'=>60, 'context'=>'map', 'changes'=>['ctx.ttk'=>$mapTtk],
 ]);
 check($fixed['before']['score'] === $fixed['after']['score'], 'map TTK is a target, not a way to change fixed HP');
+$exact = ai_chat_execute_tool('tuning_solve', ['mode'=>'simulate','level'=>17,'context'=>'map',
+    'changes'=>['rewards.gold_k'=>55],'settings_hash'=>$adaptive['result']['settings_hash']], ['db'=>$db,'role'=>EDITOR_ROLE_ADMIN]);
+check($exact['ok'] && $exact['result']['slice']['level'] === 17, 'solver accepts a level outside the sampled grid');
+check(count($exact['result']['after']['worst']) === 5 && array_unique(array_column($exact['result']['after']['worst'],'level')) === [17],
+    'exact level comparison uses only requested cohorts');
+$mapFit = tuning_solve($tight,['stale'=>false],['level'=>60,'context'=>'map']);
+check($mapFit['before']['violations'] > 0 && $mapFit['candidates'], 'baseline deviations do not stop safe map improvements');
+foreach ($mapFit['candidates'] as $candidate) {
+    check($candidate['after']['regressions'] === 0 && $candidate['after']['violations'] > 0, 'keep remaining problems visible');
+}
 rejected(fn()=>tuning_solve($rows,$report,['mode'=>'unknown']),'режим');
 // Small integer settings move by at least one storage unit (adds 1 -> 2 at 15%),
 // otherwise a percentage limit would freeze them forever.

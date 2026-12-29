@@ -584,6 +584,9 @@
           const box=node(answer,'div',undefined,'diff');
           node(box,'h3',candidate.label+' · '+Math.round(result.before.gold_per_hour)+' → '+Math.round(candidate.after.gold_per_hour)+' '+tr('gold/h'));
           node(box,'p',tr('Deviation score')+' '+fmt(result.before.score)+' → '+fmt(candidate.after.score));
+          if (candidate.after.violations > 0) {
+            node(box,'p',tr('Remaining balance deviations')+' '+candidate.after.violations);
+          }
           const outside = candidate.after.outside_slice;
           if (outside?.cells) {
             const percent = value => (100*value).toFixed(1)+'%';

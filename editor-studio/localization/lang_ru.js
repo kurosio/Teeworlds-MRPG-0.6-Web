@@ -4411,6 +4411,7 @@ window.EditorCoreLocalization.register({
     "All levels": "Все уровни",
     "Combat context": "Контекст боя",
     "Deviation score": "Оценка отклонения",
+    "Remaining balance deviations": "Оставшиеся отклонения баланса",
     "Evaluating balance…": "Расчёт баланса…",
     "Income deviation outside selection": "Отклонение дохода за пределами выбранного среза",
     "Worst cells after the change": "Наибольшие отклонения после изменения",

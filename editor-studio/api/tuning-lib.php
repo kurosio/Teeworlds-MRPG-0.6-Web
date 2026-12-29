@@ -114,9 +114,14 @@ function tuning_validate(array $row, mixed $raw, float $limit = 15, bool $struct
     if ($name === 'targets.gold_band' && $value['min'] > $value['max']) $bad("$name.min");
 }
 
+function tuning_settings_hash(array $rows): string
+{
+    return hash('sha256', implode('',array_column($rows,'RowHash')));
+}
+
 function tuning_fingerprint(mysqli $db, array $rows, bool $refresh = false): array
 {
-    $hash = hash('sha256', implode('',array_column($rows,'RowHash')));
+    $hash = tuning_settings_hash($rows);
     if (!$refresh) {
         $snapshot = $db->query('SELECT Digest,Payload FROM tw_balance_fingerprint ORDER BY ID DESC LIMIT 1')->fetch_assoc();
         return ['hash'=>$hash, 'stale'=>($snapshot['Digest'] ?? '') !== $hash,
@@ -173,29 +178,63 @@ function tuning_prices(mysqli $db, array $settings): array
 
 function tuning_drop_share(mysqli $db, array $row, float $gold, ?array $prices = null): float
 {
-    if (!is_finite($gold)) $gold = 1.;
-    $counts = explode('|',trim((string)($row['it_drop_count'] ?? ''),'|'));
-    $chances = explode('|',trim((string)($row['it_drop_chance'] ?? ''),'|'));
+    $slots = tuning_drop_slots($row);
     $expected = 0.;
-    $stmt = $prices === null ? $db->prepare('SELECT InitialPrice FROM tw_items_list WHERE ID=?') : null;
-    for ($i=0; $i<5; ++$i) {
-        $id = (int)($row["it_drop_$i"] ?? 0);
-        if ($id <= 0) continue;
-        if ($stmt) {
+    $stmt = $prices === null && $slots ? $db->prepare('SELECT InitialPrice FROM tw_items_list WHERE ID=?') : null;
+    foreach ($slots as $slot) {
+        $id = $slot['item_id'];
+        if ($stmt && !isset($prices[$id])) {
             $stmt->bind_param('i',$id);
             $stmt->execute();
-            $price = (float)($stmt->get_result()->fetch_assoc()['InitialPrice'] ?? 0);
-        } else {
-            $price = (float)($prices[$id] ?? 0);
+            $prices[$id] = (float)($stmt->get_result()->fetch_assoc()['InitialPrice'] ?? 0);
         }
-        $expected += $price * (float)($counts[$i] ?? 0) * (float)($chances[$i] ?? 0) / 100;
+        $expected += max(0., (float)($prices[$id] ?? 0)) * $slot['quantity'] * $slot['chance_pct'] / 100;
     }
-    return 100 * $expected / max(1., $expected + $gold);
+    return 100 * $expected / max(1., $expected + (is_finite($gold) ? $gold : 1.));
 }
 
-function tuning_content(mysqli $db, array $settings, string $resource, array $row): array
+function tuning_loot_gold(array $settings, array $mob, float $modeledGold): float
+{
+    if (($settings['mobs.mode'] ?? 'off') === 'targets') return $modeledGold;
+    return max(1., round(($settings['rewards.gold_k'] / 100) * sqrt(max(1, (int)($mob['Power'] ?? 10)))
+        * (1 + max(1, (int)($mob['Level'] ?? 1)) / max(1, $settings['rewards.gold_level_div'] ?? 20))));
+}
+
+function tuning_loot(mysqli $db, array $settings, array $args): array
+{
+    $draft = $args['draft'] ?? [];
+    if (!is_array($draft) || (!isset($args['id']) && !$draft)) throw new InvalidArgumentException('Укажите id моба или draft');
+    foreach (['it_drop_count'=>false, 'it_drop_chance'=>true] as $field => $chance) {
+        if (array_key_exists($field,$draft)) {
+            require_once __DIR__.'/ai-schema.php';
+            $error = ai_validate_pipe_vector($draft[$field],$chance);
+            if ($error !== null) throw new InvalidArgumentException("$field: $error");
+            $draft[$field] = trim($draft[$field]);
+        }
+    }
+    $row = isset($args['id']) ? crud_fetch_row($db, editor_resources()['bots_mobs'],
+        tuning_request_int($args['id'], 'id', 1, 2147483647)) : [];
+    if ($row === null) throw new InvalidArgumentException('Моб не найден');
+    $result = ['evidence'=>'independent_base_rolls_per_eligible_kill',
+        'limits'=>'Base chances only. Player and guild bonuses, currency auto-award, kill eligibility and pickup behavior are excluded. InitialPrice is a value proxy, not guaranteed gold.'];
+    if ($row) $result['before'] = tuning_content($db,$settings,'bots_mobs',$row,false);
+    if ($draft) $result['after'] = tuning_content($db,$settings,'bots_mobs',array_replace($row,$draft),false);
+    if (array_key_exists('target_kills', $args) || array_key_exists('target_probability_pct', $args)) {
+        $kills = tuning_request_int($args['target_kills'] ?? null, 'target_kills', 1, 1000000);
+        $target = $args['target_probability_pct'] ?? 90;
+        if (!is_numeric($target) || !is_finite((float)$target) || $target <= 0 || $target > 100) {
+            throw new InvalidArgumentException('target_probability_pct должен быть больше 0 и не больше 100');
+        }
+        $result['goal'] = ['kills'=>$kills,'probability_pct'=>(float)$target,
+            'required_single_slot_chance_pct'=>-100 * expm1(log1p(-$target / 100) / $kills)];
+    }
+    return $result;
+}
+
+function tuning_content(mysqli $db, array $settings, string $resource, array $row, bool $checkCombat = true): array
 {
     $issues = [];
+    $warnings = [];
     $metrics = [];
     if ($resource === 'items' || $resource === 'crafts') {
         $ecu = 0;
@@ -245,15 +284,20 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
             if ($cell['gear'] === 1. && $cell['build'] === 1.) { $metrics = $cell; break; }
         }
         $metrics ??= $cells[6];
-        $share = tuning_drop_share($db,$row,$metrics['gold']);
+        $metrics['loot'] = tuning_drop_pacing($row);
+        $metrics['loot_gold_per_kill'] = tuning_loot_gold($settings,$row,$metrics['gold']);
+        $metrics['loot_gold_basis'] = ($settings['mobs.mode'] ?? 'off') === 'targets' ? 'reference_model' : 'legacy_base_formula';
+        $share = tuning_drop_share($db,$row,$metrics['loot_gold_per_kill']);
         $metrics['drop_share'] = $share;
-        if ($share > $settings['targets.drop_share']) $issues[] = sprintf('Доля дропа %.1f%%, максимум %d%%', $share, $settings['targets.drop_share']);
+        if ($share > $settings['targets.drop_share']) {
+            $warnings[] = sprintf('Оценочная доля стоимости дропа %.1f%% при ориентире %d%%. Проверьте назначение предметов и темп добычи.', $share, $settings['targets.drop_share']);
+        }
         $band = $settings['targets.gold_band'];
         if (!is_finite($metrics['threat']) || $metrics['threat'] <= 0 || !is_finite($metrics['gold'])) {
             $issues[] = 'Модель боя дала недопустимую угрозу для этого моба';
         } else {
             $ratio = $metrics['gold'] / $metrics['threat'];
-            if ($ratio < $band['min'] || $ratio > $band['max']) $issues[] = sprintf('Золото / угроза %.3f, допустимо %.3f–%.3f', $ratio, $band['min'], $band['max']);
+            if ($checkCombat && ($ratio < $band['min'] || $ratio > $band['max'])) $issues[] = sprintf('Золото / угроза %.3f, допустимо %.3f–%.3f', $ratio, $band['min'], $band['max']);
         }
     } elseif ($resource === 'quests') {
         $minutes = (int)($row['minutes'] ?? $row['EstimatedMinutes'] ?? 0);
@@ -266,7 +310,7 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
             $issues[] = sprintf('Доход %.0f в час при цели %.0f', $hour, $target);
         }
     } else throw new InvalidArgumentException('Неизвестный тип контента');
-    return compact('metrics','issues');
+    return compact('metrics','issues','warnings');
 }
 
 // Compact exact number for user-facing messages: integers without decimals,
@@ -325,7 +369,7 @@ function tuning_drop_report(mysqli $db, array $cells, array $settings): array
     }
     if (!$reference) return [];
     $prices = array_column($db->query('SELECT ID,InitialPrice FROM tw_items_list')->fetch_all(MYSQLI_ASSOC),'InitialPrice','ID');
-    $mobs = $db->query('SELECT ID,Level,Scale,it_drop_count,it_drop_chance,it_drop_0,it_drop_1,it_drop_2,it_drop_3,it_drop_4 FROM tw_bots_mobs ORDER BY Level,ID');
+    $mobs = $db->query('SELECT ID,Level,Power,Scale,it_drop_count,it_drop_chance,it_drop_0,it_drop_1,it_drop_2,it_drop_3,it_drop_4 FROM tw_bots_mobs ORDER BY Level,ID');
     $rows = [];
     while ($mob = $mobs->fetch_assoc()) {
         $level = (int)$mob['Level'];
@@ -333,7 +377,7 @@ function tuning_drop_report(mysqli $db, array $cells, array $settings): array
         foreach ($reference as $sample=>$gold) {
             if (abs($level-$sample) < abs($level-$nearest)) $nearest = $sample;
         }
-        $share = tuning_drop_share($db,$mob,$reference[$nearest],$prices);
+        $share = tuning_drop_share($db,$mob,tuning_loot_gold($settings,$mob,$reference[$nearest]),$prices);
         $rows[] = ['id'=>(int)$mob['ID'],'level'=>$level,'reference_level'=>$nearest,'share'=>$share,
             'limit'=>$settings['targets.drop_share'],'outside'=>$share>$settings['targets.drop_share'],
             'manual_override'=>(int)$mob['Scale']!==100];
