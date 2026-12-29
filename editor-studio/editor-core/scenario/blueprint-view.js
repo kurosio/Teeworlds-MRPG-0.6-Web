@@ -707,6 +707,7 @@
       const frame = document.createElement('div');
       frame.className = 'bp-group';
       frame.dataset.groupId = group.id;
+      frame.dataset.cutscene = String(Boolean(group.cutscene));
 
       const header = document.createElement('div');
       header.className = 'bp-group-header';
@@ -759,6 +760,9 @@
       });
       header.appendChild(sel);
 
+      const settings = this.editor.cutscenes?.groupSettingsButton?.(group, true);
+      if (settings) header.appendChild(settings);
+
       const del = document.createElement('button');
       del.className = 'bp-group-del';
       del.title = 'Delete the group';
@@ -788,7 +792,7 @@
       // drag whole group by header
       header.addEventListener('pointerdown', e => {
         if (e.button !== 0) return;
-        if (e.target.closest('.bp-group-title, .bp-group-event, .bp-group-del')) return;
+        if (e.target.closest('.bp-group-title, .bp-group-event, button')) return;
         e.preventDefault();
         e.stopPropagation();
         this.startGroupDrag(group.id, e);
@@ -1018,6 +1022,7 @@
       inPin.className = 'bp-pin bp-pin-in';
       inPin.style.setProperty('--bp-pin-color', 'var(--bp-wire-exec)');
       header.appendChild(inPin);
+      if (step.msg_info) header.title = String(step.msg_info);
       node.appendChild(header);
 
       // body
@@ -2274,8 +2279,7 @@
               // a step of an event block is created inside that block
               const group = dropGroup || this.homeGroupFor(fromKey, stepId);
               const newId = this.editor.addNewStepAt?.(b.x - NODE_W / 2, b.y, {
-                group: group || null,
-                ungrouped: !group
+                group
               });
               if (newId) link(newId);
               else this.drawWires();
@@ -3059,7 +3063,7 @@
       const act = (kind) => {
         this.closeCreateMenu();
         if(kind === 'step') {
-          this.editor.addNewStepAt?.(world.x - NODE_W / 2, world.y, { group: groupId || null, ungrouped: !groupId });
+          this.editor.addNewStepAt?.(world.x - NODE_W / 2, world.y, { group: groupId });
         } else if(kind === 'group' || kind === 'group-selection') {
           // place an empty group frame centred on the cursor
           this.editor.addNewGroup?.({ x: world.x - 150, y: world.y - 40, w: 300, h: 200, selected: kind === 'group-selection' });

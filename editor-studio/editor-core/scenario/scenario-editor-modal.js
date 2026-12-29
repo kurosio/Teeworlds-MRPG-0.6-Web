@@ -9,18 +9,7 @@
 
     Object.assign(ScenarioEditor.prototype, {
         addNewStep(afterStepId) {
-            const previous = afterStepId ? this.findStep(afterStepId) : null;
-            this.flushPendingEdits();
-            const steps = this.scenarioData.steps;
-            const after = previous ? steps.indexOf(previous) : -1;
-            const newId = this.generateUniqueId('step');
-            steps.splice(after < 0 ? steps.length : after + 1, 0, { id: newId, components: [] });
-            this.addStepToViewState(newId, previous?.id);
-            this.renderAll();
-            this.dirty.markDirty();
-            const newCard = document.getElementById(`step-card-${newId}`);
-            newCard?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            newCard?.querySelector('.step-id-input')?.focus();
+            return this.addNewStepAt(undefined, undefined, { after: afterStepId ? this.findStep(afterStepId) : null });
         },
 
         async handleDelete(stepId, componentId) {

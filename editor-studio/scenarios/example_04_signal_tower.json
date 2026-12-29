@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Signal Tower",
+    "focus": "A dungeon uses an item gate, cooperative signal point, and a tagged sentinel encounter.",
+    "try": "Compare activation together with the retreat branch after an objective timeout."
+  },
   "scenario_mode": "dungeon",
   "triggers": [
     {

@@ -24,8 +24,8 @@ test('picker groups are searchable and preserve input focus when clearing search
   assert.match(registry, /Logic & conditions/);
   assert.match(registry, /Messages & presentation/);
   assert.match(html, /Object\.entries\(EditorCore\.schemas\.componentCategories\)/);
-  assert.match(html, /_renderAddComponentList\(e.target.value, true\)/);
-  assert.match(html, /escape\(info.name\)/);
+  assert.match(html, /_renderAddComponentList\(search.value\)/);
+  assert.match(html, /escape\(translate\(info.name\)\)/);
   assert.match(html, /escapeHtml\(s.id\)/);
   assert.match(html, /return knownFields;/);
 });

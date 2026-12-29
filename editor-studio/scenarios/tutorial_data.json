@@ -1,4 +1,9 @@
 {
+    "example": {
+        "title": "Campaign Tutorial",
+        "focus": "A complete onboarding flow shows how staged objectives fit together in a long scenario.",
+        "try": "Trace the links by chapter and check how the tutorial restores control after the camera steps."
+    },
     "scenario_mode": "universal",
     "editor_data": {
         "groups": [

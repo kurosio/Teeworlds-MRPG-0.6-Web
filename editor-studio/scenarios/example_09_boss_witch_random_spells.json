@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Witch in the Hollow",
+    "focus": "Random spell selection, timed recovery, and a death trigger give the boss different rhythms.",
+    "try": "Compare two spell routes and follow the boss-death trigger from either one."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "groups": [

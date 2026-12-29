@@ -137,6 +137,7 @@
             const groupWrapper = document.createElement('div');
             groupWrapper.className = 'nav-group-wrapper mb-2 editor-soft rounded-lg p-1';
             groupWrapper.dataset.groupId = group.id;
+            groupWrapper.dataset.cutscene = String(Boolean(group.cutscene));
 
             const header = document.createElement('div');
             header.className = 'nav-group-header flex items-center justify-between p-2 cursor-pointer';
@@ -197,17 +198,7 @@
                     this.setGroupEventKey(group.id, e.target.value || null);
                 };
                 controls.appendChild(eventSelect);
-                const cutsceneSettings = document.createElement('button');
-                cutsceneSettings.type = 'button';
-                cutsceneSettings.className = 'editor-btn editor-btn-secondary editor-btn--icon';
-                cutsceneSettings.title = 'Cutscene settings';
-                cutsceneSettings.setAttribute('aria-label', cutsceneSettings.title);
-                cutsceneSettings.innerHTML = '<i class="fa-solid fa-film" aria-hidden="true"></i>';
-                cutsceneSettings.onclick = event => {
-                    event.stopPropagation();
-                    this.cutscenes.openGroup(group);
-                };
-                controls.appendChild(cutsceneSettings);
+                if (this.cutscenes) controls.appendChild(this.cutscenes.groupSettingsButton(group, true));
 
                 const copyBtn = document.createElement('button');
                 copyBtn.className = 'editor-muted-text hover:text-orange-500 w-6 h-6 rounded flex items-center justify-center';
@@ -239,7 +230,17 @@
                 stepList.classList.add('hidden');
             }
             
-            groupWrapper.append(header, stepList);
+            const addItem = document.createElement('div');
+            addItem.className = 'nav-add-step-row';
+            const addStep = document.createElement('button');
+            addStep.type = 'button';
+            addStep.className = 'nav-add-step editor-hover';
+            addStep.innerHTML = '<i class="fa-solid fa-plus" aria-hidden="true"></i>';
+            addStep.append(document.createTextNode(this.translateText('Add a new step')));
+            addStep.onclick = () => this.addNewStepAt(undefined, undefined, { group: group.isDefault ? null : group.id });
+            addItem.append(addStep);
+
+            groupWrapper.append(header, stepList, addItem);
             return groupWrapper;
         },
 

@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Quest Contract",
+    "focus": "Contract acceptance, completion, and turn-in each have their own staged scene.",
+    "try": "Open each event separately and verify that its steps link only within that event."
+  },
   "scenario_mode": "universal",
   "on_recieve_objectives": {
     "steps": [

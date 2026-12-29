@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Convoy Escort",
+    "focus": "Escort objectives mark distinct positions along a route and lead to recovery on failure.",
+    "try": "Follow the convoy beyond the first leg, then test the failure exit."
+  },
   "scenario_mode": "world",
   "steps": [
     {

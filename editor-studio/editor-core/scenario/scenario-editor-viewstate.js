@@ -225,31 +225,10 @@
         },
 
         addStepToViewState(stepId, afterStepId) {
-            const groups = this.scenarioData.editor_data.groups;
-            let targetGroup = null;
-            let targetIndex = -1;
-
-            if (afterStepId) {
-                for (const group of groups) {
-                    const idx = group.steps.indexOf(afterStepId);
-                    if (idx > -1) {
-                        targetGroup = group;
-                        targetIndex = idx + 1;
-                        break;
-                    }
-                }
-            }
-
-            if (targetGroup) {
-                targetGroup.steps.splice(targetIndex, 0, stepId);
-            } else if (afterStepId) {
-                const order = this.scenarioData.editor_data.ungrouped_steps;
-                const index = order?.indexOf(afterStepId) ?? -1;
-                if (index >= 0) order.splice(index + 1, 0, stepId);
-            } else {
-                const firstGroup = groups.find(g => !g.isDefault);
-                if (firstGroup) firstGroup.steps.push(stepId);
-            }
+            const { groups, ungrouped_steps: ungrouped } = this.scenarioData.editor_data;
+            const order = groups.find(group => group.steps.includes(afterStepId))?.steps || ungrouped;
+            const index = order.indexOf(afterStepId);
+            order.splice(index < 0 ? order.length : index + 1, 0, stepId);
         },
 
         removeStepFromViewState(stepId) {
@@ -466,78 +445,122 @@
             });
         },
 
-        showAddComponentMenu(button, stepId) {
-            const rect = button.getBoundingClientRect();
-            this.addComponentMenu.targetStepId = stepId;
-            const menu = this.addComponentMenu.element;
-
-            this._renderAddComponentList('');
-            // Make sure it's measurable, then clamp inside the viewport so the
-            // list never stretches past the screen edges (fixes giant menu).
-            menu.classList.remove('hidden');
-            menu.style.visibility = 'hidden';
-
-            const margin = 8;
-            const menuW = menu.offsetWidth || 320;
-            const menuH = menu.offsetHeight || 360;
-            let left = rect.left;
-            let top = rect.bottom + 6;
-            if (left + menuW + margin > window.innerWidth) left = Math.max(margin, window.innerWidth - menuW - margin);
-            if (top + menuH + margin > window.innerHeight) {
-                // Prefer opening upward if there's more room above.
-                const above = rect.top - 6 - menuH;
-                top = above > margin ? above : Math.max(margin, window.innerHeight - menuH - margin);
-            }
-            menu.style.position = 'fixed';
-            menu.style.left = `${Math.max(margin, left)}px`;
-            menu.style.top = `${Math.max(margin, top)}px`;
-            menu.style.visibility = '';
-
-            const search = menu.querySelector('.acm-search');
-            if (search) { search.value = ''; setTimeout(() => search.focus(), 0); }
+        bindAddComponentMenu() {
+            const picker = this.addComponentMenu;
+            const search = picker.element.querySelector('.acm-search');
+            document.addEventListener('click', (event) => {
+                if (!picker.element.contains(event.target) && !picker.anchor?.contains(event.target)) this.hideAddComponentMenu();
+            });
+            picker.element.addEventListener('click', (event) => {
+                if (event.target.closest('.acm-close')) this.hideAddComponentMenu({ restoreFocus: true });
+                else this.handleAddComponentAction(event);
+            });
+            const filterPicker = () => {
+                this._renderAddComponentList(search.value);
+                this.positionAddComponentMenu();
+            };
+            search.addEventListener('input', (event) => {
+                if (!event.isComposing) filterPicker();
+            });
+            search.addEventListener('compositionend', filterPicker);
+            search.addEventListener('keydown', (event) => {
+                if (event.isComposing || (event.key !== 'Enter' && event.key !== 'ArrowDown')) return;
+                const first = picker.element.querySelector('details[open] .context-menu-item');
+                if (!first) return;
+                event.preventDefault();
+                if (event.key === 'Enter') first.click();
+                else first.focus();
+            });
+            const placePicker = () => this.positionAddComponentMenu();
+            picker.element.addEventListener('toggle', placePicker, true);
+            window.addEventListener('resize', placePicker);
+            window.addEventListener('scroll', placePicker, { passive: true });
+            window.visualViewport?.addEventListener('resize', placePicker);
+            window.visualViewport?.addEventListener('scroll', placePicker);
         },
 
-        _renderAddComponentList(query, restoreFocus = false) {
-            const menu = this.addComponentMenu.element;
-            const q = String(query || '').trim().toLowerCase();
-            // a conversation is an actor action preset: listed on its own, it needs no setup
+        showAddComponentMenu(button, stepId) {
+            const picker = this.addComponentMenu;
+            this.hideAddComponentMenu();
+            picker.anchor = button;
+            picker.targetStepId = stepId;
+            button.setAttribute('aria-controls', picker.element.id);
+            button.setAttribute('aria-expanded', 'true');
+            const search = picker.element.querySelector('.acm-search');
+            search.value = '';
+            this._renderAddComponentList('');
+            picker.element.classList.remove('hidden');
+            this.positionAddComponentMenu();
+            const focusTarget = picker.element.classList.contains('acm-sheet') ? picker.element : search;
+            focusTarget.focus({ preventScroll: true });
+        },
+
+        positionAddComponentMenu() {
+            const { element, anchor } = this.addComponentMenu;
+            if (element.classList.contains('hidden')) return;
+            if (!anchor?.isConnected) {
+                this.hideAddComponentMenu();
+                return;
+            }
+            const bounds = anchor.getBoundingClientRect();
+            const viewport = window.visualViewport;
+            const leftEdge = viewport?.offsetLeft || 0;
+            const topEdge = viewport?.offsetTop || 0;
+            const width = viewport?.width || window.innerWidth;
+            const height = viewport?.height || window.innerHeight;
+            const margin = 8;
+            const sheet = width < 600;
+            element.classList.toggle('acm-sheet', sheet);
+            element.style.width = `${sheet ? width - 2 * margin : Math.min(380, width - 2 * margin)}px`;
+            element.style.maxHeight = `${Math.min(sheet ? 560 : 460, height - 2 * margin)}px`;
+            const right = leftEdge + width - margin;
+            const bottom = topEdge + height - margin;
+            const below = bounds.bottom + 6;
+            const above = bounds.top - 6 - element.offsetHeight;
+            const left = sheet ? leftEdge + margin : Math.min(bounds.left, right - element.offsetWidth);
+            const top = sheet ? bottom - element.offsetHeight
+                : below + element.offsetHeight <= bottom ? below : Math.max(topEdge + margin, above);
+            element.style.left = `${Math.max(leftEdge + margin, left)}px`;
+            element.style.top = `${Math.max(topEdge + margin, top)}px`;
+        },
+
+        _renderAddComponentList(query) {
+            const list = this.addComponentMenu.element.querySelector('.acm-list');
+            const terms = String(query || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+            const translate = text => this.translateText(text);
             const talk = { name: 'Conversation in chat', icon: 'fa-solid fa-comments', category: 'actors',
                 desc: 'Actors talk in the chat line by line, facing each other (dialogue, talk).' };
-            const entries = Object.entries(this.componentTypes).flatMap(([type, info]) => type === 'actor_action'
-                ? [[type, talk, 'talk'], [type, info]] : [[type, info]]).filter(([type, info]) => {
-                if (!q) return true;
-                const translate = text => EditorCore.I18n?.t?.(text) || text;
-                return `${type} ${info.name} ${info.desc || ''} ${translate(info.name)} ${translate(info.desc || '')}`.toLowerCase().includes(q);
-            });
             const categories = Object.entries(EditorCore.schemas.componentCategories);
+            const entries = new Map(categories.map(([key]) => [key, []]));
+            for (const [type, info] of Object.entries(this.componentTypes)) {
+                const variants = type === 'actor_action' ? [[talk, 'talk'], [info]] : [[info]];
+                for (const [definition, preset] of variants) {
+                    const { name, desc = '' } = definition;
+                    const text = `${type} ${name} ${desc} ${translate(name)} ${translate(desc)}`.toLowerCase();
+                    if (terms.every(term => text.includes(term))) entries.get(definition.category)?.push([type, definition, preset]);
+                }
+            }
+
             const escape = EditorCore.utils.escapeHtml;
-            const items = categories.map(([key, label]) => {
-                const group = entries.filter(([, info]) => info.category === key);
+            list.innerHTML = categories.map(([key, label]) => {
+                const group = entries.get(key);
                 if (!group.length) return '';
                 const rows = group.map(([type, info, preset]) =>
-                    `<div class="context-menu-item flex items-center gap-3 p-2 rounded-md editor-hover cursor-pointer" data-type="${escape(type)}"${preset ? ` data-preset="${preset}"` : ''}><i class="${escape(info.icon)} w-5 text-center editor-text"></i><div class="min-w-0"><div class="font-semibold editor-text">${escape(info.name)}</div><div class="text-xs editor-muted-text whitespace-normal">${escape(info.desc || '')}</div></div></div>`
+                    `<button type="button" class="context-menu-item editor-hover" data-type="${escape(type)}"${preset ? ` data-preset="${preset}"` : ''}><i class="${escape(info.icon)}" aria-hidden="true"></i><span><strong class="editor-text">${escape(translate(info.name))}</strong><span class="editor-muted-text">${escape(translate(info.desc || ''))}</span></span></button>`
                 ).join('');
-                return `<details class="sc-category" data-category="${escape(key)}" ${q ? 'open' : ''}><summary class="p-2 cursor-pointer font-semibold editor-text">${escape(EditorCore.I18n?.t?.(label) || label)}</summary>${rows}</details>`;
-            }).join('') || `<div class="px-2 py-4 text-sm editor-muted-text text-center">Nothing found</div>`;
-            menu.innerHTML =
-                `<div class="acm-head sticky top-0 z-10 pb-2">
-                    <input type="text" class="acm-search form-input w-full text-sm" placeholder="Search a component…" autocomplete="off">
-                 </div>
-                 <div class="acm-list flex flex-col gap-1 overflow-y-auto">${items}</div>`;
-            const search = menu.querySelector('.acm-search');
-            search.value = query || '';
-            if (restoreFocus) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
-            search?.addEventListener('input', (e) => this._renderAddComponentList(e.target.value, true));
-            search?.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape') { this.hideAddComponentMenu(); }
-                else if (e.key === 'Enter') {
-                    const first = menu.querySelector('details[open] .context-menu-item');
-                    if (first) this._addComponentOfType(first.dataset.type, first.dataset.preset);
-                }
-            });
+                return `<details class="sc-category" data-category="${escape(key)}" ${terms.length ? 'open' : ''}><summary>${escape(translate(label))}</summary>${rows}</details>`;
+            }).join('') || `<div class="p-3 text-sm editor-muted-text" role="status">${escape(translate('Nothing found'))}</div>`;
+            list.scrollTop = 0;
         },
 
-        hideAddComponentMenu() { this.addComponentMenu.element.classList.add('hidden'); },
+        hideAddComponentMenu({ restoreFocus = false } = {}) {
+            const picker = this.addComponentMenu;
+            picker.element.classList.add('hidden');
+            picker.anchor?.setAttribute('aria-expanded', 'false');
+            if (restoreFocus && picker.anchor?.isConnected) picker.anchor.focus({ preventScroll: true });
+            picker.anchor = null;
+            picker.targetStepId = null;
+        },
 
         _addComponentOfType(type, preset) {
             const step = this.findStep(this.addComponentMenu.targetStepId);
@@ -556,8 +579,12 @@
                 newComponent.component_id = this.generateUUID();
                 step.components = step.components || [];
                 step.components.push(newComponent);
+                const shouldRestoreFocus = this.viewMode === 'list' && this.addComponentMenu.element.contains(document.activeElement);
                 this.dirty.markDirty();
                 this.renderAll();
+                if (shouldRestoreFocus) {
+                    document.getElementById(`step-card-${step.id}`)?.querySelector('.add-component-btn')?.focus({ preventScroll: true });
+                }
             }
             this.hideAddComponentMenu();
         },

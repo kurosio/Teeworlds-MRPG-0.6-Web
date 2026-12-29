@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Two Routes",
+    "focus": "A pressure plate races a chat code. An alarm variable affects the route and ending.",
+    "try": "Win the race in each of the two ways and compare the objectives."
+  },
   "scenario_mode": "universal",
   "steps": [
     {

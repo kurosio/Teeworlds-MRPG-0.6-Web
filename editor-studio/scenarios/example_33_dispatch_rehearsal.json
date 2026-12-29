@@ -1,0 +1,154 @@
+{
+  "example": {
+    "title": "Dispatch Rehearsal",
+    "focus": "Two routes call one shared briefing before returning to their own continuation.",
+    "try": "Select both routes in separate runs. Each briefing must return to the correct report."
+  },
+  "scenario_mode": "universal",
+  "steps": [
+    {
+      "id": "dispatch",
+      "msg_info": "Choose a delivery route",
+      "components": [
+        {
+          "type": "choice",
+          "timeout": 12,
+          "fail_step_id": "cancelled",
+          "options": [
+            {
+              "label": "Rail siding",
+              "step_id": "rail_dispatch",
+              "variable": "cargo",
+              "value": 2
+            },
+            {
+              "label": "Canal pier",
+              "step_id": "pier_dispatch",
+              "variable": "cargo",
+              "value": 4
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rail_dispatch",
+      "msg_info": "Prepare the rail consignment",
+      "call_step_id": "briefing",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The rail crew is ready."
+        }
+      ]
+    },
+    {
+      "id": "rail_report",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Rail crew signed for ${cargo} crates."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "pier_dispatch",
+      "msg_info": "Prepare the canal consignment",
+      "call_step_id": "briefing",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The canal crew is ready."
+        }
+      ]
+    },
+    {
+      "id": "pier_report",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Pier crew signed for ${cargo} crates."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "cancelled",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The dispatcher closed the manifest."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": false
+        }
+      ]
+    },
+    {
+      "id": "briefing",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "Count the ${cargo} crates before leaving."
+        },
+        {
+          "type": "wait",
+          "duration": 2
+        }
+      ]
+    }
+  ],
+  "editor_data": {
+    "groups": [
+      {
+        "id": "dispatch",
+        "name": "Dispatch",
+        "steps": [
+          "dispatch"
+        ]
+      },
+      {
+        "id": "rail",
+        "name": "Rail route",
+        "steps": [
+          "rail_dispatch",
+          "rail_report"
+        ]
+      },
+      {
+        "id": "pier",
+        "name": "Canal route",
+        "steps": [
+          "pier_dispatch",
+          "pier_report"
+        ]
+      },
+      {
+        "id": "support",
+        "name": "Fallback and shared briefing",
+        "steps": [
+          "cancelled",
+          "briefing"
+        ]
+      }
+    ]
+  }
+}

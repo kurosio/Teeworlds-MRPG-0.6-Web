@@ -26,11 +26,12 @@ test('cutscene checkbox exports F3 voting and previews the automatic continuatio
   w.HTMLDialogElement.prototype.showModal ||= function () { this.setAttribute('open', ''); };
   w.HTMLDialogElement.prototype.close ||= function () { this.removeAttribute('open'); };
   editor.loadScenarioData(plain(scene), 'scene.json');
-  editor.cutscenes.openGroup(editor.scenarioData.editor_data.groups[0]);
+  w.document.querySelector('.nav-group-wrapper[data-group-id="intro"] .sc-group-settings').click();
   const form = w.document.getElementById('sc-cutscene-form');
   form.elements.cutscene.checked = true;
   form.elements.cutscene.dispatchEvent(new w.Event('change', { bubbles: true }));
   assert.equal(form.elements.cutscene.checked, true);
+  assert.match(form.querySelector('[data-cutscene-continuation]').textContent, /after/);
   form.dispatchEvent(new w.Event('submit', { cancelable: true }));
   const saved = plain(editor.buildScenarioContent());
   assert.deepEqual(saved.groups, [{
@@ -38,6 +39,13 @@ test('cutscene checkbox exports F3 voting and previews the automatic continuatio
   }]);
 
   editor.loadScenarioData(saved, 'scene.json');
+  assert.equal(w.document.querySelector('.nav-group-wrapper[data-group-id="intro"]').dataset.cutscene, 'true');
+  assert.ok(w.document.querySelector('.step-group-container[data-cutscene="true"] .sc-group-settings'));
+  const graphFrame = editor.ensureBlueprint().buildGroupFrame(editor.scenarioData.editor_data.groups[0]);
+  assert.equal(graphFrame.dataset.cutscene, 'true');
+  graphFrame.querySelector('.sc-group-settings').click();
+  assert.equal(form.elements.cutscene.checked, true);
+  editor.cutscenes.dialog.close();
   w.document.getElementById('sc-open-timeline').click();
   const timeline = w.document.getElementById('sc-cutscene-timeline');
   timeline.querySelector('[data-cutscene-preview-groups] button').click();
@@ -128,6 +136,23 @@ test('PHP validates the automatic continuation and consecutive steps for F3 grou
   assert.deepEqual(validate(), []);
   block.groups[0].steps = ['first', 'next'];
   assert.deepEqual(validate(), ['group_cutscene_order']);
+});
+
+test('cutscene validation checks cleanup at the actual F3 destination', { skip: !php }, () => {
+  const block = plain(scene);
+  block.groups = [{ id: 'intro', cutscene: true, steps: ['arrival'] }];
+  block.steps[0].components.unshift({ type: 'character_restrictions', fire_disabled: true });
+  const warnings = () => {
+    const script = 'require "api/scenario-cutscenes.php"; echo json_encode(scenario_cutscene_issues(json_decode($argv[1], true), "content")[1]);';
+    const result = spawnSync('php', ['-r', script, JSON.stringify(block)], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).filter(issue => issue.code === 'cutscene_skip_restrictions');
+  };
+  assert.match(warnings()[0].message, /after/);
+  block.steps[1].components.unshift({ type: 'character_restrictions', movement_disabled: false, fire_disabled: false });
+  assert.deepEqual(warnings(), []);
+  block.steps.pop();
+  assert.equal(warnings().length, 1);
 });
 
 test('camera map coordinates round-trip and the easing preview uses the incoming key', async t => {

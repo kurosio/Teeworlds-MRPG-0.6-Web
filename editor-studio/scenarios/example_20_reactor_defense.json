@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Reactor Defense",
+    "focus": "A timed world objective can end through successful defense or reactor failure.",
+    "try": "Compare the two ends and inspect how warning zones leave time to react."
+  },
   "scenario_mode": "world",
   "editor_data": {
     "variables": [

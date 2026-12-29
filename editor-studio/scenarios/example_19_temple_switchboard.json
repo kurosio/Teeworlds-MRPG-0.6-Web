@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Temple Switchboard",
+    "focus": "Three branch outcomes use switches and an altar activation to open different routes.",
+    "try": "Inspect which event or objective advances each route before opening the altar."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "groups": [

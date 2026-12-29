@@ -107,7 +107,7 @@ function ai_scenario_guide_summary(): array
             'Cutscenes: sequential steps; cinematic on + character_restrictions (movement and fire disabled) open, every exit clears them; camera tracks use strictly increasing key times in seconds; mark only a standalone scene with consecutive steps as cutscene:true. Keep brief transitions between combat phases as ordinary steps (see section cutscenes).',
         ],
         'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
-        'examples' => 'scenarios/example_01…32_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote).',
+        'examples' => 'scenarios/example_01…37_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote).',
         'experience_design' => 'Choose a distinct player verb and primary archetype; combine only mechanics that create meaningful agency, variety and a clear payoff. Read section experience_design before designing a new scenario.',
         'db_examples' => 'Historical examples are in section db_examples. Use the live scenario library for current files, dungeon, item and quest-bot records.',
         'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion, camera key order, unbalanced cinematic levels.',
@@ -379,7 +379,7 @@ function ai_scenario_guide_cutscenes(): array
         'skippable_groups' => [
             'where' => 'Put {"id":"intro","steps":["intro_1","intro_2"],"cutscene":true} in the owning run’s runtime groups array. The editor mirrors it in its group settings.',
             'rules' => 'Use consecutive steps in authored order. The vote stays open from entry until the group ends. F3 confirms, F4 has no effect. One active player confirms immediately; a shared run requires more than half of active participants. The server jumps to the first step after the group, or ends the run when there is no next step.',
-            'authoring' => 'Put required gameplay setup and the normal continuation outside the cutscene. Keep cutscene-only dialogue, camera and effects inside. Verify both the natural exit and the skip exit. The server derives the skip target from the step order. An editor_data-only marker never creates a runtime vote.',
+            'authoring' => 'Put required gameplay setup and the normal continuation outside the cutscene. Keep cutscene-only dialogue, camera and effects inside. Verify both the natural exit and the skip exit. Start the first step after the group by clearing all character_restrictions applied in the scene, before gameplay or a choice. Add a cleanup step if the scene would otherwise end the run with restrictions active. The server derives the skip target from the step order. An editor_data-only marker never creates a runtime vote.',
             'when_to_use' => 'Reserve this marker for self-contained, longer cinematic sequences that players may reasonably want to skip. Keep brief camera moves, dialogue, stingers and transitions between combat phases as normal steps without a skip vote. Never make combat, objectives, state changes or reward logic skippable.',
             'see' => ['example_32_court_verdict_cutscene.json (group_cutscene)'],
         ],
@@ -725,6 +725,11 @@ function ai_scenario_guide_example_topics(): array
         'example_30_beacon_relay_raid.json' => ['level' => 'hard', 'topic' => 'Non-linear dungeon relay raid: choose which beacon to secure first, face route-specific sentinels, unlock the boss gate after both relays, and track the chosen order.'],
         'example_31_mob_distance_adaptive_boss.json' => ['level' => 'hard', 'topic' => 'Adaptive boss combat using live Mob Distance routing: close, medium and long-range patterns, separate no-target/out-of-range recovery, expression-driven target acquisition and dynamic re-evaluation after every attack.'],
         'example_32_court_verdict_cutscene.json' => ['level' => 'medium', 'topic' => 'Modern cutscene toolkit: cinematic levels with fire disabled, camera tracks over points and following an actor, a manifest sound, a skippable editor group, and a group-vote choice with a tie ending.'],
+        'example_33_dispatch_rehearsal.json' => ['level' => 'medium', 'topic' => 'Two routes call one shared phase; the phase falls through to each caller’s own continuation, with a choice timeout exit.'],
+        'example_34_signal_quorum.json' => ['level' => 'medium', 'topic' => 'A dungeon beacon begins with a unanimous objective and switches to living-roster quorum after fifteen seconds.'],
+        'example_35_archive_projection.json' => ['level' => 'easy', 'topic' => 'An F3-skippable scene demonstrates ordered shots, a shared cleanup and state changes that always run.'],
+        'example_36_repair_voucher_events.json' => ['level' => 'medium', 'topic' => 'Independent acquisition, use and loss events with a material exchange, timed failure and health restoration.'],
+        'example_37_forge_pressure_trial.json' => ['level' => 'hard', 'topic' => 'A telegraphed player-anchored strike with HP-scaled damage and trigger-based scoring for clean dodges.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];
@@ -760,7 +765,10 @@ function ai_scenario_guide_examples(?string $scenariosDir = null): array
                 }
             }
             ksort($types);
+            $example = is_array($content['example'] ?? null) ? $content['example'] : [];
             $entry += [
+                'title' => $example['title'] ?? null,
+                'try' => $example['try'] ?? null,
                 'mode' => (string)($content['scenario_mode'] ?? 'universal'),
                 'runs' => $blocks,
                 'steps' => $steps,
@@ -1021,8 +1029,13 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                 }
                 // rank_ending samples the score variable once; choice stores the picked
                 // option's value into the option's variable.
-                if ($type === 'rank_ending' && is_string($c['score_variable'] ?? null) && $c['score_variable'] !== '') {
-                    $read[$c['score_variable']] ??= "{$cPath}.score_variable";
+                if ($type === 'rank_ending') {
+                    if (is_string($c['score_variable'] ?? null) && $c['score_variable'] !== '') {
+                        $read[$c['score_variable']] ??= "{$cPath}.score_variable";
+                    }
+                    if (is_string($c['result_variable'] ?? null) && $c['result_variable'] !== '') {
+                        $written[$c['result_variable']] = true;
+                    }
                 }
                 if ($type === 'choice' && is_array($c['options'] ?? null)) {
                     foreach ($c['options'] as $index => $opt) {

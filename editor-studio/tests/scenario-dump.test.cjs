@@ -149,18 +149,27 @@ test('shipped scenario examples open, validate and retain their routes on save',
     editor.showToast = (message, ...args) => { validationMessages.push(String(message)); showToast(message, ...args); };
     assert.equal(editor.validateComponentsForSave(), true, `${file}: ${validationMessages.join(' | ')}`);
     const saved = JSON.parse(JSON.stringify(editor.buildScenarioContent()));
-    assert.deepEqual(saved.steps.map(step => step.id), original.steps.map(step => step.id), file);
-    assert.deepEqual(saved.triggers, original.triggers, file);
-    for (const [index, step] of original.steps.entries()) {
-      const current = saved.steps[index];
-      assert.equal(current.timeout_step_id, step.timeout_step_id, file);
-      assert.equal(current.completion_logic, step.completion_logic, file);
-      assert.equal(current.components.length, step.components.length, file);
-      step.components.forEach((component, position) => {
-        for (const key of ['type', 'next_step_id', 'pass_step_id', 'fail_step_id', 'equal_step_id', 'less_step_id', 'greater_step_id']) {
-          assert.equal(current.components[position][key], component[key], `${file} ${step.id} ${key}`);
-        }
-      });
+    assert.deepEqual(saved.example, original.example, `${file}: example notes`);
+    for (const [scope, expected] of [['', original], ...Object.entries(original).filter(([key]) => key.startsWith('on_'))]) {
+      const currentRun = scope ? saved[scope] : saved;
+      const label = `${file} ${scope || 'base'}`;
+      assert.ok(currentRun, label);
+      const steps = expected.steps || [];
+      assert.deepEqual((currentRun.steps || []).map(step => step.id), steps.map(step => step.id), label);
+      assert.deepEqual(currentRun.triggers, expected.triggers, label);
+      assert.deepEqual(currentRun.group_policy, expected.group_policy, label);
+      for (const [index, step] of steps.entries()) {
+        const current = currentRun.steps[index];
+        assert.equal(current.timeout_step_id, step.timeout_step_id, label);
+        assert.equal(current.completion_logic, step.completion_logic, label);
+        assert.equal(current.call_step_id, step.call_step_id, label);
+        assert.equal(current.components.length, step.components.length, label);
+        step.components.forEach((component, position) => {
+          for (const key of ['type', 'next_step_id', 'pass_step_id', 'fail_step_id', 'equal_step_id', 'less_step_id', 'greater_step_id']) {
+            assert.equal(current.components[position][key], component[key], `${label} ${step.id} ${key}`);
+          }
+        });
+      }
     }
   }
 });

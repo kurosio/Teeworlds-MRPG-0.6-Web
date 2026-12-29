@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Training Arena",
+    "focus": "Formula-scaled waves repeat to a counter limit, then give way to a final boss.",
+    "try": "Compare a small and a larger party and follow the final-wave threshold."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "variables": [

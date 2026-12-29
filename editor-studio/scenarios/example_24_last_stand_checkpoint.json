@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Last Stand",
+    "focus": "Shared lives and a checkpoint feed two different victory grades or a breach outcome.",
+    "try": "Test one death and a full breach, then compare the outcome messages."
+  },
   "scenario_mode": "world",
   "editor_data": {
     "variables": [

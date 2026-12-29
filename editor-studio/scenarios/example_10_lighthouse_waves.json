@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Lighthouse Waves",
+    "focus": "One wave director alternates elimination and survival using formulas and counters.",
+    "try": "Compare odd and even waves and watch the conditions for the final boss."
+  },
   "scenario_mode": "world",
   "editor_data": {
     "groups": [

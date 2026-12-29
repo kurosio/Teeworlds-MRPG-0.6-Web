@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Bridge Escort",
+    "focus": "Camera-led dialogue and actor staging give way to a group escort with an ambush and retreat.",
+    "try": "Follow the escort route, then test the retreat separately."
+  },
   "scenario_mode": "world",
   "steps": [
     {

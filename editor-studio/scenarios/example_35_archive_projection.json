@@ -1,0 +1,112 @@
+{
+  "example": {
+    "title": "Archive Projection",
+    "focus": "A map-independent cinematic has a persistent F3 skip and a shared release and state update.",
+    "try": "Compare natural playback with F3. Both exits return control and record the same seals."
+  },
+  "scenario_mode": "universal",
+  "steps": [
+    {
+      "id": "curtain",
+      "msg_info": "Watch the archive projection",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "cinematic",
+          "on": true
+        },
+        {
+          "type": "character_restrictions",
+          "movement_disabled": true,
+          "fire_disabled": true
+        },
+        {
+          "type": "message",
+          "mode": "full",
+          "text": "The Archive of Rain",
+          "execution_time_s": 4
+        }
+      ]
+    },
+    {
+      "id": "reveal",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "mode": "broadcast",
+          "text": "Three seals align on the archive door.",
+          "execution_time_s": 6
+        },
+        {
+          "type": "wait",
+          "duration": 2
+        }
+      ]
+    },
+    {
+      "id": "release",
+      "msg_info": "Record the reveal",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "character_restrictions",
+          "movement_disabled": false,
+          "fire_disabled": false,
+          "incoming_damage_disabled": false,
+          "outgoing_damage_disabled": false
+        },
+        {
+          "type": "cinematic",
+          "on": false
+        },
+        {
+          "type": "set_variable",
+          "variable": "seals",
+          "operation": "set",
+          "value": 3
+        },
+        {
+          "type": "message",
+          "mode": "chat",
+          "text": "The projection ends. Seals found: ${seals}."
+        },
+        {
+          "type": "scenario_complete",
+          "successful": true
+        }
+      ]
+    }
+  ],
+  "editor_data": {
+    "groups": [
+      {
+        "id": "projection",
+        "name": "Archive projection",
+        "steps": [
+          "curtain",
+          "reveal"
+        ],
+        "cutscene": true
+      },
+      {
+        "id": "record",
+        "name": "Shared continuation",
+        "steps": [
+          "release"
+        ]
+      }
+    ]
+  },
+  "groups": [
+    {
+      "id": "projection",
+      "title": "Archive projection",
+      "steps": [
+        "curtain",
+        "reveal"
+      ],
+      "cutscene": true
+    }
+  ]
+}

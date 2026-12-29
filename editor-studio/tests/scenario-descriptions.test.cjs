@@ -31,5 +31,7 @@ test('every scenario component has a full description, Russian translation, and 
 
 test('component picker does not truncate the description', () => {
   const html = scenarioEditorSource();
-  assert.match(html, /editor-muted-text whitespace-normal">\$\{escape\(info\.desc/);
+  assert.match(html, /editor-muted-text">\$\{escape\(translate\(info\.desc \|\| ''\)\)\}/);
+  const css = fs.readFileSync(path.join(root, 'editor-core/scenario/scenario-editor.css'), 'utf8');
+  assert.match(css, /#add-component-menu \.context-menu-item span \{[^}]*overflow-wrap: anywhere/);
 });

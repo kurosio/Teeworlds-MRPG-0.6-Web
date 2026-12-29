@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Echo Arena",
+    "focus": "Combat, spawn, loot and death events update counters or route the encounter.",
+    "try": "Follow the filter for the warden spawn and watch its counter in the objective."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "groups": [
@@ -240,7 +245,7 @@
     {
       "id": "summon",
       "completion_logic": "sequential",
-      "msg_info": "Warden: ${hp(@warden)}% HP.",
+      "msg_info": "Warden: ${hp(@warden)}% HP; spawns observed: ${boss_seen}.",
       "components": [
         {
           "type": "message",

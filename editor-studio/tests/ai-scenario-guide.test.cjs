@@ -243,17 +243,18 @@ test('the curated examples raise no design warnings', t => {
 
 test('all curated examples use English and demonstrate non-linear mechanics', t => {
   const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name));
-  assert.equal(files.length, 32, 'the curated library has thirty-two examples');
+  assert.equal(files.length, 37, 'the curated library has thirty-seven examples');
   for (const file of files) {
     const source = read(`scenarios/${file}`);
     assert.doesNotMatch(source, /[\u0400-\u04FF]/, `${file} contains English-only scenario text and editor notes`);
     const content = JSON.parse(source);
     const runs = [content, ...Object.entries(content).filter(([key, value]) => key.startsWith('on_') && value && typeof value === 'object').map(([, value]) => value)];
     const types = new Set();
-    let nonLinear = Boolean(content.triggers?.length) || Object.keys(content).some(key => key.startsWith('on_'));
+    let nonLinear = Boolean(content.triggers?.length) || Object.keys(content).some(key => key.startsWith('on_'))
+      || content.groups?.some(group => group.cutscene === true);
     for (const run of runs) {
       for (const step of run.steps || []) {
-        nonLinear ||= step.completion_logic === 'any_of' || Boolean(step.timeout_step_id);
+        nonLinear ||= step.completion_logic === 'any_of' || Boolean(step.timeout_step_id || step.call_step_id);
         for (const component of step.components || []) {
           types.add(component.type);
           nonLinear ||= ['choice', 'branch_variable', 'branch_random'].includes(component.type)

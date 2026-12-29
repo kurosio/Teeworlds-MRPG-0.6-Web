@@ -257,7 +257,7 @@ function scenario_cutscene_issues(array $block, string $prefix): array
                 if ($speaker !== '' && (!is_string($speaker) || !isset($actorTags[$speaker]))) {
                     $add('cutscene_actor_tag', "$cp.actor_tag", 'Тег актёра не найден в сценарии.', $id);
                 }
-                if ($speaker === '' && isset($membership[$id])) {
+                if ($speaker === '' && in_array(($component['mode'] ?? 'chat'), ['chat', 'say'], true) && isset($membership[$id])) {
                     $add('message_without_actor', $cp, 'У реплики в кат-сцене не указан актёр.', $id, true);
                 }
             }
@@ -306,17 +306,41 @@ function scenario_cutscene_issues(array $block, string $prefix): array
         }
         $edges[$id] = array_unique($links);
     }
-    foreach ($groups as $group) {
+    $enablesRestrictions = static fn(array $component): bool =>
+        ($component['movement_disabled'] ?? $component['state'] ?? true) === true
+        || ($component['incoming_damage_disabled'] ?? false) === true
+        || ($component['outgoing_damage_disabled'] ?? false) === true
+        || ($component['fire_disabled'] ?? false) === true;
+    foreach ($groups as $groupIndex => $group) {
         if (!is_array($group['steps'] ?? null) || ($group['cutscene'] ?? false) !== true) {
             continue;
         }
         $outgoing = false;
+        $canRestrictPlayers = false;
         foreach ($group['steps'] as $id) {
             if (!is_string($id)) continue;
+            $components = $steps[$ids[$id] ?? -1]['components'] ?? [];
+            foreach (is_array($components) ? $components : [] as $component) {
+                if (($component['type'] ?? '') === 'character_restrictions' && $enablesRestrictions($component)) {
+                    $canRestrictPlayers = true;
+                    break;
+                }
+            }
             foreach ($naturalEdges[$id] ?? [] as $target) {
                 if ($target === '::end' || (isset($ids[$target]) && !in_array($target, $group['steps'], true))) {
                     $outgoing = true;
                 }
+            }
+        }
+        $target = $skipTargets[$groupIndex] ?? null;
+        if ($canRestrictPlayers && is_string($target)) {
+            $first = $steps[$ids[$target] ?? -1]['components'][0] ?? null;
+            if (($first['type'] ?? '') !== 'character_restrictions' || $enablesRestrictions($first) || ($first['at'] ?? 0) > 0) {
+                $id = $group['steps'][0] ?? null;
+                $add('cutscene_skip_restrictions', "$prefix.groups.$groupIndex", $target === '::end'
+                    ? 'Пропуск завершает сценарий со включёнными ограничениями. Добавьте шаг для их снятия сразу после группы.'
+                    : "Начните шаг «{$target}» со снятия ограничений игроков. При пропуске оставшиеся компоненты кат-сцены не выполняются.",
+                    is_string($id) ? $id : null, true);
             }
         }
         if (!$outgoing) {

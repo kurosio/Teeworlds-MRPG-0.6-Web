@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Prism Titan",
+    "focus": "A phase-based boss uses crystal objectives, shield control, and a capped overload retry.",
+    "try": "Miss an overload cycle and verify that the retry ends at its cap."
+  },
   "scenario_mode": "dungeon",
   "editor_data": {
     "groups": [

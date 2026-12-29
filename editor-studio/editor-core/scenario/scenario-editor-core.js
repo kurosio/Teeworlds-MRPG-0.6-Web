@@ -279,7 +279,7 @@
             if (key === 'escape') {
                 if (this.isModalOpen()) { this.requestCloseModal(); return; }
                 if (this.quickPopover?.element?.classList.contains('is-open')) { this.closeStepQuickPopover(); return; }
-                if (!this.addComponentMenu.element.classList.contains('hidden')) { this.hideAddComponentMenu(); return; }
+                if (!this.addComponentMenu.element.classList.contains('hidden')) { this.hideAddComponentMenu({ restoreFocus: true }); return; }
                 if (this.viewMode === 'graph' && this.blueprint?.hasSelection?.()) { this.blueprint.clearSelection(); return; }
             }
 
@@ -499,6 +499,7 @@
             if (!card) return;
             const msg = card.querySelector('.msg-info-input');
             if (msg && msg !== document.activeElement) msg.value = step.msg_info || '';
+            this.updateStepObjective(card, step);
             const delay = card.querySelector('.step-delay-input');
             if (delay && delay !== document.activeElement) delay.value = step.delay_s ?? (step.delay ? step.delay / 50 : '');
             this.updateStepDelayDisplay(card, step.delay_s ?? (step.delay || 0) / 50);

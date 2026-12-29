@@ -744,23 +744,67 @@
             load();
         }
 
+        groupSettingsButton(group, iconOnly = false) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'sc-group-settings editor-btn editor-btn-secondary';
+            if (iconOnly) button.classList.add('editor-btn--icon');
+            const text = this.editor.translateText(group.cutscene ? 'Cutscene skip is enabled' : 'Cutscene settings');
+            button.title = text;
+            button.setAttribute('aria-label', text);
+            button.setAttribute('aria-haspopup', 'dialog');
+            button.innerHTML = '<i class="fa-solid fa-film" aria-hidden="true"></i>';
+            if (!iconOnly) button.append(document.createTextNode(text));
+            button.onclick = event => {
+                event.stopPropagation();
+                this.openGroup(group);
+            };
+            return button;
+        }
+
         openGroup(group) {
             const edit = this.editor;
             const form = this.dialog.querySelector('[data-cutscene-settings]');
             group = edit.scenarioData.editor_data.groups.find(item => item.id === group.id) || group;
             const scope = group.event_key || '';
+            const translate = (text, args) => edit.translateText(text, args);
+            const escape = core.utils.escapeHtml;
             this.dialog.querySelector('h2').textContent = group.name;
             form.innerHTML = `
-                <label><input type="checkbox" name="cutscene" ${group.cutscene ? 'checked' : ''}> Cutscene</label>
-                <p>Enable for a standalone cutscene players may want to skip. Leave short transitions and moments during combat as regular steps.</p>
-                <p>F3 skips for one player or after a majority of active participants confirm. F4 has no effect. Skipping continues at the first step after the group.</p>`;
-            this.dialog.querySelector('form').onsubmit = event => {
+                <label class="sc-cutscene-toggle"><input type="checkbox" name="cutscene" ${group.cutscene ? 'checked' : ''}> ${escape(translate('Cutscene'))}</label>
+                <p>${escape(translate('Mark standalone scenes that players may want to skip.'))}</p>
+                <p>${escape(translate('F3 confirms the skip. One player skips immediately. A group needs more than half of its active players. F4 has no effect.'))}</p>
+                <p data-cutscene-continuation role="status" hidden></p>`;
+            const checkbox = form.elements.cutscene;
+            const continuation = form.querySelector('[data-cutscene-continuation]');
+            const payload = edit.buildScenarioContent();
+            const steps = (scope ? payload[scope] : payload)?.steps || [];
+            const positions = steps.flatMap((step, index) => group.steps.includes(step.id) ? [index] : []);
+            const last = positions.at(-1);
+            const updateContinuation = () => {
+                continuation.hidden = !checkbox.checked;
+                if (!group.steps.length) {
+                    continuation.textContent = translate('Add steps to enable cutscene voting.');
+                } else if (positions.length !== group.steps.length || last - positions[0] + 1 !== positions.length) {
+                    continuation.textContent = translate('Cutscene steps must be consecutive in the same event block.');
+                } else {
+                    continuation.textContent = steps[last + 1]
+                        ? translate('After skipping: {0}', [steps[last + 1].id])
+                        : translate('Skipping ends the scenario.');
+                }
+            };
+            checkbox.addEventListener('change', updateContinuation);
+            updateContinuation();
+            form.onsubmit = event => {
                 event.preventDefault();
-                if (form.elements.cutscene.checked) group.cutscene = true;
+                const changed = Boolean(group.cutscene) !== checkbox.checked;
+                if (checkbox.checked) group.cutscene = true;
                 else delete group.cutscene;
                 this.dialog.close();
-                edit.renderAll();
-                edit.dirty.markDirty();
+                if (changed) {
+                    edit.renderAll();
+                    edit.dirty.markDirty();
+                }
             };
             this.dialog.querySelector('[data-cutscene-ungroup]').onclick = () => {
                 const remaining = edit.scenarioData.editor_data.groups.filter(item => item.id !== group.id);

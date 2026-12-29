@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Attack Pattern Lab",
+    "focus": "Four area attack patterns demonstrate anchors, shapes and readable warnings.",
+    "try": "Try circle, cone and rectangle, then verify the menu loop exits after three tests."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "groups": [

@@ -164,6 +164,7 @@
                     <input id="navigator-search" type="search" class="w-full editor-input form-input text-sm" placeholder="Filter steps and groups…" autocomplete="off" />
                 </div>
                 <div class="navigator-bulk-row">
+                    <button id="navigator-add-step" type="button" class="navigator-bulk-btn" title="Add a step without a group"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Step</span></button>
                     <button type="button" id="collapse-all-steps-btn" class="navigator-bulk-btn" title="Collapse all steps"><i class="fa-solid fa-chevrons-down-up" aria-hidden="true"></i><span>Collapse all</span></button>
                     <button type="button" id="expand-all-steps-btn" class="navigator-bulk-btn" title="Expand all steps"><i class="fa-solid fa-chevrons-up-down" aria-hidden="true"></i><span>Expand all</span></button>
                 </div>
@@ -172,6 +173,11 @@
         </aside>
 
         <main id="editor-wrapper" class="flex-grow p-4 md:p-8 relative editor-panel">
+            <section id="scenario-example" class="editor-surface sc-example" aria-labelledby="scenario-example-title" hidden>
+                <h2 id="scenario-example-title"></h2>
+                <p data-example-focus></p>
+                <p data-example-try></p>
+            </section>
             <div id="editor-container" class="space-y-8"></div>
              <button id="add-step-button" class="editor-btn editor-btn-primary w-full max-w-3xl mx-auto mt-8">
                 <i class="fa-solid fa-plus"></i> Add a new step <span class="add-step-count" data-add-step-count>0</span>
@@ -257,7 +263,13 @@
         </div>
     </dialog>
 
-    <div id="add-component-menu" class="hidden absolute z-[1000] editor-panel-card border editor-hairline shadow-lg rounded-lg p-2 w-80 flex flex-col gap-1"></div>
+    <div id="add-component-menu" class="hidden editor-panel-card border editor-hairline shadow-lg rounded-lg" role="region" aria-label="Add a component" tabindex="-1">
+        <div class="acm-head">
+            <input type="search" class="acm-search form-input" placeholder="Search a component…" aria-label="Search a component…" autocomplete="off">
+            <button type="button" class="editor-btn editor-btn-secondary editor-btn--icon acm-close" aria-label="Close" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <div class="acm-list"></div>
+    </div>
 
     <dialog id="sc-cutscene-dialog" class="editor-surface sc-cutscene-dialog">
         <h2></h2>
@@ -379,39 +391,40 @@
                         <i class="fa-solid fa-grip-vertical editor-muted-text"></i>
                     </span>
                     <i class="fa-solid fa-chevron-down toggle-icon transition-transform cursor-pointer" title="Collapse/expand"></i>
-                    <span class="editor-muted-text">Step ID:</span>
-                    <span class="step-id-display font-mono text-sm font-medium px-2 py-1 rounded-md" title="Click to rename"></span>
-                    <span class="step-collapsed-preview"></span>
+                    <div class="sc-step-heading">
+                        <span class="sc-step-objective" hidden></span>
+                        <span class="step-id-display font-mono" title="Click to rename"></span>
+                        <span class="step-collapsed-preview"></span>
+                    </div>
                 </div>
                 <div class="step-logic-badge ml-auto mr-2" data-logic="all_of" title="Component completion logic"></div>
                 <div class="step-delay-display hidden text-xs font-medium editor-soft editor-text px-2 py-1 rounded-md mr-4 items-center gap-1.5"></div>
                 <div class="step-call-display hidden text-xs font-medium editor-soft editor-text px-2 py-1 rounded-md mr-4 items-center gap-1.5"></div>
                 <div class="controls-container flex items-center gap-1">
+                    <button type="button" class="control-btn step-settings-btn editor-muted-text editor-hover" title="Quick step settings" aria-label="Quick step settings"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
                     <button type="button" class="control-btn insert-step-btn w-8 h-8 rounded-full editor-muted-text editor-hover transition-colors" title="Insert step after" aria-label="Insert step after"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
                     <button class="control-btn duplicate-btn w-8 h-8 rounded-full editor-muted-text editor-hover editor-hover-warning transition-colors" title="Duplicate the step"><i class="fa-regular fa-copy"></i></button>
                     <button class="control-btn delete-btn w-8 h-8 rounded-full editor-muted-text editor-hover editor-hover-danger transition-colors" title="Delete the step"><i class="fa-regular fa-trash-can"></i></button>
                 </div>
             </div>
             <div class="step-body p-5 transition-all duration-300">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                        <label class="block text-sm font-medium editor-text mb-1">Step ID (unique, latin letters)</label>
-                        <input type="text" class="step-id-input editor-input form-input">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium editor-text mb-1">Pause, s</label>
-                        <input type="number" step="any" min="0" max="86400" class="step-delay-input editor-input form-input" placeholder="0">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium editor-text mb-1" title="When this step completes, jump into the called step as a subroutine and return here afterwards">Call step ID (phase subroutine)</label>
-                        <input type="text" class="call-step-input editor-input form-input" data-scenario-step-ref="true" placeholder="(none)">
-                    </div>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                    <div>
-                        <label class="block text-sm font-medium editor-text mb-1">Player objective</label>
+                <div class="sc-step-fields">
+                    <label class="sc-step-goal">
+                        <span>Player objective</span>
                         <input type="text" class="msg-info-input editor-input form-input" data-scenario-text-vars="true" placeholder="e.g. 'Find the exit'">
-                    </div>
+                    </label>
+                    <label class="sc-step-identifier">
+                        <span>Step ID (unique, latin letters)</span>
+                        <input type="text" class="step-id-input editor-input form-input">
+                    </label>
+                    <label class="sc-step-pause">
+                        <span>Pause, s</span>
+                        <input type="number" step="any" min="0" max="86400" class="step-delay-input editor-input form-input" placeholder="0">
+                    </label>
+                    <label class="sc-step-call" title="When this step completes, jump into the called step as a subroutine and return here afterwards">
+                        <span>Call step ID (phase subroutine)</span>
+                        <input type="text" class="call-step-input editor-input form-input" data-scenario-step-ref="true" placeholder="(none)">
+                    </label>
                     <div class="logic-selector-wrap">
                         <label class="block text-sm font-medium editor-text mb-1">Component completion logic</label>
                         <div class="logic-segmented" role="radiogroup" aria-label="Component completion logic">

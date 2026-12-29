@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Relic Lifecycle",
+    "focus": "Five independent item lifecycle events use isolated variables and a random-use decision.",
+    "try": "Compare acquisition and loss with the on-use outcomes."
+  },
   "scenario_mode": "universal",
   "on_got": {
     "steps": [

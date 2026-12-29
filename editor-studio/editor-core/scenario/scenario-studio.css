@@ -376,12 +376,9 @@ code.sx-formula {
 .step-card { border-radius: 10px !important; box-shadow: none !important; }
 .step-card .step-header { padding: 6px 10px !important; gap: 6px; }
 .step-card .step-header .title { font-size: 14px !important; gap: 6px !important; }
-.step-card .step-header .title > .editor-muted-text { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
 .step-card .step-id-display { font-size: 13px !important; padding: 1px 8px !important; }
 .step-card .control-btn { width: 28px !important; height: 28px !important; }
 .step-card .step-body { padding: 10px 12px 12px !important; }
-.step-card .step-body > .grid { gap: 8px 12px !important; }
-.step-card .step-body > .grid + .grid { margin-top: 8px !important; }
 .step-card .step-body label { font-size: 11.5px !important; margin-bottom: 2px !important; color: var(--editor-text-muted); font-weight: 600; }
 .step-card .step-body :is(input.form-input, select.form-input) { height: 32px; min-height: 32px; font-size: 13px; }
 .step-card .logic-segmented { min-height: 32px; }
@@ -494,19 +491,6 @@ code.sx-formula {
 #navigator .nav-group-header > :first-child { min-width: 0; }
 #navigator .editor-search input { padding-left: 30px !important; }
 
-/* step settings in one row: ID · delay · message · completion logic */
-@media (min-width: 1100px) {
-  .step-card .step-body {
-    display: grid;
-    grid-template-columns: minmax(140px, 190px) 96px minmax(200px, 1fr) minmax(250px, 300px);
-    gap: 8px 10px;
-    align-items: end;
-  }
-  .step-card .step-body > .grid { display: contents; }
-  .step-card .step-body > .grid + .grid { margin-top: 0 !important; }
-  .step-card .step-body > :not(.grid) { grid-column: 1 / -1; }
-  .step-card .logic-seg .seg-top { white-space: nowrap; font-size: 12px; }
-}
 #navigator .nav-group-header > :first-child { flex: 1 1 auto; overflow: hidden; }
 #navigator .nav-group-header .font-bold { flex: 0 1 auto; }
 #navigator .nav-group-controls { flex: 0 1 auto; min-width: 0; gap: 4px !important; }
@@ -810,3 +794,59 @@ html[data-editor-theme="light"] { --sx-tag: #a21caf; }
 .sc-modal-form [data-speaker="3"] { border-left-color: #fbbf24; }
 .sc-modal-form [data-speaker="4"] { border-left-color: #a78bfa; }
 .sc-modal-form [data-speaker="5"] { border-left-color: #fb923c; }
+
+
+.sc-example {
+  width: min(100%, 55rem);
+  margin: 0 auto 1rem;
+  padding: .9rem 1rem;
+  border: 1px solid var(--editor-soft-border);
+  border-inline-start: 3px solid var(--editor-accent);
+  border-radius: .65rem;
+}
+body.bp-mode .sc-example, .sc-example[hidden], .sc-example [hidden], .sc-step-objective[hidden] { display: none; }
+.sc-example h2 { font-size: 1.05rem; font-weight: 750; color: var(--editor-text); }
+.sc-example p { margin: .35rem 0 0; line-height: 1.5; color: var(--editor-text-muted); }
+
+.step-card .step-header { min-width: 0; flex-wrap: wrap; padding: 8px 12px !important; }
+.step-card .step-header .title { min-width: 0; flex: 1 1 14rem; }
+.sc-step-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .55rem; min-width: 0; }
+.sc-step-heading .step-id-display { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.sc-step-objective { flex-basis: 100%; font-size: .95rem; line-height: 1.3; font-weight: 700; overflow-wrap: anywhere; }
+.sc-step-heading .step-collapsed-preview { font-weight: 400; flex-basis: 100%; white-space: normal; }
+.sc-step-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: .55rem .8rem;
+  align-items: end;
+}
+.sc-step-fields > * { min-width: 0; }
+.sc-step-fields > label { display: grid; gap: .2rem; }
+.sc-step-fields .sc-step-goal { grid-column: 1 / -1; }
+.step-card .sc-step-fields > label { white-space: normal; }
+.step-card .sc-step-fields input { width: 100%; min-width: 0; }
+.step-card .sc-step-fields label span { font-size: .78rem; }
+.step-card .sc-step-fields .logic-selector-wrap { align-self: end; }
+.component-item .component-text-wrapper { display: grid; gap: .2rem; }
+.component-item .component-type { white-space: normal; overflow-wrap: anywhere; font-size: 13px !important; }
+.component-item .component-summary { line-height: 1.4; overflow-wrap: anywhere; }
+.component-item .controls-container { flex-shrink: 0; }
+#navigator .navigator-bulk-btn { flex-basis: auto; }
+#navigator .nav-group-header { flex-direction: column; align-items: stretch; gap: .3rem; }
+#navigator .nav-group-header .font-bold { white-space: normal; overflow-wrap: anywhere; }
+#navigator .nav-group-controls { opacity: 1; justify-content: flex-end; }
+#navigator .nav-group-controls .nav-event-select { margin-inline-end: auto; }
+@media (max-width: 767px) {
+  #scenario-header .controls > .sc-file.scenario-extra { display: inline-flex !important; flex: 1 1 100%; }
+  #scenario-header .sc-file #scenario-select { width: auto; flex: 1 1 0; min-width: 0; }
+  #scenario-header .sc-file #scenario-mode-select { flex: 0 0 auto; max-width: 46%; }
+}
+@media (max-width: 600px) {
+  .step-card .step-header .title { flex-basis: 100%; }
+  .step-card .step-header .controls-container { margin-inline-start: auto; }
+  .component-item { align-items: start; }
+  .component-item .controls-container { flex-wrap: wrap; max-width: 84px; justify-content: flex-end; }
+}
+@media (pointer: coarse) {
+  .step-card .control-btn, .component-item .control-btn { width: 36px !important; height: 36px !important; }
+}

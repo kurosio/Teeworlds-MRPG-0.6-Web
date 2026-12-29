@@ -399,6 +399,7 @@
             });
             this.scenarioSelect.addEventListener('change', () => this.switchScenario(this.scenarioSelect.value));
             this.addStepButton.addEventListener('click', () => this.addNewStep());
+            document.getElementById('navigator-add-step')?.addEventListener('click', () => this.addNewStep());
             this.addGroupButton.addEventListener('click', () => this.addNewGroup());
             this.deleteScenarioBtn.addEventListener('click', () => this.deleteScenario());
             this.modal.saveButton.addEventListener('click', () => this.saveModalChanges());
@@ -425,8 +426,7 @@
                     this.handleModalListAction(listButton);
                 }
             });
-            document.addEventListener('click', (e) => { if (!e.target.closest('.add-component-btn') && !this.addComponentMenu.element.contains(e.target)) this.hideAddComponentMenu(); });
-            this.addComponentMenu.element.addEventListener('click', (e) => this.handleAddComponentAction(e));
+            this.bindAddComponentMenu();
 
             // Delete Group Modal Listeners
             this.deleteGroupModal.cancelBtn.addEventListener('click', () => this.closeDeleteGroupModal());
@@ -495,8 +495,8 @@
                     // header logic mini-badge cycles the logic
                     if (e.target.closest('.step-logic-badge')) { this.cycleCompletionLogic(stepId); return; }
                     // the step timer chip opens the settings where the timer lives
-                    const timerChip = e.target.closest('.sc-step-timer');
-                    if (timerChip) { this.openStepQuickPopover(stepId, timerChip.getBoundingClientRect()); return; }
+                    const settings = e.target.closest('.sc-step-timer, .step-settings-btn');
+                    if (settings) { this.openStepQuickPopover(stepId, settings.getBoundingClientRect()); return; }
                     // click the ID chip in the header to rename inline
                     if (e.target.closest('.step-header .step-id-display')) {
                         e.stopPropagation();
@@ -507,7 +507,7 @@
                     else if (e.target.closest('.duplicate-btn')) this.handleDuplicate(stepId, componentId);
                     else if (e.target.closest('.insert-step-btn')) this.addNewStep(stepId);
                     else if (e.target.closest('.edit-btn')) this.openEditModal(stepId, componentId);
-                    else if (e.target.closest('.add-component-btn')) this.showAddComponentMenu(e.target, stepId);
+                    else if (e.target.closest('.add-component-btn')) this.showAddComponentMenu(e.target.closest('.add-component-btn'), stepId);
                     else if (e.target.closest('.toggle-icon')) {
                         const isCollapsed = stepCard.querySelector('.step-body').classList.toggle('hidden');
                         e.target.closest('.toggle-icon').classList.toggle('rotate-[-90deg]', isCollapsed);
@@ -546,7 +546,10 @@
                     const step = this.findStep(stepId);
                     if (!step) return;
                     if (e.target.matches('.step-id-input')) this.debouncedUpdate(step, e.target.value);
-                    else if (e.target.matches('.msg-info-input')) step.msg_info = e.target.value;
+                    else if (e.target.matches('.msg-info-input')) {
+                        step.msg_info = e.target.value;
+                        this.updateStepObjective(stepCard, step);
+                    }
                     else if (e.target.matches('.step-delay-input')) {
                         delete step.delay;
                         step.delay_s = Number(e.target.value) || 0;

@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Waystation",
+    "focus": "A conversation offers a clue or a direct password attempt. A bounded retry leads to an alternate ending.",
+    "try": "Take the clue route, then try the wrong password until the retry limit."
+  },
   "scenario_mode": "universal",
   "steps": [
     {

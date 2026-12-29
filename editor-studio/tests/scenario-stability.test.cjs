@@ -218,6 +218,42 @@ test('inserting a step keeps its exact place in both the root and event run', as
   assert.deepEqual(Array.from(output.on_end.steps, step => step.id), ['event_start', eventId, 'event_end']);
 });
 
+test('create actions place steps in the base run or the selected event group', async (t) => {
+  const { editor, w } = await page(t, { 'events.json': {
+    on_end: { steps: [{ id: 'farewell', components: [{ type: 'scenario_complete' }] }] },
+  } });
+  const group = editor.scenarioData.editor_data.groups.find(entry => entry.event_key === 'on_end');
+  assert.ok(group);
+  const baseId = editor.generateUniqueId('step');
+  w.document.getElementById('navigator-add-step').click();
+  const eventId = editor.generateUniqueId('step');
+  w.document.querySelector(`[data-group-id="${group.id}"] .nav-add-step`).click();
+  const result = editor.buildScenarioContent();
+  assert.deepEqual(Array.from(result.steps, step => step.id), [baseId]);
+  assert.deepEqual(Array.from(result.on_end.steps, step => step.id), ['farewell', eventId]);
+});
+
+test('component search keeps its input and creates the selected component with the keyboard', async (t) => {
+  const { editor, w } = await page(t);
+  const button = w.document.querySelector('#step-card-start .add-component-btn');
+  button.querySelector('i').click();
+  const picker = w.document.getElementById('add-component-menu');
+  const search = picker.querySelector('.acm-search');
+  assert.equal(w.document.activeElement, search);
+  search.value = 'dungeon complete';
+  search.setSelectionRange(3, 3);
+  search.dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert.equal(picker.querySelector('.acm-search'), search);
+  assert.equal(search.selectionStart, 3);
+  search.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  assert.equal(editor.findStep('start').components.at(-1).type, 'dungeon_complete');
+  const newButton = w.document.querySelector('#step-card-start .add-component-btn');
+  newButton.click();
+  search.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(w.document.activeElement, newButton);
+  assert.equal(newButton.getAttribute('aria-expanded'), 'false');
+});
+
 test('opening and editing independent event blocks preserves each run policy and metadata', async (t) => {
   const rootPolicy = { quorum: { min_participants: 2 } };
   const eventPolicy = { quorum: { min_participants: 3 } };
@@ -309,10 +345,23 @@ test('the quick step settings keep the step card in sync', async (t) => {
   qp.delay.value = '7';
   qp.delay.dispatchEvent(new Event('input', { bubbles: true }));
   assert.equal(card.querySelector('.msg-info-input').value, 'From the popover');
+  assert.equal(card.querySelector('.sc-step-objective').textContent, 'From the popover');
   assert.equal(card.querySelector('.step-delay-input').value, '7');
   assert.equal(editor.findStep('start').delay_s, 7);
   assert.equal(editor.findStep('start').delay, undefined);
   editor.closeStepQuickPopover();
+});
+
+test('example instructions appear in the editor and survive export', async (t) => {
+  const example = { title: 'Dispatch rehearsal', focus: 'Reuse a briefing.', try: 'Test both routes.' };
+  const { w, editor } = await page(t, { 'example.json': { ...clone(BASE), example } });
+  const panel = w.document.getElementById('scenario-example');
+  assert.equal(panel.hidden, false);
+  assert.equal(panel.querySelector('h2').textContent, example.title);
+  assert.equal(panel.querySelector('[data-example-try]').textContent, example.try);
+  assert.deepEqual(clone(editor.buildScenarioContent().example), example);
+  editor.loadScenarioData(clone(BASE), 'plain.json');
+  assert.equal(panel.hidden, true);
 });
 
 test('expression fields share one variable scan per render and an edit refreshes it', async (t) => {

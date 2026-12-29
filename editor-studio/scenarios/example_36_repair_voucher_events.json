@@ -1,0 +1,136 @@
+{
+  "example": {
+    "title": "Repair Voucher Events",
+    "focus": "Item hooks have isolated steps and variables. On use exchanges a separate material through a timed item gate.",
+    "try": "Bind the blocks to an item. Use an owned material and try again with an empty inventory."
+  },
+  "scenario_mode": "universal",
+  "on_got": {
+    "steps": [
+      {
+        "id": "receipt",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The workshop gave you a repair voucher."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ],
+    "editor_data": {
+      "groups": [
+        {
+          "id": "receipt_group",
+          "name": "Receipt",
+          "steps": [
+            "receipt"
+          ]
+        }
+      ]
+    }
+  },
+  "on_use": {
+    "steps": [
+      {
+        "id": "materials",
+        "msg_info": "Provide one repair material",
+        "components": [
+          {
+            "type": "item_condition",
+            "item_id": 136,
+            "required": 1,
+            "remove": true,
+            "timeout": 8,
+            "pass_step_id": "repair",
+            "fail_step_id": "no_material"
+          }
+        ]
+      },
+      {
+        "id": "repair",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "restore_resources",
+            "restore_hp": true,
+            "restore_mp": false,
+            "restore_ammo": false
+          },
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The voucher covered the repair."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      },
+      {
+        "id": "no_material",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "You need a repair material to use this voucher."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": false
+          }
+        ]
+      }
+    ],
+    "editor_data": {
+      "groups": [
+        {
+          "id": "repair_group",
+          "name": "Use the voucher",
+          "steps": [
+            "materials",
+            "repair",
+            "no_material"
+          ]
+        }
+      ]
+    }
+  },
+  "on_lost": {
+    "steps": [
+      {
+        "id": "invalidated",
+        "completion_logic": "sequential",
+        "components": [
+          {
+            "type": "message",
+            "mode": "chat",
+            "text": "The voucher has left your inventory."
+          },
+          {
+            "type": "scenario_complete",
+            "successful": true
+          }
+        ]
+      }
+    ],
+    "editor_data": {
+      "groups": [
+        {
+          "id": "lost_group",
+          "name": "Voucher lost",
+          "steps": [
+            "invalidated"
+          ]
+        }
+      ]
+    }
+  }
+}

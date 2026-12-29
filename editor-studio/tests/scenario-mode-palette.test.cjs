@@ -114,7 +114,7 @@ test('standalone selector tracks mode, marks changes and embedded mode is locked
 let JSDOM;
 try { ({ JSDOM } = require('jsdom')); } catch {}
 test('rendered add menu reflects the selected mode, including search', { skip: !JSDOM && 'jsdom not installed' }, () => {
-  const document = new JSDOM('<div id="menu"></div>').window.document;
+  const document = new JSDOM('<div id="menu"><div class="acm-list"></div></div>').window.document;
   const e = editor();
   e.addComponentMenu = { element: document.getElementById('menu') };
   e.applyMode('universal');

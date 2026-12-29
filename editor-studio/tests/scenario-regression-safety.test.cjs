@@ -42,6 +42,8 @@ test('unknown types cannot be added or saved, even when called directly', () => 
   e._addComponentOfType('missing_type');
   e._addComponentOfType('missing');
   assert.equal(step.components.length, 0);
+  assert.equal(e.addComponentMenu.targetStepId, null, 'a dismissed picker cannot target the previous step');
+  e.addComponentMenu.targetStepId = 'a';
   e._addComponentOfType('message');
   assert.equal(step.components.length, 1);
   step.components.push({type:'dungeon_complete'}, {type:'unknown'});
@@ -839,7 +841,7 @@ test('collapsed step header previews message, components and outgoing links', ()
     const cardA = e.createStepElement(stepA);
     assert.ok(cardA.classList.contains('is-collapsed'));
     const preview = cardA.querySelector('.step-collapsed-preview');
-    assert.match(preview.textContent, /Find the reactor/);
+    assert.match(cardA.querySelector('.sc-step-objective').textContent, /Find the reactor/);
     assert.match(preview.textContent, /3 component\(s\):/);
     assert.match(preview.textContent, /→ b, gone, other/);
     const cardB = e.createStepElement(stepB);

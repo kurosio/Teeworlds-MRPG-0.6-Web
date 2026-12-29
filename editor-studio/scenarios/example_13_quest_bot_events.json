@@ -1,4 +1,9 @@
 {
+  "example": {
+    "title": "Quest Bot Events",
+    "focus": "Three independent events cover a hint loop, item checks, camera work and quest progression.",
+    "try": "Open each event block and compare its start step, links and local variables."
+  },
   "scenario_mode": "universal",
   "editor_data": {
     "groups": [],
