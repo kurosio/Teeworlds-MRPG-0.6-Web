@@ -54,7 +54,19 @@ $cells = tuning_simulate($values,$request);
 check(count($cells)===12 && abs($cells[6]['ttk']-8)<1e-6 && abs($cells[6]['ttd']-25)<1e-6,'reference');
 check(abs($cells[2]['ttk']-9.6)<.1 && abs($cells[10]['ttk']-6.7)<.1,'equipment');
 check(abs(tuning_simulate($values,$request+['scale'=>150])[6]['ttk']-12)<1e-6,'scale');
-check(abs(tuning_simulate($values,$request+['profile'=>'boss'])[6]['ttk']-32)<1e-6,'boss');
+$bossCells = tuning_simulate($values,$request+['profile'=>'boss','party'=>4]);
+foreach ($bossCells as $cell) {
+    check($cell['ttk'] >= 60 - 1e-6 && abs($cell['ttd'] - 10 / .9) < 1e-6, 'boss targets for every build');
+}
+$lighter = tuning_simulate($values, $request + ['mob_power'=>25])[6];
+$heavier = tuning_simulate($values, $request + ['mob_power'=>400])[6];
+check($lighter['hp'] < $cells[6]['hp'] && $cells[6]['hp'] < $heavier['hp'], 'power scales adaptive HP');
+check($lighter['dps'] < $cells[6]['dps'] && $cells[6]['dps'] < $heavier['dps'], 'power scales adaptive damage');
+$mapCells = tuning_simulate($values,['context'=>'map','level'=>60,'mob_power'=>800,'party'=>4]);
+foreach ($mapCells as $cell) {
+    check($cell['hp'] === $mapCells[0]['hp'] && $cell['dps'] === $mapCells[0]['dps'], 'map power ignores build and gear');
+}
+check($mapCells[0]['ttk'] > $mapCells[11]['ttk'], 'map TTK still comes from the test player');
 check(abs(tuning_simulate($values,$request+['party'=>3])[6]['hp']/$cells[6]['hp']-2.6)<.1,'party');
 check(abs(tuning_simulate(array_replace($values,['ctx.ttk'=>$ttk]),$request)[6]['ttk']-9)<1e-6,'matrix');
 $item = tuning_content($db,$values,'items',['AT1'=>1,'ATValue1'=>80,'InitialPrice'=>120]);
