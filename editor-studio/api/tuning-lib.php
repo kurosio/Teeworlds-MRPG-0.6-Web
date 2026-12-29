@@ -226,8 +226,13 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
         if (!isset($settings['mobs.profiles'][$profile]) || !filter_var($scale, FILTER_VALIDATE_INT) || $scale < 1 || $scale > 1000)
             throw new InvalidArgumentException('Profile или Scale вне диапазона. Доступные профили: ' . implode(', ', $profiles));
         $level = max(1, (int)($row['Level'] ?? 1));
-        $cells = tuning_simulate($settings, ['profile'=>$profile,'scale'=>(int)$scale,'context'=>$row['context'] ?? 'map',
-            'level'=>$level,'tier'=>(int)($row['tier'] ?? 1),'party'=>(int)($row['party'] ?? 1)]);
+        $request = ['profile'=>$profile,'scale'=>(int)$scale,'context'=>$row['context'] ?? 'map',
+            'level'=>$level,'tier'=>(int)($row['tier'] ?? 1),'depth'=>(int)($row['depth'] ?? 0),
+            'party'=>(int)($row['party'] ?? 1),'boss'=>!empty($row['Boss'])];
+        if (isset($row['Power'])) {
+            $request['mob_power'] = min($settings['mobs.max_power'] ?? 10000, max($settings['mobs.min_power'] ?? 1, (int)$row['Power']));
+        }
+        $cells = tuning_simulate($settings, $request);
         // Reference cell: nominal gear and build. Selecting by value keeps this
         // correct if the sampled gear/build lists ever change order.
         $metrics = null;

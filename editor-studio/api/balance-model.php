@@ -97,6 +97,11 @@ function tuning_simulate(array $settings, array $request = []): array
     if ($settings['gear.readiness_min'] > $settings['gear.readiness_max']) {
         throw new InvalidArgumentException('gear.readiness_min превышает gear.readiness_max');
     }
+    $boss = $profile === 'boss' || ($request['boss'] ?? false) === true;
+    $mobPower = array_key_exists('mob_power', $request)
+        ? (int) min($settings['mobs.max_power'] ?? 10000, max($settings['mobs.min_power'] ?? 1, $integer('mob_power', 1, 1, 1000000)))
+        : null;
+    $mobLevel = array_key_exists('mob_level', $request) ? $integer('mob_level', 1, 1, 10000) : null;
     $scale = $integer('scale', 100, 1, 1000);
     $party = $integer('party', 1, 1, 64);
     $tier = $integer('tier', 1, 1, 3);
@@ -106,7 +111,9 @@ function tuning_simulate(array $settings, array $request = []): array
         if (!in_array($request['context'], $contexts, true)) throw new InvalidArgumentException('Неизвестный контекст боя');
         $contexts = [$request['context']];
     }
-    $difficulty = tuning_curve($settings['dungeon.tier_mult'], $tier) / 100 * (1 + $depth * $settings['dungeon.depth_mult'] / 100);
+    $depthFactor = 1 + log1p($depth * $settings['dungeon.depth_mult'] / 100);
+    $difficulty = tuning_curve($settings['dungeon.tier_mult'], $tier) / 100 * $depthFactor;
+    $powerBias = (($mobPower ?? 100) - 100) / (($mobPower ?? 100) + 100);
     $tierReward = tuning_curve($settings['dungeon.tier_reward'], $tier) / 100;
     if (!is_finite($difficulty) || $difficulty <= 0 || !is_finite($tierReward)) {
         throw new InvalidArgumentException('Кривые подземелья дают недопустимую сложность');
@@ -116,27 +123,38 @@ function tuning_simulate(array $settings, array $request = []): array
     foreach ($levels as $level) {
         $power = tuning_curve($settings['targets.player_power_curve'], $level);
         $target = tuning_curve($settings['targets.gold_per_hour_curve'], $level);
+        $mobLevelPower = $mobLevel === null ? $power : tuning_curve($settings['targets.player_power_curve'], $mobLevel);
         if (!is_finite($power) || $power <= 0 || !is_finite($target) || $target <= 0) {
             throw new InvalidArgumentException("Кривые уровня $level должны быть положительными");
         }
         foreach ([.75, 1., 1.3] as $gear) {
             $ready = min($settings['gear.readiness_max'] / 100, max($settings['gear.readiness_min'] / 100, $gear));
             foreach ($contexts as $context) {
-                $adds = $settings['ctx.adds'][$context];
+                $map = $context === 'map';
+                $bias = $map ? 0. : $powerBias;
+                $size = $map ? 1 : $party;
+                $adds = $boss ? 1 : $settings['ctx.adds'][$context];
                 $time = $settings['ctx.ttk'][$context];
                 $survival = $settings['ctx.ttd'][$context];
-                $factor = $ready ** ($settings['ctx.gear_e'][$context] / 100 - 1)
+                $factor = ($map ? 1. : $ready ** ($settings['ctx.gear_e'][$context] / 100 - 1))
                     * ($context === 'dungeon' ? $difficulty : 1) * $scale / (100 * $adds);
-                $group = $party ** ($settings['ctx.party_q'][$context] / 100);
+                $healthSeconds = $time * $factor * $healthPercent / 100 * $size ** ($settings['ctx.party_q'][$context] / 100);
                 foreach ([.7, .9, 1., 1.3] as $build) {
                     $attack = $power * $gear * $build * 1.5;
                     $ehp = $power * $gear * (26000 / 600) / $build;
-                    $hp = $attack * $time * $factor * $healthPercent / 100 * $group;
-                    $dps = $ehp / $survival * $factor * $damagePercent / 100;
-                    $threat = sqrt($hp * $dps);
+                    $referenceAttack = $map ? ($mobPower === null ? $mobLevelPower * 1.5 : $mobPower / 12) : $attack;
+                    if ($map && $boss) $referenceAttack = max($referenceAttack, $mobLevelPower * 1.5);
+                    $referenceHealth = $map ? ($mobPower === null ? $mobLevelPower * (26000 / 600) : max(1, intdiv($mobPower, 40)) * 35) : $ehp;
+                    $hp = $referenceAttack * ($boss ? max(60 * $size, $healthSeconds) * ($map ? 1. : 1.2 + .2 * $bias)
+                        : $healthSeconds * (1 + .25 * $bias));
+                    $referenceDamage = $boss ? $referenceHealth / 10 * ($map ? 1. : .90 + .10 * $bias)
+                        : $referenceHealth / $survival * $factor * $damagePercent / 100 * (1 + .15 * $bias)
+                            / ($context === 'dungeon' ? sqrt($depthFactor) : 1.);
+                    $dps = $boss ? $ehp * ($referenceDamage / $referenceHealth) : $referenceDamage;
+                    $threat = sqrt($hp * $referenceDamage);
                     $gold = $settings['rewards.gold_k'] / 100 * ($threat / 10) ** ($settings['rewards.reward_exponent'] / 100)
                         * $settings['ctx.reward_mult'][$context] / 100 * ($context === 'dungeon' ? $tierReward : 1);
-                    $ttk = $hp * $adds / $attack;
+                    $ttk = $hp * $adds / ($attack * $size);
                     $ttd = $ehp / ($dps * $adds);
                     $hour = $gold * $adds * 3600 / $ttk;
                     if (!is_finite($ttk) || !is_finite($ttd) || !is_finite($hour) || !is_finite($threat)
@@ -144,8 +162,8 @@ function tuning_simulate(array $settings, array $request = []): array
                         throw new InvalidArgumentException('Модель боя дала неконечный результат: проверьте кривые и коэффициенты контекстов');
                     }
                     $rows[] = compact('level', 'gear', 'context', 'build', 'hp', 'dps', 'threat', 'gold', 'ttk', 'ttd', 'target') + [
-                        'gold_per_hour' => $hour, 'deviation' => $hour / $target - 1, 'manual_override' => $scale !== 100,
-                        'outside' => abs($ttk / $time - 1) > $limit || abs($ttd / $survival - 1) > $limit,
+                        'gold_per_hour' => $hour, 'deviation' => $hour / $target - 1, 'manual_override' => $scale !== 100 || (!$map && $mobPower !== null && $mobPower !== 100),
+                        'outside' => abs($ttk / ($boss ? ($map ? 60 : 72) : $time) - 1) > $limit || abs($ttd / ($boss ? ($map ? 10 : 10 / .90) : $survival) - 1) > $limit,
                     ];
                 }
             }

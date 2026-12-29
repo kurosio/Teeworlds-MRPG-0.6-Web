@@ -274,7 +274,11 @@ const createDbSelect = (label, defaultValue, dbKey, { ui = {}, validate = null, 
           itemFields: {
             bot_id: createDbSelect('Mob', 0, 'mob', { ui: { placeholder: '— select a mob —' } }),
             level: createField('number', 'Level', 1, { expr: true, ui: { min: 1, max: 999 } }),
-            power: createField('number', 'Power', 1, { expr: true, ui: { min: 1, max: 99999 } }),
+            power: createField('number', 'Power', 1, {
+              expr: true,
+              help: 'After player scaling, 100 is neutral. Lower values make the fight easier and higher values make it harder.',
+              ui: { min: 1, max: 99999 }
+            }),
             count: createField('number', 'Quantity', 5, { expr: true, ui: { min: 1, max: 999 } }),
             boss: createField('boolean', 'Boss', false),
             Behavior: {

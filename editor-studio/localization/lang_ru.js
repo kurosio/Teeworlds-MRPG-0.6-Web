@@ -1821,6 +1821,7 @@ window.EditorCoreLocalization.register({
     "positions: {0}": "позиций: {0}",
     "Potion": "Зелье",
     "Power": "Сила",
+    "After player scaling, 100 is neutral. Lower values make the fight easier and higher values make it harder.": "После подстройки под игроков 100 — базовая сложность. Меньшее значение упрощает бой, большее усложняет.",
     "Press": "Нажать",
     "Preview": "Превью",
     "Previous quest in the chain": "Предыдущий квест цепочки",
