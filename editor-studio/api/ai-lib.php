@@ -102,6 +102,30 @@ function ai_require_readable_resource(string $resource, string $role, array $vir
     }
 }
 
+function ai_tuning_content(mysqli $db, array $rows, array $args, string $role, ?array $guestPages = null): array
+{
+    $type = $args['type'] ?? null;
+    $resource = is_string($type) ? (['item'=>'items','mob'=>'bots_mobs','quest'=>'quests','craft'=>'crafts'][$type] ?? null) : null;
+    if (!$resource || !ai_can_read_resource($resource,$role,$guestPages)
+        || ($resource === 'crafts' && !ai_can_read_resource('items',$role,$guestPages))) {
+        throw new CrInputError('Нет доступа к контенту',403);
+    }
+    $hash = tuning_settings_hash($rows);
+    if (array_key_exists('settings_hash',$args) && $args['settings_hash'] !== $hash) {
+        throw new CrInputError('Настройки баланса изменились. Повторите исходную проверку.',409,['code'=>'balance_snapshot_changed']);
+    }
+    $draft = $args['draft'] ?? [];
+    if (!is_array($draft) || (!isset($args['id']) && !$draft)) throw new CrInputError('Укажите id или draft');
+    $row = isset($args['id']) ? crud_fetch_row($db, editor_resources()[$resource],
+        tuning_request_int($args['id'],'id',1,2147483647)) : [];
+    if ($row === null) throw new CrInputError('Запись не найдена');
+    $settings = tuning_values($rows);
+    $result = tuning_content($db,$settings,$resource,array_replace($row,$draft));
+    if ($row && $draft) $result['before'] = tuning_content($db,$settings,$resource,$row);
+    return $result + ['settings_hash'=>$hash];
+}
+
+
 function ai_can_read_resource(string $resource, string $role, ?array $guestPages = null): bool
 {
     if ($role === EDITOR_ROLE_ADMIN) {
@@ -736,7 +760,7 @@ function ai_build_bootstrap(
                 'Targets, curves, tolerance, limits and structure are closed to AI; never try to move the goalposts.',
                 'Point-tune with a context/level filter in tuning_solve; violations in unrelated slices do not block a focused solve, and the response explains empty candidate lists.',
                 'tuning_report accepts context/level filters for a bounded point-diagnosis slice; tuning_solve simulate returns before/after worst cells so hypotheses iterate against concrete slices, not one aggregate.',
-                'For a targeted encounter, run tuning_encounter on the baseline and proposed inputs. For global settings, use tuning_solve mode=simulate. Distinguish model evidence from playtest observations.',
+                'For a targeted encounter, run tuning_encounter on the baseline and proposed inputs. For global settings, use tuning_solve mode=simulate. Distinguish model evidence from playtest observations. Use active_mobs for simultaneous identical attackers, not the whole spawn list. If measured player stats exist, supply roster and compare pack_ttk_seconds and most_exposed before/after. Never invent measurements. Raw TTD excludes the shared burst budget. Check warnings and effective_power, avoid ineffective edits, and test smaller waves when burst pressure is high.',
                 'For mob loot, use tuning_loot and compare similar attainable sources. Percentages are 0–100. Choose a chance from a stated acquisition goal (eligible kills and probability) plus the intended item role. Keep estimated drop-value share as an economic review signal; never lower a chance merely to meet that indicator.',
                 'Reuse settings_hash when checking a follow-up hypothesis. If settings changed, refresh the baseline. In solver results distinguish remaining violations from new or worsened regressions.',
                 'Full operational protocol (discovery chain, step-by-step flow, lever table, worked example): editor-studio/docs/AI_BALANCE_GUIDE.md — follow it for every tuning task.',

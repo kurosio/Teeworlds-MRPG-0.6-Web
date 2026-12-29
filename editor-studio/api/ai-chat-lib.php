@@ -422,7 +422,7 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         'For every scenario creation or revision, load scenario_guide(section=playbook) and analyze_scenario(library=true) early. Batch independent calls; use the relevant live examples, record schemas, map checks and balance evidence. Create missing dependencies in the same batch when needed and permitted.',
         'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
-        'For loot changes, use tuning_loot to compare player acquisition pace before submitting. Mob chances use 0–100 percent (5 means 5%). Compare similar sources and intended item use. The estimated drop-value share is advisory; do not lower chances just to satisfy it. For encounter balance, open the live record or scenario first, then call tuning_encounter before proposing a change. In map context Mob Power is exact maximum HP for regular mobs and bosses. In adaptive contexts compare solo and the intended party size, and use Power as a difficulty adjustment after player scaling. Avoid multiplying Power by party size again. For global coefficient changes, run tuning_solve mode=simulate and report remaining violations separately from regressions. Reuse the settings_hash from the baseline in follow-up balance calls; if it changed, re-read before proposing. State that modeled estimates are not playtest measurements.',
+        'Use tuning_content with id and draft for item prices, craft costs per unit, quest payouts and mob checks. Compare with before, flag missing inputs and respect the integer reward range. For loot changes, use tuning_loot to compare player acquisition pace before submitting. Mob chances use 0–100 percent (5 means 5%). Compare similar sources and intended item use. The estimated drop-value share is advisory; do not lower chances just to satisfy it. For encounter balance, open the live record or scenario first, then call tuning_encounter before proposing a change. In map context Mob Power is exact maximum HP for regular mobs and bosses. In adaptive contexts compare solo and the intended party size, and use Power as a difficulty adjustment after player scaling. Avoid multiplying Power by party size again. Use active_mobs for simultaneous identical attackers, not the whole spawn list. If measured player stats exist, supply roster and compare pack_ttk_seconds and most_exposed before/after. Never invent measurements. Raw TTD excludes the shared burst budget. Check warnings and effective_power, avoid ineffective edits, and test smaller waves when burst pressure is high. For global coefficient changes, run tuning_solve mode=simulate and report remaining violations separately from regressions. Reuse the settings_hash from the baseline in follow-up balance calls; if it changed, re-read before proposing. State that modeled estimates are not playtest measurements.',
         'Honesty: never claim you changed data, opened a page, or ran a tool that you did not actually run. If a fact requires the live database or map, say exactly which tool, API action, or editor page provides it.',
     ];
     $lines[] = ai_chat_knowledge_prompt_section();
@@ -1165,6 +1165,10 @@ function ai_chat_tool_definitions(): array
             'filename' => ['type' => 'string', 'description' => 'Saved scenario file name.'],
             'id' => ['type' => 'integer', 'description' => 'Saved DB record ID with source.'],
         ]),
+        $fn('tuning_content', 'Check price, craft economics, quest income or mob balance. Use id with draft to compare against the stored record.', [
+            'type'=>['type'=>'string','enum'=>['item','craft','quest','mob']],
+            'id'=>['type'=>'integer','minimum'=>1], 'draft'=>['type'=>'object'],
+        ] + tuning_snapshot_field(), ['type']),
         $fn('tuning_encounter', 'Compare fixed or adaptive encounter settings on the same reference builds before drafting balance changes. Read-only.',
             tuning_encounter_fields(), ['context','level','before']),
         $fn('tuning_loot', 'Compare current and proposed mob drops. Returns percentage chances, expected items and kills to first drop. Use a target pace before choosing a chance.',
@@ -1471,6 +1475,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             }
             return ai_placement_batch_request($db, $role, $guestPages, $args['points'], $worldId);
         }
+        case 'tuning_content':
         case 'tuning_loot':
         case 'tuning_encounter':
         case 'tuning_solve': {
@@ -1479,7 +1484,10 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
                 return ['ok' => false, 'error' => 'The required balance data is unavailable to this identity.'];
             }
             try {
-                return ['ok' => true, 'result' => tuning_run_analysis($db, tuning_rows($db), $name, $args)];
+                $rows = tuning_rows($db);
+                return ['ok'=>true,'result'=>$name === 'tuning_content'
+                    ? ai_tuning_content($db,$rows,$args,$role,$guestPages)
+                    : tuning_run_analysis($db,$rows,$name,$args)];
             } catch (CrInputError $e) {
                 return ['ok' => false, 'error' => $e->getMessage(), 'code' => $e->extra['code'] ?? 'bad_request', 'details' => $e->extra];
             } catch (InvalidArgumentException $e) {

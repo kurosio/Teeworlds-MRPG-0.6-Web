@@ -8,15 +8,15 @@ function tuning_score(array $cells): float
     // Mean squared deviation plus the variance term again: fitting the average
     // income level is not enough, spread across levels/gear/builds is penalized
     // twice so a candidate cannot win by fixing one slice and breaking others.
-    $sum = $square = 0.;
+    $mean = $m2 = 0.;
+    $n = 0;
     foreach ($cells as $cell) {
         $d = $cell['deviation'];
-        $sum += $d;
-        $square += $d * $d;
+        $delta = $d - $mean;
+        $mean += $delta / ++$n;
+        $m2 += $delta * ($d - $mean);
     }
-    $mean = $sum / count($cells);
-    $mse = $square / count($cells);
-    return $mse + max(0, $mse - $mean * $mean);
+    return $mean * $mean + 2 * max(0., $m2 / $n);
 }
 
 function tuning_solve_fields(): array
@@ -179,7 +179,7 @@ function tuning_solve(array $rows, array $report, array $args): array
                 foreach ([-1,1] as $sign) {
                     $try = $values;
                     $next = (int)round($center * pow(1.25, $sign / (2 << $pass)));
-                    if ($next === $center) continue;
+                    if ($next === $center) $next += $sign;
                     if ($cell === null) $try[$name] = $next;
                     else $try[$name][$cell] = $next;
                     try {
@@ -192,8 +192,9 @@ function tuning_solve(array $rows, array $report, array $args): array
                     $result = $evaluate($try, false);
                     $j = $result['score'];
                     foreach ($coordinates as [$key,$axis]) {
-                        $ratio = $axis === null ? $try[$key]/$initial[$key] : $try[$key][$axis]/$initial[$key][$axis];
-                        $j += $penalty * ($ratio-1)**2;
+                        $origin = $axis === null ? $initial[$key] : $initial[$key][$axis];
+                        $value = $axis === null ? $try[$key] : $try[$key][$axis];
+                        $j += $penalty * (($value - $origin) / max(1, abs($origin)))**2;
                     }
                     if (!$result['regressions'] && $j < $cost) {
                         $values = $try;

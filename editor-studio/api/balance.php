@@ -32,7 +32,7 @@ try {
         if ($role === EDITOR_ROLE_ADMIN || guest_can_read_resource('items')) {
             $result['prices'] = tuning_prices($db,tuning_values($rows));
             if (!$result['stale'] && ($role === EDITOR_ROLE_ADMIN || guest_can_read_resource('bots_mobs'))) {
-                $result['drops'] = tuning_drop_report($db,$result['cells'],tuning_values($rows));
+                $result['drops'] = tuning_drop_report($db,tuning_values($rows));
             }
         }
     }
