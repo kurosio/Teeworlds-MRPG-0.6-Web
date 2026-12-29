@@ -279,7 +279,7 @@
             if (key === 'escape') {
                 if (this.isModalOpen()) { this.requestCloseModal(); return; }
                 if (this.quickPopover?.element?.classList.contains('is-open')) { this.closeStepQuickPopover(); return; }
-                if (!this.addComponentMenu.element.classList.contains('hidden')) { this.hideAddComponentMenu(); return; }
+                if (!this.addComponentMenu.element.classList.contains('hidden')) { this.hideAddComponentMenu({ restoreFocus: true }); return; }
                 if (this.viewMode === 'graph' && this.blueprint?.hasSelection?.()) { this.blueprint.clearSelection(); return; }
             }
 

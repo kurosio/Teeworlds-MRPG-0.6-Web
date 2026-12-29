@@ -761,17 +761,57 @@
             border:1px solid rgba(114,214,192,.36);
         }
 
-        /* ===== Add-component menu: scrollable, never giant ===== */
-        #add-component-menu{ max-height:min(60vh,460px); }
-        #add-component-menu .acm-head{
-            background: var(--editor-dropdown-bg, #141b25);
+        /* Search and close stay visible while the component list scrolls. */
+        #add-component-menu {
+            position: fixed;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            padding: 8px;
         }
-        #add-component-menu .acm-list{
-            max-height:min(48vh,380px);
-            overflow-y:auto;
-            padding-right:2px;
+        #add-component-menu.hidden { display: none; }
+        #add-component-menu .acm-head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding-bottom: 8px;
         }
-        #add-component-menu .context-menu-item{ flex:0 0 auto; }
+        #add-component-menu .acm-search { flex: 1 1 auto; min-width: 0; }
+        #add-component-menu .acm-close { flex: 0 0 auto; }
+        #add-component-menu .acm-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+        #add-component-menu summary { padding: 9px; font-weight: 600; cursor: pointer; }
+        #add-component-menu .context-menu-item {
+            display: flex;
+            align-items: start;
+            gap: 10px;
+            width: 100%;
+            padding: 9px;
+            border-radius: 6px;
+            text-align: start;
+        }
+        #add-component-menu .context-menu-item i { margin-top: 3px; width: 18px; text-align: center; flex-shrink: 0; }
+        #add-component-menu .context-menu-item span { display: block; min-width: 0; overflow-wrap: anywhere; }
+        #add-component-menu .context-menu-item span span { font-size: .75rem; }
+        #add-component-menu.acm-sheet { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+        #add-component-menu.acm-sheet :is(summary, .context-menu-item, .acm-close) { min-height: 44px; }
+        .navigator-bulk-row { flex-wrap: wrap; }
+        .nav-add-step-row { padding: 2px 6px 4px; }
+        .nav-step-list.hidden + .nav-add-step-row { display: none; }
+        .nav-add-step {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            width: 100%;
+            min-height: 28px;
+            padding: 4px 8px;
+            border-radius: 6px;
+            text-align: start;
+            font-size: .75rem;
+        }
+        @media (pointer: coarse) {
+            .nav-add-step { min-height: 44px; }
+        }
 
         /* ===== Step header: hover affordances ===== */
         .step-card .step-header .title .step-id-display{

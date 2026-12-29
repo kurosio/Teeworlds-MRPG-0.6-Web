@@ -51,3 +51,26 @@
 .sc-camera-tl-key[aria-pressed="true"] { background: #ffd465; color: #20180a; border-color: #7ce9ff; }
 .sc-camera-keytick { position: absolute; bottom: 1px; width: 3px; height: 5px; background: #ffd465; border-radius: 1px; transform: translateX(-50%); pointer-events: none; }
 [data-choice-votes] { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+:root { --sc-cutscene-accent: #9369d6; }
+.step-group-container[data-cutscene="true"],
+.nav-group-wrapper[data-cutscene="true"],
+.bp-group[data-cutscene="true"] {
+    border-inline-start: 3px solid var(--sc-cutscene-accent);
+}
+[data-cutscene="true"] > :is(.step-group-heading, .nav-group-header, .bp-group-header) {
+    background: color-mix(in srgb, var(--sc-cutscene-accent) 19%, transparent);
+}
+[data-cutscene="true"] .sc-group-settings {
+    border-color: var(--sc-cutscene-accent);
+    background-color: color-mix(in srgb, var(--sc-cutscene-accent) 23%, transparent);
+}
+.bp-group .sc-group-settings {
+    width: 22px;
+    min-width: 22px;
+    height: 22px;
+    min-height: 22px;
+    padding: 0;
+}
+.sc-cutscene-toggle { display: flex; align-items: center; gap: .5rem; min-height: 44px; font-weight: 600; }
+[data-cutscene-continuation] { margin-top: .6rem; font-weight: 600; overflow-wrap: anywhere; }

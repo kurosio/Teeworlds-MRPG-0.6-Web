@@ -42,6 +42,8 @@ test('unknown types cannot be added or saved, even when called directly', () => 
   e._addComponentOfType('missing_type');
   e._addComponentOfType('missing');
   assert.equal(step.components.length, 0);
+  assert.equal(e.addComponentMenu.targetStepId, null, 'a dismissed picker cannot target the previous step');
+  e.addComponentMenu.targetStepId = 'a';
   e._addComponentOfType('message');
   assert.equal(step.components.length, 1);
   step.components.push({type:'dungeon_complete'}, {type:'unknown'});

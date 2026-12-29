@@ -218,6 +218,42 @@ test('inserting a step keeps its exact place in both the root and event run', as
   assert.deepEqual(Array.from(output.on_end.steps, step => step.id), ['event_start', eventId, 'event_end']);
 });
 
+test('create actions place steps in the base run or the selected event group', async (t) => {
+  const { editor, w } = await page(t, { 'events.json': {
+    on_end: { steps: [{ id: 'farewell', components: [{ type: 'scenario_complete' }] }] },
+  } });
+  const group = editor.scenarioData.editor_data.groups.find(entry => entry.event_key === 'on_end');
+  assert.ok(group);
+  const baseId = editor.generateUniqueId('step');
+  w.document.getElementById('navigator-add-step').click();
+  const eventId = editor.generateUniqueId('step');
+  w.document.querySelector(`[data-group-id="${group.id}"] .nav-add-step`).click();
+  const result = editor.buildScenarioContent();
+  assert.deepEqual(Array.from(result.steps, step => step.id), [baseId]);
+  assert.deepEqual(Array.from(result.on_end.steps, step => step.id), ['farewell', eventId]);
+});
+
+test('component search keeps its input and creates the selected component with the keyboard', async (t) => {
+  const { editor, w } = await page(t);
+  const button = w.document.querySelector('#step-card-start .add-component-btn');
+  button.querySelector('i').click();
+  const picker = w.document.getElementById('add-component-menu');
+  const search = picker.querySelector('.acm-search');
+  assert.equal(w.document.activeElement, search);
+  search.value = 'dungeon complete';
+  search.setSelectionRange(3, 3);
+  search.dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert.equal(picker.querySelector('.acm-search'), search);
+  assert.equal(search.selectionStart, 3);
+  search.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  assert.equal(editor.findStep('start').components.at(-1).type, 'dungeon_complete');
+  const newButton = w.document.querySelector('#step-card-start .add-component-btn');
+  newButton.click();
+  search.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(w.document.activeElement, newButton);
+  assert.equal(newButton.getAttribute('aria-expanded'), 'false');
+});
+
 test('opening and editing independent event blocks preserves each run policy and metadata', async (t) => {
   const rootPolicy = { quorum: { min_participants: 2 } };
   const eventPolicy = { quorum: { min_participants: 3 } };

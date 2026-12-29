@@ -164,6 +164,7 @@
                     <input id="navigator-search" type="search" class="w-full editor-input form-input text-sm" placeholder="Filter steps and groups…" autocomplete="off" />
                 </div>
                 <div class="navigator-bulk-row">
+                    <button id="navigator-add-step" type="button" class="navigator-bulk-btn" title="Add a step without a group"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>Add a new step</span></button>
                     <button type="button" id="collapse-all-steps-btn" class="navigator-bulk-btn" title="Collapse all steps"><i class="fa-solid fa-chevrons-down-up" aria-hidden="true"></i><span>Collapse all</span></button>
                     <button type="button" id="expand-all-steps-btn" class="navigator-bulk-btn" title="Expand all steps"><i class="fa-solid fa-chevrons-up-down" aria-hidden="true"></i><span>Expand all</span></button>
                 </div>
@@ -257,7 +258,13 @@
         </div>
     </dialog>
 
-    <div id="add-component-menu" class="hidden absolute z-[1000] editor-panel-card border editor-hairline shadow-lg rounded-lg p-2 w-80 flex flex-col gap-1"></div>
+    <div id="add-component-menu" class="hidden editor-panel-card border editor-hairline shadow-lg rounded-lg" role="region" aria-label="Add a component" tabindex="-1">
+        <div class="acm-head">
+            <input type="search" class="acm-search form-input" placeholder="Search a component…" aria-label="Search a component…" autocomplete="off">
+            <button type="button" class="editor-btn editor-btn-secondary editor-btn--icon acm-close" aria-label="Close" title="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <div class="acm-list"></div>
+    </div>
 
     <dialog id="sc-cutscene-dialog" class="editor-surface sc-cutscene-dialog">
         <h2></h2>

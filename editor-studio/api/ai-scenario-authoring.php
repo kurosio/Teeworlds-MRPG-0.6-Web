@@ -38,7 +38,7 @@ function ai_scenario_authoring_playbook(): array
         ],
         'cutscenes' => [
             'Read the cutscenes section when creating a scene. Use sequential shots, clear cinematic levels and all character restrictions on every exit, and keep camera keys ordered in seconds. execution_time and step delay are ticks.',
-            'Keep short dialogue, camera moves and combat transitions as ordinary steps. Mark only self-contained, longer scenes as cutscene:true in a consecutive runtime group. F3 skips to the shared continuation; verify both paths. Put required gameplay, state changes and rewards on the shared path.',
+            'Keep short dialogue, camera moves and combat transitions as ordinary steps. Mark only self-contained, longer scenes as cutscene:true in a consecutive runtime group. F3 skips to the first step after the group; F4 has no effect. Verify solo and strict-majority behavior. Begin the shared continuation by clearing all character_restrictions applied in the group before a choice or gameplay. Put required gameplay, state changes and rewards on that shared path.',
         ],
         'dependencies' => [
             'Open related schemas and live records. Resolve existing IDs from tools. When the design needs a new mob definition, mob placement, quest step, item, dungeon or other supported record, create it in the appropriate editor resource in the same Change Request if permitted.',

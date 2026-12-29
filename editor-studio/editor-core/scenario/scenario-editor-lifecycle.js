@@ -399,6 +399,7 @@
             });
             this.scenarioSelect.addEventListener('change', () => this.switchScenario(this.scenarioSelect.value));
             this.addStepButton.addEventListener('click', () => this.addNewStep());
+            document.getElementById('navigator-add-step')?.addEventListener('click', () => this.addNewStep());
             this.addGroupButton.addEventListener('click', () => this.addNewGroup());
             this.deleteScenarioBtn.addEventListener('click', () => this.deleteScenario());
             this.modal.saveButton.addEventListener('click', () => this.saveModalChanges());
@@ -425,8 +426,7 @@
                     this.handleModalListAction(listButton);
                 }
             });
-            document.addEventListener('click', (e) => { if (!e.target.closest('.add-component-btn') && !this.addComponentMenu.element.contains(e.target)) this.hideAddComponentMenu(); });
-            this.addComponentMenu.element.addEventListener('click', (e) => this.handleAddComponentAction(e));
+            this.bindAddComponentMenu();
 
             // Delete Group Modal Listeners
             this.deleteGroupModal.cancelBtn.addEventListener('click', () => this.closeDeleteGroupModal());
@@ -507,7 +507,7 @@
                     else if (e.target.closest('.duplicate-btn')) this.handleDuplicate(stepId, componentId);
                     else if (e.target.closest('.insert-step-btn')) this.addNewStep(stepId);
                     else if (e.target.closest('.edit-btn')) this.openEditModal(stepId, componentId);
-                    else if (e.target.closest('.add-component-btn')) this.showAddComponentMenu(e.target, stepId);
+                    else if (e.target.closest('.add-component-btn')) this.showAddComponentMenu(e.target.closest('.add-component-btn'), stepId);
                     else if (e.target.closest('.toggle-icon')) {
                         const isCollapsed = stepCard.querySelector('.step-body').classList.toggle('hidden');
                         e.target.closest('.toggle-icon').classList.toggle('rotate-[-90deg]', isCollapsed);

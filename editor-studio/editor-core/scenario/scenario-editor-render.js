@@ -34,6 +34,7 @@
         },
 
         renderAll() {
+            if (this.addComponentMenu?.anchor) this.hideAddComponentMenu();
             this._variablesCache = null;
             this._tagsCache = null;
             const scrollState = this.captureScrollState();
@@ -76,12 +77,8 @@
                     const countChip = `<span class="step-group-count" title="${EditorCore.utils.escapeHtml(this.translateText('{0} step(s) in this group', [group.steps.length]))}"><i class="fa-solid fa-layer-group" aria-hidden="true"></i>${group.steps.length}</span>`;
                     titleEl.innerHTML = `${eventChip}${EditorCore.utils.escapeHtml(group.name)}${countChip}`;
                     groupWrapper.appendChild(titleEl);
-                    const settings = document.createElement('button');
-                    settings.type = 'button';
-                    settings.className = 'editor-btn editor-btn-secondary';
-                    settings.textContent = group.cutscene ? 'Cutscene skip is enabled' : 'Cutscene settings';
-                    settings.onclick = () => this.cutscenes.openGroup(group);
-                    groupWrapper.appendChild(settings);
+                    groupWrapper.dataset.cutscene = String(Boolean(group.cutscene));
+                    groupWrapper.appendChild(this.cutscenes.groupSettingsButton(group));
                     groupWrapper.dataset.eventKey = eventStyle.key;
                     if (eventStyle.isEvent) {
                         // Only event groups get the coloured edge: it marks the
@@ -187,6 +184,7 @@
                 if (next === 'graph') this.refreshBlueprint();
                 return;
             }
+            this.hideAddComponentMenu();
             this.viewMode = next;
 
             this.viewModeButtons.list?.classList.toggle('is-active', next === 'list');
@@ -209,27 +207,24 @@
         },
 
         addNewStepAt(x, y, options = {}) {
+            this.flushPendingEdits();
+            const { groups } = this.getCurrentViewState();
+            const steps = this.scenarioData.steps;
+            const after = steps.indexOf(options.after);
+            const group = groups.find(entry => entry.id === options.group);
+            const lastInGroup = group?.steps.at(-1);
+            const groupTail = lastInGroup ? steps.indexOf(this.findStep(lastInGroup)) : -1;
+            const insertAfter = after >= 0 ? after : groupTail;
             const newId = this.generateUniqueId('step');
-            const newStep = { id: newId, components: [] };
-            this.scenarioData.steps.push(newStep);
+            steps.splice(insertAfter < 0 ? steps.length : insertAfter + 1, 0, { id: newId, components: [] });
 
-            // Place the new step into a specific group (graph) or the default flow.
-            const targetGroupId = options.group || null;
-            if (targetGroupId) {
-                const group = (this.scenarioData.editor_data?.groups || []).find(g => g.id === targetGroupId);
-                if (group) {
-                    group.steps = Array.isArray(group.steps) ? group.steps : [];
-                    group.steps.push(newId);
-                } else if (options.ungrouped) {
-                    this.placeStepUngrouped(newId);
-                } else {
-                    this.addStepToViewState(newId);
-                }
-            } else if (options.ungrouped) {
-                // Graph: explicitly keep the step OUT of any group.
-                this.placeStepUngrouped(newId);
+            if (after >= 0) {
+                this.addStepToViewState(newId, options.after.id);
+            } else if (group) {
+                group.steps.push(newId);
+                group.collapsed = false;
             } else {
-                this.addStepToViewState(newId);
+                this.placeStepUngrouped(newId);
             }
 
             // If coordinates were given (graph dblclick / toolbar / drop), seed a position.
@@ -266,8 +261,7 @@
             const world = bp.clientToWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
             const group = bp.groupAtPoint(world.x, world.y);
             const newId = this.addNewStepAt(world.x - 130, world.y - 40, {
-                group: group || null,
-                ungrouped: !group
+                group
             });
             if (newId) requestAnimationFrame(() => bp.focusStep?.(newId));
             return newId;

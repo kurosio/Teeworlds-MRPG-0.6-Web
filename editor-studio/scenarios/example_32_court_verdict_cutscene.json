@@ -157,7 +157,21 @@
     },
     {
       "id": "vote",
+      "completion_logic": "sequential",
       "components": [
+        {
+          "type": "character_restrictions",
+          "movement_disabled": false,
+          "fire_disabled": false,
+          "incoming_damage_disabled": false,
+          "outgoing_damage_disabled": false,
+          "component_id": "cmp_restrict_clear"
+        },
+        {
+          "type": "cinematic",
+          "on": false,
+          "component_id": "cmp_cine_off"
+        },
         {
           "type": "choice",
           "mode": "vote",
@@ -187,19 +201,6 @@
       "completion_logic": "sequential",
       "components": [
         {
-          "type": "cinematic",
-          "on": false,
-          "component_id": "cmp_cine_off_open"
-        },
-        {
-          "type": "character_restrictions",
-          "movement_disabled": false,
-          "fire_disabled": false,
-          "incoming_damage_disabled": false,
-          "outgoing_damage_disabled": false,
-          "component_id": "cmp_restrict_clear_open"
-        },
-        {
           "type": "sound",
           "id": "SOUND_SFX_DOOR",
           "mode": "global",
@@ -227,19 +228,6 @@
       "completion_logic": "sequential",
       "components": [
         {
-          "type": "cinematic",
-          "on": false,
-          "component_id": "cmp_cine_off_shut"
-        },
-        {
-          "type": "character_restrictions",
-          "movement_disabled": false,
-          "fire_disabled": false,
-          "incoming_damage_disabled": false,
-          "outgoing_damage_disabled": false,
-          "component_id": "cmp_restrict_clear_shut"
-        },
-        {
           "type": "message",
           "mode": "broadcast",
           "text": "The gate grinds shut. The court disperses.",
@@ -256,19 +244,6 @@
       "id": "tie",
       "completion_logic": "sequential",
       "components": [
-        {
-          "type": "cinematic",
-          "on": false,
-          "component_id": "cmp_cine_off_tie"
-        },
-        {
-          "type": "character_restrictions",
-          "movement_disabled": false,
-          "fire_disabled": false,
-          "incoming_damage_disabled": false,
-          "outgoing_damage_disabled": false,
-          "component_id": "cmp_restrict_clear_tie"
-        },
         {
           "type": "message",
           "mode": "broadcast",
