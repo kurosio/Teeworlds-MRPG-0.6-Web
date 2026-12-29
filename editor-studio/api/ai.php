@@ -460,7 +460,7 @@ try {
             }
             $db = db_connect();
             try {
-                $result = ai_analyze_embedded_scenario($db, $embeddedSource, $embeddedId, $ROLE, null);
+                $result = ai_analyze_embedded_scenario($db, $embeddedSource, $embeddedId, $ROLE, null, $_GET);
                 respond(array_merge(['ok' => true, 'mode' => 'embedded', 'resource' => 'scenarios'], $result));
             } finally {
                 $db->close();
@@ -475,7 +475,7 @@ try {
         $db = db_connect();
         try {
             if ($id !== '') {
-                $result = ai_analyze_scenario($db, $id, $ROLE, null);
+                $result = ai_analyze_scenario($db, $id, $ROLE, options: $_GET);
                 respond(array_merge(['ok' => true, 'mode' => 'scenario', 'resource' => 'scenarios'], $result));
             }
             $result = ai_analyze_scenario_corpus($db, $ROLE, null, null, $search);

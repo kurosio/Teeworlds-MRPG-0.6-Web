@@ -431,7 +431,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'placement_check' => ['method' => 'GET|POST', 'params' => ['kind', 'world_id|path', 'px|tile|x & y|tile_x & tile_y', 'radius?', 'id?'], 'auth' => 'read', 'mutates' => false],
             'check_points' => ['method' => 'GET|POST', 'params' => ['points[≤200]', 'world_id?|path?'], 'auth' => 'read', 'mutates' => false],
             'audit_world_positions' => ['method' => 'GET|POST', 'params' => ['world_id'], 'auth' => 'read', 'mutates' => false],
-            'analyze' => ['method' => 'GET', 'params' => ['resource=scenarios|maps', 'id?|file?|world?|path?', 'source=dungeons|items|quest_bots?', 'target?', 'structure_kind?', 'x?', 'y?', 'radius?', 'search?', 'compact?'], 'auth' => 'read', 'mutates' => false],
+            'analyze' => ['method' => 'GET', 'params' => ['resource=scenarios|maps', 'id?|file?|world?|path?', 'source=dungeons|items|quest_bots?', 'view=mobs?', 'offset?', 'limit?', 'target?', 'structure_kind?', 'x?', 'y?', 'radius?', 'search?', 'compact?'], 'auth' => 'read', 'mutates' => false],
             'map_screenshot' => ['method' => 'GET', 'params' => ['world|world_id|path', 'mode=hybrid|visual|schematic?', 'target?', 'format=json|png?', 'x?', 'y?', 'radius?', 'width?', 'height?', 'highlight_x?', 'highlight_y?'], 'auth' => 'read', 'mutates' => false],
             'similar' => ['method' => 'GET', 'params' => ['resource', 'name|q', 'limit?'], 'auth' => 'read', 'mutates' => false],
             'validate' => ['method' => 'POST', 'body' => ['operations' => 'array<op>'], 'mutates' => false],
@@ -720,6 +720,7 @@ function ai_build_bootstrap(
                 'design_prompt' => 'design_mrpg_scenario',
                 'library' => 'analyze_scenario(library=true) | REST action=scenario_library',
                 'analysis' => 'analyze_scenario',
+                'mob_balance' => 'Use analyze_scenario(view=mobs) or GET action=analyze&resource=scenarios&view=mobs with source and id. Follow next_offset until has_more=false on the same scenario_hash. Count wave.kill_target once per objective, annihilation by mob.count. Ignore inactive runs.',
             ],
             'resources' => array_values(array_intersect($resourceKeys, ['scenarios', 'dungeons', 'items', 'quest_bots', 'worlds', 'quests', 'bots_info', 'bots_mobs', 'maps'])),
             'required_brief' => ai_scenario_authoring_playbook()['brief'],
@@ -3812,8 +3813,53 @@ function ai_scenario_find_inbound_items(mysqli $db, string $filename, string $ro
     return $inbound;
 }
 
+function ai_scenario_run_executed(string $source, string $scope): ?bool
+{
+    return match ($source) {
+        'scenarios' => null,
+        'dungeons' => $scope === '',
+        default => in_array($scope, ai_embedded_scenario_hosts()[$source]['blocks'], true),
+    };
+}
+
+// Page by mob entry, including multiple types in the same objective. Never split a drop list.
+function ai_scenario_mob_page(array $content, string $source, array $options): array
+{
+    $limit = clamp_int($options['limit'] ?? null, 1, 20, 10);
+    $offset = clamp_int($options['offset'] ?? null, 0, PHP_INT_MAX, 0);
+    $fields = array_flip(['bot_id', 'level', 'power', 'count', 'boss', 'profile', 'scale', 'tier', 'depth', 'Behavior', 'Debuffs', 'drops']);
+    $rows = [];
+    $total = 0;
+    foreach (ai_scenario_runs($content) as $scope => $run) {
+        $executed = ai_scenario_run_executed($source, $scope);
+        foreach ($run['steps'] as $si => $step) {
+            foreach ((array)($step['components'] ?? []) as $ci => $component) {
+                $type = $component['type'] ?? null;
+                if (!in_array($type, ['defeat_mobs', 'spawn_mobs'], true)) continue;
+                $mode = $type === 'defeat_mobs' ? ($component['mode'] ?? 'annihilation') : null;
+                foreach ((array)($component['mobs'] ?? []) as $mi => $mob) {
+                    if (!is_array($mob)) continue;
+                    if ($total++ < $offset || count($rows) >= $limit) continue;
+                    $row = [
+                        'scope' => $scope === '' ? 'steps' : $scope, 'executed_by_server' => $executed,
+                        'step_id' => $step['id'] ?? null, 'step_index' => $si, 'component_index' => $ci,
+                        'mob_index' => $mi, 'type' => $type, 'mode' => $mode,
+                    ];
+                    if ($mode === 'wave') $row['kill_target'] = $component['kill_target'] ?? null;
+                    if ($mode === 'survival') $row['duration'] = $component['duration'] ?? null;
+                    if (isset($component['tag'])) $row['tag'] = $component['tag'];
+                    $rows[] = $row + ['mob' => array_intersect_key($mob, $fields)];
+                }
+            }
+        }
+    }
+    $page = ai_paginate_slice($rows, $total, $limit, $offset, 4096);
+    return ['view' => 'mobs', 'source' => $source,
+        'scenario_hash' => hash('sha256', json_encode($content, JSON_THROW_ON_ERROR))] + $page;
+}
+
 /** Анализ одного файла сценария: компоненты, зависимости (боты/предметы/миры), входящие связи и переиспользование. */
-function ai_analyze_scenario(mysqli $db, string $filename, string $role, ?array $guestPages = null, ?string $scenariosDir = null): array
+function ai_analyze_scenario(mysqli $db, string $filename, string $role, ?array $guestPages = null, ?string $scenariosDir = null, array $options = []): array
 {
     $read = scenario_read_file($filename, $scenariosDir);
     if (!$read['ok']) {
@@ -3824,6 +3870,9 @@ function ai_analyze_scenario(mysqli $db, string $filename, string $role, ?array 
         );
     }
     $content = $read['content'];
+    if (($options['view'] ?? null) === 'mobs') {
+        return ['filename' => $read['filename'], 'baseHash' => $read['sha256']] + ai_scenario_mob_page($content, 'scenarios', $options);
+    }
     $inventory = ai_scenario_component_inventory($content);
 
     $rawRefs = $read['references'] ?? scenario_extract_references($content);
@@ -3977,6 +4026,8 @@ function ai_analyze_scenario_draft(mysqli $db, array $input, string $role, ?arra
         ]);
     }
 
+    if (($input['view'] ?? null) === 'mobs') return ai_scenario_mob_page($content, $host, $input);
+
     $dependencyErrors = [];
     $tempKnown = [];
     if (isset($input['operations']) && $input['operations'] !== []) {
@@ -4016,7 +4067,7 @@ function ai_analyze_scenario_draft(mysqli $db, array $input, string $role, ?arra
     if ($report['errors'] === []) {
         $designHints = ai_scenario_design_hints($content);
         foreach (ai_scenario_runs($content) as $scope => $run) {
-            $executed = $host === 'scenarios' ? null : ($host === 'dungeons' ? $scope === '' : in_array($scope, $hosts[$host]['blocks'], true));
+            $executed = ai_scenario_run_executed($host, $scope);
             $key = $scope === '' ? 'steps' : $scope;
             $runs[$key] = [
                 'steps' => count($run['steps']),
@@ -4047,7 +4098,7 @@ function ai_analyze_scenario_draft(mysqli $db, array $input, string $role, ?arra
  * Analysis of a scenario that lives in a DB column (dungeons.Scenario, items.ScenarioData,
  * quest_bots.ScenarioData): how the server will run it, validation, references and design hints.
  */
-function ai_analyze_embedded_scenario(mysqli $db, string $resource, string $rawId, string $role, ?array $guestPages = null): array
+function ai_analyze_embedded_scenario(mysqli $db, string $resource, string $rawId, string $role, ?array $guestPages = null, array $options = []): array
 {
     $hosts = ai_embedded_scenario_hosts();
     if (!isset($hosts[$resource])) {
@@ -4078,6 +4129,7 @@ function ai_analyze_embedded_scenario(mysqli $db, string $resource, string $rawI
         $out['parse_error'] = json_last_error_msg();
         return $out;
     }
+    if (($options['view'] ?? null) === 'mobs') return $out + ai_scenario_mob_page($content ?? [], $resource, $options);
     if (!is_array($content) || $content === []) {
         return $out;
     }
@@ -4111,7 +4163,7 @@ function ai_analyze_embedded_scenario(mysqli $db, string $resource, string $rawI
             'steps' => array_map(static fn(array $s): string => (string)($s['id'] ?? ''), $run['steps']),
             'triggers' => count($run['triggers']),
             'components' => $types,
-            'executed_by_server' => $resource === 'dungeons' ? $scope === '' : in_array($scope, $host['blocks'], true),
+            'executed_by_server' => ai_scenario_run_executed($resource, $scope),
         ];
     }
 

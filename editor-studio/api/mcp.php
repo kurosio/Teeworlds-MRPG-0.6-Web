@@ -354,7 +354,9 @@ function mcp_tool_catalog(): array
                     'source' => ['type' => 'string', 'enum' => ['scenarios', 'dungeons', 'items', 'quest_bots'], 'description' => 'Host of the draft, or source of the saved record. Use scenarios for standalone files.'],
                     'library' => ['type' => 'boolean', 'description' => 'Search current scenario examples across permitted hosts.'],
                     'world_id' => ['type' => 'integer', 'description' => 'Prefer examples in this world when library=true.'],
-                    'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'description' => 'Maximum library examples.'],
+                    'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 20, 'description' => 'Maximum library examples or mob entries per page.'],
+                    'view' => ['type' => 'string', 'enum' => ['mobs'], 'description' => 'Compact defeat_mobs and spawn_mobs with power, counts and drops. For one scenario only. Follow next_offset until has_more=false.'],
+                    'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Start at this mob entry for view=mobs.'],
                     'search' => ['type' => 'string', 'description' => 'Corpus mode only: filter scenario files by filename/component/event substring.'],
                 ],
                 'additionalProperties' => false,
@@ -1434,7 +1436,7 @@ try {
         ai_require_scope('read');
         $db = db_connect();
         try {
-            $result = ai_analyze_embedded_scenario($db, trim((string)$args['source']), trim((string)($args['id'] ?? '')), $ROLE, null);
+            $result = ai_analyze_embedded_scenario($db, trim((string)$args['source']), trim((string)($args['id'] ?? '')), $ROLE, null, $args);
             mcp_respond_rpc($rpcId, mcp_tool_result(array_merge(['ok' => true, 'mode' => 'embedded', 'resource' => 'scenarios'], $result)));
         } finally {
             $db->close();
@@ -1451,7 +1453,7 @@ try {
         $db = db_connect();
         try {
             if ($id !== '') {
-                $result = ai_analyze_scenario($db, $id, $ROLE, null);
+                $result = ai_analyze_scenario($db, $id, $ROLE, options: $args);
                 mcp_respond_rpc($rpcId, mcp_tool_result(array_merge(['ok' => true, 'mode' => 'scenario', 'resource' => 'scenarios'], $result)));
             }
             $result = ai_analyze_scenario_corpus($db, $ROLE, null, null, $search);

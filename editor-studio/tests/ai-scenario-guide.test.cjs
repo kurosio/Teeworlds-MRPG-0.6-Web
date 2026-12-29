@@ -349,10 +349,23 @@ test('a scenario stored in the DB is analysed with its host rules', t => {
     $res = ai_analyze_embedded_scenario(new GuideDb($pdo), 'items', '5', 'admin');
     $bad = null;
     try { ai_analyze_embedded_scenario(new GuideDb($pdo), 'worlds', '1', 'admin'); } catch (CrInputError $e) { $bad = $e->getMessage(); }
-    echo json_encode(['res' => $res, 'bad' => $bad]);
+    $options = ['view' => 'mobs', 'limit' => '1', 'offset' => '1'];
+    $page = ai_analyze_embedded_scenario(new GuideDb($pdo), 'items', '5', 'admin', null, $options);
+    $denied = false;
+    try { ai_analyze_embedded_scenario(new GuideDb($pdo), 'items', '5', 'guest', [], $options); }
+    catch (CrInputError $e) { $denied = true; }
+    echo json_encode(compact('res', 'bad', 'page', 'denied'));
   `, prelude);
   if (!data) return;
   const { res } = data;
+  assert.equal(data.denied, true);
+  assert.equal(data.page.total, 2);
+  assert.equal(data.page.rows[0].scope, 'on_use');
+  assert.equal(data.page.rows[0].executed_by_server, true);
+  assert.equal(data.page.rows[0].mob.bot_id, 999);
+  assert.equal(data.page.rows[0].kill_target, 9);
+  assert.equal(data.page.rows[0].mob_index, 1);
+  assert.equal(data.page.next_offset, null);
   assert.equal(res.column, 'ScenarioData');
   assert.match(res.runs_as, /^world on_use/);
   assert.equal(res.runs.steps.executed_by_server, false, 'items ignore base steps');
@@ -363,4 +376,43 @@ test('a scenario stored in the DB is analysed with its host rules', t => {
   assert.ok(codes.includes('base_steps_on_items'));
   assert.deepEqual(res.missing_references.map(r => r.id), [999], 'unknown bot is reported');
   assert.ok(data.bad, 'only dungeons, items and quest_bots hold DB scenarios');
+});
+
+test('mob pages preserve every wave and drop across the response budget', t => {
+  const pages = php(t, `
+    $steps = [];
+    for ($i = 1; $i <= 24; ++$i) {
+        $steps[] = ['id'=>"fight_$i", 'components'=>[
+            ['type'=>'message', 'text'=>str_repeat('x', 5000)],
+            ['type'=>'defeat_mobs', 'mode'=>$i === 1 ? 'wave' : 'annihilation', 'kill_target'=>18,
+             'mobs'=>[['bot_id'=>$i, 'power'=>50 + $i, 'count'=>6, 'boss'=>false,
+                       'drops'=>[['item_id'=>410,'count'=>1,'chance'=>4]]]]],
+        ]];
+    }
+    $content = ['steps'=>$steps, 'on_use'=>['steps'=>[['id'=>'inactive','components'=>[
+        ['type'=>'spawn_mobs', 'tag'=>'guards', 'mobs'=>[['bot_id'=>25]]],
+    ]]]]];
+    $offset = 0;
+    $pages = [];
+    do {
+        $page = ai_scenario_mob_page($content, 'dungeons', ['offset'=>$offset,'limit'=>20]);
+        $pages[] = $page;
+        $offset = $page['next_offset'];
+    } while ($offset !== null && count($pages) < 25);
+    echo json_encode($pages);
+  `, "require_once 'api/ai-lib.php';");
+  if (!pages) return;
+  assert.ok(pages[0].truncated && pages[0].has_more);
+  assert.equal(pages[0].next_offset, pages[0].rows.length);
+  assert.equal(pages.at(-1).next_offset, null);
+  assert.ok(pages.every(p => p.total === 25 && p.bytes <= 4096 && p.scenario_hash === pages[0].scenario_hash));
+  const rows = pages.flatMap(p => p.rows);
+  assert.deepEqual(rows.map(r => r.mob.bot_id), Array.from({length: 25}, (_, i) => i + 1));
+  assert.equal(rows[0].kill_target, 18);
+  assert.equal(rows[1].kill_target, undefined);
+  assert.equal(rows[23].component_index, 1);
+  assert.equal(rows[23].mob.power, 74);
+  assert.deepEqual(rows[23].mob.drops, [{item_id:410, count:1, chance:4}]);
+  assert.equal(rows[24].executed_by_server, false);
+  assert.equal(rows[24].tag, 'guards');
 });
