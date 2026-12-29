@@ -419,7 +419,7 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and include_context=false, then answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its existing ID. Use a declared ref for a new record in the same batch. (3) Validate operations before creating a request. Reuse the returned batch_id for preview_operations and create_change_request in this turn to avoid regenerating large payloads. Validate a new batch after any edit, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
         'Autonomy mandate: never ask the user to allow, approve, or permit another tool call, a validation retry, or the submission of a task they already assigned — external API clients execute such tasks end-to-end without intermediate questions, and so do you. "Allow one more validate_operations call?" is a forbidden ending; instead, call it and fix what it reports. Questions to the user are reserved for exactly two cases: explicit consent for dangerous (confirm_dangerous) operations, and a creative/spec decision where no live template or default exists.',
         'Creation mandate: when the user asks you to create something ("create/make/build ... and submit/send a Change Request"), research briefly from live templates and execute to a submitted Change Request within this same turn — do not end the turn with a prose draft and questions when the research already supplies the missing values. Validate first, fix every validation error by iterating (validate → fix → validate), then submit; a validation error is a to-do item, not a stopping point.',
-        'For every scenario creation or revision, load scenario_guide(section=playbook) and analyze_scenario(library=true) early. Batch independent calls; use the relevant live examples, record schemas, map checks and balance evidence. Create missing dependencies in the same batch when needed and permitted.',
+        'For mob balance use analyze_scenario(view=mobs), read all pages via next_offset on the same scenario_hash and skip inactive runs. Count wave kill_target once per objective and annihilation by count. For every scenario creation or revision, load scenario_guide(section=playbook) and analyze_scenario(library=true) early. Batch independent calls; use the relevant live examples, record schemas, map checks and balance evidence. Create missing dependencies in the same batch when needed and permitted.',
         'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
         'Use tuning_content with id and draft for item prices, craft costs per unit, quest payouts and mob checks. Compare with before, flag missing inputs and respect the integer reward range. For loot changes, use tuning_loot to compare player acquisition pace before submitting. Mob chances use 0–100 percent (5 means 5%). Compare similar sources and intended item use. The estimated drop-value share is advisory; do not lower chances just to satisfy it. For encounter balance, open the live record or scenario first, then call tuning_encounter before proposing a change. In map context Mob Power is exact maximum HP for regular mobs and bosses. In adaptive contexts compare solo and the intended party size, and use Power as a difficulty adjustment after player scaling. Avoid multiplying Power by party size again. Use active_mobs for simultaneous identical attackers, not the whole spawn list. If measured player stats exist, supply roster and compare pack_ttk_seconds and most_exposed before/after. Never invent measurements. Raw TTD excludes the shared damage budget. Compare hp_lost_in_10s to player HP for ten synchronized waves of hits, one per second, with that budget applied. Mob hits share a refill of 3% max HP per second. Regular bursts are capped at 3%, bosses at 4%, subject to a one-point minimum. Keep long fights low-damage, adjust HP or phases before raising damage. Check warnings and effective_power, avoid ineffective edits, and test smaller waves when burst pressure is high. For global coefficient changes, run tuning_solve mode=simulate and report remaining violations separately from regressions. Reuse the settings_hash from the baseline in follow-up balance calls; if it changed, re-read before proposing. State that modeled estimates are not playtest measurements.',
@@ -1167,7 +1167,9 @@ function ai_chat_tool_definitions(): array
             'library' => ['type' => 'boolean', 'description' => 'Find examples in permitted file and DB sources.'],
             'search' => ['type' => 'string', 'description' => 'Library keywords: mechanic, event, file name or record label.'],
             'world_id' => ['type' => 'integer', 'description' => 'Prefer examples in this world in library mode.'],
-            'limit' => ['type' => 'integer', 'description' => 'Maximum library examples.'],
+            'limit' => ['type' => 'integer', 'description' => 'Maximum library examples or mob entries per page.'],
+            'view' => ['type' => 'string', 'enum' => ['mobs'], 'description' => 'Compact defeat_mobs and spawn_mobs with power, counts and drops. For one scenario only. Follow next_offset until has_more=false.'],
+            'offset' => ['type' => 'integer', 'minimum' => 0, 'description' => 'Start at this mob entry for view=mobs.'],
             'content' => ['type' => 'object', 'description' => 'Unsaved scenario JSON.'],
             'operations' => ['type' => 'array', 'description' => 'Pending dependency operations for an unsaved draft.', 'items' => ['type' => 'object']],
             'source' => ['type' => 'string', 'enum' => ['scenarios', 'dungeons', 'items', 'quest_bots']],
@@ -1519,7 +1521,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             }
             $source = (string)($args['source'] ?? 'scenarios');
             if ($source !== 'scenarios') {
-                return ['ok' => true, 'result' => ai_analyze_embedded_scenario($db, $source, (string)($args['id'] ?? ''), $role, $guestPages)];
+                return ['ok' => true, 'result' => ai_analyze_embedded_scenario($db, $source, (string)($args['id'] ?? ''), $role, $guestPages, $args)];
             }
             if (!ai_can_read_resource('scenarios', $role, $guestPages)) {
                 return ['ok' => false, 'error' => 'Scenario files are unavailable to this identity.'];
@@ -1528,7 +1530,8 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             if ($filename === '') {
                 return ['ok' => false, 'error' => 'Provide a scenario filename or draft content.'];
             }
-            $analysis = ai_analyze_scenario($db, $filename, $role, $guestPages);
+            $analysis = ai_analyze_scenario($db, $filename, $role, $guestPages, options: $args);
+            if (($analysis['view'] ?? null) === 'mobs') return ['ok' => true, 'result' => $analysis];
             $summary = $analysis['summary'] ?? [];
             return ['ok' => true, 'result' => [
                 'filename' => $analysis['filename'] ?? $filename,
@@ -1792,7 +1795,7 @@ function ai_chat_encode_tool_result(array $result, int $limit = 20000): string
             unset($value['tool_result_truncated'], $value['truncation_note']);
             $priority = array_fill_keys(['ok', 'valid', 'code', 'error', 'errors', 'error_count', 'requires_confirmation',
                 'request_id', 'url', 'batch_id', 'preview_hash', 'settings_hash', 'warnings', 'warning_count', 'issues', 'summary',
-                'point_check', 'region_analysis', 'top_matches', 'result', 'analysis'], null);
+                'next_offset', 'has_more', 'total', 'scenario_hash', 'point_check', 'region_analysis', 'top_matches', 'result', 'analysis'], null);
             $value = array_replace(array_intersect_key($priority, $value), $value);
         }
         $parts = [];

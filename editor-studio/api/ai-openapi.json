@@ -1425,6 +1425,12 @@
             "description": "For map_screenshot: overlay game/front collision tiles (solid, unhookable, death, water, house/service tiles)."
           },
           {
+            "name": "view",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["mobs"] },
+            "description": "For action=analyze&resource=scenarios with id. Compact mob entries from defeat_mobs and spawn_mobs, with power and drops. Use limit and offset, following next_offset until has_more=false for the same scenario_hash."
+          },
+          {
             "name": "source",
             "in": "query",
             "schema": {
