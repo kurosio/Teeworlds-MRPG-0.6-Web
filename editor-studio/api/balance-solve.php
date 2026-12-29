@@ -3,15 +3,14 @@ declare(strict_types=1);
 
 require_once __DIR__.'/tuning-lib.php';
 
-function tuning_score(array $cells): float
+function tuning_score(array $deviations): float
 {
     // Mean squared deviation plus the variance term again: fitting the average
     // income level is not enough, spread across levels/gear/builds is penalized
     // twice so a candidate cannot win by fixing one slice and breaking others.
     $mean = $m2 = 0.;
     $n = 0;
-    foreach ($cells as $cell) {
-        $d = $cell['deviation'];
+    foreach ($deviations as $d) {
         $delta = $d - $mean;
         $mean += $delta / ++$n;
         $m2 += $delta * ($d - $mean);
@@ -72,25 +71,30 @@ function tuning_solve(array $rows, array $report, array $args): array
     $memo = [];
     $baselineMetrics = [];
     $tolerance = $initial['targets.tolerance'] / 100;
-    $evaluate = static function (array $values, bool $exact = true) use ($filter, $initial, $tolerance, &$baselineMetrics, &$memo): array {
-        $key = json_encode($values, JSON_THROW_ON_ERROR);
+    $targets = [];
+    foreach (array_keys($initial['ctx.ttk']) as $context) $targets[$context] = tuning_combat_targets($initial,$context);
+    $evaluate = static function (array $values, ?string $scope = null) use ($filter, $initial, $tolerance, $targets, &$baselineMetrics, &$memo): array {
+        // Search changes one context at a time. Cache just its deviations, not full grids.
+        // Every finalist is checked again on all contexts like an explicit simulation.
+        $key = $scope === null ? json_encode($values, JSON_THROW_ON_ERROR) : implode('/', [
+            $scope, $values['ctx.ttk'][$scope], $values['ctx.ttd'][$scope], $values['ctx.gear_e'][$scope],
+            $values['rewards.gold_k'], $values['rewards.reward_exponent'],
+        ]);
         if (isset($memo[$key])) return $memo[$key];
-        $cells = tuning_simulate($values);
-        if (isset($filter['level']) && !in_array($filter['level'], array_column($cells,'level'), true)) {
-            $cells = array_merge($cells, tuning_simulate($values, ['level'=>$filter['level']]));
-            usort($cells, fn($a,$b)=>$a['level'] <=> $b['level']);
-        }
+        $cells = tuning_simulate($values, $scope === null ? [] : ['context'=>$scope], null, $filter['level'] ?? null);
         $isBaseline = $values === $initial;
-        $previous = [];
+        $previous = $positions = [];
         $monotonic = 0;
         $corridor = 0;
         $selected = [];
         $insideRegressions = $outsideCount = $outsideRegressions = 0;
         $outsideDeviation = 0.;
-        foreach ($cells as $index => $cell) {
+        foreach ($cells as $cell) {
             $context = $cell['context'];
             $inFilter = (!isset($filter['context']) || $filter['context'] === $context)
                 && (!isset($filter['level']) || $filter['level'] === $cell['level']);
+            $index = $positions[$context] ?? 0;
+            $positions[$context] = $index + 1;
             $line = $context . '/' . $cell['gear'] . '/' . $cell['build'];
             $metrics = [];
             foreach (['hp', 'dps'] as $metric) {
@@ -98,14 +102,14 @@ function tuning_solve(array $rows, array $report, array $args): array
             }
             $previous[$line] = $cell;
             foreach (['ttk', 'ttd'] as $metric) {
-                $metrics[$metric] = max(0, abs($cell[$metric] / $initial['ctx.'.$metric][$context] - 1) - $tolerance);
+                $metrics[$metric] = max(0, abs($cell[$metric] / $targets[$context][$metric] - 1) - $tolerance);
             }
             $regressions = 0;
             if ($isBaseline) {
-                $baselineMetrics[$index] = $metrics;
+                $baselineMetrics[$context][$index] = $metrics;
             } else {
                 foreach ($metrics as $metric => $excess) {
-                    if ($excess > $baselineMetrics[$index][$metric] + 1e-9) ++$regressions;
+                    if ($excess > $baselineMetrics[$context][$index][$metric] + 1e-9) ++$regressions;
                 }
             }
             if ($inFilter) {
@@ -118,11 +122,12 @@ function tuning_solve(array $rows, array $report, array $args): array
                 $outsideDeviation += abs($cell['deviation']);
                 $outsideRegressions += $regressions;
             }
-            if (!$exact && $insideRegressions + $outsideRegressions > 0) {
-                return $memo[$key] = ['score'=>INF, 'regressions'=>$insideRegressions + $outsideRegressions];
+            if ($scope !== null && $regressions > 0) {
+                return $memo[$key] = ['regressions'=>$regressions];
             }
         }
         if (!$selected) throw new InvalidArgumentException('Уровень или контекст отсутствует в отчёте');
+        if ($scope !== null) return $memo[$key] = ['deviations'=>array_column($selected,'deviation'), 'regressions'=>0];
         // Worst cells by income deviation: the AI iterates hypotheses against
         // concrete gear/build/context slices instead of one aggregate number.
         $worst = $selected;
@@ -132,7 +137,7 @@ function tuning_solve(array $rows, array $report, array $args): array
             array_slice($worst, 0, 5)
         );
         return $memo[$key] = [
-            'score'=>tuning_score($selected), 'violations'=>$monotonic + $corridor + $outsideRegressions,
+            'score'=>tuning_score(array_column($selected,'deviation')), 'violations'=>$monotonic + $corridor + $outsideRegressions,
             'regressions'=>$insideRegressions + $outsideRegressions,
             'selected_regressions'=>$insideRegressions,
             'outside_slice' => [
@@ -159,8 +164,8 @@ function tuning_solve(array $rows, array $report, array $args): array
         return ['report_hash'=>$report['hash'] ?? null, 'slice'=>$filter, 'before'=>$base, 'after'=>$evaluate($values)];
     }
     $coordinates = [['rewards.gold_k',null],['rewards.reward_exponent',null]];
-    foreach (['map','scenario','dungeon','quest'] as $context) {
-        if (isset($filter['context']) && $filter['context'] !== $context) continue;
+    $contexts = isset($filter['context']) ? [$filter['context']] : ['map','scenario','dungeon','quest'];
+    foreach ($contexts as $context) {
         $coordinates[] = ['ctx.ttd',$context];
         if ($context !== 'map') {
             $coordinates[] = ['ctx.ttk',$context];
@@ -171,7 +176,6 @@ function tuning_solve(array $rows, array $report, array $args): array
     $seen = [];
     foreach (['Минимальное изменение'=>10.,'Минимальное отклонение'=>0.,'Компромисс'=>1.] as $label=>$penalty) {
         $values = $initial;
-        $best = $base;
         $cost = $base['score'];
         for ($pass = 0; $pass < 3; ++$pass) {
             foreach ($coordinates as [$name,$cell]) {
@@ -189,17 +193,21 @@ function tuning_solve(array $rows, array $report, array $args): array
                     }
                     $changes = array_filter($try, fn($v,$k)=>$v !== $initial[$k], ARRAY_FILTER_USE_BOTH);
                     if (count($changes) > $initial['verify.max_ops']) continue;
-                    $result = $evaluate($try, false);
-                    $j = $result['score'];
+                    $deviations = [];
+                    foreach ($contexts as $context) {
+                        $result = $evaluate($try, $context);
+                        if ($result['regressions']) continue 2;
+                        array_push($deviations, ...$result['deviations']);
+                    }
+                    $j = tuning_score($deviations);
                     foreach ($coordinates as [$key,$axis]) {
                         $origin = $axis === null ? $initial[$key] : $initial[$key][$axis];
                         $value = $axis === null ? $try[$key] : $try[$key][$axis];
                         $j += $penalty * (($value - $origin) / max(1, abs($origin)))**2;
                     }
-                    if (!$result['regressions'] && $j < $cost) {
+                    if ($j < $cost - 1e-12) {
                         $values = $try;
                         $cost = $j;
-                        $best = $result;
                     }
                 }
             }
@@ -208,6 +216,8 @@ function tuning_solve(array $rows, array $report, array $args): array
         if ($changes) {
             $key = serialize($changes);
             if (!isset($seen[$key])) {
+                $best = $evaluate($values);
+                if ($best['regressions'] > 0 || $best['score'] >= $base['score']) continue;
                 $candidates[] = ['label'=>$label,'changes'=>$changes,'after'=>$best];
                 $seen[$key] = true;
             }

@@ -28,6 +28,8 @@ $rows = tuning_rows($db);
 $values = tuning_values($rows);
 foreach ($rows as $row) tuning_validate($row,$row['Value']);
 check(count(array_filter($rows,fn($r)=>$r['resource']==='economy'))===20,'20 + 33');
+$oldHash = hash('sha256', implode('',array_column($rows,'RowHash')));
+check($oldHash !== tuning_settings_hash($rows),'old combat model snapshot cannot be reused');
 tuning_fingerprint($db,$rows,true);
 $op = ['type'=>'update','resource'=>'economy','id'=>1,'data'=>['Value'=>'57']];
 rejected(fn()=>cr_assert_guest_resources([$op]),'только для чтения');
@@ -52,12 +54,12 @@ rejected(fn()=>tuning_simulate($values,['context'=>'unknown']),'контекст
 rejected(fn()=>tuning_simulate($values,['extra'=>str_repeat('x',131072)]),'большой запрос');
 $request = ['context'=>'dungeon','level'=>60];
 $cells = tuning_simulate($values,$request);
-check(count($cells)===12 && abs($cells[6]['ttk']-8)<1e-6 && abs($cells[6]['ttd']-25)<1e-6,'reference');
-check(abs($cells[2]['ttk']-9.6)<.1 && abs($cells[10]['ttk']-6.7)<.1,'equipment');
-check(abs(tuning_simulate($values,$request+['scale'=>150])[6]['ttk']-12)<1e-6,'scale');
+check(count($cells)===12 && abs($cells[6]['ttk']-12)<1e-6 && abs($cells[6]['ttd']-37.5)<1e-6,'reference');
+check(abs($cells[2]['ttk']-14.4)<.1 && abs($cells[10]['ttk']-10.05)<.1,'equipment');
+check(abs(tuning_simulate($values,$request+['scale'=>150])[6]['ttk']-18)<1e-6,'scale');
 $bossCells = tuning_simulate($values,$request+['profile'=>'boss','party'=>4]);
 foreach ($bossCells as $cell) {
-    check($cell['ttk'] >= 60 - 1e-6 && abs($cell['ttd'] - 10 / .9) < 1e-6, 'boss targets for every build');
+    check($cell['ttk'] >= 60 - 1e-6 && abs($cell['ttd'] - 30 / .9) < 1e-6, 'boss targets for every build');
 }
 $lighter = tuning_simulate($values, $request + ['mob_power'=>25])[6];
 $heavier = tuning_simulate($values, $request + ['mob_power'=>400])[6];
@@ -73,7 +75,7 @@ foreach ($mapBoss as $cell) {
     check($cell['hp'] === 25000. && $cell['dps'] === $mapBoss[0]['dps'], 'map boss uses authored HP and fixed damage');
 }
 check(abs(tuning_simulate($values,$request+['party'=>3])[6]['hp']/$cells[6]['hp']-2.6)<.1,'party');
-check(abs(tuning_simulate(array_replace($values,['ctx.ttk'=>$ttk]),$request)[6]['ttk']-9)<1e-6,'matrix');
+check(abs(tuning_simulate(array_replace($values,['ctx.ttk'=>$ttk]),$request)[6]['ttk']-13.5)<1e-6,'matrix');
 $mapComparison = tuning_encounter($values, ['level'=>30,'context'=>'map','party'=>4,
     'before'=>['mob_power'=>800,'boss'=>true], 'after'=>['mob_power'=>640]]);
 check($mapComparison['scaling'] === 'fixed_hp_from_power' && count($mapComparison['cohorts']) === 1, 'fixed comparison');
@@ -99,13 +101,17 @@ $group = $wave['roster_check'];
 check($group['party'] === 2 && $group['after']['most_exposed']['player_index'] === 0, 'most exposed participant');
 check($group['after']['hp_per_mob'] === $group['before']['hp_per_mob']
     && $group['after']['pack_ttk_seconds'] === 4 * $group['before']['pack_ttk_seconds'], 'actual wave size independent of per-mob budget');
-check($group['after']['most_exposed']['first_burst_after_budget'] === 18, 'shared burst budget across attackers');
+check($group['after']['most_exposed']['first_burst_after_budget'] === 3, 'shared burst budget across attackers');
+check($group['after']['most_exposed']['hp_lost_in_10s'] === 30, 'synchronized wave shares the ten-second budget');
+check(tuning_damage_window(100, 400, true)['hp_lost_in_10s'] === 31, 'boss burst followed by nine refills');
+check(tuning_damage_window(10, 500, false)['hp_lost_in_10s'] === 3, 'fractional budget cannot pay a hit each second');
+check(tuning_damage_window(1000, 2, false)['hp_lost_in_10s'] === 20, 'light hits stay below the cap');
 check($wave['cohorts'][1]['metrics']['ttd']['change_pct'] === [-75.,-75.], 'four simultaneous attacks');
 $roster = tuning_roster($values,$mixed['roster']);
 check($roster['readiness'] === (1.+sqrt(400*9000)/600)/2, 'per-player readiness before averaging');
 $bossCheck = tuning_encounter($values,array_replace($mixed,['before'=>['mob_power'=>100,'boss'=>true],'after'=>['mob_power'=>400]]));
 check($bossCheck['roster_check']['before']['pack_ttk_seconds'] === 72.0
-    && $bossCheck['roster_check']['after']['most_exposed']['base_hit'] === 10, 'boss target health and rounding');
+    && $bossCheck['roster_check']['after']['most_exposed']['base_hit'] === 4, 'boss target health and rounding');
 $fixed = tuning_encounter($values,array_replace($mixed,['context'=>'map','before'=>['mob_power'=>500000000],'after'=>[]]));
 check($fixed['roster_check']['before']['pack_ttk_seconds'] === 1000000.0, 'fixed map HP and combined party DPS');
 $clipped = tuning_encounter($values,['context'=>'dungeon','level'=>10000,'before'=>['mob_power'=>2000000],'after'=>['mob_power'=>4000000]]);
@@ -215,7 +221,14 @@ check($solution===tuning_solve($rows,$report,$request),'deterministic solver');
 check(count($solution['candidates'])>0,'candidate');
 foreach ($solution['candidates'] as $candidate) {
     $sim = tuning_solve($rows,$report,$request+['mode'=>'simulate','changes'=>$candidate['changes']]);
+    check($sim['after'] === $candidate['after'], 'cached ranking verified against full simulation');
     check($sim['before']['score'] > $sim['after']['score'] && !$sim['after']['violations'],'score');
+}
+$global = tuning_solve($rows,$report,[]);
+check(count($global['candidates']) > 0, 'global solver has candidates');
+foreach ($global['candidates'] as $candidate) {
+    $replay = tuning_solve($rows,$report,['mode'=>'simulate','changes'=>$candidate['changes']]);
+    check($replay['after'] === $candidate['after'] && !$replay['after']['regressions'], 'global ranking verifies all contexts');
 }
 // A neutral level-60 dungeon fight defines the synthetic target. Distort both reward coefficients.
 $synthetic = $rows;
@@ -281,7 +294,7 @@ tuning_validate($boolRow, 'true');
 tuning_validate($boolRow, 'false');
 rejected(fn() => tuning_validate($boolRow, '2'), 'verify.enabled');
 // Simulate accepts integral floats sent by AI runtimes.
-check(abs(tuning_simulate($values, $request + ['scale' => 150.0])[6]['ttk'] - 12) < 1e-6, 'float scale');
+check(abs(tuning_simulate($values, $request + ['scale' => 150.0])[6]['ttk'] - 18) < 1e-6, 'float scale');
 // Quest drafts without Money are flagged with a zero hourly rate instead of a warning.
 $questNoMoney = tuning_content($db, $values, 'quests', ['EstimatedMinutes' => 10, 'RecommendedLevel' => 17]);
 check($questNoMoney['metrics']['hour'] == 0.0 && count($questNoMoney['issues']) === 1, 'quest without money');

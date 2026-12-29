@@ -56,6 +56,24 @@ function tuning_pack_cells(array $settings, array $input, int $party, ?array $ro
     return $cells;
 }
 
+// Replay the server's shared DamageBudget for synchronized base attacks at seconds 0 through 9.
+function tuning_damage_window(int $health, int $incoming, bool $boss): array
+{
+    $capacity = max(1., $health * ($boss ? .04 : .03));
+    $refill = $health * .03;
+    $burst = min($incoming, (int)floor($capacity + 1e-9));
+    $available = $capacity - $burst;
+    $loss = $burst;
+    for ($second = 1; $second < 10 && $loss < $health; ++$second) {
+        $available = min($capacity, $available + $refill);
+        $allowed = min($incoming, (int)floor($available + 1e-9));
+        $loss += $allowed;
+        $available -= $allowed;
+    }
+    return ['first_burst_after_budget'=>$burst, 'shared_refill_per_second'=>$refill,
+        'hp_lost_in_10s'=>min($health, $loss)];
+}
+
 function tuning_roster_check(array $settings, array $input, array $roster): array
 {
     $cell = tuning_pack_cells($settings, $input, $roster['size'], $roster)[0];
@@ -70,14 +88,12 @@ function tuning_roster_check(array $settings, array $input, array $roster): arra
     foreach ($roster['health'] as $index => $health) {
         $hit = $boss && !$map ? max(1, (int)ceil($health * ($cell['dps'] / $roster['hp']))) : $stat($cell['dps']);
         $incoming = $count * $hit;
-        // DamageBudget is shared by all attackers. This is the first instant
-        // with a full budget, not the sustained rate or time to death.
-        $burst = min($incoming, max(1, (int)floor($health * ($boss ? .10 : .18) + 1e-9)));
-        if ($incoming > $burst) ++$limited;
+        $window = tuning_damage_window($health, $incoming, $boss);
+        if ($incoming > $window['first_burst_after_budget']) ++$limited;
         $seconds = $health / $incoming;
         if ($worst === null || $seconds < $worst['raw_ttd_seconds']) {
             $worst = ['player_index'=>$index,'hp'=>$health,'base_hit'=>$hit,
-                'raw_ttd_seconds'=>$seconds,'first_burst_after_budget'=>$burst];
+                'raw_ttd_seconds'=>$seconds] + $window;
         }
     }
     return ['hp_per_mob'=>$hp, 'pack_ttk_seconds'=>$hp * $count / $roster['totalDps'],

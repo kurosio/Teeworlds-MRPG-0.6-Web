@@ -3,6 +3,18 @@ declare(strict_types=1);
 
 require_once __DIR__.'/balance-encounter.php';
 
+const TUNING_FIGHT_PACE = 1.5;
+const TUNING_BOSS_SURVIVAL = 30.;
+
+function tuning_combat_targets(array $settings, string $context, bool $boss = false): array
+{
+    if ($boss && $context !== 'map') return ['ttk'=>72., 'ttd'=>TUNING_BOSS_SURVIVAL / .9];
+    return [
+        'ttk'=>$settings['ctx.ttk'][$context] * ($context === 'map' ? 1 : TUNING_FIGHT_PACE),
+        'ttd'=>$settings['ctx.ttd'][$context] * TUNING_FIGHT_PACE,
+    ];
+}
+
 // Preview only. The game validates the shared settings and computes live combat in C++.
 
 // Settings the combat preview dereferences. tuning_rows() rejects a database
@@ -57,7 +69,7 @@ function tuning_request_int(mixed $value, string $key, int $min, int $max): int
     return $value;
 }
 
-function tuning_simulate(array $settings, array $request = [], ?array $roster = null): array
+function tuning_simulate(array $settings, array $request = [], ?array $roster = null, ?int $extraLevel = null): array
 {
     if (strlen(json_encode(['settings' => $settings, 'request' => (object)$request], JSON_THROW_ON_ERROR)) > 131072) {
         throw new InvalidArgumentException('Слишком большой запрос');
@@ -108,6 +120,10 @@ function tuning_simulate(array $settings, array $request = [], ?array $roster = 
     $tier = $integer('tier', 1, 1, 3);
     $depth = $integer('depth', 0, 0, 100);
     $levels = array_key_exists('level', $request) ? [$integer('level', 1, 1, 10000)] : [1, 5, 10, 20, 30, 45, 60, 80, 100];
+    if ($extraLevel !== null && !in_array($extraLevel, $levels, true)) {
+        $levels[] = tuning_request_int($extraLevel, 'level', 1, 10000);
+        sort($levels, SORT_NUMERIC);
+    }
     if (array_key_exists('context', $request)) {
         if (!in_array($request['context'], $contexts, true)) throw new InvalidArgumentException('Неизвестный контекст боя');
         $contexts = [$request['context']];
@@ -137,7 +153,7 @@ function tuning_simulate(array $settings, array $request = [], ?array $roster = 
                 $size = $map ? 1 : $party;
                 $adds = $boss ? 1 : $settings['ctx.adds'][$context];
                 $time = $settings['ctx.ttk'][$context];
-                $survival = $settings['ctx.ttd'][$context];
+                $times = tuning_combat_targets($settings, $context, $boss);
                 $factor = ($map ? 1. : $ready ** ($settings['ctx.gear_e'][$context] / 100 - 1))
                     * ($context === 'dungeon' ? $difficulty : 1) * $scale / (100 * $adds);
                 $healthSeconds = $time * $factor * $healthPercent / 100 * $size ** ($settings['ctx.party_q'][$context] / 100);
@@ -146,9 +162,9 @@ function tuning_simulate(array $settings, array $request = [], ?array $roster = 
                     $ehp = $roster['hp'] ?? $power * $gear * (26000 / 600) / $build;
                     $referenceHealth = $map ? ($mobPower === null ? $mobLevelPower * (26000 / 600) : max(1, intdiv($fixedPower, 40)) * 35) : $ehp;
                     $hp = $map ? (float) $fixedPower : $attack * ($boss ? max(60 * $size, $healthSeconds) * (1.2 + .2 * $bias)
-                        : $healthSeconds * (1 + .25 * $bias));
-                    $referenceDamage = $boss ? $referenceHealth / 10 * ($map ? 1. : .90 + .10 * $bias)
-                        : $referenceHealth / $survival * $factor * $damagePercent / 100 * (1 + .15 * $bias)
+                        : $healthSeconds * TUNING_FIGHT_PACE * (1 + .25 * $bias));
+                    $referenceDamage = $boss ? $referenceHealth / TUNING_BOSS_SURVIVAL * ($map ? 1. : .90 + .10 * $bias)
+                        : $referenceHealth / $times['ttd'] * $factor * $damagePercent / 100 * (1 + .15 * $bias)
                             / ($context === 'dungeon' ? sqrt($depthFactor) : 1.);
                     $dps = $referenceDamage;
                     $threat = sqrt($hp * $referenceDamage);
@@ -163,7 +179,7 @@ function tuning_simulate(array $settings, array $request = [], ?array $roster = 
                     }
                     $rows[] = compact('level', 'gear', 'context', 'build', 'hp', 'dps', 'threat', 'gold', 'ttk', 'ttd', 'target') + [
                         'gold_per_hour' => $hour, 'deviation' => $hour / $target - 1, 'manual_override' => $scale !== 100 || (!$map && $adaptivePower !== 100),
-                        'outside' => abs($ttk / ($boss && !$map ? 72 : $time) - 1) > $limit || abs($ttd / ($boss && !$map ? 10 / .90 : $survival) - 1) > $limit,
+                        'outside' => abs($ttk / $times['ttk'] - 1) > $limit || abs($ttd / $times['ttd'] - 1) > $limit,
                     ];
                 }
             }

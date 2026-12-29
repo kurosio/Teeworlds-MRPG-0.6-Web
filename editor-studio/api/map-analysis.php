@@ -337,10 +337,9 @@ function ai_map_scan_visual_layers(string $bytes, array $parsed, int $maxUncompr
                         $gRowValid = $orLut !== null && $gTy >= 0 && $gTy < $gh;
                         $gRowOff = $gTy * $gw;
                         while ($pos < $rowEnd) {
-                            $z = strspn($plain, "\x00", $pos, $rowEnd - $pos);
-                            $pos += ($z & ~3);
-                            if ($pos >= $rowEnd) {
-                                break;
+                            if ($plain[$pos] === "\x00") {
+                                $pos += strspn($plain, "\x00", $pos, $rowEnd - $pos) & ~3;
+                                if ($pos >= $rowEnd) break;
                             }
                             if ($plain[$pos] !== "\x00") {
                                 $tx = ($pos - $rowStart) >> 2;
@@ -455,6 +454,11 @@ function ai_map_scan_geometry(int $w, int $h, string $gameTiles, ?string $frontT
         'void_air' => 0,
     ];
 
+    $solidTable = str_repeat("\x00", 256);
+    $solidTable[1] = $solidTable[3] = "\x01";
+    $solidMask = strtr($gameTiles, $chrTable, $solidTable);
+    if ($hasFront) $solidMask |= strtr($frontTiles, $chrTable, $solidTable);
+
     // Pass 1 (row-major top-down): dist_roof + outdoor surface height per column.
     // Ignore the top map border (ty === 0) so open sky below the top boundary wall
     // is never mistaken for an indoor ceiling/roof.
@@ -466,13 +470,7 @@ function ai_map_scan_geometry(int $w, int $h, string $gameTiles, ?string $frontT
         $rowOff = $ty * $w;
         for ($tx = 0; $tx < $w; $tx++) {
             $cell = $rowOff + $tx;
-            $gb = $gameTiles[$cell];
-            $solid = ($gb === "\x01" || $gb === "\x03");
-            if (!$solid && $hasFront) {
-                $fb = $frontTiles[$cell];
-                $solid = ($fb === "\x01" || $fb === "\x03");
-            }
-            if ($solid) {
+            if ($solidMask[$cell] !== "\x00") {
                 if (!$inTopBorder[$tx]) {
                     if ($firstSurface[$tx] === -1) {
                         $firstSurface[$tx] = $ty;
@@ -514,12 +512,8 @@ function ai_map_scan_geometry(int $w, int $h, string $gameTiles, ?string $frontT
         $rowOff = $ty * $w;
         for ($tx = 0; $tx < $w; $tx++) {
             $cell = $rowOff + $tx;
-            $gb = $gameTiles[$cell];
-            $fb = $hasFront ? $frontTiles[$cell] : "\x00";
-            $vmb = $visMask[$cell];
-            $vm = ($vmb === "\x00") ? 0 : ord($vmb);
-            $solid = ($gb === "\x01" || $gb === "\x03" || $fb === "\x01" || $fb === "\x03");
-            if ($solid) {
+            $vm = ord($visMask[$cell]);
+            if ($solidMask[$cell] !== "\x00") {
                 $nextSolid[$tx] = $ty;
                 $distFloor[$cell] = "\x00";
                 $bIdx = $txBand[$tx];
@@ -539,8 +533,9 @@ function ai_map_scan_geometry(int $w, int $h, string $gameTiles, ?string $frontT
                 $df = $d > 254 ? 254 : $d;
                 $distFloor[$cell] = $chrTable[$df];
             }
-            $drb = $distRoof[$cell];
-            $dr = ($drb === "\xff") ? 255 : ord($drb);
+            $dr = ord($distRoof[$cell]);
+            $gb = $gameTiles[$cell];
+            $fb = $hasFront ? $frontTiles[$cell] : "\x00";
 
             if ($gb === "\x02" || $fb === "\x02") {
                 $counts['hazard']++;
@@ -1275,7 +1270,13 @@ function ai_map_static_analysis_get(
     static $memCache = [];
     static $memOrder = [];
 
-    $sha = hash('sha256', $bytes);
+    // Regional queries often use identical bytes. Keep at most one small source for an exact match.
+    static $lastBytes = null, $lastSha = null;
+    $sha = $useCache && $bytes === $lastBytes ? $lastSha : hash('sha256', $bytes);
+    if ($useCache && strlen($bytes) <= 4 * 1024 * 1024) {
+        $lastBytes = $bytes;
+        $lastSha = $sha;
+    }
     $cacheKey = $sha . ':' . $maxBytes . ':' . $maxUncompressed;
 
     if ($useCache && isset($memCache[$cacheKey])) {
@@ -1288,11 +1289,18 @@ function ai_map_static_analysis_get(
         $tmpRoot = sys_get_temp_dir();
         if (is_string($tmpRoot) && $tmpRoot !== '' && @is_writable($tmpRoot)) {
             $diskDir = rtrim($tmpRoot, '/\\') . DIRECTORY_SEPARATOR . 'mrpg_ai_map_cache';
-            $diskFile = $diskDir . DIRECTORY_SEPARATOR . 'static_v3_' . $sha . '.z';
-            if (@is_file($diskFile)) {
+            // Different callers can reuse the same analysis when every block fits both limits.
+            $header = ddnet_parse_header($bytes, $maxBytes);
+            $sizes = $header['tables']['data_sizes_start'];
+            $largest = 0;
+            for ($i = 0; $i < $header['num_data']; ++$i) {
+                $largest = max($largest, ddnet_u32($bytes, $sizes + $i * 4));
+            }
+            $diskFile = $diskDir . DIRECTORY_SEPARATOR . 'static_v3_' . $sha . '_' . min($largest, $maxUncompressed) . '.z';
+            if (@is_file($diskFile) && @filesize($diskFile) <= 8 * 1024 * 1024) {
                 $compressed = @file_get_contents($diskFile);
                 if (is_string($compressed) && $compressed !== '') {
-                    $raw = @gzuncompress($compressed);
+                    $raw = @gzuncompress($compressed, 64 * 1024 * 1024);
                     if (is_string($raw) && $raw !== '') {
                         $decoded = @unserialize($raw, ['allowed_classes' => false]);
                         if (is_array($decoded) && ($decoded['_cache_ver'] ?? 0) === 3 && ($decoded['parsed']['sha256'] ?? '') === $sha) {
@@ -1898,9 +1906,7 @@ function ai_map_static_analysis_get(
                 $payload = @gzcompress(serialize($bundle), 1);
                 if (is_string($payload) && strlen($payload) <= 8 * 1024 * 1024) {
                     $tmpPath = $diskFile . '.tmp.' . bin2hex(random_bytes(4));
-                    if (@file_put_contents($tmpPath, $payload) !== false) {
-                        @rename($tmpPath, $diskFile);
-                    } else {
+                    if (@file_put_contents($tmpPath, $payload) !== strlen($payload) || !@rename($tmpPath, $diskFile)) {
                         @unlink($tmpPath);
                     }
                     // Keep cache directory strictly bounded (max 12 files).

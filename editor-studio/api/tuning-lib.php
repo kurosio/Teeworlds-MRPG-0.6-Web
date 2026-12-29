@@ -116,7 +116,7 @@ function tuning_validate(array $row, mixed $raw, float $limit = 15, bool $struct
 
 function tuning_settings_hash(array $rows): string
 {
-    return hash('sha256', implode('',array_column($rows,'RowHash')));
+    return hash('sha256', 'combat-v2:' . implode('',array_column($rows,'RowHash')));
 }
 
 function tuning_fingerprint(mysqli $db, array $rows, bool $refresh = false): array

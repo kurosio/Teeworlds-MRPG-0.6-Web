@@ -193,7 +193,7 @@ function ai_placement_context_from_bytes(string $bytes, array $worldObjects = []
         'warehouses' => $warehouses,
         'width' => $w,
         'height' => $h,
-        'sha256' => hash('sha256', $bytes),
+        'sha256' => $parsed['sha256'],
         'special_cache' => [],
     ];
 }

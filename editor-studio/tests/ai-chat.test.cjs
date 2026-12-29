@@ -308,8 +308,8 @@ test('open_entity tool opens a record by name in one step; prompt routes "open .
 test('agent loop hardened: per-request dedup cache, forced final round, deterministic fallback', () => {
   const lib = fs.readFileSync(path.join(ROOT, 'api/ai-chat-lib.php'), 'utf8');
   assert.match(lib, /function ai_chat_tool_cache_key/, 'tool-call cache key exists');
-  assert.match(lib, /\$cache\[\$cacheKey\] = \$result/, 'tool results are cached per request');
-  assert.match(lib, /already executed in this request/, 'duplicate calls return the cached result');
+  assert.match(lib, /\$cache\[\$cacheKey\] = \$encoded/, 'tool results are cached per request');
+  assert.match(lib, /'content'=>\$cache\[\$cacheKey\]/, 'duplicate calls return the cached result');
   assert.match(lib, /\$maxRounds = 16/, 'round budget raised to external-client levels');
   assert.match(lib, /\$maxCalls = 50/, 'call budget raised');
   assert.match(lib, /\$isFinalRound \? \[\] : \$tools/, 'final round runs without tools so an answer is always produced');
@@ -677,4 +677,82 @@ test('unread badge increments when a reply arrives while collapsed', async (t) =
   assert.equal(badge.textContent, '1');
   window.EditorCore.AiChat.open();
   assert.equal(badge.hidden, true, 'opening clears the badge');
+});
+
+test('long tool histories keep recent evidence, IDs, diagnostics and compact JSON', async (t) => {
+  try {
+    const { stdout } = await promisify(execFile)('php', ['-r', `
+      require 'api/ai-chat-lib.php';
+      $wire = [['role'=>'user','content'=>'quest']];
+      for ($i=0; $i<12; ++$i) {
+          $content = ai_chat_encode_tool_result(['result'=>['tiles'=>str_repeat('карта',5000),
+              'region_analysis'=>['id'=>$i], 'errors'=>[['code'=>'bad_quest']]], 'ok'=>true]);
+          $wire[] = ['role'=>'tool','tool_call_id'=>"id$i",'content'=>$content];
+      }
+      ai_chat_compact_history($wire);
+      $key = ai_chat_tool_cache_key('test',['b'=>2,'a'=>[1,2]]);
+      echo json_encode([$wire[0],$wire[1],strlen($wire[1]['content']),$wire[12]['content']===$content,
+          $key===ai_chat_tool_cache_key('test',['a'=>[1,2],'b'=>2]),
+          $key!==ai_chat_tool_cache_key('test',['a'=>[2,1],'b'=>2])]);
+    `], { cwd: ROOT });
+    const [user, first, bytes, latest, sameKey, ordered] = JSON.parse(stdout);
+    assert.equal(user.content, 'quest');
+    assert.equal(first.tool_call_id, 'id0');
+    assert.ok(bytes <= 2048);
+    const compact = JSON.parse(first.content);
+    assert.equal(compact.tool_result_truncated, true);
+    assert.equal(compact.result.errors[0].code, 'bad_quest');
+    assert.equal(compact.result.region_analysis.id, 0);
+    assert.ok(latest && sameKey && ordered);
+  } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+    throw error;
+  }
+});
+
+test('validated scenario batches are turn-local, revalidated and cannot bypass submission permissions', async (t) => {
+  const calls = [];
+  let id;
+  const mock = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const messages = JSON.parse(Buffer.concat(chunks).toString()).messages;
+    const last = messages.findLast(message => message.role === 'tool');
+    calls.push(last ? JSON.parse(last.content) : null);
+    if (calls.length === 1) return res.end('{}');
+    const tool = (name, args) => ({ tool_calls: [{ id: 'tool' + calls.length, type: 'function',
+      function: { name, arguments: JSON.stringify(args) } }] });
+    let reply;
+    if (calls.length === 2) reply = tool('validate_operations', { operations: [{
+      action: 'create', resource: 'scenarios', filename: 'drafttest9.json',
+      content: { steps: [{ id: 'end', components: [{ type: 'scenario_complete' }] }] },
+    }] });
+    if (calls.length === 3) {
+      id = calls.at(-1)?.result?.batch_id;
+      reply = tool('create_change_request', { batch_id: id });
+    }
+    if (calls.length === 4) reply = tool('preview_operations', { batch_id: id, operations: [] });
+    if (calls.length === 5) reply = tool('preview_operations', { batch_id: 'unknown' });
+    res.end(JSON.stringify({ choices: [{ message: reply || { content: 'done' } }] }));
+  });
+  mock.listen(0, '127.0.0.1');
+  try {
+    await once(mock, 'listening');
+    const { stdout } = await promisify(execFile)('php', ['-r', `
+      require 'api/ai-chat-lib.php';
+      $cfg = ['base_url'=>$argv[1], 'model'=>'fixture', 'api_key'=>'fixture'];
+      $GLOBALS['EDITOR_TOKEN_ACTOR'] = ['pages'=>['scenarios'], 'scopes'=>['read','create'], 'account'=>[]];
+      $identity = ['db'=>null,'role'=>'guest','bound'=>false,'guest_pages'=>null];
+      echo json_encode(ai_chat_agent_run($cfg,$identity,[['role'=>'user','content'=>'test']],null,null));
+    `, `http://127.0.0.1:${mock.address().port}`], { cwd: ROOT, timeout: 15000 });
+    assert.match(id, /^[0-9a-f]{12}$/);
+    assert.equal(calls[3].validation.valid, true);
+    assert.match(calls[3].error, /guest account is not connected/);
+    assert.match(calls[4].error, /valid batch_id/);
+    assert.match(calls[5].error, /valid batch_id/);
+    assert.deepEqual(JSON.parse(stdout).changes, []);
+  } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('PHP CLI unavailable');
+    throw error;
+  } finally { mock.close(); }
 });
