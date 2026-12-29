@@ -150,7 +150,7 @@
             {
               "bot_id": 52,
               "count": "max(1, players)",
-              "power": "12 + players"
+              "power": 13
             }
           ]
         },

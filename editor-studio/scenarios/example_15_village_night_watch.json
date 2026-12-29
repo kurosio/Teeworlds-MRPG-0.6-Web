@@ -328,7 +328,7 @@
               "bot_id": 42,
               "count": "2 + players",
               "level": "max_level",
-              "power": "6 + 2 * players + 6 * ${dark}",
+              "power": "8 + 6 * ${dark}",
               "boss": false
             }
           ],
@@ -424,7 +424,7 @@
               "bot_id": 42,
               "count": "players",
               "level": "max_level",
-              "power": "6 + 2 * players",
+              "power": 8,
               "boss": false,
               "drops": []
             }

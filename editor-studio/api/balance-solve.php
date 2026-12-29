@@ -124,11 +124,11 @@ function tuning_solve(array $rows, array $report, array $args): array
     $coordinates = [['rewards.gold_k',null],['rewards.reward_exponent',null]];
     foreach (['map','scenario','dungeon','quest'] as $context) {
         if (isset($filter['context']) && $filter['context'] !== $context) continue;
-        $coordinates[] = ['ctx.ttk',$context];
         $coordinates[] = ['ctx.ttd',$context];
-        // Gear sensitivity lets the solver fix income/TTK spread across gear
-        // readiness, which gold coefficients alone cannot reach.
-        $coordinates[] = ['ctx.gear_e',$context];
+        if ($context !== 'map') {
+            $coordinates[] = ['ctx.ttk',$context];
+            $coordinates[] = ['ctx.gear_e',$context];
+        }
     }
     $candidates = [];
     $seen = [];

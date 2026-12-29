@@ -106,7 +106,7 @@ function ai_schema_tables(): array
                 'Debuffs' => ['type' => 'set', 'nullable' => true, 'set' => ['Slowdown', 'Poison', 'Fire']],
                 'Behavior' => ['type' => 'set', 'nullable' => true, 'set' => ['sleepy', 'slower', 'poisonous', 'neutral', 'skills_base', 'skills_tank', 'skills_healer', 'skills_dps', 'ambient_chat']],
                 'Level' => ['type' => 'int', 'nullable' => false, 'min' => 1, 'default' => 1],
-                'Power' => ['type' => 'int', 'nullable' => false, 'min' => 0, 'default' => 10],
+                'Power' => ['type' => 'int', 'nullable' => false, 'min' => 0, 'default' => 10, 'description' => 'Fixed mobs and bosses: maximum HP, minimum 1. Synchronized encounters: difficulty adjustment after player scaling, with 100 neutral.'],
                 'Number' => ['type' => 'int', 'nullable' => false, 'min' => 1, 'default' => 1],
                 'Respawn' => ['type' => 'int', 'nullable' => false, 'min' => 0, 'default' => 1],
                 'Radius' => ['type' => 'int', 'nullable' => false, 'min' => 0, 'default' => 800],

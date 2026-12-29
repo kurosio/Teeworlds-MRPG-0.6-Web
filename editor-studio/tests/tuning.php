@@ -3,6 +3,7 @@
 declare(strict_types=1);
 require __DIR__.'/../api/change-requests-lib.php';
 require __DIR__.'/../api/balance-solve.php';
+require_once __DIR__.'/../api/ai-chat-lib.php';
 
 if (PHP_SAPI !== 'cli') exit;
 
@@ -67,8 +68,33 @@ foreach ($mapCells as $cell) {
     check($cell['hp'] === $mapCells[0]['hp'] && $cell['dps'] === $mapCells[0]['dps'], 'map power ignores build and gear');
 }
 check($mapCells[0]['ttk'] > $mapCells[11]['ttk'], 'map TTK still comes from the test player');
+$mapBoss = tuning_simulate($values, ['context'=>'map','level'=>60,'mob_level'=>100,'profile'=>'boss','mob_power'=>25000,'scale'=>300]);
+foreach ($mapBoss as $cell) {
+    check($cell['hp'] === 25000. && $cell['dps'] === $mapBoss[0]['dps'], 'map boss uses authored HP and fixed damage');
+}
 check(abs(tuning_simulate($values,$request+['party'=>3])[6]['hp']/$cells[6]['hp']-2.6)<.1,'party');
 check(abs(tuning_simulate(array_replace($values,['ctx.ttk'=>$ttk]),$request)[6]['ttk']-9)<1e-6,'matrix');
+$mapComparison = tuning_encounter($values, ['level'=>30,'context'=>'map','party'=>4,
+    'before'=>['mob_power'=>800,'boss'=>true], 'after'=>['mob_power'=>640]]);
+check($mapComparison['scaling'] === 'fixed_hp_from_power' && count($mapComparison['cohorts']) === 1, 'fixed comparison');
+check($mapComparison['cohorts'][0]['metrics']['hp']['change_pct'] === [-20., -20.], 'map boss compares exact authored HP');
+$adaptiveArgs = ['level'=>30,'context'=>'dungeon','party'=>4,'before'=>['mob_power'=>100],'after'=>['mob_power'=>75]];
+$adaptive = ai_chat_execute_tool('tuning_encounter', $adaptiveArgs, ['db'=>$db,'role'=>EDITOR_ROLE_ADMIN]);
+check($adaptive['ok'] && $adaptive['result']['scaling'] === 'adaptive_after_player_scaling', 'internal tool uses adaptive model');
+check(array_column($adaptive['result']['cohorts'], 'party') === [1,4], 'solo and party cohorts');
+foreach ($adaptive['result']['cohorts'] as $cohort) {
+    check($cohort['builds'] === 12 && $cohort['metrics']['hp']['change_pct'][1] < 0 && $cohort['metrics']['ttd']['change_pct'][0] > 0, 'paired model comparison');
+}
+$forbidden = ai_chat_execute_tool('tuning_encounter', $adaptiveArgs, ['db'=>$db,'role'=>EDITOR_ROLE_GUEST,'guest_pages'=>[]]);
+check(!$forbidden['ok'], 'cannot read tuning settings without permissions');
+rejected(fn()=>tuning_encounter($values, array_replace($adaptiveArgs, ['after'=>['level'=>60]])), 'допустимы');
+$fixedWorld = tuning_content($db,$values,'bots_mobs',['Level'=>5,'Power'=>100,'WorldID'=>1]);
+$dungeonWorld = tuning_content($db,$values,'bots_mobs',['Level'=>5,'Power'=>100,'WorldID'=>2]);
+check($fixedWorld['metrics']['context'] === 'map' && $dungeonWorld['metrics']['context'] === 'dungeon', 'infer scaling from stored world type');
+$diagnostics = ai_scenario_design_hints(['steps'=>[['id'=>'test','components'=>[
+    ['type'=>'spawn_mobs','tag'=>'guards','mobs'=>[['bot_id'=>1,'power'=>'100 + 5 * players']]],
+]]]]);
+check(in_array('mob_power_party_stacking', array_column($diagnostics,'code'), true), 'report duplicate mob scaling');
 $item = tuning_content($db,$values,'items',['AT1'=>1,'ATValue1'=>80,'InitialPrice'=>120]);
 check($item['metrics']['ecu']===400.0 && count($item['issues'])===1,'item gate');
 check(str_contains($item['issues'][0],'Цена 120 при ECU 400'),'item message format');
@@ -115,12 +141,18 @@ foreach ([[57,95],[44,75]] as [$coefficient,$exponent]) {
 $tight = $rows;
 $tight['targets.tolerance']['Value'] = '5';
 $ttk = $values['ctx.ttk'];
-++$ttk['map'];
+++$ttk['scenario'];
 $spill = tuning_solve($tight, ['stale'=>false], [
     'mode'=>'simulate', 'level'=>60, 'context'=>'dungeon', 'changes'=>['ctx.ttk'=>$ttk],
 ]);
 check($spill['after']['outside_slice']['regressions'] > 0, 'detect off-slice time regressions');
 check($spill['before']['outside_slice']['regressions'] === 0, 'baseline has no off-slice regressions');
+$mapTtk = $values['ctx.ttk'];
+++$mapTtk['map'];
+$fixed = tuning_solve($tight, ['stale'=>false], [
+    'mode'=>'simulate', 'level'=>60, 'context'=>'map', 'changes'=>['ctx.ttk'=>$mapTtk],
+]);
+check($fixed['before']['score'] === $fixed['after']['score'], 'map TTK is a target, not a way to change fixed HP');
 rejected(fn()=>tuning_solve($rows,$report,['mode'=>'unknown']),'режим');
 // Small integer settings move by at least one storage unit (adds 1 -> 2 at 15%),
 // otherwise a percentage limit would freeze them forever.

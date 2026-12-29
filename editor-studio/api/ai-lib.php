@@ -548,7 +548,7 @@ function ai_build_bootstrap(
                 'confirm target, progression band, player role/party size, desired outcome, approved constraints and data freshness',
                 'get_schema for relevant resources; read targets and a representative like-for-like cohort with list_records, get_record and get_context',
                 'verify exact server formulas, configuration, rounding, caps, stacking and special cases against the current runtime source/model; cite version and source locations',
-                'when shared economy/balance tuning settings are in scope, use the tuning_framework MCP tools (tuning_report, tuning_solve simulate/solve, tuning_content) instead of recomputing combat from raw coefficients',
+                'when shared economy/balance tuning settings are in scope, use the tuning_framework MCP tools (tuning_report, tuning_solve simulate/solve, tuning_content, tuning_encounter) instead of recomputing combat from raw coefficients',
                 'map the affected acquisition and reward graph: drops, gathering, fishing, boxes, scenarios, quests, crafts, vendors, conversions, sinks and unlock dependencies',
                 'normalize relevant costs and outputs into an explicit common unit (effective player time or verified currency value) at the correct source/player level',
                 'for combat, evaluate representative player builds/classes and neighboring levels, party sizes, kill time, incoming threat, sustain, crowd/AoE, spawn density and respawn',
@@ -725,7 +725,7 @@ function ai_build_bootstrap(
         'tuning_framework' => [
             'available' => isset($resourceSet['balance'], $resourceSet['economy']),
             'guide' => 'editor-studio/docs/AI_BALANCE_GUIDE.md',
-            'tools' => ['tuning_read', 'tuning_report', 'tuning_content', 'tuning_solve'],
+            'tools' => ['tuning_read', 'tuning_report', 'tuning_content', 'tuning_solve', 'tuning_encounter'],
             'workflow' => 'tuning_report (check stale) → hypothesis → tuning_solve mode=simulate with candidate changes → tuning_content for every affected item/mob/quest/craft → tuning_read action=propose as ONE change request → human approval → repeat tuning_report after approval. tuning_read action=help returns the live per-coordinate limit.',
             'ai_keys' => ['ctx.ttk', 'ctx.ttd', 'ctx.adds', 'ctx.gear_e', 'ctx.party_q', 'ctx.reward_mult', 'rewards.gold_k', 'rewards.reward_exponent', 'mobs.profiles'],
             'rules' => [
@@ -735,7 +735,7 @@ function ai_build_bootstrap(
                 'Targets, curves, tolerance, limits and structure are closed to AI; never try to move the goalposts.',
                 'Point-tune with a context/level filter in tuning_solve; violations in unrelated slices do not block a focused solve, and the response explains empty candidate lists.',
                 'tuning_report accepts context/level filters for a bounded point-diagnosis slice; tuning_solve simulate returns before/after worst cells so hypotheses iterate against concrete slices, not one aggregate.',
-                'Never claim an improvement without running tuning_solve mode=simulate or tuning_report on the proposed values.',
+                'For a targeted encounter, run tuning_encounter on the baseline and proposed inputs. For global settings, use tuning_solve mode=simulate. Distinguish model evidence from playtest observations.',
                 'Full operational protocol (discovery chain, step-by-step flow, lever table, worked example): editor-studio/docs/AI_BALANCE_GUIDE.md — follow it for every tuning task.',
             ],
         ],

@@ -1023,6 +1023,15 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
 
                 if (is_array($c['mobs'] ?? null)) {
                     $walkExprs($c['mobs'], "{$cPath}.mobs");
+                    if (in_array($type, ['spawn_mobs', 'defeat_mobs'], true)) {
+                        foreach ($c['mobs'] as $m => $mob) {
+                            $power = is_array($mob) ? ($mob['power'] ?? null) : null;
+                            if (is_string($power) && preg_match('/(?<![\w{])players\b/', $power)) {
+                                $push('mob_power_party_stacking', 'warning', "{$cPath}.mobs[{$m}].power",
+                                    'Group stats already scale the encounter. Keep Mob Power as a difficulty adjustment and use count if group size should change the number of enemies.');
+                            }
+                        }
+                    }
                 }
                 if (in_array($type, ['set_variable', 'random_variable'], true) && is_string($c['variable'] ?? null)) {
                     $written[$c['variable']] = true;

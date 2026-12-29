@@ -271,7 +271,7 @@
               "bot_id": 67,
               "count": 4,
               "level": "max_level",
-              "power": "10 + 3 * players",
+              "power": 13,
               "boss": false,
               "drops": []
             },
@@ -279,7 +279,7 @@
               "bot_id": 44,
               "count": 3,
               "level": "max_level",
-              "power": "12 + 3 * players",
+              "power": 15,
               "boss": false,
               "Debuffs": [
                 "Poison"
@@ -341,7 +341,7 @@
               "bot_id": 53,
               "count": "1 + players",
               "level": "max_level",
-              "power": "8 + 2 * players",
+              "power": 10,
               "boss": false,
               "Behavior": [
                 "slower"
@@ -397,7 +397,7 @@
               "bot_id": 59,
               "count": "2 + players",
               "level": "max_level",
-              "power": "10 + 3 * players",
+              "power": 13,
               "boss": false,
               "drops": []
             }
@@ -471,7 +471,7 @@
               "bot_id": 56,
               "count": 1,
               "level": "max_level + 3",
-              "power": "60 + 15 * players",
+              "power": 75,
               "boss": true,
               "Behavior": [
                 "skills_tank"

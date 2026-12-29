@@ -138,7 +138,7 @@
               "bot_id": 1076,
               "count": 1,
               "level": "max_level + 2",
-              "power": "80 + 15 * players",
+              "power": 95,
               "boss": true
             }
           ]
@@ -209,7 +209,7 @@
               "bot_id": 1052,
               "count": "1 + players + ${fury}",
               "level": "max_level",
-              "power": "6 + 2 * players",
+              "power": 8,
               "boss": false
             }
           ]
@@ -398,7 +398,7 @@
               "bot_id": 1047,
               "count": 2,
               "level": "max_level",
-              "power": "20 + 5 * players",
+              "power": 25,
               "boss": false,
               "Behavior": [
                 "skills_dps"

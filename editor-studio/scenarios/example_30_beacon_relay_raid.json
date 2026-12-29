@@ -318,7 +318,7 @@
               "bot_id": 51,
               "count": 1,
               "boss": true,
-              "power": "100 + 15 * players"
+              "power": 115
             }
           ]
         },
