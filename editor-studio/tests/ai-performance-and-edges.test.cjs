@@ -118,6 +118,10 @@ class CountingMysqli extends mysqli {
     public function query(string $query, int $result_mode = MYSQLI_STORE_RESULT): mysqli_result|bool {
         $this->queryCount++;
         $this->queries[] = $query;
+        if (stripos($query,'SELECT TABLE_NAME FROM information_schema.tables') !== false) {
+            $st = $this->pdo->query("SELECT name FROM sqlite_master WHERE type='table'");
+            return new CountingMysqliResult($st->fetchAll(PDO::FETCH_ASSOC));
+        }
         $s = str_replace(chr(96), '"', $query);
         $s = preg_replace('/CAST\\(([^)]+) AS CHAR\\)/i', 'CAST($1 AS TEXT)', $s);
         $st = $this->pdo->query($s);
@@ -208,6 +212,7 @@ foreach ([
     ai_table_exists($db, $tbl);
 }
 
+$schemaSql = $db->queryCount;
 $measure = static function (callable $fn) use ($db): array {
     $q0 = $db->queryCount;
     $out = $fn();
@@ -232,6 +237,9 @@ $refItem = $measure(fn() => ai_references_inspect($db, 'items', 1, 'admin', null
 $refScen = $measure(fn() => ai_references_inspect($db, 'scenarios', 'sc_1.json', 'admin', null, '/studio/scenarios'));
 
 // 3. Entity context (reuses prefetched row inside ai_references_inspect).
+$pdo->exec("UPDATE tw_bots_quest SET ScenarioData = '{}' WHERE ID = 1");
+$pdo->prepare("UPDATE tw_bots_quest SET ScenarioData = ? WHERE ID = 61")->execute([json_encode(['steps'=>[1]])]);
+$ctxQuest = $measure(fn() => ai_build_entity_context($db,'quests',2,'admin',null));
 $ctxItem = $measure(fn() => ai_build_entity_context($db, 'items', 1, 'admin', null));
 
 // 4. Scenario analysis (single + 10-file corpus with 41 refs).
@@ -303,6 +311,9 @@ $l1 = ai_schema_lookups();
 $l2 = ai_schema_lookups();
 
 echo json_encode([
+    'schema_sql' => $schemaSql,
+    'quest_steps' => $ctxQuest['out']['steps'],
+    'quest_givers' => $ctxQuest['out']['givers'],
     'gs_sql' => $gs['sql'],
     'gs_matches' => count($gs['out']['top_matches'] ?? []),
     'ranked' => $ranked,
@@ -349,6 +360,10 @@ echo json_encode([
     assert.ok(text.startsWith('{'), `PHP output was not JSON: ${text.slice(0, 600)}`);
     const data = JSON.parse(text);
     // SQL budget assertions (strict guards against N+1 regressions)
+    assert.equal(data.schema_sql, 1, 'one schema lookup for every editor resource');
+    assert.deepEqual(data.quest_steps.map(step => step.has_scenario), [false, true]);
+    assert.deepEqual(data.quest_steps.map(step => step.bot_name), ['Bot 2', 'Bot 62']);
+    assert.equal(data.quest_givers[0].BotName, 'Bot 1');
     assert.ok(data.gs_sql <= 22, `global_search SQL budget exceeded: ${data.gs_sql}`);
     assert.ok(data.gs_matches >= 10, 'global_search must still return real matches');
     assert.equal(data.ranked.out.top_matches[0].id, 299, 'exact name outranks earlier prefix matches before LIMIT');
@@ -440,6 +455,14 @@ $anPopulate = ai_map_analyze_full($mainBytes, null, null, 'admin', null, ['inclu
 $t0 = microtime(true);
 $anRam = ai_map_analyze_full($mainBytes, null, null, 'admin', null, ['include_minimap' => true]);
 $ramMs = (microtime(true) - $t0) * 1000;
+$limitsRejected = 0;
+foreach ([[1024,AI_MAP_MAX_UNCOMPRESSED],[AI_MAP_MAX_BYTES,1]] as [$fileLimit,$blockLimit]) {
+    try {
+        ai_map_static_analysis_get($mainBytes, $fileLimit, $blockLimit);
+    } catch (EditorUserError) {
+        ++$limitsRejected;
+    }
+}
 
 $exactEq = (
     $anCold['sha256'] === $anRam['sha256']
@@ -590,6 +613,7 @@ $plainV4 = "\\x00\\x00\\x24\\x00" . chr(42) . "\\x00\\x00\\x00" . "\\x00\\x00\\x
 $expV4 = ddnet_expand_tile_indices($plainV4, 100, 4);
 
 echo json_encode([
+    'limits_rejected' => $limitsRejected,
     'exact_eq' => $exactEq,
     'ram_ms' => round($ramMs, 1),
     'main_structs' => count($anCold['structures']['items']),
@@ -614,6 +638,7 @@ echo json_encode([
     });
 
     const d1 = JSON.parse(res1.text);
+    assert.equal(d1.limits_rejected, 2, 'cached maps still respect file and data block limits');
     assert.equal(d1.exact_eq, true, 'RAM cache hit must match cold no_cache analysis exactly');
     assert.ok(d1.ram_ms < 250, `main.map RAM cache hit took too long: ${d1.ram_ms}ms`);
     assert.ok(d1.main_structs >= 20, 'main.map must detect structures');
@@ -680,7 +705,7 @@ test('scenario-files.php parse cache invalidation (create/update/delete/rollback
 require_once '/studio/api/scenario-files.php';
 
 $dir = '/studio/scenarios';
-$validV1 = ['scenario_mode' => 'default', 'steps' => [['id' => 'intro', 'components' => [['type' => 'message', 'text' => 'v1']]]]];
+$validV1 = ['scenario_mode' => 'default', 'steps' => [['id' => 'intro', 'components' => [['type' => 'message', 'text' => 'v1', 'item_id' => 17]]]]];
 $validV2 = ['scenario_mode' => 'default', 'steps' => [['id' => 'intro', 'components' => [['type' => 'message', 'text' => 'v2-updated']]]]];
 
 // 1. Create via scenario_apply_file_ops -> list -> read (cache populated)
@@ -722,6 +747,7 @@ $readTraversal = scenario_read_file('../api/ai.php', $dir);
 
 echo json_encode([
     'list1_count' => count($list1),
+    'first_reference' => $read1['references'][0]['id'] ?? null,
     'read1_text' => $read1['content']['steps'][0]['components'][0]['text'] ?? null,
     'read2_text' => $read2['content']['steps'][0]['components'][0]['text'] ?? null,
     'rollback_text' => $readAfterRollback['content']['steps'][0]['components'][0]['text'] ?? null,
@@ -735,6 +761,7 @@ echo json_encode([
 
     const d = JSON.parse(res.text);
     assert.equal(d.list1_count, 1);
+    assert.equal(d.first_reference, 17, 'reading after a metadata scan resolves references');
     assert.equal(d.read1_text, 'v1');
     assert.equal(d.read2_text, 'v2-updated');
     assert.equal(d.rollback_text, 'v2-updated');

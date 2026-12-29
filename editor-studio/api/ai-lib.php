@@ -760,7 +760,7 @@ function ai_build_bootstrap(
                 'Targets, curves, tolerance, limits and structure are closed to AI; never try to move the goalposts.',
                 'Point-tune with a context/level filter in tuning_solve; violations in unrelated slices do not block a focused solve, and the response explains empty candidate lists.',
                 'tuning_report accepts context/level filters for a bounded point-diagnosis slice; tuning_solve simulate returns before/after worst cells so hypotheses iterate against concrete slices, not one aggregate.',
-                'For a targeted encounter, run tuning_encounter on the baseline and proposed inputs. For global settings, use tuning_solve mode=simulate. Distinguish model evidence from playtest observations. Use active_mobs for simultaneous identical attackers, not the whole spawn list. If measured player stats exist, supply roster and compare pack_ttk_seconds and most_exposed before/after. Never invent measurements. Raw TTD excludes the shared burst budget. Check warnings and effective_power, avoid ineffective edits, and test smaller waves when burst pressure is high.',
+                'For a targeted encounter, run tuning_encounter on the baseline and proposed inputs. For global settings, use tuning_solve mode=simulate. Distinguish model evidence from playtest observations. Use active_mobs for simultaneous identical attackers, not the whole spawn list. If measured player stats exist, supply roster and compare pack_ttk_seconds and most_exposed before/after. Never invent measurements. Raw TTD excludes the shared damage budget. Compare hp_lost_in_10s to player HP for ten synchronized waves of hits, one per second, with that budget applied. Combat mobs share a 3% max HP per second refill. Regular burst capacity is 3%, boss capacity is 4%, minimum 1 HP. Keep encounters long with moderate damage, phases and recovery windows. Check warnings and effective_power, avoid ineffective edits, and test smaller waves when burst pressure is high.',
                 'For mob loot, use tuning_loot and compare similar attainable sources. Percentages are 0–100. Choose a chance from a stated acquisition goal (eligible kills and probability) plus the intended item role. Keep estimated drop-value share as an economic review signal; never lower a chance merely to meet that indicator.',
                 'Reuse settings_hash when checking a follow-up hypothesis. If settings changed, refresh the baseline. In solver results distinguish remaining violations from new or worsened regressions.',
                 'Full operational protocol (discovery chain, step-by-step flow, lever table, worked example): editor-studio/docs/AI_BALANCE_GUIDE.md — follow it for every tuning task.',
@@ -1705,20 +1705,30 @@ function ai_map_load_bytes(?mysqli $db, ?int $worldId, ?string $rawPath): array
  */
 function ai_table_exists(mysqli $db, string $table): bool
 {
-    static $cache = [];
-    $ck = spl_object_id($db) . '|' . $table;
-    if (array_key_exists($ck, $cache)) {
-        return $cache[$ck];
+    static $cache = null;
+    $cache ??= new WeakMap();
+    if (!isset($cache[$db])) {
+        $names = [];
+        try {
+            $result = $db->query('SELECT TABLE_NAME FROM information_schema.tables WHERE TABLE_SCHEMA = DATABASE()');
+            if ($result) {
+                while ($row = $result->fetch_row()) $names[$row[0]] = true;
+            }
+        } catch (mysqli_sql_exception|PDOException) {
+            // Compatibility drivers may only support a single parameterized lookup.
+        }
+        $cache[$db] = ['complete'=>$names !== [], 'names'=>$names];
+    }
+    if ($cache[$db]['complete'] || isset($cache[$db]['names'][$table])) {
+        return $cache[$db]['names'][$table] ?? false;
     }
     $stmt = $db->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ? LIMIT 1');
-    if ($stmt === false) {
-        return $cache[$ck] = false;
-    }
+    if (!$stmt) return false;
     $stmt->bind_param('s', $table);
     $stmt->execute();
-    $exists = ($stmt->get_result()->fetch_row() !== null);
+    $exists = $stmt->get_result()->fetch_row() !== null;
     $stmt->close();
-    return $cache[$ck] = $exists;
+    return $cache[$db]['names'][$table] = $exists;
 }
 
 function ai_resolve_target_summary(mysqli $db, string $tableOrResource, int $id, string $role, ?array $guestPages = null): array
@@ -4879,35 +4889,37 @@ function ai_build_entity_context(mysqli $db, string $resource, int|string $id, s
     }
 
     if ($resource === 'quests') {
-        $steps = [];
+        $rawSteps = $rawGivers = [];
         if (ai_can_read_resource('quest_bots', $role, $guestPages) && ai_table_exists($db, 'tw_bots_quest')) {
-            $rawSteps = ai_ctx_fetch_rows($db, 'SELECT `ID`, `BotID`, `Step`, `WorldID`, `PosX`, `PosY`, `AutoFinish`, `DialogData`, `ScenarioData`, `TasksData` FROM `tw_bots_quest` WHERE `QuestID` = ? ORDER BY `Step` ASC, `ID` ASC LIMIT 100', 'i', [$recId]);
-            $botNames = ai_ctx_bot_names($db, array_column($rawSteps, 'BotID'), $role, $guestPages);
-            foreach ($rawSteps as $s) {
-                $decStep = decode_json_cols($s, ['DialogData', 'TasksData']);
-                $steps[] = [
-                    'id' => (int)$s['ID'],
-                    'step' => (int)$s['Step'],
-                    'bot_id' => (int)$s['BotID'],
-                    'bot_name' => $botNames[(int)$s['BotID']] ?? null,
-                    'world_id' => $s['WorldID'] !== null ? (int)$s['WorldID'] : null,
-                    'x' => (int)$s['PosX'],
-                    'y' => (int)$s['PosY'],
-                    'auto_finish' => $s['AutoFinish'],
-                    'dialog_lines' => is_array($decStep['DialogData'] ?? null) ? count($decStep['DialogData']) : 0,
-                    'has_scenario' => trim((string)($s['ScenarioData'] ?? '')) !== '',
-                    'tasks' => $decStep['TasksData'] ?? null,
-                ];
-            }
+            $rawSteps = ai_ctx_fetch_rows($db, "SELECT ID, BotID, Step, WorldID, PosX, PosY, AutoFinish, DialogData,
+                CASE WHEN TRIM(ScenarioData) NOT IN ('', '{}', '[]', 'null') THEN 1 ELSE 0 END AS HasScenario, TasksData
+                FROM tw_bots_quest WHERE QuestID = ? ORDER BY Step ASC, ID ASC LIMIT 100", 'i', [$recId]);
         }
-        $givers = [];
         if (ai_can_read_resource('bots_npc', $role, $guestPages) && ai_table_exists($db, 'tw_bots_npc')) {
             $rawGivers = ai_ctx_fetch_rows($db, 'SELECT `ID`, `BotID`, `WorldID`, `PosX`, `PosY`, `Function` FROM `tw_bots_npc` WHERE `GiveQuestID` = ? ORDER BY `ID` ASC LIMIT 30', 'i', [$recId]);
-            $botNames = ai_ctx_bot_names($db, array_column($rawGivers, 'BotID'), $role, $guestPages);
-            foreach ($rawGivers as $g) {
-                $g['BotName'] = $botNames[(int)$g['BotID']] ?? null;
-                $givers[] = $g;
-            }
+        }
+        $botNames = ai_ctx_bot_names($db, array_merge(array_column($rawSteps, 'BotID'), array_column($rawGivers, 'BotID')), $role, $guestPages);
+        $steps = [];
+        foreach ($rawSteps as $s) {
+            $decStep = decode_json_cols($s, ['DialogData', 'TasksData']);
+            $steps[] = [
+                'id' => (int)$s['ID'],
+                'step' => (int)$s['Step'],
+                'bot_id' => (int)$s['BotID'],
+                'bot_name' => $botNames[(int)$s['BotID']] ?? null,
+                'world_id' => $s['WorldID'] !== null ? (int)$s['WorldID'] : null,
+                'x' => (int)$s['PosX'],
+                'y' => (int)$s['PosY'],
+                'auto_finish' => $s['AutoFinish'],
+                'dialog_lines' => is_array($decStep['DialogData'] ?? null) ? count($decStep['DialogData']) : 0,
+                'has_scenario' => (bool)$s['HasScenario'],
+                'tasks' => $decStep['TasksData'] ?? null,
+            ];
+        }
+        $givers = [];
+        foreach ($rawGivers as $g) {
+            $g['BotName'] = $botNames[(int)$g['BotID']] ?? null;
+            $givers[] = $g;
         }
         $prevQuests = ai_ctx_fetch_rows($db, 'SELECT `ID`, `Name`, `Flags` FROM `tw_quests_list` WHERE `NextQuestID` = ? ORDER BY `ID` ASC LIMIT 20', 'i', [$recId]);
         $nextQuest = null;

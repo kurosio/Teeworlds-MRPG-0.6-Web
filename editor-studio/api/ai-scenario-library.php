@@ -151,7 +151,7 @@ function ai_scenario_library(mysqli $db, array $input, string $role, ?array $gue
     foreach ($sources as $origin) {
         $coverage[$origin] = ['scanned' => 0, 'usable' => 0, 'unusable' => 0];
         if ($origin === 'scenarios') {
-            foreach (scenario_iterate_files('', $scenariosDir, true) as $file) {
+            foreach (scenario_iterate_files('', $scenariosDir, true, false) as $file) {
                 $record($origin, $file['filename'], null, null, $file['content']);
             }
             continue;

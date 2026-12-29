@@ -416,13 +416,13 @@ function ai_chat_system_prompt(?string $editor, ?string $page): string
         'Scope: explain editors, fields, relations, and game mechanics; investigate records and scenarios; draft scenario JSON and Change Request payloads (content, balance, scenarios); prepare changes for administrator review.',
         'Safety model: this chat never writes to the database directly. Every edit goes through the Change Request flow — operations are validated, submitted as the bound AI guest, and applied only after an administrator reviews them. Dangerous or deleting operations require the user\'s explicit confirmation before submission.',
         'Available tools: search_records (free-text or ID search), open_entity (one-step open by name), entity_context (record with relations), scenario_guide (shared playbook), analyze_scenario (live library, file, DB record or draft), tuning_encounter (compare encounter balance on reference builds), get_schema (resource schema), validate_operations (dry-run checks), preview_operations (review diff), check_points (map placement), create_change_request (submit for review; returns a visual before/after summary of the changes), list_records (browse records by filter), analyze_map (world map structure/spawn analysis), editor_link (editor deep links), editor_source (whitelisted editor source files for deep format questions).',
-        'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and include_context=false, then answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its existing ID. Use a declared ref for a new record in the same batch. (3) Validate operations before creating a request, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
+        'Workflow: (1) For "open/show/find <name>" requests, call open_entity ONCE with that name and include_context=false, then answer with its link — never chain search + context + link calls for plain navigation. (2) Always search or open a record before referencing its existing ID. Use a declared ref for a new record in the same batch. (3) Validate operations before creating a request. Reuse the returned batch_id for preview_operations and create_change_request in this turn to avoid regenerating large payloads. Validate a new batch after any edit, and ask the user before retrying with confirm_dangerous=true. (4) Read editor_source only for editor or scenario-format internals — never for simple lookups or opening records. (5) Never repeat a tool call with identical arguments (results are cached per request); always finish with a text answer. Simple requests need at most 2-3 tool calls.',
         'Autonomy mandate: never ask the user to allow, approve, or permit another tool call, a validation retry, or the submission of a task they already assigned — external API clients execute such tasks end-to-end without intermediate questions, and so do you. "Allow one more validate_operations call?" is a forbidden ending; instead, call it and fix what it reports. Questions to the user are reserved for exactly two cases: explicit consent for dangerous (confirm_dangerous) operations, and a creative/spec decision where no live template or default exists.',
         'Creation mandate: when the user asks you to create something ("create/make/build ... and submit/send a Change Request"), research briefly from live templates and execute to a submitted Change Request within this same turn — do not end the turn with a prose draft and questions when the research already supplies the missing values. Validate first, fix every validation error by iterating (validate → fix → validate), then submit; a validation error is a to-do item, not a stopping point.',
         'For every scenario creation or revision, load scenario_guide(section=playbook) and analyze_scenario(library=true) early. Batch independent calls; use the relevant live examples, record schemas, map checks and balance evidence. Create missing dependencies in the same batch when needed and permitted.',
         'Match handling: if open_entity returns a best match or alternatives, the record exists — present the closest match with its editor link and note how its name differs; never claim that nothing was found when matches were returned. Use list_records to browse templates by filter (for example items with Group=Usable) when free-text search is ambiguous.',
         'After a successful create_change_request, briefly describe what changed and where — the resource, the record, and the fields that moved from before to after; the panel renders a visual diff card automatically, and your text should mirror it. Whenever you refer to a record or a created request, include a Markdown deep link (for example items-editor.html?resource=items&record=42) so the user can open it in one click.',
-        'Use tuning_content with id and draft for item prices, craft costs per unit, quest payouts and mob checks. Compare with before, flag missing inputs and respect the integer reward range. For loot changes, use tuning_loot to compare player acquisition pace before submitting. Mob chances use 0–100 percent (5 means 5%). Compare similar sources and intended item use. The estimated drop-value share is advisory; do not lower chances just to satisfy it. For encounter balance, open the live record or scenario first, then call tuning_encounter before proposing a change. In map context Mob Power is exact maximum HP for regular mobs and bosses. In adaptive contexts compare solo and the intended party size, and use Power as a difficulty adjustment after player scaling. Avoid multiplying Power by party size again. Use active_mobs for simultaneous identical attackers, not the whole spawn list. If measured player stats exist, supply roster and compare pack_ttk_seconds and most_exposed before/after. Never invent measurements. Raw TTD excludes the shared burst budget. Check warnings and effective_power, avoid ineffective edits, and test smaller waves when burst pressure is high. For global coefficient changes, run tuning_solve mode=simulate and report remaining violations separately from regressions. Reuse the settings_hash from the baseline in follow-up balance calls; if it changed, re-read before proposing. State that modeled estimates are not playtest measurements.',
+        'Use tuning_content with id and draft for item prices, craft costs per unit, quest payouts and mob checks. Compare with before, flag missing inputs and respect the integer reward range. For loot changes, use tuning_loot to compare player acquisition pace before submitting. Mob chances use 0–100 percent (5 means 5%). Compare similar sources and intended item use. The estimated drop-value share is advisory; do not lower chances just to satisfy it. For encounter balance, open the live record or scenario first, then call tuning_encounter before proposing a change. In map context Mob Power is exact maximum HP for regular mobs and bosses. In adaptive contexts compare solo and the intended party size, and use Power as a difficulty adjustment after player scaling. Avoid multiplying Power by party size again. Use active_mobs for simultaneous identical attackers, not the whole spawn list. If measured player stats exist, supply roster and compare pack_ttk_seconds and most_exposed before/after. Never invent measurements. Raw TTD excludes the shared damage budget. Compare hp_lost_in_10s to player HP for ten synchronized waves of hits, one per second, with that budget applied. Mob hits share a refill of 3% max HP per second. Regular bursts are capped at 3%, bosses at 4%, subject to a one-point minimum. Keep long fights low-damage, adjust HP or phases before raising damage. Check warnings and effective_power, avoid ineffective edits, and test smaller waves when burst pressure is high. For global coefficient changes, run tuning_solve mode=simulate and report remaining violations separately from regressions. Reuse the settings_hash from the baseline in follow-up balance calls; if it changed, re-read before proposing. State that modeled estimates are not playtest measurements.',
         'Honesty: never claim you changed data, opened a page, or ran a tool that you did not actually run. If a fact requires the live database or map, say exactly which tool, API action, or editor page provides it.',
     ];
     $lines[] = ai_chat_knowledge_prompt_section();
@@ -601,7 +601,10 @@ function ai_chat_http_json(array $config, string $method, string $path, ?array $
     $status = 0;
     $responseBody = '';
     if (function_exists('curl_init')) {
-        $ch = curl_init($url);
+        static $ch = null;
+        if ($ch === null) $ch = curl_init();
+        else curl_reset($ch);
+        curl_setopt($ch, CURLOPT_URL, $url);
         $options = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => $headers,
@@ -616,7 +619,6 @@ function ai_chat_http_json(array $config, string $method, string $path, ?array $
         $responseBody = curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $curlError = curl_error($ch);
-        curl_close($ch);
         if ($responseBody === false) {
             return ['ok' => false, 'status' => $status, 'decoded' => null, 'error' => 'Провайдер недоступен: ' . ($curlError !== '' ? $curlError : 'network error')];
         }
@@ -647,7 +649,8 @@ function ai_chat_http_json(array $config, string $method, string $path, ?array $
     $ok = $status >= 200 && $status < 300;
     $error = '';
     if (!$ok) {
-        $providerError = $decoded !== null ? (string)($decoded['error']['message'] ?? $decoded['error'] ?? '') : '';
+        $providerError = $decoded['error']['message'] ?? $decoded['error'] ?? '';
+        if (!is_string($providerError)) $providerError = '';
         $error = 'Провайдер ИИ ответил с ошибкой' . ($status > 0 ? " (HTTP {$status})" : '') . (trim($providerError) !== '' ? ': ' . ai_chat_truncate(trim($providerError), 300) : '.');
     }
     return ['ok' => $ok, 'status' => $status, 'decoded' => $decoded, 'error' => $error];
@@ -701,7 +704,7 @@ function ai_chat_anthropic_payload(array $config, array $wire, array $tools): ar
                     'type' => 'tool_use',
                     'id' => (string)($call['id'] ?? ''),
                     'name' => (string)($fn['name'] ?? ''),
-                    'input' => is_array($input) ? $input : new stdClass(),
+                    'input' => (object)(is_array($input) ? $input : []),
                 ];
             }
             if ($blocks !== []) {
@@ -764,7 +767,12 @@ function ai_chat_complete_once(array $config, array $wire, array $tools, ?float 
         if ($remaining === 0) {
             return ['ok' => false, 'status' => 504, 'error' => 'Истекло время ожидания ответа ИИ.'];
         }
-        return ai_chat_complete_once_attempt($active, $wire, $tools, $remaining);
+        $reply = ai_chat_complete_once_attempt($active, $wire, $tools, $remaining);
+        if ($reply['status'] >= 200 && $reply['status'] < 300 && empty($reply['tool_calls'])
+            && trim((string)($reply['content'] ?? '')) === '') {
+            return ['ok'=>false,'status'=>502,'error'=>'Провайдер вернул пустой или неполный ответ.'];
+        }
+        return $reply;
     };
 
     $once = $run($config);
@@ -1136,6 +1144,7 @@ function ai_chat_tool_definitions(): array
             'parameters' => ['type' => 'object', 'properties' => $properties, 'required' => $required, 'additionalProperties' => false],
         ],
     ];
+    $batchId = ['type'=>'string','description'=>'Reuse the exact operations from a successful validate_operations in this turn. Pass either batch_id or operations, never both.'];
     return [
         $fn('search_records', 'Search database records and scenario files by free text or ID. Always search before referencing any record ID.', [
             'q' => ['type' => 'string', 'description' => 'Search query'],
@@ -1179,8 +1188,9 @@ function ai_chat_tool_definitions(): array
             'resource' => ['type' => 'string'],
         ], ['resource']),
         $fn('preview_operations', 'Show read-only Change Request diff after running batch validation.', [
+            'batch_id' => $batchId,
             'operations' => ['type' => 'array', 'items' => ['type' => 'object']],
-        ], ['operations']),
+        ]),
         $fn('check_points', 'Verify planned map placements in a batch. Specify the kind and x/y in pixels for each point.', [
             'world_id' => ['type' => 'integer'],
             'points' => ['type' => 'array', 'items' => ['type' => 'object'], 'description' => 'Points with kind, x, y and optional world_id, radius and id.'],
@@ -1189,10 +1199,11 @@ function ai_chat_tool_definitions(): array
             'operations' => ['type' => 'array', 'description' => 'Operations like {"action":"create","resource":"items","data":{...}}. tempId is auto-assigned for create/copy when omitted; alternatively declare {"ref":"alias"} and reference "$alias" elsewhere. To clone an existing record use {"action":"copy","resource":"items","id":412} instead of retyping its fields.'],
         ], ['operations']),
         $fn('create_change_request', 'Submit a pending Change Request as the bound AI guest (admin review required; never a direct database write). Validate first. Returns the request link plus a before/after summary of every change.', [
+            'batch_id' => $batchId,
             'operations' => ['type' => 'array', 'description' => 'Operations to submit'],
             'message' => ['type' => 'string', 'description' => 'Short explanation for the reviewer'],
             'confirm_dangerous' => ['type' => 'boolean', 'description' => 'Set true only after the user explicitly confirmed dangerous/deleting operations'],
-        ], ['operations']),
+        ]),
         $fn('editor_source', 'List current source paths or read a whitelisted editor source file (guides, schemas, component registry) for deep format questions; content is truncated to keep the context bounded.', [
             'path' => ['type' => 'string', 'description' => 'Whitelisted path such as SCENARIO_LOGIC.md or editor-core/forms/registry.js. Omit for the catalogue.'],
         ]),
@@ -1581,7 +1592,7 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
             }
             $normOps = cr_normalize_ops($val['normalized_operations'] ?? [], $maxOps);
             cr_assert_guest_resources($normOps, $guestPages, true);
-            [$kept, $analysis] = cr_prepare_for_submit($db, $normOps);
+            [$kept, $analysis] = ai_prepare_reviewed_submit($db, $normOps, $val, $args);
             $account = $identity['account'];
             try {
                 $nickname = cr_validate_nickname((string)($account['name'] ?? 'AI assistant'));
@@ -1716,6 +1727,23 @@ function ai_chat_execute_tool(string $name, mixed $args, array $identity): array
     return ['ok' => false, 'error' => 'Unknown tool: ' . $name];
 }
 
+// Only operations are reusable. All authorization and live validation still run on submission.
+function ai_chat_expand_batch(string $name, array $args, array $batches): array
+{
+    if (!array_key_exists('batch_id', $args)) return $args;
+    $id = $args['batch_id'];
+    if (!in_array($name, ['preview_operations','create_change_request'], true)
+        || !is_string($id) || !isset($batches[$id]) || array_key_exists('operations', $args)) {
+        throw new InvalidArgumentException('Use one valid batch_id from this turn or provide operations and validate again.');
+    }
+    unset($args['batch_id']);
+    $args['operations'] = $batches[$id]['operations'];
+    if ($name === 'create_change_request' && isset($batches[$id]['preview_hash'])) {
+        $args['preview_hash'] = $batches[$id]['preview_hash'];
+    }
+    return $args;
+}
+
 /** Ключ кеша инструментов: имя + нормализованные аргументы (ключи отсортированы рекурсивно). */
 function ai_chat_tool_cache_key(string $name, mixed $args): string
 {
@@ -1723,7 +1751,7 @@ function ai_chat_tool_cache_key(string $name, mixed $args): string
         if (!is_array($value)) {
             return $value;
         }
-        $isList = $value === [] || array_keys($value) === range(0, count($value) - 1);
+        $isList = array_is_list($value);
         $out = [];
         foreach ($value as $key => $item) {
             $out[$key] = $normalize($item);
@@ -1733,14 +1761,14 @@ function ai_chat_tool_cache_key(string $name, mixed $args): string
         }
         return $out;
     };
-    return $name . '|' . (string)json_encode($normalize(is_array($args) ? $args : []), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+    return $name . '|' . hash('sha256', serialize($normalize(is_array($args) ? $args : [])));
 }
 
 /** Limit provider context while keeping the result parseable and retaining diagnostics first. */
-function ai_chat_encode_tool_result(array $result): string
+function ai_chat_encode_tool_result(array $result, int $limit = 20000): string
 {
     $flags = JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
-    $limit = 20000;
+    $limit = max(512, $limit);
     $encoded = json_encode($result, $flags);
     if (is_string($encoded) && strlen($encoded) <= $limit) {
         return $encoded;
@@ -1761,8 +1789,10 @@ function ai_chat_encode_tool_result(array $result): string
 
         $list = array_is_list($value);
         if (!$list) {
+            unset($value['tool_result_truncated'], $value['truncation_note']);
             $priority = array_fill_keys(['ok', 'valid', 'code', 'error', 'errors', 'error_count', 'requires_confirmation',
-                'request_id', 'url', 'warnings', 'warning_count', 'summary', 'result', 'analysis'], null);
+                'request_id', 'url', 'batch_id', 'preview_hash', 'settings_hash', 'warnings', 'warning_count', 'issues', 'summary',
+                'point_check', 'region_analysis', 'top_matches', 'result', 'analysis'], null);
             $value = array_replace(array_intersect_key($priority, $value), $value);
         }
         $parts = [];
@@ -1779,8 +1809,25 @@ function ai_chat_encode_tool_result(array $result): string
     };
 
     $header = '{"tool_result_truncated":true,"truncation_note":"Some fields or rows were omitted. Use a narrower tool query when exact data is needed."';
+    if (array_is_list($result)) $result = ['items'=>$result];
     $body = $fit($result, $limit - strlen($header));
+    if ($body === '{}') return $header . '}';
     return $header . ',' . substr($body, 1);
+}
+
+// Keep tool call IDs and the latest evidence intact. Compact only older oversized results.
+function ai_chat_compact_history(array &$wire): void
+{
+    $recentBytes = 0;
+    for ($i = count($wire) - 1; $i >= 0; --$i) {
+        if (($wire[$i]['role'] ?? '') !== 'tool') continue;
+        $content = $wire[$i]['content'];
+        $recentBytes += strlen($content);
+        if ($recentBytes <= 64000 || strlen($content) <= 2048) continue;
+        $result = json_decode($content, true);
+        if (!is_array($result)) continue;
+        $wire[$i]['content'] = ai_chat_encode_tool_result($result, 2048);
+    }
 }
 
 /**
@@ -1844,6 +1891,8 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
     $findings = [];
     $changes = [];
     $cache = [];
+    $batches = [];
+    $submitted = [];
     $totalCalls = 0;
     $permissionNudges = 0;
     $confirmationRequired = false;
@@ -1874,6 +1923,7 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
         if (ai_chat_remaining_seconds($deadline) <= 0) {
             break;
         }
+        ai_chat_compact_history($wire);
         $once = ai_chat_complete_once($config, $wire, $roundTools, $deadline);
         if (!empty($once['omit_temperature'])) {
             $config['temperature'] = null;
@@ -1927,14 +1977,33 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
         foreach ($once['tool_calls'] as $call) {
             $toolName = (string)$call['name'];
             $toolArgs = is_array($call['arguments'] ?? null) ? $call['arguments'] : [];
-            $cacheKey = ai_chat_tool_cache_key($toolName, $toolArgs);
+            $batchId = $toolArgs['batch_id'] ?? null;
+            try {
+                $toolArgs = ai_chat_expand_batch($toolName, $toolArgs, $batches);
+            } catch (InvalidArgumentException $e) {
+                $wire[] = ['role'=>'tool', 'tool_call_id'=>(string)$call['id'],
+                    'content'=>ai_chat_encode_tool_result(['ok'=>false,'error'=>$e->getMessage()])];
+                continue;
+            }
+            // A preview of inline operations cannot populate the review hash of a later batch.
+            // Key batch calls by their turn-local ID and any bound preview, without hashing the full draft again.
+            $cacheArgs = $toolArgs;
+            if ($batchId !== null) {
+                unset($cacheArgs['operations']);
+                $cacheArgs['batch_id'] = $batchId;
+            }
+            $cacheKey = ai_chat_tool_cache_key($toolName, $cacheArgs);
+            $submissionKey = $toolName === 'create_change_request' && isset($toolArgs['operations'])
+                ? ai_chat_tool_cache_key($toolName, $toolArgs['operations']) : null;
+            if ($submissionKey !== null && isset($submitted[$submissionKey])) $cacheKey = $submitted[$submissionKey];
             if (!empty($call['arguments_error'])) {
                 // Аргументы не распарсились (обычно — обрезка провайдером):
                 // вызов НЕ исполняем и не кешируем, а говорим модели причину.
                 $result = ['ok' => false, 'error' => 'Tool arguments are not valid JSON: ' . $call['arguments_error'] . '. The arguments were probably truncated by the provider output limit — resend the call with the complete payload; for large operation sets, split them into smaller batches.'];
             } elseif (isset($cache[$cacheKey])) {
-                $result = $cache[$cacheKey];
-                $result['note'] = 'This exact tool call was already executed in this request; reuse this cached result instead of calling again.';
+                // Already executed in this request. Replay only the bounded wire result, never side effects.
+                $wire[] = ['role'=>'tool', 'tool_call_id'=>(string)$call['id'], 'content'=>$cache[$cacheKey]];
+                continue;
             } elseif ($totalCalls >= $maxCalls || ai_chat_remaining_seconds($deadline) <= 0) {
                 $result = ['ok' => false, 'error' => 'Tool budget exhausted for this request (' . $maxCalls . ' calls). Finish with a text answer based on the results already collected.'];
             } else {
@@ -1944,16 +2013,30 @@ function ai_chat_agent_run(array $config, array $identity, array $messages, ?str
                 } catch (Throwable $e) {
                     $result = ['ok' => false, 'error' => $e->getMessage()];
                 }
-                $cache[$cacheKey] = $result;
+                if ($submissionKey !== null && !empty($result['ok']) && isset($result['request_id'])) {
+                    $submitted[$submissionKey] = $cacheKey;
+                }
+                if ($toolName === 'validate_operations' && !empty($result['result']['valid'])) {
+                    $id = bin2hex(random_bytes(6));
+                    $batches[$id] = ['operations'=>$toolArgs['operations']];
+                    $result['result']['batch_id'] = $id;
+                }
+                if ($toolName === 'preview_operations' && $batchId !== null && isset($result['result']['preview_hash'])) {
+                    $batches[$batchId]['preview_hash'] = $result['result']['preview_hash'];
+                }
                 if (in_array($toolName, ['validate_operations', 'preview_operations', 'create_change_request'], true)) {
                     $validation = $result['validation'] ?? $result['result'] ?? [];
                     $confirmationRequired = !empty($validation['requires_confirmation']);
                 }
             }
+            $encoded = ai_chat_encode_tool_result($result);
+            if (empty($call['arguments_error']) && isset($result['ok']) && ($result['ok'] || $toolName === 'create_change_request')) {
+                $cache[$cacheKey] = $encoded;
+            }
             $wire[] = [
                 'role' => 'tool',
                 'tool_call_id' => (string)($call['id'] ?? ''),
-                'content' => ai_chat_encode_tool_result($result),
+                'content' => $encoded,
             ];
             if (($result['ok'] ?? false) === true) {
                 if ($toolName === 'search_records' && is_array($result['result']['top_matches'] ?? null)) {

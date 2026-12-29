@@ -420,7 +420,7 @@ function scenario_trigger_id_filters(): array
  *
  * @return array<string, mixed>|null
  */
-function scenario_file_cache_access(?string $action = null, ?string $path = null, ?string $filename = null): ?array
+function scenario_file_cache_access(?string $action = null, ?string $path = null, ?string $filename = null, bool $withReferences = true): ?array
 {
     static $cache = [];
     if ($action === 'clear') {
@@ -441,6 +441,9 @@ function scenario_file_cache_access(?string $action = null, ?string $path = null
     $ino = (int)$st['ino'];
     $sig = $mtime . ':' . $size . ':' . $ino;
     if (isset($cache[$path]) && $cache[$path]['sig'] === $sig) {
+        if ($withReferences && $cache[$path]['references'] === null) {
+            $cache[$path]['references'] = scenario_extract_references($cache[$path]['content']);
+        }
         return $cache[$path];
     }
 
@@ -461,7 +464,7 @@ function scenario_file_cache_access(?string $action = null, ?string $path = null
         'parse_error' => $parseError,
         'content' => $valid ? $decoded : null,
         'summary' => $valid ? scenario_extract_summary($decoded) : null,
-        'references' => $valid ? scenario_extract_references($decoded) : [],
+        'references' => $withReferences ? scenario_extract_references($decoded) : null,
     ];
     if (count($cache) >= 256) {
         array_shift($cache);
@@ -482,7 +485,7 @@ function scenario_list_files(string $search = '', ?string $baseDir = null): arra
 }
 
 /** Stream file metadata and optionally the decoded document from the same cache entry. */
-function scenario_iterate_files(string $search = '', ?string $baseDir = null, bool $includeContent = false): Generator
+function scenario_iterate_files(string $search = '', ?string $baseDir = null, bool $includeContent = false, bool $withReferences = true): Generator
 {
     $dir = scenario_dir($baseDir);
     $dirReal = realpath($dir);
@@ -509,7 +512,7 @@ function scenario_iterate_files(string $search = '', ?string $baseDir = null, bo
         if (is_link($full) || !is_file($full) || !is_readable($full)) {
             continue;
         }
-        $entry = scenario_file_cache_access('get', $full, $name);
+        $entry = scenario_file_cache_access('get', $full, $name, $includeContent && $withReferences);
         if ($entry === null) {
             continue;
         }
@@ -543,7 +546,7 @@ function scenario_iterate_files(string $search = '', ?string $baseDir = null, bo
         ];
         if ($includeContent) {
             $item['content'] = $entry['content'];
-            $item['references'] = $entry['references'];
+            if ($withReferences) $item['references'] = $entry['references'];
         }
         yield $item;
     }
