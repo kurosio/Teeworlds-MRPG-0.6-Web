@@ -454,7 +454,7 @@ function ai_build_manifest(string $role, ?array $account, array $limits, ?array 
             'content_quality' => 'For every create/edit, read bootstrap.content_quality_framework and apply only relevant checks for the changed domains: purpose, duplicates, dependencies/reachability, quest semantics, scenario control flow, map placement and runtime text. Use current guide/server semantics; validate/preview alone does not prove content quality.',
             'balance_analysis' => 'For gameplay/economy tuning, read bootstrap.balance_framework and use MCP prompt balance_mrpg_content. Verify current runtime mechanics and live baselines, trace the relevant acquisition/consumption graph, normalize effective time/value, model combat only when relevant, propagate downstream effects, assess sensitivity and report confidence. Never treat validate/preview as proof of balance.',
             'scenario_authoring' => 'Read GET action=scenario_guide&section=playbook and refresh GET action=scenario_library before creating or revising a scenario. Inspect relevant examples, use current map and record data, analyze the unsaved draft, then validate and preview the full batch.',
-            'scenario_design' => 'For new or redesigned scenarios, read bootstrap.scenario_design_framework and guide section experience_design. Write a player-experience brief, compare 2–3 closest examples by player verb and encounter structure, select one archetype plus at most two supporting mechanics, vary a meaningful dimension where appropriate, use only registered components/fields, then iteratively analyze and resolve errors/design_hints before validate/preview.',
+            'scenario_design' => 'For scenarios read bootstrap.scenario_design_framework (short) and guide experience_design (optional pantry). Design is free: one idea sentence + a completable step skeleton using registered components/fields; then analyze until zero errors (hints advisory), validate and preview.',
             'analyze' => 'Inspect scenarios (GET action=analyze&resource=scenarios[&id=file.json]) and world maps (GET action=analyze&resource=maps&world=<id> + GET action=map_screenshot&world=<id>&target=overview) before authoring.',
             'similar' => 'Before creating any object, find likely duplicates: GET api/ai.php?action=similar&resource=<resource>&name=<Name>. A create operation also returns warning similar_records_found when similar rows exist.',
             'read' => 'Read one or multiple records in one call: GET action=get&resource=<res>&id=<id> or &ids=1,2,3 (with include_references=1; for scenarios keep sha256 as baseHash).',
@@ -687,17 +687,17 @@ function ai_build_bootstrap(
                 'scenario_integrity' => 'Resolve the host first (dungeon base run, item on_* block, quest-bot on_* block or scenario file). Treat each on_* block as an isolated run; design the graph before components; validate links, exits, waits, timeouts, loops, IDs, mob/actor tags and trigger targets against the live guide. Use call_step_id for reusable phases; keep the called step without a link so the run returns to the caller\'s successor.',
                 'world_placement' => 'For every relevant position, inspect analyze_map and a focused screenshot; use placement_check/check_points and nearest valid points. Use resource-specific coordinate columns and the correct world; run bulk position audits when available.',
                 'dialogue_and_text' => 'Check spelling, punctuation, formatting, supported placeholders/tokens, name/description limits and intentional lore/proper nouns against current runtime rules. Ensure every stated count, item, NPC, location and reward matches the structured objective.',
-                'final_gate' => 'Run relevant analyzers (especially analyze_scenario for scenario data), resolve errors and design_hints, review warnings manually, then validate_operations and preview_operations and inspect the exact dependency-aware diff.',
+                'final_gate' => 'Run relevant analyzers (especially analyze_scenario for scenario data), fix errors to zero, review hints/warnings (advisory - intentional choices may stay), then validate_operations and preview_operations and inspect the exact dependency-aware diff.',
             ],
             'acceptance_checks' => [
                 'no_unintended_duplicates' => 'Search and similar-record checks found no unintended duplicate by name, role, effect or behavior.',
                 'references_and_reachability' => 'All referenced records exist; required resources are reachable before use; unlock and acquisition paths connect to the intended progression.',
                 'purpose_and_consumers' => 'New items, mobs, NPCs, recipes and world entities have a stated gameplay purpose and are connected to the appropriate source, consumer, encounter or progression path.',
-                'quest_consistency' => 'Quest giver/board/prerequisite, ordered steps, actionable dialogue, task targets, required-item availability, quantities, reward handoff and completion text agree. Cast: each named NPC is a distinct bots_info identity and multi-step quests relay between different NPCs at different verified points (giver → witness/guide → turn-in, own dialog/tasks per step) — not one standing bot at the same coordinates for every step, unless the scope is an explicit single-step errand.',
+                'quest_consistency' => 'Quest giver/board/prerequisite, ordered steps, actionable dialogue, task targets, required-item availability, quantities, reward handoff and completion text agree. Cast/staging are advice, not gates: distinct bots_info per named NPC and steps spread over NPCs/places usually read better; one recurring NPC is fine when intended.',
                 'scenario_control_flow' => 'Correct host/event block, all links and trigger targets valid, waits/loops have exits, tags resolve in-run, and success/failure endings are intentional.',
                 'world_positions' => 'Every new or changed position is checked against the correct world geometry and nearby entities.',
                 'text_contract' => 'Text uses runtime-supported tokens/placeholders and matches actual structured content; limits come from current runtime/owner rules, not assumptions.',
-                'runtime_and_preview' => 'Analyzer errors are zero, every design_hint/warning is resolved or explicitly justified, validation succeeds, and preview diff contains only intended changes.',
+                'runtime_and_preview' => 'Analyzer errors are zero; design_hints/warnings reviewed (advisory - intentional choices may stay); validation succeeds and preview diff contains only intended changes.',
             ],
             'required_result' => [
                 'purpose_and_scope' => 'What player-facing purpose the content serves and which progression/world/host it targets.',
@@ -715,7 +715,7 @@ function ai_build_bootstrap(
         'scenario_design_framework' => [
             'version' => '1.0',
             'available' => $scenarioEnabled,
-            'principle' => 'Design a distinct player experience from verified runtime mechanics. Variety comes from player verbs, decisions, spatial objectives, encounter rhythm and consequences—not from increasing component count.',
+            'principle' => 'Freedom first. Hard gate = runtime correctness only (registered components/fields, own-run links/tags, completable exits - validator enforces). Design (verb, archetype, pacing, cast, staging, endings) is an optional pantry with no quotas.',
             'entrypoints' => [
                 'guide' => 'get_scenario_guide(section=playbook|experience_design|patterns|examples|components|pitfalls)',
                 'design_prompt' => 'design_mrpg_scenario',
@@ -726,28 +726,20 @@ function ai_build_bootstrap(
             'resources' => array_values(array_intersect($resourceKeys, ['scenarios', 'dungeons', 'items', 'quest_bots', 'worlds', 'quests', 'bots_info', 'bots_mobs', 'maps'])),
             'required_brief' => ai_scenario_authoring_playbook()['brief'],
             'design_policy' => [
-                'Choose one primary archetype and at most one or two supporting mechanics; scale complexity to the requested scenario.',
-                'Compare two or three closest examples by player verb and encounter structure. Reuse verified techniques, not whole step sequences.',
-                'Prefer an underused player verb or encounter shape when it fits the goal; do not force variety when the user explicitly requests a known format.',
-                'Choices, random branches and rank endings must create meaningful, bounded and completable outcomes.',
-                'Boss phases must change player counterplay, not only enemy count, power or text; telegraph area attacks and provide a response window.',
-                'Use actors, world objectives, map geometry and triggers only when they materially support the experience.',
-                'Cast distinct bots_info identities per named NPC (search the pool or create new bots_info in the same batch) and stage actors with jobs and movement (patrol/follow/move_to/teleport/talk/fight/behavior); never one bot_id rooted idle for a whole cast. Multi-step quests relay giver → witness/guide → turn-in across verified points.',
+                'No design quotas: mix archetypes, verbs, choices, cast and staging however the idea wants - or use none of them. A linear, small or familiar-shaped scenario is complete when the request/idea is.',
+                'Guide experience_design, patterns and the example library are a pantry for exact JSON shapes and sparks - borrow, recombine or ignore freely.',
+                'Cast advice: different named people often read better as different bots_info (pool or newly created via ref); one recurring NPC, clones and standing speakers are fine when intended.',
             ],
             'diversity_axes' => ['primary_player_verb', 'pacing', 'agency', 'encounter_shape', 'character_roles', 'cast_and_staging', 'world_use', 'resolution', 'replayability'],
             'safety_gate' => [
-                'Use only component types, fields, trigger events, expression functions and host behavior in the live scenario guide/schema.',
-                'Resolve host and independent on_* run scopes before drafting; never create cross-block links or share tags/variables across runs.',
-                'Plan all step IDs, link targets, branch exits, timeout behavior, variable writes/reads and tag creation before writing components.',
-                'Require an explicit path for success, failure/timeout and completion; every loop must take time and have a terminating route.',
-                'Run analyze_scenario after drafting and after structural revisions. Fix every error; resolve or justify every design_hint before final validation.',
-                'Run validate_operations and preview_operations on the final batch; inspect warnings and the exact diff.',
-                'Report zero analyzer errors only when the final analyzer result actually contains zero errors.',
+                'Use only component types, fields, trigger events and expressions in the live guide/schema; keep links/tags/variables inside their own run.',
+                'Every reachable path can end (success/failure/timeout/::end); loops take time and exit; restrictions/invulnerability applied in a phase are cleared on every exit.',
+                'Run analyze_scenario after drafting: zero errors is required, design_hints are advisory (fix cheap breakage, intentional choices may stay).',
+                'Run validate_operations and preview_operations on the final batch; inspect the diff. Report zero analyzer errors only when actually zero.',
             ],
             'non_goals' => [
                 'Do not invent unsupported components or fields.',
-                'Do not maximize novelty or component count at the cost of coherence, stability or task scope.',
-                'Do not claim an analyzer proves that a scenario is enjoyable; distinguish runtime verification from design judgment.',
+                'Do not claim an analyzer proves that a scenario is enjoyable; runtime verification and taste are separate.',
             ],
         ],
         'tuning_framework' => [
@@ -3234,7 +3226,7 @@ function ai_validate_operations(
                     'operationIndex' => $qIdx,
                     'resource' => 'quest_bots',
                     'field' => 'BotID',
-                    'message' => 'Все создаваемые шаги квеста ведёт один и тот же бот (BotID): цепочка превращается в «один стоящий NPC». Соберите разные шаги у разных персонажей (отдельные bots_info на шаг, при отсутствии — создайте их в этом же пакете через ref) или явно обоснуйте одношаговую схему.',
+                    'message' => 'Все создаваемые шаги квеста ведёт один и тот же бот (BotID). Обычно цепочке интереснее с разными персонажами (отдельные bots_info на шаг, при отсутствии — создайте через ref), но один NPC на все шаги допустим, если так задумано (наставник, заказчик, серия испытаний у одного мастера) — предупреждение консультативное.',
                 ];
             }
             if ($samePlace) {
@@ -3243,7 +3235,7 @@ function ai_validate_operations(
                     'operationIndex' => $qIdx,
                     'resource' => 'quest_bots',
                     'field' => 'PosX',
-                    'message' => 'Все создаваемые шаги квеста стоят на одной точке (WorldID/PosX/PosY): квест не ведёт игрока по миру. Разнесите шаги по разным проверенным точкам (check_points для каждой) с передачей между NPC.',
+                    'message' => 'Все создаваемые шаги квеста стоят на одной точке (WorldID/PosX/PosY). Шаги в разных местах ведут игрока по миру лучше, но одна точка допустима для локального квеста — предупреждение консультативное; точки проверяйте через check_points.',
                 ];
             }
         }
@@ -5062,9 +5054,9 @@ function ai_build_entity_context(mysqli $db, string $resource, int|string $id, s
             if (count($stepBots) === 1) {
                 $questHints[] = [
                     'code' => 'quest_same_npc_all_steps',
-                    'severity' => 'warning',
+                    'severity' => 'hint',
                     'path' => 'steps',
-                    'message' => "Все шаги квеста ведёт один и тот же NPC (bot_id {$stepBots[0]}): при ревизии/расширении разведите шаги по разным персонажам (отдельные bots_info, при отсутствии создайте их) вместо одного бота на все роли.",
+                    'message' => "Все шаги квеста ведёт один и тот же NPC (bot_id {$stepBots[0]}). Разные персонажи на шагах обычно читаются лучше; один NPC допустим, если так задумано.",
                 ];
             }
             $stepPlaces = [];
@@ -5074,9 +5066,9 @@ function ai_build_entity_context(mysqli $db, string $resource, int|string $id, s
             if (count(array_unique($stepPlaces)) === 1) {
                 $questHints[] = [
                     'code' => 'quest_same_place_all_steps',
-                    'severity' => 'warning',
+                    'severity' => 'hint',
                     'path' => 'steps',
-                    'message' => 'Все шаги квеста стоят на одной точке: квест не ведёт игрока по миру. Разнесите шаги по разным проверенным точкам с передачей между NPC.',
+                    'message' => 'Все шаги квеста стоят на одной точке. Шаги в разных местах обычно ведут игрока по миру; одна точка допустима для локального квеста.',
                 ];
             }
         }

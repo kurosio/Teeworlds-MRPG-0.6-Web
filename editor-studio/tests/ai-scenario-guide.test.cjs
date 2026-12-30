@@ -72,7 +72,7 @@ test('experience design framework covers distinct archetypes using only register
   const data = php(t, 'echo json_encode(["guide" => ai_scenario_guide(), "design" => ai_scenario_guide_experience_design(), "patterns" => ai_scenario_guide_patterns(), "section" => ai_scenario_guide_section("experience_design")]);');
   if (!data) return;
   const design = data.design;
-  assert.equal(data.guide.version, '1.6');
+  assert.equal(data.guide.version, '1.7');
   assert.ok(design.principle && design.design_brief && design.variety_dimensions);
   for (const archetype of [
     'social_investigation', 'exploration_and_discovery', 'logic_and_route_puzzle',
@@ -235,8 +235,8 @@ test('design hints flag same-bot casts, unused actors and rooted NPCs', t => {
   `);
   if (!data) return;
   const castCodes = ['same_bot_for_all_actors', 'actor_never_acts', 'static_actor'];
-  assert.ok(data.bad.some(h => h.code === 'same_bot_for_all_actors' && h.severity === 'warning'), JSON.stringify(data.bad));
-  assert.ok(data.bad.some(h => h.code === 'actor_never_acts' && h.message.includes('guard')), JSON.stringify(data.bad));
+  assert.ok(data.bad.some(h => h.code === 'same_bot_for_all_actors' && h.severity === 'hint'), 'cast notes are advisory, not errors: ' + JSON.stringify(data.bad));
+  assert.ok(data.bad.some(h => h.code === 'actor_never_acts' && h.severity === 'hint' && h.message.includes('guard')), JSON.stringify(data.bad));
   assert.ok(data.bad.some(h => h.code === 'static_actor' && h.severity === 'hint'), JSON.stringify(data.bad));
   assert.ok(!data.bad.some(h => h.code === 'actor_never_acts' && h.message.includes('elder')), 'a speaking actor is used, not unused');
   assert.deepEqual(data.healthy.filter(h => castCodes.includes(h.code)), [], 'distinct moving cast raises no cast hints');
@@ -247,10 +247,11 @@ test('design hints flag same-bot casts, unused actors and rooted NPCs', t => {
 test('cast and staging rules reach chat, bootstrap, validation and the relay example', () => {
   const authoring = read('api/ai-scenario-authoring.php');
   assert.ok(authoring.includes("'cast_and_quests'"), 'playbook has a cast section');
-  assert.match(authoring, /QUEST RELAY RULE/, 'playbook bans one-bot quest chains');
-  assert.match(authoring, /DISTINCT BotID/, 'playbook demands distinct bots per NPC');
+  assert.match(authoring, /Cast advice, not a gate/, 'playbook cast section is advisory, not a ban');
+  assert.match(authoring, /Freedom first/, 'playbook leads with creative freedom');
+  assert.match(authoring, /different bots_info/, 'playbook suggests distinct bots per named NPC as advice');
   const chat = read('api/ai-chat-lib.php');
-  assert.ok(chat.includes('Cast & staging mandate'), 'chat system prompt carries the cast mandate');
+  assert.ok(chat.includes('Cast/staging advice (not a gate)'), 'chat system prompt carries the cast advice');
   const lib = read('api/ai-lib.php');
   assert.ok(lib.includes('quest_same_npc_all_steps'), 'operation validation warns on same-NPC quest chains');
   assert.ok(lib.includes('quest_same_place_all_steps'), 'operation validation warns on same-place quest chains');
