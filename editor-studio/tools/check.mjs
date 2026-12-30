@@ -19,6 +19,10 @@
  *   4.1 оформление только через токены дизайн-системы, без палитры Tailwind;
  *   4.2 оболочка студии: меню — рельс иконок, который раскрывается при
  *       наведении/фокусе, а поиск по редакторам убран;
+ *   4.3 дизайн-токены: обе темы объявляют один набор цветовых токенов, текст
+ *       проходит контраст AA на любой поверхности, а var(--editor-*) без
+ *       запасного значения всегда на что-то ссылается (иначе свойство молча
+ *       становится невалидным — так терялся --editor-muted);
  *   5. английский каталог покрывает статический текст страниц (разметку и
  *      подсказки) и текст интерфейса из JS-литералов; строки, которых нет в
  *      каталоге, печатаются списком или считаются ошибкой.
@@ -1177,6 +1181,31 @@ for (const [text, where] of [...russianSource].sort((a, b) => a[0].localeCompare
 }
 for (const [text, where] of [...untranslated].sort((a, b) => a[0].localeCompare(b[0], 'en'))) {
   problems.push(`нет русского перевода: «${text}» (${[...where].slice(0, 3).join(', ')})`);
+}
+
+// ── 4.3 Дизайн-токены ───────────────────────────────────────────────────────
+// Разбор токенов живёт в tools/design-tokens.cjs: тот же код печатает отчёт
+// (npm run audit:design) и проверяет регрессии (tests/design-system.test.cjs).
+
+{
+  const { createRequire } = await import('node:module');
+  const requireLocal = createRequire(import.meta.url);
+  const { audit } = requireLocal('./design-tokens.cjs');
+  const design = audit();
+  for (const issue of design.issues) {
+    if (issue.kind === 'contrast') {
+      problems.push(`контраст ниже AA: ${issue.theme} ${issue.token} ${issue.value} на ${issue.surface} = ${issue.ratio.toFixed(2)}:1`);
+    } else if (issue.kind === 'ink-contrast') {
+      problems.push(`подпись на заливке не читается: ${issue.token} ${issue.value} на ${issue.fillValue} = ${issue.ratio.toFixed(2)}:1`);
+    } else if (issue.kind === 'preset-text' || issue.kind === 'preset-ink') {
+      problems.push(`акцентный пресет ${issue.preset} (${issue.theme}) не проходит AA: ${issue.value} = ${issue.ratio.toFixed(2)}:1`);
+    } else {
+      problems.push(`токен ${issue.token} не является цветом: ${issue.value}`);
+    }
+  }
+  for (const token of design.parity.missingInLight) problems.push(`токен ${token} есть только в тёмной теме — в светлой он молча наследует тёмное значение`);
+  for (const token of design.parity.onlyInLight) problems.push(`токен ${token} есть только в светлой теме`);
+  for (const item of design.dangling) problems.push(`var(${item.token}) без объявления: ${item.files.join(', ')}`);
 }
 
 // ── Отчёт ────────────────────────────────────────────────────────────────────

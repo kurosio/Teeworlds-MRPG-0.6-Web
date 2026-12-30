@@ -901,32 +901,54 @@ behave and look the same.
 The appearance is defined by **one** set of variables in `editor-core/theme/editor-theme.css` (the
 first `:root` block is the dark theme, the second is the light one). A page or a component
 does not choose a color itself: it takes a token, and identical blocks in all 18 tabs look the
-same in both themes.
+same in both themes. `npm run audit:design` prints the whole palette with the measured WCAG
+ratio of every text token on every surface; `tools/design-preview.html` shows the primitives
+live (theme and accent switches, no database needed).
 
-- **Surfaces.** `--editor-bg` (page background) → `--editor-surface` (panel, card, header) →
-  `--editor-surface-2` (nested block, list row). The difference between them is 2–3% of
-  brightness: nesting is readable without additional borders.
-- **One line.** `--editor-line` (a hairline border) and `--editor-line-strong` (the
-  hover/focus border). Cards, fields and panels do not draw shadows — the shadow
-  (`--editor-shadow-sm/md/lg`) remained only for "floating" layers: modals, dropdowns, toasts.
-  `.editor-card`, `.editor-section` and `.editor-field` are deliberately without `box-shadow`,
-  so that the form does not turn into a grid of borders.
-- **Typography.** The scale `--editor-text-xs` 11 / `-sm` 12.5 / `-md` 13.5 / `-lg` 15 /
-  `-xl` 22 px. The label of a field is `.editor-label` (12.5px, 600, muted color): the value
-  in the control is brighter than the label, so the form reads from top to bottom. The title
-  of a tab is 22px/700 with an icon tile, the subtitle is `.editor-page-sub`.
+- **Surfaces are soft, not black and white.** The dark background is `#0c0e12`, not `#0a0a0c`,
+  and the body text is `#e4e8ef`, not pure white: on near-black the text "rings", lines and
+  shadows have to be pushed harder than needed, and long table sessions tire the eye. The
+  light theme is paper (`--editor-bg` `#f4f6fa`, panel `#fcfdff`, never `#ffffff`). The
+  difference between `--editor-bg` → `--editor-surface` → `--editor-surface-2` stays at 2–3%
+  of brightness, so nesting is readable without extra borders.
+- **Hairlines instead of shadows.** `--editor-line` is the hairline border,
+  `--editor-line-strong` the hover/focus one. Cards, fields and panels draw no shadow — the
+  shadow (`--editor-shadow-sm/md/lg`, tinted `rgba(4,7,14,…)` in the dark theme and
+  `rgba(15,23,42,…)` in the light one) remained only for "floating" layers: modals, dropdowns,
+  toasts. `.editor-card`, `.editor-section` and `.editor-field` are deliberately without
+  `box-shadow`, so the form does not turn into a grid of borders.
+- **Text on a filled accent.** `--editor-on-accent` and `--editor-on-danger` are the ink
+  tokens for solid fills: dark ink on the pastel dark-theme accents, white ink on the deep
+  light-theme ones (`--editor-primary-hover` / `--editor-danger-hover` move the fill in the
+  direction that keeps the contrast). The primary button used to be white-on-pastel with a
+  text shadow — 2.1:1.
+- **Contrast is a number, not a taste.** Every text token must reach 4.5:1 on every surface in
+  both themes (accent `#0d7566`, warning `#8f5a12`, success `#157a52`, danger `#b8374a`,
+  secondary `#6d4fc4` in the light theme were darkened to get there — they used to be
+  3.1–4.4:1). The accent presets follow the same rule: a preset must read both as text on a
+  panel and as a fill under a label, which is why `amber` and `teal` lost their bright light
+  values. `--editor-text-placeholder` is its own token so placeholders stay readable instead
+  of being `muted` at 85% opacity.
+- **Typography.** The scale `--editor-text-xs` 11.5 / `-sm` 13 / `-md` 14 / `-lg` 16 /
+  `-xl` 24 px. The label of a field is `.editor-label` (600, muted color): the value in the
+  control is brighter than the label, so the form reads from top to bottom. Paragraphs use
+  `text-wrap: pretty`, headings `text-wrap: balance`, tables and counters tabular numerals.
 - **Rhythm.** Margins only from `--editor-gap-1…6`, radii from `--editor-radius-xs…lg`
   (6/8/10/14). Density: the list row `.editor-row` has a 1px gap, the sidebar has 14px of inner
   padding, the form has `--editor-fields-gap` 14px.
 - **Semantics instead of a palette.** Pages do not use `text-slate-*` / `bg-indigo-*`: there
   are `.editor-text`, `.editor-muted-text`, `.editor-hairline`, `.editor-soft`,
-  `.editor-primary-*`. `tools/check.mjs` (section 4.1) fails if the Tailwind palette returns
-  to a page or a key token disappears from the theme.
+  `.editor-primary-*`. Status colors are tokens everywhere: the sync panel and the dialogs
+  used to hardcode pastel hexes that gave 1.9–2.9:1 on the white light-theme panel.
+  `tools/check.mjs` (section 4.1) fails if the Tailwind palette returns to a page or a key
+  token disappears from the theme.
+- **Motion.** `--editor-ease` + `--editor-dur-fast` (120 ms) / `--editor-dur` (180 ms) for
+  every transition; `@media (prefers-reduced-motion: reduce)` turns them off.
 - **States.** Focus: `:focus-visible` — a 2px outline of the accent (always visible, including
-  with keyboard navigation). Focus inside a field highlights the label. Hover on a row —
-  background, hover on a card — a stronger border, without lifting and "jumps". The empty
-  state is `.editor-empty-state`: an icon in a tile and one phrase "what happened and what to
-  press".
+  with keyboard navigation), and `--editor-focus-ring` for the soft halo. Focus inside a
+  field highlights the label. Hover on a row — background (over a 2% zebra), hover on a card —
+  a stronger border, without lifting and "jumps". The empty state is `.editor-empty-state`:
+  an icon in a tile and one phrase "what happened and what to press".
 
 ### Position (X/Y) and the world map
 
@@ -1308,6 +1330,15 @@ not allow "dangling" references.
   invariants audited on the real maps of the server (skipped without `MRPG_MAP_DIR`): no
   candidate in a wall/floating/covered, every structure with a free floor gets candidate spots,
   an unrendered front layer yields no decor, and decoration never eats a map's usable floor.
+- `tests/design-system.test.cjs` (`npm run test:design`) — the design system as a contract:
+  both themes declare the same set of color tokens (a token defined only in the dark block
+  silently inherits its dark value in the light theme), every text token reaches 4.5:1 on
+  every surface, solid-fill inks and all ten accent presets pass AA, no `var(--editor-*)` is
+  used without being declared anywhere (that is how `--editor-muted` once fell back to slate),
+  the primary button takes its label color from a token instead of white-on-pastel with a
+  text shadow, status colors are not hardcoded hexes, and the motion/focus/zebra rules stay in
+  place. `npm run audit:design` prints the same numbers for a human; `tools/design-preview.html`
+  is the live gallery (dark/light + accent switch).
 - `tests/guest-navigation.test.cjs` — the links "open the record" (request/guest modes),
   following `?record=&field=` and reverting one field in the guest draft.
 

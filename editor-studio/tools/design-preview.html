@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ru" data-editor-theme="dark" data-editor-accent="indigo">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Дизайн-система — витрина</title>
+
+  <link rel="stylesheet" href="../vendor/fontawesome/css/all.min.css" />
+  <link rel="stylesheet" href="../editor-core/theme/editor-theme.css" />
+  <link rel="stylesheet" href="../editor-core/theme/editor-template.css" />
+
+  <style>
+    /* Витрина дизайн-системы: живая проверка токенов без базы и без студии.
+       Здесь намеренно нет ни одного hex-литерала — только var(--editor-*),
+       иначе страница перестала бы быть доказательством. */
+    body.preview-page {
+      margin: 0;
+      padding: 28px 22px 56px;
+      background: var(--editor-bg);
+      color: var(--editor-text);
+      font-family: var(--editor-font);
+      font-size: var(--editor-font-size);
+      line-height: var(--editor-line-height);
+    }
+    .pv-wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: var(--editor-gap-4); }
+    .pv-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--editor-gap-3); }
+    .pv-head h1 { margin: 0 0 4px; font-size: var(--editor-text-xl); font-weight: 650; letter-spacing: -.01em; }
+    .pv-head p { margin: 0; color: var(--editor-text-muted); font-size: var(--editor-text-sm); max-width: 62ch; }
+    .pv-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editor-gap-2); }
+    .pv-group { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--editor-line); border-radius: var(--editor-radius-md); background: var(--editor-surface); }
+    .pv-choice {
+      appearance: none; border: 0; background: transparent; color: var(--editor-text-muted);
+      font: inherit; font-size: var(--editor-text-sm); padding: 6px 11px; border-radius: var(--editor-radius-sm);
+      cursor: pointer; transition: background-color var(--editor-dur-fast) var(--editor-ease), color var(--editor-dur-fast) var(--editor-ease);
+    }
+    .pv-choice:hover { background: var(--editor-light-hover); color: var(--editor-text); }
+    .pv-choice[aria-pressed="true"] { background: var(--editor-tag-bg); color: var(--editor-text); box-shadow: inset 0 0 0 1px var(--editor-tag-border); }
+    .pv-swatches { display: inline-flex; gap: 6px; }
+    .pv-swatch {
+      width: 22px; height: 22px; padding: 0; border-radius: 999px; cursor: pointer;
+      border: 1px solid var(--editor-line-strong); background: var(--pv-swatch, var(--editor-primary)); box-shadow: none;
+      transition: transform var(--editor-dur-fast) var(--editor-ease), box-shadow var(--editor-dur-fast) var(--editor-ease);
+    }
+    .pv-swatch:hover { transform: scale(1.08); }
+    .pv-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--editor-surface), 0 0 0 4px var(--pv-swatch, var(--editor-primary)); }
+
+    .pv-grid { display: grid; gap: var(--editor-gap-4); grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+    .pv-card {
+      display: grid; gap: var(--editor-gap-3); align-content: start;
+      padding: var(--editor-card-pad);
+      border: 1px solid var(--editor-line);
+      border-radius: var(--editor-radius-lg);
+      background: var(--editor-surface);
+    }
+    .pv-card > h2 {
+      margin: 0; font-size: var(--editor-text-xs); font-weight: 700; letter-spacing: .08em;
+      text-transform: uppercase; color: var(--editor-text-muted);
+    }
+    .pv-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--editor-gap-2); }
+    .pv-stack { display: grid; gap: var(--editor-gap-2); }
+    .pv-type p { margin: 0; }
+    .pv-type .pv-lead { font-size: var(--editor-text-lg); }
+    .pv-type .pv-small { font-size: var(--editor-text-sm); color: var(--editor-text-muted); }
+    .pv-type code { font-family: var(--editor-font-mono); font-size: var(--editor-text-sm); color: var(--editor-accent); }
+    .pv-note { margin: 0; color: var(--editor-text-muted); font-size: var(--editor-text-sm); }
+    .pv-note code { font-family: var(--editor-font-mono); font-size: var(--editor-text-xs); color: var(--editor-text); }
+    .pv-num { font-variant-numeric: tabular-nums; text-align: right; }
+    .pv-swatch-cell { display: inline-flex; align-items: center; gap: 8px; }
+    .pv-chip { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--editor-line-strong); background: var(--pv-swatch, var(--editor-primary)); }
+    .pv-span { grid-column: 1 / -1; }
+  </style>
+</head>
+
+<body class="editor-theme preview-page">
+  <div class="pv-wrap">
+    <header class="pv-head">
+      <div>
+        <h1>Дизайн-система Editor Studio — витрина</h1>
+        <p>Одна страница со всеми примитивами: типографика, кнопки, поля, статусы, таблица, поверхности.
+          Всё нарисовано токенами из <code>editor-core/theme/editor-theme.css</code> — переключите тему и акцент,
+          чтобы увидеть, что ни один элемент не «залип» на цвете другой темы.</p>
+      </div>
+      <div class="pv-controls">
+        <div class="pv-group" role="group" aria-label="Тема">
+          <button type="button" class="pv-choice" data-theme-choice="dark" aria-pressed="true">Тёмная</button>
+          <button type="button" class="pv-choice" data-theme-choice="light" aria-pressed="false">Светлая</button>
+        </div>
+        <div class="pv-swatches" role="group" aria-label="Акцент"></div>
+      </div>
+    </header>
+
+    <div class="pv-grid">
+      <section class="pv-card pv-type">
+        <h2>Типографика</h2>
+        <p class="pv-lead">Мягкий старт: текст не чисто белый и не чёрный</p>
+        <p>Основной текст 14 px с высотой строки 1.5 — так читаются длинные подсказки в формах.
+          Числа в таблицах табличные, поэтому колонки не дёргаются при вводе.</p>
+        <p class="pv-small">Вторичный текст: подписи полей, пояснения, единицы измерения.</p>
+        <p><code>scenario.steps[0].action</code> — моноширинный для идентификаторов.</p>
+      </section>
+
+      <section class="pv-card">
+        <h2>Кнопки</h2>
+        <div class="pv-row">
+          <button type="button" class="editor-btn editor-btn-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Сохранить</button>
+          <button type="button" class="editor-btn editor-btn-secondary">Отмена</button>
+          <button type="button" class="editor-btn editor-btn-danger"><i class="fa-solid fa-trash" aria-hidden="true"></i> Удалить</button>
+        </div>
+        <div class="pv-row">
+          <button type="button" class="editor-btn editor-btn--sm">Маленькая</button>
+          <button type="button" class="editor-btn editor-btn--xs">Ещё меньше</button>
+          <button type="button" class="editor-icon-btn" title="Обновить"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button>
+          <button type="button" class="editor-btn" disabled>Недоступна</button>
+        </div>
+        <p class="pv-note">Подпись главной кнопки берётся из <code>--editor-on-accent</code>: в тёмной теме акцент пастельный и читается тёмными чернилами.</p>
+      </section>
+
+      <section class="pv-card">
+        <h2>Поля</h2>
+        <div class="pv-stack">
+          <div class="editor-field">
+            <label class="editor-label" for="pv-name">Название</label>
+            <input class="editor-input" id="pv-name" type="text" value="Лесная развилка" />
+            <span class="editor-help-text">Показывается в списке сценариев.</span>
+          </div>
+          <div class="editor-field">
+            <label class="editor-label" for="pv-map">Карта</label>
+            <select class="editor-input" id="pv-map">
+              <option>Forest</option>
+              <option>Lakes</option>
+              <option>main</option>
+            </select>
+          </div>
+          <div class="editor-field">
+            <label class="editor-label" for="pv-bad">Уровень</label>
+            <input class="editor-input editor-invalid" id="pv-bad" type="text" value="-3" />
+            <span class="editor-validation-hint">Значение должно быть от 1 до 100.</span>
+          </div>
+          <div class="pv-row">
+            <label class="editor-toggle" data-checked="1">
+              <span class="editor-toggle-track"><span class="editor-toggle-knob"></span></span>
+              <span>Включено</span>
+            </label>
+            <label class="editor-toggle" data-checked="0">
+              <span class="editor-toggle-track"><span class="editor-toggle-knob"></span></span>
+              <span>Выключено</span>
+            </label>
+            <label class="editor-toggle"><input type="checkbox" checked /> <span>Флажок</span></label>
+          </div>
+        </div>
+      </section>
+
+      <section class="pv-card">
+        <h2>Статусы и теги</h2>
+        <div class="pv-row">
+          <span class="editor-badge">черновик</span>
+          <span class="editor-badge"><i class="fa-solid fa-lock" aria-hidden="true"></i> закрыто</span>
+          <span class="editor-tag">мобы</span>
+          <span class="editor-tag">квесты</span>
+        </div>
+        <div class="editor-status editor-status--success">Схема совпадает с сервером</div>
+        <div class="editor-status editor-status--warning">Три записи ссылаются на удалённую карту</div>
+        <div class="editor-status editor-status--error">Не удалось прочитать ответ сервера</div>
+        <p class="pv-note">Статусы — цвета из токенов <code>--editor-success</code>, <code>--editor-warning</code>, <code>--editor-danger</code>.</p>
+      </section>
+
+      <section class="pv-card pv-span">
+        <h2>Таблица</h2>
+        <div class="editor-table-wrap">
+          <table>
+            <thead>
+              <tr><th>Сценарий</th><th>Карта</th><th>Шагов</th><th>Обновлён</th><th>Статус</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Лесная развилка</td><td>Forest</td><td class="pv-num">12</td><td>2026-12-28</td><td><span class="editor-badge">черновик</span></td></tr>
+              <tr><td>Порт и склады</td><td>sea</td><td class="pv-num">7</td><td>2026-12-27</td><td><span class="editor-badge">опубликован</span></td></tr>
+              <tr><td>Храм в горах</td><td>resonance</td><td class="pv-num">31</td><td>2026-12-24</td><td><span class="editor-badge">черновик</span></td></tr>
+              <tr><td>Ночной дозор</td><td>dm1-mmorpg</td><td class="pv-num">4</td><td>2026-12-19</td><td><span class="editor-badge">архив</span></td></tr>
+              <tr><td>Тропа испытаний</td><td>Trial-Echoing-Lotus</td><td class="pv-num">9</td><td>2026-12-11</td><td><span class="editor-badge">опубликован</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="pv-note">Зебра — <code>--editor-row-stripe</code>, наведение — <code>--editor-row-hover-bg</code>, заголовок «прилипает» с тонкой линией.</p>
+      </section>
+
+      <section class="pv-card">
+        <h2>Поверхности</h2>
+        <div class="editor-panel-card">
+          <span class="editor-label">Панель</span>
+          <p class="pv-note">Вложенная поверхность с волосяной рамкой.</p>
+        </div>
+        <div class="editor-soft">
+          <span class="editor-label">Мягкая подложка</span>
+          <p class="pv-note">Для пояснений внутри формы.</p>
+        </div>
+        <div class="editor-empty-state">
+          <i class="fa-solid fa-inbox" aria-hidden="true"></i>
+          <p>Пока пусто</p>
+        </div>
+      </section>
+
+      <section class="pv-card">
+        <h2>Палитра</h2>
+        <div class="pv-stack">
+          <span class="pv-swatch-cell"><span class="pv-chip" data-token="--editor-bg"></span> фон страницы</span>
+          <span class="pv-swatch-cell"><span class="pv-chip" data-token="--editor-surface"></span> панель</span>
+          <span class="pv-swatch-cell"><span class="pv-chip" data-token="--editor-surface-2"></span> панель второго уровня</span>
+          <span class="pv-swatch-cell"><span class="pv-chip" data-token="--editor-primary"></span> акцент</span>
+          <span class="pv-swatch-cell"><span class="pv-chip" data-token="--editor-danger"></span> ошибка</span>
+          <span class="pv-swatch-cell"><span class="pv-chip" data-token="--editor-warning"></span> предупреждение</span>
+          <span class="pv-swatch-cell"><span class="pv-chip" data-token="--editor-success"></span> успех</span>
+        </div>
+        <p class="pv-note">Полный отчёт по контрасту: <code>npm run audit:design</code>.</p>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var ACCENTS = ['indigo', 'violet', 'fuchsia', 'rose', 'orange', 'amber', 'emerald', 'teal', 'sky', 'slate'];
+      var html = document.documentElement;
+      var body = document.body;
+      var state = { theme: 'dark', accent: 'indigo' };
+
+      function press(selector, attribute, value) {
+        document.querySelectorAll(selector).forEach(function (btn) {
+          btn.setAttribute('aria-pressed', String(btn.getAttribute(attribute) === value));
+        });
+      }
+
+      function apply() {
+        html.setAttribute('data-editor-theme', state.theme);
+        body.setAttribute('data-editor-theme', state.theme);
+        html.setAttribute('data-editor-accent', state.accent);
+        body.setAttribute('data-editor-accent', state.accent);
+        press('[data-theme-choice]', 'data-theme-choice', state.theme);
+        press('[data-accent-choice]', 'data-accent-choice', state.accent);
+      }
+
+      // Цвет свотча читаем у пресета: временно ставим акцент на <html>,
+      // снимаем computed-значение акцента тёмной темы и возвращаем как было.
+      function presetColor(accent) {
+        var theme = html.getAttribute('data-editor-theme');
+        html.setAttribute('data-editor-theme', 'dark');
+        html.setAttribute('data-editor-accent', accent);
+        var value = getComputedStyle(html).getPropertyValue('--editor-primary').trim();
+        html.setAttribute('data-editor-theme', theme);
+        html.setAttribute('data-editor-accent', state.accent);
+        return value;
+      }
+
+      var swatches = document.querySelector('.pv-swatches');
+      ACCENTS.forEach(function (accent) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pv-swatch';
+        btn.setAttribute('data-accent-choice', accent);
+        btn.setAttribute('aria-label', 'Акцент ' + accent);
+        btn.setAttribute('title', accent);
+        btn.style.setProperty('--pv-swatch', presetColor(accent));
+        btn.addEventListener('click', function () {
+          state.accent = accent;
+          apply();
+        });
+        swatches.appendChild(btn);
+      });
+
+      document.querySelectorAll('[data-theme-choice]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          state.theme = btn.getAttribute('data-theme-choice');
+          apply();
+        });
+      });
+
+      // Образцы палитры — прямо из токенов темы, без дублирования значений.
+      document.querySelectorAll('.pv-chip').forEach(function (chip) {
+        chip.style.setProperty('--pv-swatch', 'var(' + chip.getAttribute('data-token') + ')');
+      });
+
+      apply();
+    })();
+  </script>
+</body>
+</html>

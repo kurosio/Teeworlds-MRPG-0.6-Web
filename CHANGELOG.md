@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- The editor got a calmer, softer look and a measurable contrast floor, both themes included.
+  Design tokens were rebalanced in `editor-core/theme/editor-theme.css`: the dark theme no
+  longer sits on near-black (`--editor-bg #0a0a0c → #0c0e12`, body text `#eceef2 → #e4e8ef`,
+  `--editor-surface*`, borders and tinted shadows follow) and the light theme is paper instead
+  of `#ffffff` (`#f4f6fa` / `#fcfdff` / `#eef1f7`). Light-theme status colors were unusable as
+  text: accent 3.1:1, warning 3.4:1, success 3.8:1, danger 4.1:1, secondary 4.4:1 on a panel —
+  now 4.7–5.6:1 (`#0d7566`, `#8f5a12`, `#157a52`, `#b8374a`, `#6d4fc4`), and the `amber`/`teal`
+  accent presets were darkened for the same reason.
+  New tokens close the holes that made components look broken in one theme: `--editor-muted`
+  (was referenced with a `#94a3b8` fallback but never declared, so the light theme rendered
+  slate), `--editor-text-placeholder` (placeholders were `muted` at 85% opacity ≈ 4.4:1),
+  `--editor-on-accent` / `--editor-on-danger` (the primary button was white on a pastel accent
+  with a text shadow — 2.1:1), `--editor-primary-hover` / `--editor-danger-hover`,
+  `--editor-row-stripe`, `--editor-ease` / `--editor-dur-fast` / `--editor-dur`.
+  Painting fixes: the sync panel, schema results and validation hints stopped hardcoding pastel
+  hexes (1.9–2.9:1 on white in the light theme), pull/push badges use the accent tokens, tables
+  got a 2% zebra, tabular numerals and a hairline under the sticky header, all 125 transition
+  durations now come from the motion tokens, and `prefers-reduced-motion` still overrides them.
+  Verification is a command, not an opinion: `npm run audit:design` prints the measured WCAG
+  ratio of every text token on every surface plus all accent presets, `tools/check.mjs`
+  (section 4.3) fails the build when a color token exists in one theme only, when a text token
+  drops below AA or when `var(--editor-*)` points at nothing, `npm run test:design` covers the
+  same contract (12 cases), and `tools/design-preview.html` is a live gallery with theme and
+  accent switches. Full suite: 1084 tests, 0 failures, 120 skipped (environment-only).
+
 - Map analysis was split into single-purpose modules and its placement model now mirrors what the
   client really draws — both verified against the eight shipped MRPG maps (`main`, `Forest`,
   `tutorial`, `sea`, `resonance`, `Trial-Echoing-Lotus`, `True or False`, `dm1-mmorpg`).
