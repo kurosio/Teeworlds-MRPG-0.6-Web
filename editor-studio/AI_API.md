@@ -135,18 +135,14 @@ The framework is intentionally methodology-only: it does not copy archive record
 
 ### Scenario experience design contract (`scenario_design_framework`)
 
-For scenario creation or revision, read `get_scenario_guide(section='playbook')` and refresh `analyze_scenario(library=true)`. The experience design section supplies archetypes and design criteria.
+For scenario creation or revision, read `get_scenario_guide(section='playbook')` (short) and refresh `analyze_scenario(library=true)` when you need the current corpus. Design is free-form: the only hard gate is runtime correctness, everything else is an optional pantry.
 
-1. **Resolve the host first.** Determine whether the scenario runs as dungeon base steps, item `on_*`, quest-bot `on_*`, standalone file or world event. Each `on_*` block is an isolated run with its own IDs, variables, tags, actors and triggers.
-2. **Study the closest references.** Compare two or three examples by primary player verb and encounter structure. Inspect the exact JSON for the closest examples and re-read live DB records before reuse. Reuse techniques, not whole sequences.
-3. **Write a design brief.** Define the player promise, primary verb, core loop, signature mechanic, meaningful agency/consequence, pacing and failure/recovery behavior.
-4. **Select an archetype.** Choose one primary archetype and at most one or two supporting mechanics: social investigation, exploration, route puzzle, escort/delivery, defend/capture, precision challenge, survival, dynamic encounter, phased boss, choice/rank ending or world event. Scale complexity to the requested scope.
-5. **Create meaningful variety.** When the request allows it, vary a real design dimension from the closest examples: player verb, pacing, agency, encounter shape, character role, world geometry, resolution or replayability. Do not default to dialogue → waves → boss, and do not add components merely to look creative.
-6. **Use current mechanics only.** Prefer `choice` for a 2–4 option chat choice, `rank_ending` for a settled score, `world_objective` for documented defend/escort/boss-HP objectives, `mob_attack` for telegraphed spatial threats, actors for meaningful character roles and triggers for state changes. Verify every field against the live component catalogue/schema.
-7. **Plan control flow before JSON.** Design unique step IDs, completion modes, link targets, branch outcomes, timeouts, trigger scopes, variable reads/writes and tag creation. Every branch needs a valid route. Every loop must take time and have a terminating condition.
-8. **Guarantee readable counterplay.** Choices must affect route/state/score/ending; random branches must be fair and completable; boss phases must change player counterplay; area attacks need warning and response time; frozen-player restrictions must be released on every exit.
-9. **Verify iteratively.** Run `analyze_scenario`, fix all errors and review every `design_hint`; re-run after structural changes. Then run `validate_operations` and `preview_operations`. Never claim zero errors unless the final analyzer result actually contains zero errors.
-10. **Report design and evidence separately.** Return the brief, archetype, primary verb, signature mechanic, meaningful differences from the closest examples, flow/branches and the actual analyzer/validation results. Runtime checks do not prove subjective enjoyment.
+1. **Resolve the host.** Dungeon base steps, item `on_*`, quest-bot `on_*`, standalone file or world event - each `on_*` block is an isolated run with its own IDs, variables, tags, actors and triggers.
+2. **Start from one idea sentence** - player promise, main verb, signature moment. Scale the brief to the request; a single interaction can be a complete scenario. No archetype, variety, choice or cast quotas.
+3. **Invent freely.** Examples, patterns and archetypes (social investigation, exploration, puzzle, escort, defend, precision, survival, dynamic encounter, boss, choice/rank, world event) are starting points to borrow, mix or ignore. Familiar shapes are allowed when requested or when the idea wants them.
+4. **Cast/staging advice (not gates).** Different named people often read better as different `bots_info` (live pool or newly created via ref); `bots_npc`/`quest_bots` place an identity at a point with a job. Actors may patrol/follow/move/teleport/talk - or stand still. One recurring NPC and multi-step relays are both legitimate structures.
+5. **Plan the completable skeleton.** Unique step IDs, links inside the run, success/failure/timeout exits, loops that take time and exit, completion component. Verify every component/field against the live catalogue/schema - the validator enforces runtime rules.
+6. **Verify.** Run `analyze_scenario` until zero errors; `design_hints` are advisory (fix cheap breakage, intentional choices may stay). Then `validate_operations` and `preview_operations`. Never claim zero errors unless the final analyzer actually reports zero, and do not claim analysis proves enjoyment or balance.
 
 ### Whole-journey experience balance
 

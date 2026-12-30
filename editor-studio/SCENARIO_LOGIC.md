@@ -4,35 +4,24 @@ The components in the add menu are grouped by purpose; the search looks through 
 
 ## Designing a distinct player experience
 
-Start with the experience, not a component list. Before writing JSON, define:
+Freedom first: the only hard requirements are runtime ones (registered components/fields, links/tags/variables inside their own run, completable exits - the validator enforces these). Everything design-related is an optional pantry, not a checklist. Start from one idea sentence, as brief as the task allows:
 
 - **Player promise:** what the scenario lets the player do and why it matters.
-- **Primary verb:** investigate, explore, escort, defend, capture, solve, choose, collect, survive, dodge, coordinate or fight.
-- **Core loop:** player action → feedback/pressure → changed situation → next decision or payoff.
-- **Signature mechanic:** the one moment or mechanic that makes this scenario memorable.
-- **Agency and consequence:** what choice, score, route, ally state or ending actually changes.
-- **Pacing and recovery:** how setup, pressure, pause, climax and failure/retry are arranged.
+- **Primary verb:** investigate, explore, escort, defend, capture, solve, choose, collect, survive, dodge, coordinate or fight - any verb is fine, including kill.
+- **Signature moment:** the one beat that makes it memorable, if the idea has one.
 
-Choose one primary archetype and only the supporting mechanics that help it. Useful archetypes already supported by the component catalogue include social investigation, exploration, route puzzles, escort/delivery, defend/capture, precision challenges, survival, dynamic encounters, phased bosses and choice/rank endings.
+Archetypes (social investigation, exploration, route puzzles, escort/delivery, defend/capture, precision challenges, survival, dynamic encounters, phased bosses, choice/rank endings, world events) and the example index are starting points to borrow, mix or ignore. There are no quotas for archetypes, variety, choices, cast or novelty, and a single distinctive interaction is a complete design. Familiar shapes (including dialogue then waves) are fine when requested or when the idea wants them.
 
-The goal is not to use every archetype. A short quest-bot event may need one interaction; a long dungeon can alternate several beats. Avoid defaulting to **dialogue → three waves → boss** when another player action better serves the theme.
+Runtime facts worth knowing (details in the AI guide components section):
 
-### Variety without invented mechanics
-
-Compare two or three closest entries from the scenario example index and live DB examples. Compare their primary player verb and encounter structure, not only their theme or names. Reuse verified techniques, but do not copy the full sequence and merely rename IDs. When the request allows it, vary a meaningful dimension: player verb, pacing, agency, encounter shape, character role, world geometry, resolution or replayability.
-
-Prefer the current components for their intended jobs:
-
-- `choice` — a real 2–4 option chat choice with stored value and target step; keep an unconditional option and a timeout route.
-- `rank_ending` — choose an ending from a settled score; accumulate score first and keep rank thresholds ordered.
+- `choice` — a 2–4 option chat choice with a stored value and target step; keep an unconditional option and a timeout route.
+- `rank_ending` — choose an ending from a settled score; accumulate the score first and keep rank thresholds ordered.
 - `world_objective` — defend, escort or boss-HP objectives; use only the fields required by the live guide.
 - `mob_attack` — readable spatial hazards; choose a supported shape/anchor and give players a preparation window. Directional shapes default to `direction: "target"` (mob anchors face participants; player anchors face the tagged mob) and automatically pin the tagged mobs in place during the component. This freeze disables movement only; mobs remain damageable. Use a fixed `angle` only when explicitly intended. For circles, enable `freeze` only when requested. Never set `invulnerable` by default. Prefer finite `strikes` (1–3) and at least 0.5 seconds between repeats; `strikes: 0` is an intentional sustained loop, not a default.
-- `actor_create` / `actor_action` — characters that guide, reveal information, escort, argue, patrol or fight; avoid decorative actors without a purpose.
-- `triggers`, `mob_control`, `mob_condition` — state changes and phase control when they create meaningful gameplay, not just extra logic.
+- `actor_create` / `actor_action` — characters may guide, reveal, escort, argue, patrol, follow, fight or simply stand as speakers/guards/cameos. Different named people often read better with different `bots_info` identities (pool or newly created); `bots_npc`/`quest_bots` place an identity at a point with a job. Multi-step quests may relay between NPCs/places or return to one NPC - both are valid structures.
+- `triggers`, `mob_control`, `mob_condition` — state changes and phase control whenever the idea wants them.
 
-For bosses, change the player's counterplay from phase to phase. A phase might require dodging an area attack, breaking a shield, holding a point or surviving reinforcements. A new message or a larger wave alone is not a new mechanic. Random branches must remain bounded, fair and completable.
-
-For every generated scenario, run `analyze_scenario`, fix all errors, review all `design_hints`, then validate and preview. Report zero errors only when the final analyzer result actually contains zero errors. An analyzer can verify many runtime hazards; it cannot prove that the scenario is enjoyable, so keep design judgment separate from runtime verification.
+For every generated scenario, run `analyze_scenario` until it reports zero errors, then validate and preview. `design_hints` are advisory: fix cheap breakage, intentional choices may stay. Report zero errors only when the final analyzer result actually contains zero errors; an analyzer verifies runtime hazards, it cannot prove that a scenario is enjoyable.
 
 ## Component palette by scenario mode
 
@@ -554,6 +543,7 @@ Open an example JSON file from the scenario editor. The coordinates are illustra
 | [Archive Projection](scenarios/example_35_archive_projection.json) | Use consecutive timed shots and a shared continuation that releases character restrictions and commits scene progress. |
 | [Repair Voucher Events](scenarios/example_36_repair_voucher_events.json) | Keep item acquisition, use and loss isolated; exchange an inventory material with a timeout. |
 | [Forge Pressure Trial](scenarios/example_37_forge_pressure_trial.json) | Combine a player-anchored telegraph, HP-scaled damage and a participant damage trigger. |
+| [Lantern Relay](scenarios/example_38_lantern_relay.json) | Cast three distinct NPCs (patrol keeper, following scout, walking herald) who hand off a token between places; distributed talk, a route choice and ranked endings instead of one standing bot. |
 
 ### world_objective
 

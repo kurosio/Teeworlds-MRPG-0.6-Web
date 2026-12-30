@@ -17,7 +17,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/scenario-files.php';
 require_once __DIR__ . '/ai-scenario-authoring.php';
 
-const AI_SCENARIO_GUIDE_VERSION = '1.6';
+const AI_SCENARIO_GUIDE_VERSION = '1.7';
 
 /** Names of the guide sections (GET action=scenario_guide&section=<name>). */
 function ai_scenario_guide_sections(): array
@@ -105,12 +105,13 @@ function ai_scenario_guide_summary(): array
             'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
             'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
             'Cutscenes: sequential steps; cinematic on + character_restrictions (movement and fire disabled) open, every exit clears them; camera tracks use strictly increasing key times in seconds; mark only a standalone scene with consecutive steps as cutscene:true. Keep brief transitions between combat phases as ordinary steps (see section cutscenes).',
+            'Design freedom: hard gate = runtime correctness (registered components/fields, own-run links/tags, completable exits). Archetypes, patterns, examples and cast/staging ideas are an optional pantry - mix, invent or ignore; no quotas.',
         ],
         'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
-        'examples' => 'scenarios/example_01…37_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote).',
-        'experience_design' => 'Choose a distinct player verb and primary archetype; combine only mechanics that create meaningful agency, variety and a clear payoff. Read section experience_design before designing a new scenario.',
+        'examples' => 'scenarios/example_01…38_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote). Multi-NPC cast/staging: example_38 (lantern relay handoff).',
+        'experience_design' => 'Optional idea pantry: section experience_design (verbs/archetypes/shapes), patterns and examples. Borrow freely; a one-sentence idea plus a completable skeleton is enough.',
         'db_examples' => 'Historical examples are in section db_examples. Use the live scenario library for current files, dungeon, item and quest-bot records.',
-        'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion, camera key order, unbalanced cinematic levels.',
+        'design_hints' => 'analyze_scenario returns errors (must be zero) and advisory design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion, camera key order, cinematic balance, cast/staging notes. Intentional choices may stay.',
     ];
 }
 
@@ -294,6 +295,7 @@ function ai_scenario_guide_actors(): array
         'respawn' => 'Untagged defeat_mobs mobs respawn (count = alive at once), so wave kill_target may exceed count. Tagged mobs do not respawn.',
         'actors' => 'actor_create places a DB bot (bot_id) visible only to participants; it cannot be hurt, hooked or pushed. Actor tags are a separate namespace: @tag never counts actors.',
         'roles' => 'behavior idle | patrol (points, wait, loop) | follow (target group|player|actor + target_tag, distance, catch_up); fight:true attacks scenario mobs (fight_tag, radius, power) and returns to the role.',
+        'casting_and_staging' => 'Advice, not a gate: bots_info is identity (name/skin/equipment), bots_npc/quest_bots place that identity at a world point with a job/dialog/tasks, actor_create stages it for one run. Different named people often read better with different bots_info (search the pool or create one) - clones or a single recurring NPC are fine when intended. Actors may patrol (points), follow (group/player/actor), fight, walk/teleport between beats and share talk lines - or simply stand as a speaker/guard/cameo. Absent behavior = idle. design_hints note possible issues (same_bot_for_all_actors, actor_never_acts, static_actor); they are advisory.',
         'actions' => 'actor_action: move_to (waits for arrival unless wait:false; timeout in seconds, default 10, then on_move_timeout teleport (default) or stop), wait_move, teleport, look_at, say, talk (lines of several actors, interval), emote, emoticon, dialog (window, waits until all read), hammer_dialog (dialog on hammer hit), behavior (change role).',
         'camera' => 'follow_camera:true on actor components makes cameras follow the actor while the component runs; execution_time keeps it; camera_smooth:false cuts immediately.',
         'removal' => 'actor_remove or the end of the run removes the actor without a death.',
@@ -514,6 +516,16 @@ function ai_scenario_guide_patterns(): array
             'recipe' => ['choice {mode: vote, tie_break: fail_step, timeout: 15, fail_step_id: tie_step} with 2 options storing the verdict variable', 'give the tie its own ending step that also releases cutscene restrictions'],
             'seen_in' => ['example_32_court_verdict_cutscene.json'],
         ],
+        'multi_actor_cast' => [
+            'goal' => 'A scene with several named NPCs who are visibly different people with different jobs.',
+            'recipe' => ['cast: distinct bots_info per named actor usually reads best (live pool or newly created); shared/cloned bots are fine when intended', 'give each actor a role: patrol points / follow group / fight_tag helper / stationary speaker', 'stage movement beats: background move_to (wait:false) + wait_move, teleport between beats, look_at reactions', 'distribute talk lines among speakers (actor_action talk with per-line tags; dialog windows per actor) instead of one monologue'],
+            'seen_in' => ['example_05_campfire_dispute.json', 'example_06_pass_ambush_cutscene.json', 'example_07_mercenary_squad.json', 'example_15_village_night_watch.json', 'example_38_lantern_relay.json'],
+        ],
+        'quest_npc_relay' => [
+            'goal' => 'A multi-step quest hands off between distinct NPCs at distinct places instead of one standing bot playing every step.',
+            'recipe' => ['quest_bots Step 1: giver NPC A (own BotID, verified point A) — DialogData offer, TasksData objective 1', 'Step 2: witness/guide NPC B (different BotID, verified point B) — new dialog lines, a different task verb (inspect, escort, collect, deliver)', 'Step 3: turn-in NPC C (different BotID, verified point C) — reward/handoff dialog; each step carries its own ScenarioData on_* blocks', 'stage ScenarioData actors with movement (move_to/teleport/patrol) and distributed talk instead of rooted idle figures', 'check_points for every distinct PosX/PosY; create missing bots_info/bots_npc in the same batch via ref aliases'],
+            'seen_in' => ['example_38_lantern_relay.json', 'example_13_quest_bot_events.json', 'example_26_quest_contract_cutscenes.json'],
+        ],
         'world_event_from_item' => [
             'goal' => 'A summon item starts a world event with rewards.',
             'recipe' => ['items.Data.use_scenario {name, world_id, single:false, duration, rewards}', 'items.ScenarioData.on_use.steps: initialize → briefing → waves/boss → scenario_complete successful:true'],
@@ -530,16 +542,12 @@ function ai_scenario_guide_patterns(): array
 function ai_scenario_guide_experience_design(): array
 {
     return [
-        'principle' => 'Design the player experience first and assemble it from verified runtime mechanics. Variety comes from different player verbs, decisions, pressure patterns and consequences—not from adding more components.',
+        'principle' => 'Freedom first. The only hard requirements are runtime ones: registered components/fields, links/tags/variables inside their own run, completable exits - the validator enforces these. Everything in this section is an optional pantry of ideas to borrow, mix or ignore; there are no quotas for archetypes, variety, choices, cast or novelty.',
         'design_brief' => [
-            'promise' => 'One sentence describing what the players will experience and why it matters in the game world.',
-            'host_and_audience' => 'Resolve the host, scenario mode, solo/group behavior, world and participating players before choosing mechanics.',
-            'primary_player_verb' => 'Choose the main action players perform: investigate, travel, escort, protect, capture, solve, choose, collect, survive, fight, dodge, coordinate or rescue.',
-            'core_loop' => 'Describe the repeatable or central loop as player action -> feedback/pressure -> changed situation -> next decision or payoff.',
-            'signature_moment' => 'Name one memorable mechanic or scene that distinguishes this scenario from the closest examples.',
-            'agency_and_consequence' => 'State which decisions are available and what actually changes: route, encounter, ally state, score/rank or ending. Do not promise consequences the host cannot implement.',
-            'pacing' => 'Plan the rhythm (quiet/setup, action, reversal, recovery, climax, resolution) only as needed; vary the rhythm rather than forcing every beat into every scenario.',
-            'failure_and_recovery' => 'Define timeout, failure, retreat, retry or partial-success behavior where the design needs it.',
+            'promise' => 'One sentence: what the player will do/experience and why it matters. For a small scenario this sentence is the whole brief.',
+            'primary_player_verb' => 'The main thing players do (investigate, travel, escort, fight, solve, choose...). Any verb is fine, including kill - pick what the idea needs.',
+            'signature_moment' => 'The one beat or mechanic that makes it memorable, if the idea has one. Optional - do not invent one to tick a box.',
+            'cast_and_route' => 'Optional, only when NPCs or places matter: who appears where, and who moves how. A single standing NPC is a valid cast; a relay between NPCs is just another option.',
         ],
         'archetypes' => [
             'social_investigation' => [
@@ -601,56 +609,42 @@ function ai_scenario_guide_experience_design(): array
             ],
         ],
         'variety_dimensions' => [
-            'primary_verb' => 'Do not default to kill unless combat is the requested purpose; choose a different central player action when it fits.',
-            'pacing' => 'Rotate between exploration, dialogue, puzzle, timed action, combat, recovery and choice; avoid repeating the same beat order.',
-            'agency' => 'Vary solo decision, group decision, route fork, optional objective, score threshold or no-choice linear flow according to the host.',
-            'encounter_shape' => 'Use one strong encounter, multiple short encounters, timed defense, escort pressure, spatial hazard, puzzle gate or boss phases as appropriate.',
-            'character_roles' => 'Actors may be guides, witnesses, rivals, escorts, guards or combat helpers; do not add decorative actors without a job.',
-            'world_use' => 'Use landmarks, doors, routes, points and arena geometry as mechanics, not only as coordinates for spawning enemies.',
-            'resolution' => 'Vary clean success, rescue, retreat, partial success or ranked ending where the scenario supports it.',
-            'replayability' => 'Use bounded random branches or player-count-aware variation only when it improves replay value and remains fair.',
+            'primary_verb' => 'Any verb works, kill included. Vary it only when the idea wants a different feel - not for its own sake.',
+            'pacing' => 'Mix quiet and loud beats if the idea wants them; a straight fight or a straight conversation is also a valid shape.',
+            'agency' => 'Choices, forks, scores and ranks are available when the idea wants agency; a linear flow with no choice is fine too.',
+            'encounter_shape' => 'One fight, many small ones, a puzzle, an escort, a boss, a chat - all valid. Pick by idea, not by rotation schedule.',
+            'character_roles' => 'Guides, witnesses, rivals, escorts, guards, helpers - or nobody at all. Different named people often read better with different bots_info; one recurring NPC is fine when intended.',
+            'staging_and_movement' => 'Actors may patrol, follow, walk, teleport and talk - or stand still as speakers, guards or cameos. Move them when the scene has travel in it.',
+            'world_use' => 'Landmarks, doors, routes and arena edges can be mechanics - or mere scenery. Either is fine.',
+            'resolution' => 'Clean win, rescue, retreat, partial success, ranked ending, or simply stopping - whatever fits; a plain completion is complete.',
         ],
         'composition_rules' => [
-            'Choose one primary archetype and at most one or two supporting mechanics; do not combine every available archetype.',
-            'A small event may be a single distinctive interaction. A long dungeon/event can alternate several beats, but every beat must advance the same promise.',
-            'Use an uncommon mechanic because it supports the concept, not to maximize component count or novelty for its own sake.',
-            'Before drafting, compare the primary verb, encounter shape and beat order with the closest file and DB examples. Change at least one meaningful dimension when the task allows it; do not disguise a copied flow with renamed IDs or dialogue.',
-            'Make every branch matter. If outcomes rejoin immediately with no state, route, score or later consequence difference, prefer one clear path.',
-            'For boss phases, change player counterplay, not only mob count, power or message text. Every hazard needs warning, response window and a resolved state.',
-            'Scale counts or timing to players only where the mechanic benefits from it; use live formulas and run the balance checks when numeric outcomes change.',
+            'No quotas: one archetype, several mixed, or none at all - whatever serves the idea. A single distinctive interaction is a complete design; do not inflate small requests or shrink big ones.',
+            'Examples, patterns and archetypes are a pantry: copy exact JSON shape from them when needed, borrow techniques freely, recombine and break structures as the idea requires. Resemblance to an example is not a defect.',
+            'Branches and choices are optional spice, included when agency serves the idea. Paths that rejoin with no different state are allowed (mood, pacing, flavour); consequences are nice when wanted, never mandatory.',
+            'If an idea does not fit the pantry, invent within the runtime: any registered components, fields and expressions may be combined in any step shape the server accepts. Novelty needs no justification beyond working - keep whatever the idea needs, drop the rest.',
         ],
         'anti_patterns' => [
-            'dialogue_then_three_waves_then_boss by default, regardless of the requested theme',
-            'choices with different labels but the same downstream result and no tracked state',
-            'actors that do not speak, move, guide, escort, fight or otherwise affect the experience',
-            'random branches that can create a dead end, missing target or materially unfair encounter',
-            'boss phases that only repeat the same spawn-and-kill loop with a new message',
-            'long cutscenes that freeze players without a clear release on every exit',
-            'cutscenes that allow weapon shots because fire_disabled was omitted from character_restrictions',
-            'dodge phases that leave the mob invulnerable after the phase or let ordinary mob attacks deal damage outside the telegraphed area',
-            'extra components, variables or triggers that do not contribute to player-visible behavior',
+            'This list is only about breakage, not taste. Linear flows, standing NPCs, repeated waves, merged branches and familiar templates are all allowed when the idea/request wants them.',
+            'steps that can never reach an end (missing links, dead branches, loops without exit or without time passing)',
+            'links/tags/variables crossing on_* run boundaries, or referencing ids that do not exist',
+            'restrictions (movement/fire/cinematic) or mob invulnerability left switched on after their phase - soft-locks',
+            'a tagged defeat_mobs wave whose kill_target exceeds the spawned tagged count (can never complete)',
+            'an objective with fail_step_id but no timeout, so the failure path can never fire',
         ],
         'reference_method' => [
-            'Read patterns and the indexed examples. Select two or three closest examples by mechanic and host, not just by theme.',
-            'Read only the closest example files and live DB records; use them to verify exact JSON shape and real behavior, not to copy their full structure.',
-            'When examples overlap strongly, choose a different player verb or encounter structure if the requested goal permits it.',
-            'Treat DB example summaries as leads only; re-read live records before reuse.',
+            'Open the library, guide and examples when you need an exact JSON shape or a spark; pick references by mechanic/host and re-read live DB records before reuse.',
+            'Borrow techniques, not whole sequences - unless the user asked for a variant of a known scenario, in which case adapting it closely is exactly right.',
         ],
         'acceptance' => [
-            'The brief names a distinct player experience, primary verb and signature mechanic.',
-            'The sequence has clear player feedback, meaningful progression and a deliberate resolution.',
-            'The design is not a renamed copy of the closest existing example; selected mechanics fit the theme and host.',
-            'All selected mechanics and fields exist in the current component catalogue and host contract.',
-            'Every branch has a valid outcome; choices have meaningful consequences; random branches are bounded and fair.',
-            'Boss hazards are telegraphed and have counterplay; loops have a timed action and an exit.',
-            'Every cutscene keeps weapon fire disabled (character_restrictions fire_disabled true) for its entire duration and clears all restrictions on every exit.',
-            'Every dodge phase disables damage on the mob (mob_control invulnerable true), deals player damage only through telegraphed mob_attack areas with a response window, and restores invulnerable false on every exit.',
-            'The final analyzer reports zero errors; all design_hints/warnings are resolved or explicitly justified with evidence.',
+            'Analyzer and validator report zero errors. design_hints/warnings are advisory: fix cheap breakage; intentional design choices may stay (a one-line note is enough).',
+            'The run is completable: every reachable path ends (success, failure, timeout or ::end), loops exit, and no soft-lock remains (restrictions/invulnerability cleared on every exit).',
+            'The idea sentence is recognisable in the steps at whatever scale was requested - one interaction counts, epics count. Nothing else is required: no archetype, variety, choice, cast or novelty quota.',
+            'Only registered components/fields/events and documented expressions are used (the validator enforces this; inventing new mechanics means recombining real ones).',
         ],
         'non_goals' => [
             'Do not invent new component types, fields, trigger events, expression functions or runtime behavior.',
-            'Do not add complexity merely to appear creative; preserve the intended scope and runtime cost.',
-            'Do not promise that analysis alone proves the scenario enjoyable; report what was validated and what remains a design judgment.',
+            'Do not claim analysis proves enjoyment or balance; report what was checked and leave taste to the idea and admin review.',
         ],
     ];
 }
@@ -686,6 +680,9 @@ function ai_scenario_guide_pitfalls(): array
         'cinematic_unbalanced' => ['problem' => 'cinematic on:true levels without a matching on:false on some exit keep the restriction active for the rest of the run.', 'fix' => 'Close every opened level on the normal end and on every failure/tie exit.'],
         'cutscene_group_order' => ['problem' => 'Mixed or non-consecutive steps make the cutscene exit ambiguous.', 'fix' => 'Keep the cinematic steps consecutive in one run and put the shared continuation immediately after the group.'],
         'sound_unknown_id' => ['problem' => 'sound.id that is not in the server sound.manifest is rejected.', 'fix' => 'Use an existing SOUND_... manifest name; check analyze/validation output for sound_manifest errors.'],
+        'same_bot_for_all_actors' => ['problem' => 'Every actor_create in a run uses the same bot_id: different named characters share one face, name and equipment.', 'fix' => 'Consider a distinct bots_info per named actor (live pool or newly created) - unless shared identity/clones are intended, in which case the hint may stay.'],
+        'actor_never_acts' => ['problem' => 'An idle actor is created but never used in this run: no actor_action, talk line, dialog or fight role involves it, so it only stands there.', 'fix' => 'Consider giving it a job (move, talk, dialog, fight) - or keep it as a deliberate presence/cameo; the hint is advisory.'],
+        'static_actor' => ['problem' => 'An actor never moves in this run (idle role, no patrol/follow, no move_to/teleport/behavior action): rooted at its spawn point for the whole scene.', 'fix' => 'If the scene has travel, consider a movement beat (patrol, follow, move_to, teleport, behavior change). A rooted speaker/guard/cameo may stay as-is; the hint is advisory.'],
     ];
 }
 
@@ -730,6 +727,7 @@ function ai_scenario_guide_example_topics(): array
         'example_35_archive_projection.json' => ['level' => 'easy', 'topic' => 'An F3-skippable scene demonstrates ordered shots, a shared cleanup and state changes that always run.'],
         'example_36_repair_voucher_events.json' => ['level' => 'medium', 'topic' => 'Independent acquisition, use and loss events with a material exchange, timed failure and health restoration.'],
         'example_37_forge_pressure_trial.json' => ['level' => 'hard', 'topic' => 'A telegraphed player-anchored strike with HP-scaled damage and trigger-based scoring for clean dodges.'],
+        'example_38_lantern_relay.json' => ['level' => 'medium', 'topic' => 'Multi-NPC relay cast: three distinct bots (patrolling keeper, following scout, herald who walks/teleports between beats) hand off a lantern token variable, talk lines are distributed among speakers, and a route choice feeds rank_ending — the anti-pattern opposite of one idle bot on one point.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];
@@ -847,10 +845,8 @@ function ai_scenario_guide_db_examples(): array
 function ai_scenario_guide_workflow(): array
 {
     return [
-        'Use the playbook for creation, revision, map placement, balancing and verification.',
-        'Read the live scenario library and inspect matching examples and the target record when revising.',
-        'Plan story and control flow, place the encounter on the map, and prepare required dependencies.',
-        'Analyze the scenario draft, validate the full batch, preview the diff, and submit when requested and permitted.',
+        'Idea sentence (optional brief) -> sketch steps and exits -> draft JSON -> analyze_scenario until zero errors (hints advisory) -> validate/preview -> submit when requested and permitted.',
+        'Consult the guide, library, patterns and examples whenever stuck or needing an exact shape; they are reference and pantry, not permission slips.',
     ];
 }
 
@@ -858,16 +854,12 @@ function ai_scenario_guide_checklist(): array
 {
     return [
         'scenario_mode matches the host; item/quest scenarios use on_* blocks only.',
-        'Every link target exists in the same run or is "::end"; no orphan steps.',
-        'Cutscenes are sequential with execution_time; character_restrictions with movement_disabled true and fire_disabled true stay active for the entire cutscene and all flags are cleared at the end of the cutscene and on every exit.',
-        'Every wait has an exit; every loop takes time; fail paths have timeouts.',
-        'defeat_mobs.kill_target and survival duration accept expressions evaluated once on objective start. Tagged wave mobs do not respawn, so their evaluated kill_target must fit the initial tagged spawn count.',
-        'Variables are initialised (set) before use and shown with ${var} where helpful.',
-        'Success ends with scenario_complete (world rewards) or dungeon_complete; failure ends with scenario_complete successful:false or "::end".',
-        'Positions verified on the right world; ids exist (analyze_scenario has no missing references).',
-        'Use expressions in documented fields only. defeat_mobs.kill_target and survival duration support expressions and are evaluated once on objective start; mobs[].count/level/power also support expressions.',
-        'The primary player verb and signature mechanic are explicit; the scenario does not simply reproduce the closest example.',
-        'At least one meaningful gameplay beat changes the situation, player choice or objective; no component exists only to inflate complexity.',
+        'Every link target exists in the same run or is "::end"; every reachable path can end; loops take time and have an exit; fail paths have timeouts.',
+        'Success ends with scenario_complete (world) or dungeon_complete; failure ends explicitly.',
+        'Restrictions/invulnerability applied in a scene are cleared on every exit (including the cutscene-skip continuation).',
+        'defeat_mobs.kill_target/survival and mobs[].count/level/power accept expressions evaluated once on objective start; tagged waves do not respawn, so kill_target must fit the tagged spawn.',
+        'Variables are set before they are read in ways that matter; expressions only in documented fields.',
+        'Positions are on the right world and ids exist (analyzer references clean).',
     ];
 }
 
@@ -934,6 +926,9 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
         $tagReads = [];  // tag => first path
         $actors = [];    // actor tags created in this run
         $actorReads = []; // actor tag => first path
+        $actorCreates = []; // list of ['tag','bot','behavior','fight','points','dialog','path'] per actor_create
+        $actorUsed = [];  // actor tag => true (directed actor_action or a spoken talk/dialog line)
+        $actorMoved = []; // actor tag => true (move_to/teleport/wait_move/behavior action)
         $hasCompletion = false;
         $cinematicBalance = 0;
         $ids = [];
@@ -1065,8 +1060,18 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                     $refs = [];
                     if ($type !== 'actor_create') {
                         $refs['tag'] = $c['tag'] ?? null;
-                    } elseif (is_string($c['tag'] ?? null)) {
+                    } elseif (is_string($c['tag'] ?? null) && $c['tag'] !== '') {
                         $actors[$c['tag']] = true;
+                        $actorCreates[] = [
+                            'tag' => $c['tag'],
+                            'bot' => $c['bot_id'] ?? null,
+                            'behavior' => is_string($c['behavior'] ?? null) ? $c['behavior'] : null,
+                            'fight' => ($c['fight'] ?? false) === true,
+                            'points' => is_array($c['points'] ?? null) && count($c['points']) > 0,
+                            'dialog' => is_array($c['dialog'] ?? null) && count($c['dialog']) > 0,
+                            'path' => "{$cPath}.tag",
+                            'bot_path' => "{$cPath}.bot_id",
+                        ];
                     }
                     // the role (target of a follower, mobs a fighter attacks) is read by create and "behavior"
                     $role = $type === 'actor_create' || $action === 'behavior';
@@ -1091,6 +1096,24 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                     foreach ($refs as $field => $ref) {
                         if (is_string($ref) && $ref !== '') {
                             $actorReads[$ref] ??= "{$cPath}.{$field}";
+                        }
+                    }
+                    // Staging bookkeeping for the cast hints below: an actor that is
+                    // directed (actor_action) or speaks a talk/dialog line is used;
+                    // walk/teleport/role actions count as movement. Being looked at
+                    // or followed (target_tag) alone does not count as acting.
+                    if ($type === 'actor_action' && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
+                        $actorUsed[$c['tag']] = true;
+                        if (in_array($action, ['move_to', 'teleport', 'wait_move', 'behavior'], true)) {
+                            $actorMoved[$c['tag']] = true;
+                        }
+                    }
+                    if ($speech !== null && is_array($c[$speech] ?? null)) {
+                        foreach ($c[$speech] as $line) {
+                            if (is_array($line) && ($speech === 'lines' || ($line['speaker'] ?? 'actor') === 'actor')
+                                && is_string($line['tag'] ?? null) && $line['tag'] !== '') {
+                                $actorUsed[$line['tag']] = true;
+                            }
                         }
                     }
                 }
@@ -1239,6 +1262,43 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
         foreach ($actorReads as $tag => $path) {
             if (!isset($actors[$tag])) {
                 $push('unknown_actor_tag', 'warning', $path, "Actor tag «{$tag}» is used but no actor_create in this run creates it: the server skips the action (a target falls back to its position).");
+            }
+        }
+        // Cast & staging: distinct people who actually do something. The same
+        // bot_id for every named actor, a created actor that is never used, and
+        // an idle actor that never moves all play badly even when valid JSON.
+        $castTags = [];
+        $castBots = [];
+        $firstBotPath = null;
+        foreach ($actorCreates as $ac) {
+            $castTags[$ac['tag']] = true;
+            $firstBotPath ??= $ac['bot_path'];
+            $botVal = $ac['bot'];
+            $castBots[] = is_int($botVal) ? (string)$botVal
+                : ((is_string($botVal) && is_numeric($botVal)) ? (string)(int)$botVal
+                : ((is_string($botVal) && $botVal !== '') ? $botVal : null));
+        }
+        if (count($castTags) >= 2 && !in_array(null, $castBots, true) && count(array_unique($castBots)) === 1) {
+            $push('same_bot_for_all_actors', 'hint', $firstBotPath ?? $prefix,
+                "All " . count($castTags) . " actors in this run share bot_id {$castBots[0]}. Distinct bots_info per named actor usually reads better - unless clones/shared identity are intended, the note may stay.");
+        }
+        $castSeen = [];
+        foreach ($actorCreates as $ac) {
+            $tag = $ac['tag'];
+            if (isset($castSeen[$tag])) {
+                continue;
+            }
+            $castSeen[$tag] = true;
+            $idleRole = $ac['behavior'] === null || $ac['behavior'] === 'idle';
+            if ($idleRole && !$ac['fight'] && !isset($actorUsed[$tag]) && !$ac['dialog']) {
+                $push('actor_never_acts', 'hint', $ac['path'],
+                    "Actor «{$tag}» is created but never acts, speaks or is targeted in this run. Give it a job, or keep it as a deliberate presence - advisory only.");
+            }
+            $roleMoves = $ac['behavior'] === 'follow' || $ac['behavior'] === 'fight'
+                || ($ac['behavior'] === 'patrol' && $ac['points']);
+            if (!$ac['fight'] && !$roleMoves && !isset($actorMoved[$tag])) {
+                $push('static_actor', 'hint', $ac['path'],
+                    "Actor «{$tag}» never moves in this run (role " . ($ac['behavior'] ?? 'idle') . ", no move_to/teleport/behavior): a rooted NPC. A movement beat (patrol, follow, move_to + wait_move, teleport, behavior change) helps when the scene travels; a rooted speaker/guard/cameo may be intended - advisory only.");
             }
         }
         foreach ($read as $var => $path) {

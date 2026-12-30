@@ -478,7 +478,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
       assert.ok(narrowBootstrap.json.session.available_resources.includes(resource),
         `scenario design framework must not advertise inaccessible resource ${resource}`);
     }
-    for (const field of ['player_promise', 'primary_player_verb', 'core_loop', 'signature_mechanic', 'agency_and_consequence']) {
+    for (const field of ['player_promise', 'primary_player_verb', 'signature_mechanic']) {
       assert.ok(narrowBootstrap.json.scenario_design_framework.required_brief.includes(field));
     }
 
@@ -612,7 +612,7 @@ test('End-to-End 12 AI Modernization Scenarios (Onboarding, Auto-Discovery, MCP/
     });
     assert.equal(scenarioPrompt.status, 200, scenarioPrompt.text);
     const scenarioPromptText = scenarioPrompt.json.result.messages[0].content.text;
-    for (const phrase of ['ticks', 'seconds', 'call_step_id', 'mob tags', 'actor tags', 'success, failure', 'design brief', 'primary player verb', 'signature mechanic', 'two or three closest examples', 'one primary archetype', 'choice', 'rank_ending', 'world_objective', 'mob_attack', 'zero errors']) {
+    for (const phrase of ['ticks', 'seconds', 'call_step_id', 'mob tags', 'actor tags', 'success, failure', 'idea sentence', 'primary verb', 'signature moment', 'pantry', 'no quotas', 'choice', 'rank_ending', 'mob_distance', 'mob_attack', 'zero errors']) {
       assert.ok(scenarioPromptText.toLowerCase().includes(phrase.toLowerCase()),
         `scenario authoring prompt must require ${phrase}`);
     }

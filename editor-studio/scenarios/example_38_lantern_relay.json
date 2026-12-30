@@ -1,0 +1,316 @@
+{
+  "example": {
+    "title": "Lantern Relay",
+    "focus": "Three different NPCs hand the lantern token between them: a patrolling keeper, a following scout and a herald who walks to the fork, instead of one standing bot.",
+    "try": "Follow the relay, pick a route at the fork, and notice how each NPC moves, changes place and speaks in turn."
+  },
+  "scenario_mode": "universal",
+  "steps": [
+    {
+      "id": "meet",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_create",
+          "tag": "keeper",
+          "bot_id": 1103,
+          "position": {
+            "x": 1920,
+            "y": 682
+          },
+          "behavior": "patrol",
+          "loop": true,
+          "points": [
+            {
+              "position": {
+                "x": 1856,
+                "y": 682
+              },
+              "wait": 2
+            },
+            {
+              "position": {
+                "x": 2080,
+                "y": 682
+              },
+              "wait": 1
+            }
+          ],
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "I walk the lantern road every dusk. Ask quickly, my round does not wait."
+            }
+          ]
+        },
+        {
+          "type": "actor_create",
+          "tag": "scout",
+          "bot_id": 1110,
+          "position": {
+            "x": 1984,
+            "y": 682
+          },
+          "behavior": "follow",
+          "target": "group",
+          "distance": 96,
+          "catch_up": 1000,
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "Stay close and I will keep the dark off your back."
+            }
+          ]
+        },
+        {
+          "type": "actor_create",
+          "tag": "herald",
+          "bot_id": 1108,
+          "position": {
+            "x": 2160,
+            "y": 682
+          },
+          "dialog": [
+            {
+              "speaker": "actor",
+              "text": "I carry word to the pass. The lantern goes with me from the fork."
+            }
+          ]
+        },
+        {
+          "type": "message",
+          "mode": "full",
+          "text": "The lantern must reach the pass before dark. Three locals will relay it — nobody walks the whole road alone."
+        }
+      ]
+    },
+    {
+      "id": "briefing",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "keeper",
+          "action": "talk",
+          "interval": 2,
+          "lines": [
+            {
+              "tag": "keeper",
+              "text": "Take the lantern (token=${token}). Scout, walk them to the fork."
+            },
+            {
+              "tag": "scout",
+              "text": "On my feet already. Trail or signal, I am with you.",
+              "emoticon": 1
+            },
+            {
+              "tag": "herald",
+              "text": "From the fork the road is mine. Choose, and I will move.",
+              "emoticon": 2
+            }
+          ]
+        },
+        {
+          "type": "actor_action",
+          "tag": "scout",
+          "action": "look_at",
+          "target": "actor",
+          "target_tag": "keeper"
+        }
+      ]
+    },
+    {
+      "id": "handoff",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "set_variable",
+          "variable": "token",
+          "operation": "set",
+          "value": 1
+        },
+        {
+          "type": "message",
+          "text": "Keeper presses the lit lantern into your hands (token=${token}). The herald sets off for the fork."
+        },
+        {
+          "type": "actor_action",
+          "tag": "herald",
+          "action": "move_to",
+          "target": "point",
+          "position": {
+            "x": 2240,
+            "y": 682
+          },
+          "wait": false,
+          "timeout": 10,
+          "on_move_timeout": "stop"
+        },
+        {
+          "type": "actor_action",
+          "tag": "scout",
+          "action": "teleport",
+          "position": {
+            "x": 2208,
+            "y": 682
+          }
+        },
+        {
+          "type": "actor_action",
+          "tag": "herald",
+          "action": "wait_move"
+        }
+      ]
+    },
+    {
+      "id": "fork",
+      "components": [
+        {
+          "type": "choice",
+          "options": [
+            {
+              "label": "Take the scout trail",
+              "variable": "route",
+              "value": 1,
+              "step_id": "scout_trail"
+            },
+            {
+              "label": "Signal the herald",
+              "variable": "route",
+              "value": 2,
+              "step_id": "signal_trail"
+            },
+            {
+              "label": "Wait and watch",
+              "variable": "route",
+              "value": 0,
+              "step_id": "watch_end"
+            }
+          ],
+          "timeout": 45,
+          "fail_step_id": "watch_end"
+        }
+      ]
+    },
+    {
+      "id": "scout_trail",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "scout",
+          "action": "move_to",
+          "target": "point",
+          "position": {
+            "x": 2560,
+            "y": 682
+          },
+          "wait": true,
+          "timeout": 12,
+          "on_move_timeout": "stop"
+        },
+        {
+          "type": "actor_action",
+          "tag": "scout",
+          "action": "say",
+          "text": "Trail is clear to the ridge. Keep the flame low."
+        },
+        {
+          "type": "message",
+          "text": "You reach the ridge carrying the lantern yourself.",
+          "next_step_id": "finale"
+        }
+      ]
+    },
+    {
+      "id": "signal_trail",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "actor_action",
+          "tag": "herald",
+          "action": "teleport",
+          "position": {
+            "x": 2560,
+            "y": 714
+          }
+        },
+        {
+          "type": "actor_action",
+          "tag": "herald",
+          "action": "say",
+          "text": "Signal received. I take the lantern from here to the pass."
+        },
+        {
+          "type": "message",
+          "text": "The herald lifts the lantern and climbs toward the pass.",
+          "next_step_id": "finale"
+        }
+      ]
+    },
+    {
+      "id": "watch_end",
+      "completion_logic": "sequential",
+      "components": [
+        {
+          "type": "message",
+          "text": "You wait at the fork until the lantern cools. The relay forgets you by morning.",
+          "next_step_id": "finale"
+        }
+      ]
+    },
+    {
+      "id": "finale",
+      "components": [
+        {
+          "type": "rank_ending",
+          "score_variable": "route",
+          "result_variable": "rank",
+          "ranks": [
+            {
+              "min_score": 2,
+              "step_id": "signal_end",
+              "label": "Signal relay"
+            },
+            {
+              "min_score": 1,
+              "step_id": "scout_end",
+              "label": "Scout trail"
+            }
+          ],
+          "default_step_id": "plain_end"
+        }
+      ]
+    },
+    {
+      "id": "scout_end",
+      "components": [
+        {
+          "type": "message",
+          "mode": "full",
+          "text": "Scout trail ending (rank ${rank}): the lantern reaches the ridge with you, and the scout salutes from the dark."
+        }
+      ]
+    },
+    {
+      "id": "signal_end",
+      "components": [
+        {
+          "type": "message",
+          "mode": "full",
+          "text": "Signal relay ending (rank ${rank}): the herald carries the light to the pass while you watch it climb."
+        }
+      ]
+    },
+    {
+      "id": "plain_end",
+      "components": [
+        {
+          "type": "message",
+          "mode": "full",
+          "text": "Plain ending (rank ${rank}): no relay carried the lantern today, but the road remembers the attempt."
+        }
+      ]
+    }
+  ]
+}
