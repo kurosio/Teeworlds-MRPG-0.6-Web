@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+- The editors were audited for defects and three classes of real crashes were fixed. Opening a
+  `<dialog>` could kill the handler that was opening it: a second `showModal()` on an open dialog
+  throws `InvalidStateError` (double click on "New board" or on a timeline button was enough) and
+  a browser without the dialog API (`Safari < 15.4`, embedded webviews) throws `TypeError`
+  instead of showing anything. All 13 opens and 10 closes, in nine modules and in
+  `quest-boards-editor.html`, now go through `EditorCore.utils.openDialog()` /
+  `closeDialog()`: they are idempotent, fall back to the `open` attribute (and dispatch `close`)
+  where `showModal`/`close` are missing, and never throw. A 2d context that the browser refuses
+  to hand out (`getContext('2d') === null`) no longer takes the whole render pass with it — the
+  blueprint minimap and the cutscene camera trajectory return early instead of throwing.
+  `structuredClone` was called directly in `map-themes-editor.html`, `quests-editor.html` and
+  `vouchers-editor.html` (10 call sites) although `EditorCore.utils.cloneData` exists precisely
+  for environments without it: the page died with `ReferenceError` in the middle of an action.
+  Four items from the audit were checked and left alone because they are already safe: the
+  `localStorage` reads in `db-sync.js`/`ui-manager.js` sit inside `try`, and both `new Date(...)`
+  parses in `field-renderer.js`/`ui.js` are followed by a `Number.isFinite` check; the single
+  `<button>` without `type` inside a form is the intended submit button of `map-themes-editor`.
+  Verification: `tests/editor-robustness.test.cjs` (11 cases) covers the helpers, the static
+  ban on direct `showModal`/`close`/`structuredClone`/unguarded `getContext`, and boots the
+  scenario page with the dialog API deleted and canvas contexts returning `null`; every case was
+  run against the pre-fix code first and does fail there. `npm run audit:editors` is the audit
+  itself, repeatable: all 25 pages boot on the real `page-loader`, every button is clicked twice
+  (that double click is what found the last page), fields and forms are exercised, and the
+  report covers uncaught errors, dangling `aria-*`/`label[for]` references and duplicate ids —
+  25 pages, 0 findings now, `InvalidStateError` on `scenario-editor` and `quest-boards-editor`
+  before the fix.
+
 - The editor got a calmer, softer look and a measurable contrast floor, both themes included.
   Design tokens were rebalanced in `editor-core/theme/editor-theme.css`: the dark theme no
   longer sits on near-black (`--editor-bg #0a0a0c → #0c0e12`, body text `#eceef2 → #e4e8ef`,

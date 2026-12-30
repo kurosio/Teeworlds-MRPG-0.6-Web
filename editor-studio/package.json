@@ -12,7 +12,8 @@
     "test:browser": "node tests/browser-related.mjs",
     "analyze:content": "node tools/content-analyzer.mjs",
     "test:design": "node --test tests/design-system.test.cjs",
-    "audit:design": "node tools/design-audit.cjs"
+    "audit:design": "node tools/design-audit.cjs",
+    "audit:editors": "node tools/audit-editors.mjs"
   },
   "devDependencies": {
     "@tailwindcss/forms": "0.5.10",

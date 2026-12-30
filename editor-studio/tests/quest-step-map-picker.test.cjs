@@ -96,7 +96,10 @@ test('PositionPicker is wired into the editor core and every quest position', ()
   // The map must join the browser top layer, otherwise a parent modal dialog
   // (such as the Quest Board editor) is painted above it regardless of z-index.
   assert.match(pointMap, /createElement\('dialog'\)/);
-  assert.match(pointMap, /dialog\.showModal\(\)/);
+  // ...и открываться через общий помощник: второй showModal бросает
+  // InvalidStateError, а в старых webview showModal нет вовсе.
+  assert.match(pointMap, /openDialog\(dialog\)/);
+  assert.doesNotMatch(pointMap, /\.showModal\s*\(/);
   assert.match(pointMap, /editor-map:validity/);
   assert.match(pointMap, /params\.set\('safe'/);
   assert.doesNotMatch(pointMap, /data-map-pick/);

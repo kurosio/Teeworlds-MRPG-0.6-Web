@@ -1,6 +1,15 @@
 window.attachTuningCheck = function (save, resource, read) {
   if (!save) return;
   const check = document.createElement('button');
+  // Помощники диалогов живут в utils: второй showModal на открытом диалоге
+  // бросает InvalidStateError, а в старых webview его нет вовсе. Если ядро
+  // собрано не полностью (заглушка в тестах, старая сборка), работаем по месту.
+  const openDialog = (dialog) => window.EditorCore.utils?.openDialog?.(dialog)
+    ?? (dialog?.setAttribute?.('open', ''), false);
+  const closeDialog = (dialog) => window.EditorCore.utils?.closeDialog?.(dialog)
+    ?? (dialog?.hasAttribute?.('open')
+      ? (dialog.removeAttribute('open'), dialog.dispatchEvent(new Event('close')), true)
+      : false);
   check.type = 'button';
   check.className = 'editor-btn editor-btn-secondary';
   check.textContent = 'Check';
@@ -21,11 +30,11 @@ window.attachTuningCheck = function (save, resource, read) {
       metrics.textContent = JSON.stringify(result.metrics ?? {},null,2);
       const close = document.createElement('button');
       close.textContent = 'Close';
-      close.onclick = () => dialog.close();
+      close.onclick = () => closeDialog(dialog);
       dialog.onclose = () => dialog.remove();
       dialog.append(title,metrics,close);
       document.body.append(dialog);
-      dialog.showModal();
+      openDialog(dialog);
     } catch (e) {
       EditorCore.UI.toast(e?.message || 'Network error','warning');
     } finally { check.disabled = false; }

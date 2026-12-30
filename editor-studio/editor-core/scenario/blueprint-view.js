@@ -3375,7 +3375,11 @@
     drawMinimap() {
       if (!this.minimap || !this.minimapOn || !this.active) return;
       const b = this.worldBounds();
+      // getContext('2d') может вернуть null (контекст уже занят, canvas отключён
+      // в настройках браузера): без проверки исключение вылетало из отрисовки
+      // и обрывало весь проход render(), а не только мини-карту.
       const ctx = this.minimap.getContext('2d');
+      if (!ctx) return;
       const W = this.minimap.width, H = this.minimap.height;
       ctx.clearRect(0, 0, W, H);
       if (!b) return;

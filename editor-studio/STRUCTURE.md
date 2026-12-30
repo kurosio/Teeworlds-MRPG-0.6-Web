@@ -305,7 +305,10 @@ module lives in.
   - For fields use `FieldRenderer`; for reusable field/list lifecycle use `FormRuntime`.
     Page markup should describe the content and data, not reimplement common controls.
 - **utils.js** — common functions: escaping, `qs`, `debounce`, `cloneData` (one copy of data,
-  instead of `JSON.parse(JSON.stringify(...))` in every page), `storage` (page settings in
+  instead of `JSON.parse(JSON.stringify(...))` in every page), `openDialog`/`closeDialog` (the
+  only way to open and close a `<dialog>`: idempotent, with an `open`-attribute fallback where
+  `showModal` is missing and without the `InvalidStateError` of a repeated `showModal`),
+  `storage` (page settings in
   `localStorage`: JSON and text, with a private mode and a quota overflow handled in one place),
   safe path helpers, a limited TTL/LRU request cache, `setStatus`, `Dirty`, file upload and
   JSON requests. Here also is
@@ -1285,12 +1288,25 @@ not allow "dangling" references.
 - `tests/pages-smoke.test.cjs` — every `*-editor.html` page boots in jsdom on the real
   `page-loader.js` scripts and a generic fake API and must not throw during init
   (the scenario page is covered deeper by `tests/helpers/page-boot.cjs`).
+- `tests/editor-robustness.test.cjs` — the defences that a happy path never exercises: the
+  `<dialog>` helper (`openDialog`/`closeDialog`) is idempotent, falls back to the `open`
+  attribute where `showModal` is missing and survives `InvalidStateError`; `cloneData` works
+  without `structuredClone`; no page or module calls `showModal`, `dialog.close()`,
+  `structuredClone` or `getContext('2d')` without the shared guard; and the scenario page boots
+  with the dialog API deleted and canvas contexts returning `null`.
 - `tests/scenario-editor-modules.test.cjs` — the scenario page stays markup-only and the
   editor modules keep their load order, with every `ScenarioEditor` method defined in
   exactly one module and no module growing back into a monolith.
 - `tests/php-syntax.test.cjs` — every `.php` file parses with the pure-JS `php-parser`,
   no PHP CLI needed (the 113 php-wasm tests still skip without PHP, but a syntax error
   can no longer pass silently in a PHP-less environment).
+- `node tools/audit-editors.mjs` (`npm run audit:editors`) — the audit itself, repeatable: all
+  25 pages boot on the real `page-loader` with a fake API and spec-accurate `<dialog>` (a second
+  `showModal` on an open dialog throws, as in a browser), every button is clicked twice, fields
+  are filled and forms submitted; the report lists uncaught errors, dangling
+  `aria-controls`/`labelledby`/`describedby`/`owns`/`activedescendant` and `label[for]`
+  references, and duplicate ids in the rendered DOM. Exit code 1 on any finding, `--json` for
+  machine output.
 - `node tools/check.mjs` — the syntax of modules, the rules of the project and the languages:
   it checks `localization/*.js` (manifest ↔ files, the code and the `locale` of a language,
   Cyrillic in keys), fails on an English interface string without a Russian translation and

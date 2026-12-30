@@ -2085,7 +2085,7 @@
             const items = getList(tasks, section.id);
             const src = items[idx];
             if (!src) return;
-            const copy = structuredClone(src);
+            const copy = EditorCore.utils.cloneData(src);
             items.splice(idx + 1, 0, copy);
             syncStepTasks(tasks);
             renderTasksEditor(step, { expandItem: { section: section.id, index: idx + 1, inserted: true } });
@@ -3100,12 +3100,12 @@
       if (!src) return;
       const tempId = STATE.nextTempStepId--;
       const copy = {
-        ...structuredClone(src),
+        ...EditorCore.utils.cloneData(src),
         ID: tempId,
         Step: toNum(src.Step, 1) + 1
       };
-      copy.DialogData = structuredClone(src.DialogData || []);
-      copy.TasksData = normalizeTasks(structuredClone(src.TasksData));
+      copy.DialogData = EditorCore.utils.cloneData(src.DialogData || []);
+      copy.TasksData = normalizeTasks(EditorCore.utils.cloneData(src.TasksData));
       STATE.steps.push(copy);
       STATE.newSteps.add(copy.ID);
       STATE.expandedQuests.add(copy.QuestID);

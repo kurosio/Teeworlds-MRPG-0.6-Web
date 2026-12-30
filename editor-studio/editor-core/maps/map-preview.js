@@ -7,6 +7,15 @@
  */
 (() => {
   const core = (window.EditorCore = window.EditorCore || {});
+  // Помощники диалогов живут в utils: второй showModal на открытом диалоге
+  // бросает InvalidStateError, а в старых webview его нет вовсе. Если ядро
+  // собрано не полностью (заглушка в тестах, старая сборка), работаем по месту.
+  const openDialog = (dialog) => core.utils?.openDialog?.(dialog)
+    ?? (dialog?.setAttribute?.('open', ''), false);
+  const closeDialog = (dialog) => core.utils?.closeDialog?.(dialog)
+    ?? (dialog?.hasAttribute?.('open')
+      ? (dialog.removeAttribute('open'), dialog.dispatchEvent(new Event('close')), true)
+      : false);
   if (core.MapPreview) return;
 
   const DEFAULT_PICKER_PATH = 'vendor/ddnet-map/picker.html';
@@ -210,8 +219,7 @@
       if (!dialog.open && !dialog.hasAttribute('open')) return;
       setMode('compact');
       frameHome.appendChild(iframe);
-      if (typeof dialog.close === 'function' && dialog.open) dialog.close();
-      else dialog.removeAttribute('open');
+      closeDialog(dialog);
       if (!destroyed) root.dataset.mode = 'compact';
       try { returnFocus?.focus?.({ preventScroll: true }); } catch { /* source control may have been rerendered */ }
       returnFocus = null;
@@ -219,8 +227,7 @@
     const open = () => {
       if (dialog.open || dialog.hasAttribute('open')) return;
       returnFocus = document.activeElement;
-      if (typeof dialog.showModal === 'function') dialog.showModal();
-      else dialog.setAttribute('open', '');
+      openDialog(dialog);
       dialogBody.appendChild(iframe);
       setMode('expanded');
       root.dataset.mode = 'expanded';

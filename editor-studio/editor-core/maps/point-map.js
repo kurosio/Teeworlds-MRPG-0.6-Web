@@ -18,6 +18,15 @@
   const MapWorlds = window.EditorCore?.MapWorlds;
   if (!MapWorlds) throw new Error('point-map.js requires map-worlds.js; declare point-map.js in page-loader.js.');
   const parseWorldId = MapWorlds.parseWorldId;
+  // Помощники диалогов живут в utils: второй showModal на открытом диалоге
+  // бросает InvalidStateError, а в старых webview его нет вовсе. Если ядро
+  // собрано не полностью (заглушка в тестах, старая сборка), работаем по месту.
+  const openDialog = (dialog) => window.EditorCore.utils?.openDialog?.(dialog)
+    ?? (dialog?.setAttribute?.('open', ''), false);
+  const closeDialog = (dialog) => window.EditorCore.utils?.closeDialog?.(dialog)
+    ?? (dialog?.hasAttribute?.('open')
+      ? (dialog.removeAttribute('open'), dialog.dispatchEvent(new Event('close')), true)
+      : false);
   const t = (text, vars) => {
     const i18n = window.EditorCore?.I18n;
     return i18n?.t ? i18n.t(text, vars) : String(text ?? '').replace(/\{(\d+)\}/g, (m, i) => (Array.isArray(vars) ? vars[Number(i)] : vars) ?? m);
@@ -225,7 +234,7 @@
     lockScroll(false);
     dialog?.classList.remove('is-open');
     dialog?.setAttribute('aria-hidden', 'true');
-    if (dialog?.open) dialog.close();
+    closeDialog(dialog);
     if (iframe) iframe.src = 'about:blank';
     try { restoreFocus?.focus?.({ preventScroll: true }); } catch { /* поле могли перерисовать */ }
   };
@@ -256,7 +265,7 @@
     const startY = Number(yInput.value || 0) || 0;
 
     ensureDialog();
-    if (!dialog.open) dialog.showModal();
+    openDialog(dialog);
     dialog.classList.add('is-open');
     dialog.removeAttribute('aria-hidden');
     lockScroll(true);
@@ -290,7 +299,7 @@
       startX: 0, startY: 0, hasPoint: false, worldName: '',
       mapOptions: { preview: true, highlightLayer: 'switch', highlightTiles, switchShowID },
       restoreFocus: document.activeElement };
-    if (!dialog.open) dialog.showModal();
+    openDialog(dialog);
     dialog.classList.add('is-open');
     dialog.removeAttribute('aria-hidden');
     lockScroll(true);

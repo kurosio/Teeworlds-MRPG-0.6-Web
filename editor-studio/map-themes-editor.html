@@ -84,6 +84,10 @@
   const $ = Page.byId;
   const Core = EditorCore.MapThemes;
   if (!Core) throw new Error('Map themes module failed to load; check editor-core/maps/map-themes.js and its <script> tag.');
+  // Снимки темы копируются через общий помощник: он умеет обходиться без
+  // structuredClone (старые встраиваемые webview), где прямой вызов падал
+  // с ReferenceError посреди действия.
+  const cloneTheme = (value) => EditorCore.utils.cloneData(value);
   const BASE_THEME_ID = '__base__';
   let worlds = [], themes = [], current = Core.emptyTheme(), baseHash = '', mapInfo = null, baseSelected = true, activeThemeId = '';
   let exclusions = {groups: [], layers: [], assets: {images: [], sounds: [], animations: []}};
@@ -282,7 +286,7 @@
     const selected=themes.find(theme=>theme.id===preferredId)||themes.find(theme=>theme.id===activeThemeId)||null;
     baseSelected = selected === null;
     const selectedValue = selected?.id || BASE_THEME_ID;
-    if(selected){current=structuredClone(selected);}else{current=Core.emptyTheme();}
+    if(selected){current=cloneTheme(selected);}else{current=Core.emptyTheme();}
     renderThemeChoices(selectedValue);
     setThemeDirty(false);
     render();
@@ -305,7 +309,7 @@
   }
   function selectTheme(id) {
     baseSelected = id === BASE_THEME_ID;
-    current = baseSelected ? Core.emptyTheme() : structuredClone(themes.find(x => x.id === id) || Core.emptyTheme());
+    current = baseSelected ? Core.emptyTheme() : cloneTheme(themes.find(x => x.id === id) || Core.emptyTheme());
     render();
   }
   function leaveBaseSelection() {
@@ -370,7 +374,7 @@
   function restoreTemplatePlacement() { const pref = currentTemplate ? templatePlacements[currentTemplate.id] : null; $('template-position').value = ['top','bottom','above','below'].includes(pref?.position) ? pref.position : 'bottom'; renderLayerOptions(pref?.layer ?? null); }
   function loadExclusions() { exclusions = {groups: [], layers: [], assets: {images: [], sounds: [], animations: []}}; }
   function saveExclusions() {
-    const snapshot = {world:Number($('world').value), groups:[...exclusions.groups], layers:[...exclusions.layers], assets: structuredClone(exclusions.assets || {images:[],sounds:[],animations:[]})};
+    const snapshot = {world:Number($('world').value), groups:[...exclusions.groups], layers:[...exclusions.layers], assets: cloneTheme(exclusions.assets || {images:[],sounds:[],animations:[]})};
     exclusionSaveQueue = exclusionSaveQueue.catch(() => {}).then(async () => {
       const r = await api('save-exclusions', {method:'POST', body:{action:'save-exclusions', world:snapshot.world, exclude_groups:snapshot.groups, exclude_layers:snapshot.layers, exclude_assets:snapshot.assets}});
       if (!r.ok) throw new Error(r.error?.message || r.error || t('Unable to save layer exclusions.'));

@@ -2,6 +2,15 @@
 (async () => {
   const main = document.querySelector('main');
   const status = document.querySelector('output');
+  // Помощники диалогов живут в utils: второй showModal на открытом диалоге
+  // бросает InvalidStateError, а в старых webview его нет вовсе. Если ядро
+  // собрано не полностью (заглушка в тестах, старая сборка), работаем по месту.
+  const openDialog = (dialog) => window.EditorCore.utils?.openDialog?.(dialog)
+    ?? (dialog?.setAttribute?.('open', ''), false);
+  const closeDialog = (dialog) => window.EditorCore.utils?.closeDialog?.(dialog)
+    ?? (dialog?.hasAttribute?.('open')
+      ? (dialog.removeAttribute('open'), dialog.dispatchEvent(new Event('close')), true)
+      : false);
   const request = async (url, body) => {
     const r = await EditorCore.Http.json('api/' + url, body ? {method:'POST', body} : {});
     if (!r.ok) throw Error(r.error);
@@ -109,7 +118,7 @@
     submit.disabled = pending || !verified || reason.value.trim().length<10;
   };
   reason.oninput = checkReview;
-  back.onclick = () => dialog.close();
+  back.onclick = () => closeDialog(dialog);
   dialog.oncancel = event => { if (pending) event.preventDefault(); };
   const syncReview = () => {
     review.disabled = !drafts.size;
@@ -139,7 +148,7 @@
       node(heading,'h3',entry.title);
       button(heading,'Edit',()=>{
         if (pending) return;
-        dialog.close();
+        closeDialog(dialog);
         document.querySelector('nav [data-resource="'+entry.op.resource+'"]').click();
         entry.jump();
       });
@@ -152,7 +161,7 @@
     issue.textContent = batch.some(e=>e.error) ? tr('Correct the highlighted values first.') :
       batch.length>maxOps ? tr('Maximum changes per request')+' · '+maxOps : '';
     checkReview();
-    dialog.showModal();
+    openDialog(dialog);
     if (issue.textContent) return;
     const current = batch;
     issue.textContent = tr('Checking changes…');
@@ -197,7 +206,7 @@
       previousSubmission = undefined;
       for (const entry of batch) entry.reset();
       reason.value = '';
-      dialog.close();
+      closeDialog(dialog);
       status.textContent = tr('Change request submitted.');
       status.scrollIntoView?.({block:'center'});
     } catch (e) {

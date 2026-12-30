@@ -4,6 +4,15 @@
  */
 (() => {
   const core = (window.EditorCore = window.EditorCore || {});
+  // Помощники диалогов живут в utils: второй showModal на открытом диалоге
+  // бросает InvalidStateError, а в старых webview его нет вовсе. Если ядро
+  // собрано не полностью (заглушка в тестах, старая сборка), работаем по месту.
+  const openDialog = (dialog) => core.utils?.openDialog?.(dialog)
+    ?? (dialog?.setAttribute?.('open', ''), false);
+  const closeDialog = (dialog) => core.utils?.closeDialog?.(dialog)
+    ?? (dialog?.hasAttribute?.('open')
+      ? (dialog.removeAttribute('open'), dialog.dispatchEvent(new Event('close')), true)
+      : false);
   if (core.RelatedRecords) return;
   const SOURCES = Object.freeze({
     items: 'items', bots: 'bots_info', worlds: 'worlds', quests: 'quests',
@@ -55,7 +64,7 @@
       current.frame.remove();
       panel.entries.pop();
       if (!panel.entries.length) {
-        panel.dialog.close();
+        closeDialog(panel.dialog);
         panel.dialog.remove();
         panel = null;
       } else {
@@ -137,7 +146,7 @@
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
     document.body.appendChild(dialog);
     panel = { dialog, title, entries: [] };
-    dialog.showModal();
+    openDialog(dialog);
     back.focus();
   };
 
