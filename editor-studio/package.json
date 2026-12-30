@@ -7,6 +7,7 @@
     "check": "node tools/check.mjs",
     "test:php": "node tests/php-harness.mjs",
     "test:placement": "node tests/map-placement-accuracy.mjs",
+    "test:maps": "node tests/map-placement-real-maps.mjs",
     "test:store": "node tests/store-history.mjs",
     "test:browser": "node tests/browser-related.mjs",
     "analyze:content": "node tools/content-analyzer.mjs"

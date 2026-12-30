@@ -128,14 +128,30 @@ independent pages.
 - **api/map-edit.php** — the administrator saving of added game-layer tiles: checks the
   integrity of the datafile and that only empty cells of the game layer changed, makes a
   backup and atomically replaces the local `.map` file.
-- **api/map-analysis.php**, **api/map-placement.php**, **api/map-render.php** — read-only map
-  intelligence for the AI API/MCP: the DDNet parser, semantic analysis (structures, zones, terrain,
-  point context) and the PNG screenshot renderer. `api/map-placement.php` holds the shared
-  visual-aware placement model: per-cell decor bits (front tile layer, foreground/background
-  visual tile layers), footprint scoring (blockers, visibility, clearance, crowding) and the ranked
-  clean-spot search used by `analyze_map`, `placement_check`, `check_points` and
-  `validate_operations`. It matters because the game draws the FRONT layer over characters, so a
-  collision-free tile under a crate/ counter hides an NPC.
+- **api/map-*.php** — read-only map intelligence for the AI API/MCP, split by responsibility so
+  every file has one job (load order is declared at the top of `api/map-analysis.php`):
+  - **api/map-datafile.php** — DDNet v4 datafile ⇄ parsed arrays: bytes, layer/group/image
+    tables, tile expansion. No map semantics.
+  - **api/map-tiles.php** — tile vocabulary only: special/tele tile catalogues, structure kinds,
+    human readable tile names, classifier that turns a layer's tileset/group/name into a category
+    and a visual bit. No bytes, no measurements.
+  - **api/map-visual.php** — visual layer scan → semantic mask (`vis_mask`) plus the coverage
+    masks the placement model uses: `fg_mask` (solid foreground art drawn over characters),
+    `sparse_mask` (doodads — grass/leaves, decoration at the feet) and `bg_mask`. Layers without a
+    tileset (`image_index < 0`) are never rendered and therefore never cover anything.
+  - **api/map-geometry.php** — tile-bitmap geometry: floor/roof distances, terrain profile,
+    connected-point clustering, bbox metrics, shell expansion, nearest standable tile.
+  - **api/map-structures.php** — structure kind recognition from those metrics.
+  - **api/map-world-objects.php** — the only DB part: world-bound entities (NPCs, mobs, houses,
+    warehouses, …) flattened to `tile_x`/`tile_y`. No map bytes.
+  - **api/map-placement.php** — the shared visual-aware placement model: per-cell decor bits,
+    footprint scoring (blockers, visibility, clearance, crowding) and the ranked clean-spot search
+    used by `analyze_map`, `placement_check`, `check_points` and `validate_operations`. It matters
+    because the game draws the FRONT tile layer and foreground art over characters, so a
+    collision-free tile under a crate/counter hides an NPC.
+  - **api/map-analysis.php** — the orchestrator: cached static bundle, full report, point
+    inspection (candidates restricted to the building the point is in), viewport/region helpers.
+  - **api/map-render.php** — the PNG screenshot renderer.
 - **vendor/ddnet-map/** — the local DDNet map renderer (`twwebgl.js`, `twdatafile.js`,
   `picker.html/css/js`). The map is drawn in the browser without internet; the licenses and
   the list of changes are in `vendor/ddnet-map/NOTICE.md`.
@@ -1283,6 +1299,15 @@ not allow "dangling" references.
   that is too large), the revert plan for creation, change, deletion, conflicts and a forced
   revert, as well as `cr_apply_sequence` — every element of a guest request gives a separate
   record with the previous values.
+- `tests/map-placement-accuracy.mjs` (`npm run test:placement`) — the visual-aware placement
+  model on synthetic DDNet v4 maps built inside the test: a rendered front layer hides an NPC,
+  the same layer with `image = -1` (what every shipped MRPG map has) hides nothing, foreground
+  architecture art covers the body, foreground doodads only cost score, and the ranked candidates
+  are never in a wall, in the air or under decoration.
+- `tests/map-placement-real-maps.mjs` (`MRPG_MAP_DIR=<dir> npm run test:maps`) — the same
+  invariants audited on the real maps of the server (skipped without `MRPG_MAP_DIR`): no
+  candidate in a wall/floating/covered, every structure with a free floor gets candidate spots,
+  an unrendered front layer yields no decor, and decoration never eats a map's usable floor.
 - `tests/guest-navigation.test.cjs` — the links "open the record" (request/guest modes),
   following `?record=&field=` and reverting one field in the guest draft.
 

@@ -51,9 +51,16 @@ function ai_map_placement_fixture_run(): array
         $bgMask[11 * $w + $x] = "\x01"; // painted floor
     }
 
+    // 4. A foreground DOODAD layer (grass/leaves) paints the body of column 17: small
+    //    transparent sprites - decoration at the feet, never a reason to call a spot hidden.
+    $sparseMask = str_repeat("\x00", $w * $h);
+    foreach ([10, 11] as $cy) {
+        $sparseMask[$cy * $w + 17] = "\x01";
+    }
+
     $visMask = str_repeat("\x00", $w * $h);
     $geometry = ai_map_scan_geometry($w, $h, $game, $front, $visMask);
-    $decor = ai_map_build_decor_map($front, $fgMask, $bgMask, $w, $h);
+    $decor = ai_map_build_decor_map($front, $fgMask, $bgMask, $w, $h, $sparseMask);
 
     $parsed = [
         'game' => ['width' => $w, 'height' => $h, 'layer_index' => 1],
@@ -72,7 +79,7 @@ function ai_map_placement_fixture_run(): array
     ];
     $static = [
         'parsed' => $parsed,
-        'vis' => ['vis_mask' => $visMask, 'fg_mask' => $fgMask, 'bg_mask' => $bgMask],
+        'vis' => ['vis_mask' => $visMask, 'fg_mask' => $fgMask, 'sparse_mask' => $sparseMask, 'bg_mask' => $bgMask],
         'geom' => $geometry,
         'decor' => $decor,
     ];
@@ -101,6 +108,7 @@ function ai_map_placement_fixture_run(): array
     $midAir = $inspect(15, 6);
     $inWall = $inspect(0, 6);
     $feetDecor = $inspect(20, 11);
+    $sparseBody = $inspect(17, 11);
 
     $codes = static function (array $point): array {
         $out = [];
@@ -136,6 +144,8 @@ function ai_map_placement_fixture_run(): array
 
     return [
         'decor' => [
+            'sparse_tile_cells' => $decor['sparse_tile_cells'],
+            'sparse_bit' => ord($decor['mask'][10 * $w + 17]) & AI_DECOR_SPARSE_TILES,
             'front_tile_cells' => $decor['front_tile_cells'],
             'foreground_tile_cells' => $decor['foreground_tile_cells'],
             'background_tile_cells' => $decor['background_tile_cells'],
@@ -179,6 +189,26 @@ function ai_map_placement_fixture_run(): array
             'codes' => $codes($feetDecor),
             'body_cells' => $feetDecor['placement']['coverage']['front_layer_body_cells'],
             'clear' => $feetDecor['placement']['coverage']['clear'],
+        ],
+        'sparse_body' => [
+            'safe_for_placement' => $sparseBody['safe_for_placement'],
+            'verdict' => $sparseBody['placement']['verdict'],
+            'score' => $sparseBody['placement']['score'],
+            'visual_visibility' => $sparseBody['visual_visibility'],
+            'codes' => $codes($sparseBody),
+            'clear' => $sparseBody['placement']['coverage']['clear'],
+            'sparse_cells' => $sparseBody['placement']['coverage']['sparse_decor_cells'],
+        ],
+        'front_layer_rule' => [
+            'rendered_when_has_image' => ai_map_front_layer_rendered([
+                'front' => ['layer_index' => 5],
+                'layers' => [['index' => 5, 'image_index' => 3]],
+            ]),
+            'not_rendered_without_image' => ai_map_front_layer_rendered([
+                'front' => ['layer_index' => 5],
+                'layers' => [['index' => 5, 'image_index' => -1]],
+            ]),
+            'no_front_layer' => ai_map_front_layer_rendered(['front' => null, 'layers' => []]),
         ],
         'mid_air' => [
             'safe_for_placement' => $midAir['safe_for_placement'],

@@ -433,11 +433,16 @@ references.
 
 #### Visual-aware placement (`point_check.placement` and `placement_check`)
 
-Collision is only half of a correct position. The map paints layers **after** characters:
-the FRONT tile layer (counters, crates, bushes, wall tops) and every world-aligned
-*foreground* visual tile layer. An NPC standing there passes the collision test and is then
-drawn half-hidden inside furniture. The analysis therefore scores every point with one shared
-deterministic model (`api/map-placement.php`):
+Collision is only half of a correct position. The map paints layers **after** characters: the
+FRONT tile layer (counters, crates, bushes, wall tops) and every world-aligned *foreground*
+visual tile layer. An NPC standing there passes the collision test and is then drawn half-hidden
+inside furniture. The analysis therefore scores every point with one shared deterministic model
+(`api/map-placement.php`), which mirrors what the client actually draws:
+- a tile layer is only counted when it has a tileset (`image_index >= 0`); every shipped MRPG map
+  keeps its front layer with `image = -1`, i.e. as a collision-only copy that is never rendered;
+- foreground *doodad* layers (grass, leaves, small plants) are `sparse`: decoration at the feet,
+  never body cover;
+- only solid foreground art (architecture, interiors, water) hides an entity.
 
 - blockers — `solid`/`death`/`nohook`/`water` tiles, no floor under the feet, out of bounds;
 - visibility — `placement_covered_by_front_layer` (front tile over the body) and
@@ -460,14 +465,19 @@ The result is a `verdict` (`ideal` | `good` | `risky` | `poor` | `hidden` | `inv
 
 - `point_check.safe_for_placement` — collision **and** visibility; `collision_safe` keeps the
   old collision-only answer;
-- `point_check.visual_visibility` — `clear` | `feet_decor` | `behind_front_layer` |
-  `under_foreground_decor`;
+- `point_check.visual_visibility` — `clear` | `feet_decor` (only the feet cell is decorated:
+  grass, a small prop) | `behind_front_layer` | `under_foreground_decor` | `blocked` (the cell
+  itself is unusable, so its decoration means nothing);
 - `point_check.terrain_context.nearest_standable_point` — the nearest spot that is standable
   **and** visually clear (`score`, `verdict`, `visual_clear`), not merely collision-free;
 - `point_check.placement.candidates[]` — ranked clean spots (score desc, distance asc) with the
-  same issues, so a position can be picked without guessing;
-- `placement_layer` in the map summary — how many cells of the map are covered by the front
-  layer / foreground / background visual layers.
+  same issues, so a position can be picked without guessing. A candidate is a promise: never in a
+  wall, never floating, never under front-layer/foreground decoration (not even on the feet).
+  Inside a building the search first scans that building (`placement.search.scope =
+  structure`) and only falls back to the plain radius when the building has no free spot;
+- `placement_layer` in the map summary — `front_layer_rendered` plus how many cells of the map
+  are covered by the front layer / foreground / background visual layers and how many carry
+  sparse doodads.
 
 `placement_check` (and `check_points`, `audit_world_positions`, `validate_operations`) use the
 same model: the answer carries `visibility`, `geometry.visual` and ranked `alternatives[]`

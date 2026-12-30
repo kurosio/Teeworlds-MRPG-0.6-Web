@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Map analysis was split into single-purpose modules and its placement model now mirrors what the
+  client really draws — both verified against the eight shipped MRPG maps (`main`, `Forest`,
+  `tutorial`, `sea`, `resonance`, `Trial-Echoing-Lotus`, `True or False`, `dm1-mmorpg`).
+  Structure: `api/map-analysis.php` (3328 lines) became the orchestrator over
+  `map-tiles.php` (tile/tileset vocabulary), `map-visual.php` (visual layer scan → masks),
+  `map-geometry.php` (floors/roofs/profile/bbox metrics), `map-structures.php` (kind
+  recognition) and `map-world-objects.php` (the only DB part); the analysis output is
+  byte-identical to before the split on all eight maps.
+  Accuracy, measured on those maps: the FRONT tile layer is only treated as cover when it has a
+  tileset — every shipped map keeps it as `image = -1`, i.e. collision-only and never drawn, so
+  432 phantom decor cells on `main.map` and the whole "hidden" set on `Forest.map`/`resonance.map`
+  were false positives; foreground doodad layers (grass/leaves) are now `sparse` decoration that
+  never hides the body, while architecture/interior/water art still does. Usable floor went from
+  854 → 2272 cells on `Forest.map` and from 552 → 1240 on `resonance.map`; `main.map` keeps 196
+  genuinely covered cells (freeze/city art). Candidates are now strict (never in a wall, floating
+  or under any front/foreground art, feet included) and a point inside a building searches that
+  building first (`placement.search.scope = structure`), with `image -1` front layers reported as
+  `placement_layer.front_layer_rendered = false`, a new `placement_sparse_decor` info issue,
+  `visual_visibility = blocked` for unusable cells and cache version 5. New tests:
+  `npm run test:placement` covers both front-layer cases on synthetic DDNet maps, and
+  `MRPG_MAP_DIR=<dir> npm run test:maps` audits real maps (0 candidates in walls/covered, every
+  structure with free floor gets spots).
+
 - Map analysis learned to see what the game draws: placement is no longer decided by
   collision alone. New shared model `api/map-placement.php` builds per-cell decor bits
   (FRONT tile layer, foreground and background visual tile layers), evaluates a tile for

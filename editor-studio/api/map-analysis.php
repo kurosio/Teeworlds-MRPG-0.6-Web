@@ -9,1270 +9,31 @@ declare(strict_types=1);
  * INFO settings), correlates world DB entities (houses, guild halls, NPCs,
  * warehouses, aethers, quest boards, dungeons, world swaps), builds a compact
  * visual bitmask + vertical floor/roof geometry profile, clusters connected
- * architectural structures (castles/guild halls, houses, shops/services,
- * dungeons/ruins, caves, general buildings), provides rich spatial point
- * context + nearest standable point, and produces semantic region analysis
- * with an ASCII minimap.
+ * architectural structures (castles, guild halls, houses, shops/services,
+ * dungeons/ruins, caves, buildings), provides rich spatial point context + ranked
+ * clean placement spots, and produces semantic region analysis with an ASCII minimap.
+ *
+ * This file is the orchestrator only: it owns the cached static-analysis bundle,
+ * the full report, the point inspection and the viewport/region helpers.
+ * The map pipeline is split into single-purpose modules:
+ *
+ *   map-datafile.php        bytes <-> parsed DDNet v4 datafile (no semantics)
+ *   map-tiles.php           tile/tileset vocabulary, layer name classification
+ *   map-visual.php          visual layer scan -> vis/fg/bg masks
+ *   map-geometry.php        floor/roof distances, terrain profile, bbox metrics
+ *   map-structures.php      structure kind recognition from those metrics
+ *   map-world-objects.php   DB entities bound to the world
+ *   map-placement.php       visual-aware placement model (verdicts, search)
+ *   map-analysis.php        this file: cache, report, point/region inspection
  */
 
 require_once __DIR__ . '/map-datafile.php';
+require_once __DIR__ . '/map-tiles.php';
+require_once __DIR__ . '/map-visual.php';
+require_once __DIR__ . '/map-geometry.php';
+require_once __DIR__ . '/map-structures.php';
+require_once __DIR__ . '/map-world-objects.php';
 require_once __DIR__ . '/map-placement.php';
-
-/** Visual bitmask flags (1 byte per map tile cell). */
-const AI_VIS_ARCHITECTURE = 0x01;
-const AI_VIS_INTERIOR     = 0x02;
-const AI_VIS_TERRAIN      = 0x04;
-const AI_VIS_NATURE       = 0x08;
-const AI_VIS_WATER        = 0x10;
-const AI_VIS_PROPS        = 0x20;
-const AI_VIS_BG_VISUAL    = 0x40;
-const AI_VIS_FG_VISUAL    = 0x80;
-
-/** Canonical MRPG special gameplay tiles (game & front layers, src/game/mapitems.h). */
-function ai_map_special_tile_catalog(): array
-{
-    return [
-        4 => 'fixed_camera',
-        5 => 'fixed_camera_smooth',
-        6 => 'water',
-        8 => 'player_house',
-        11 => 'destroyer_projectile',
-        14 => 'world_swapper',
-        15 => 'jail_zone',
-        16 => 'guild_house',
-        17 => 'auction',
-        21 => 'quest_board',
-        28 => 'aether_teleport',
-        29 => 'shop_zone',
-        30 => 'craft_zone',
-        32 => 'guild_chair',
-        33 => 'chair_lv1',
-        34 => 'chair_lv2',
-        35 => 'chair_lv3',
-        38 => 'bank_manager',
-        39 => 'fishing_mode',
-        40 => 'casino_action',
-        60 => 'stop_all',
-        61 => 'stop_single',
-        62 => 'stop_both',
-    ];
-}
-
-/** Canonical tele layer tile types (src/game/mapitems.h). */
-function ai_map_tele_tile_catalog(): array
-{
-    return [
-        10 => 'tele_from_confirm',
-        26 => 'tele_from',
-        27 => 'tele_out',
-    ];
-}
-
-/** Canonical recognized structure kinds returned by semantic map analysis. */
-function ai_map_structure_kinds_catalog(): array
-{
-    return [
-        'castle_or_guild_hall' => 'Замок, гильдейский дом, крепость, башня или крупная многоэтажная цитадель',
-        'house' => 'Жилой дом игрока, квартира, хижина, таверна или коттедж',
-        'shop_or_service' => 'Магазин, банк, кузница/крафт, склад, аукцион, тюрьма или сервисная постройка',
-        'dungeon_or_ruins' => 'Подземелье, руины, храм, склеп',
-        'cave_or_underground' => 'Пещера, шахта или подземный грот без архитектуры',
-        'building' => 'Прочая крытая архитектурная постройка / помещение',
-    ];
-}
-
-/**
- * Classify a visual tile/quad layer by its group name, layer name, tileset/image name,
- * and parallax settings. Returns category string + visual bitmask contribution.
- *
- * @param array<string, mixed> $layer
- * @return array{category:string,mask:int,world_aligned:bool,is_lighting:bool}
- */
-function ai_map_classify_visual_layer(array $layer): array
-{
-    $paraX = (int)($layer['parallax_x'] ?? 100);
-    $paraY = (int)($layer['parallax_y'] ?? 100);
-    $worldAligned = ($paraX === 100 && $paraY === 100);
-
-    $haystack = strtolower(trim(
-        (string)($layer['group_name'] ?? '') . ' '
-        . (string)($layer['name'] ?? '') . ' '
-        . (string)($layer['image_name'] ?? '')
-    ));
-
-    if (!$worldAligned) {
-        $isLight = (bool)preg_match('/light|sun|glow|ray|beam|shadow|fog|mist|fx|shine|aura/', $haystack);
-        return [
-            'category' => $isLight ? 'lighting_fx' : 'sky_bg',
-            'mask' => 0,
-            'world_aligned' => false,
-            'is_lighting' => $isLight,
-        ];
-    }
-
-    if (preg_match('/sun[-_ ]?light|light|glow|shadow|fog|mist|ray|beam|shine|sparkle|aura|vignette|grad/', $haystack)) {
-        return [
-            'category' => 'lighting_fx',
-            'mask' => 0,
-            'world_aligned' => true,
-            'is_lighting' => true,
-        ];
-    }
-
-    if (preg_match('/sky|cloud|moon|star|horizon|backdrop/', $haystack)) {
-        return [
-            'category' => 'sky_bg',
-            'mask' => 0,
-            'world_aligned' => true,
-            'is_lighting' => false,
-        ];
-    }
-
-    $mask = 0;
-    $category = 'other';
-
-    $isWater = (bool)preg_match('/water|sea|ocean|river|lake|pond|pool|wave|waterfall|lava|swamp/', $haystack);
-    $isInterior = (bool)preg_match('/interior|indoor|room|bg[_ -]?col|backwall|wall[_ -]?bg|furniture|carpet|bookshelf|window|tavern|bed|lamp|curtain|wallpaper|shelf|inn|indoor/', $haystack);
-    $isArch = (bool)preg_match('/house|home|castle|guild|fort|tower|city|town|village|nari|roof|wall|brick|masonry|wood|plank|bridge|fence|door|gate|pillar|column|stair|floor|shop|bank|market|ruin|temple|dungeon|medieval|arch|build|struct|apt|cabin|hut|citadel|palace|stone[_ -]?wall|tileset[_ -]?city|city_m/', $haystack);
-    $isProps = (bool)preg_match('/prop|decor|sign|crate|barrel|chest|torch|lantern|banner|flag|statue|fountain|well|anvil|forge|stall|market|chair|table|box|object/', $haystack);
-    $isNature = (bool)preg_match('/tree|bush|flower|plant|leaf|leaves|vine|foliage|forest|palm|mushroom|fern|branch|trunk|doodad/', $haystack);
-    $isTerrain = (bool)preg_match('/grass|jungle|desert|winter|snow|ice|rock|mountain|dirt|earth|soil|ground|sand|hill|cliff|cave|stone|generic_unhookable|ddmax|freeze|terrain|land|main/', $haystack);
-
-    if ($isInterior) {
-        $mask |= AI_VIS_INTERIOR | AI_VIS_ARCHITECTURE;
-        $category = 'interior';
-    }
-    if ($isArch) {
-        $mask |= AI_VIS_ARCHITECTURE;
-        if ($category === 'other') {
-            $category = 'architecture';
-        }
-    }
-    if ($isWater) {
-        $mask |= AI_VIS_WATER;
-        if ($category === 'other') {
-            $category = 'water';
-        }
-    }
-    if ($isProps) {
-        $mask |= AI_VIS_PROPS;
-        if ($category === 'other') {
-            $category = 'props';
-        }
-    }
-    if ($isNature) {
-        $mask |= AI_VIS_NATURE;
-        if ($category === 'other') {
-            $category = 'nature';
-        }
-    }
-    if ($isTerrain) {
-        $mask |= AI_VIS_TERRAIN;
-        if ($category === 'other') {
-            $category = 'terrain';
-        }
-    }
-
-    return [
-        'category' => $category,
-        'mask' => $mask,
-        'world_aligned' => true,
-        'is_lighting' => false,
-    ];
-}
-
-/**
- * Resolve game/front tile ID to a canonical human-readable name.
- */
-function ai_map_tile_name(int $tileId): string
-{
-    static $collision = [0 => 'air', 1 => 'solid', 2 => 'death', 3 => 'nohook'];
-    if (isset($collision[$tileId])) {
-        return $collision[$tileId];
-    }
-    $special = ai_map_special_tile_catalog();
-    if (isset($special[$tileId])) {
-        return $special[$tileId];
-    }
-    if ($tileId >= 191) {
-        $entities = ai_schema_map_definitions()['game_entity_tiles'] ?? [];
-        if (isset($entities[$tileId])) {
-            return (string)$entities[$tileId];
-        }
-        return 'entity_' . $tileId;
-    }
-    return 'tile_' . $tileId;
-}
-
-/**
- * Scan all visual tile layers once to build:
- *  - 1-byte/cell world-aligned visual bitmask ($visMask)
- *  - per-layer metadata (category, depth, non_empty_tiles, bbox, coverage_pct)
- *
- * Uses C-speed strspn zero skipping on v3 flat layers and skip-RLE on v4.
- *
- * Also builds two 1-byte/cell coverage masks used by the placement model:
- *  - `fg_mask`: cells painted by world-aligned FOREGROUND visual tile layers
- *    (drawn after the game layer, i.e. over characters);
- *  - `bg_mask`: cells painted by world-aligned BACKGROUND visual tile layers
- *    (floor/background painting below characters).
- *
- * @param array<string, mixed> $parsed Output of ddnet_parse_full_map()
- * @return array{vis_mask:string,fg_mask:string,bg_mask:string,visual_layers:array<int, array<string, mixed>>,category_counts:array<string, int>,quad_layers:array<int, array<string, mixed>>}
- */
-function ai_map_scan_visual_layers(string $bytes, array $parsed, int $maxUncompressed): array
-{
-    $gw = (int)$parsed['game']['width'];
-    $gh = (int)$parsed['game']['height'];
-    $gameLayerIdx = (int)($parsed['game']['layer_index'] ?? 0);
-    $visMask = str_repeat("\x00", $gw * $gh);
-    $fgMask = str_repeat("\x00", $gw * $gh);
-    $bgMask = str_repeat("\x00", $gw * $gh);
-
-    $visualLayers = [];
-    $quadLayers = [];
-    $categoryCounts = [];
-    $tables = $parsed['tables'];
-
-    foreach ($parsed['layers'] as $layer) {
-        $role = (string)($layer['role'] ?? '');
-        if ($role !== 'visual_tiles' && $role !== 'visual_quads') {
-            continue;
-        }
-        $cls = ai_map_classify_visual_layer($layer);
-        $cat = $cls['category'];
-        $categoryCounts[$cat] = ($categoryCounts[$cat] ?? 0) + 1;
-        $depth = ((int)$layer['index'] < $gameLayerIdx) ? 'background' : 'foreground';
-
-        if ($role === 'visual_quads') {
-            $quadLayers[] = [
-                'index' => (int)$layer['index'],
-                'name' => (string)$layer['name'],
-                'group' => (string)$layer['group_name'],
-                'image' => $layer['image_name'],
-                'num_quads' => (int)($layer['num_quads'] ?? 0),
-                'category' => $cat,
-                'depth' => $depth,
-                'parallax' => [(int)$layer['parallax_x'], (int)$layer['parallax_y']],
-            ];
-            continue;
-        }
-
-        $lw = (int)($layer['width'] ?? 0);
-        $lh = (int)($layer['height'] ?? 0);
-        $dataIdx = (int)($layer['data_index'] ?? -1);
-        $tileVer = (int)($layer['tile_version'] ?? 3);
-
-        $nonEmpty = 0;
-        $minX = $lw;
-        $minY = $lh;
-        $maxX = -1;
-        $maxY = -1;
-
-        if ($lw >= 1 && $lh >= 1 && $lw * $lh <= 4000000 && $dataIdx >= 0) {
-            $plain = ddnet_read_data_block($bytes, $tables, $dataIdx, $maxUncompressed);
-            if (is_string($plain) && $plain !== '') {
-                $writeMask = $cls['world_aligned'] && !$cls['is_lighting'];
-                $bit = $cls['mask'];
-                $coverTarget = null;
-                if ($writeMask) {
-                    $bit |= ($depth === 'background') ? AI_VIS_BG_VISUAL : AI_VIS_FG_VISUAL;
-                    $coverTarget = $depth === 'background' ? 'bg' : 'fg';
-                }
-                $offTx = (int)round(((int)($layer['offset_x'] ?? 0)) / 32.0);
-                $offTy = (int)round(((int)($layer['offset_y'] ?? 0)) / 32.0);
-                $count = $lw * $lh;
-                $len = strlen($plain);
-                $bitChr = $bit !== 0 ? chr($bit) : "\x00";
-                $orLut = null;
-                if ($writeMask && $bit !== 0) {
-                    $orLut = '';
-                    for ($b = 0; $b < 256; $b++) {
-                        $orLut .= chr($b | $bit);
-                    }
-                }
-
-                if ($tileVer >= 4) {
-                    $written = 0;
-                    for ($off = 0; $off + 4 <= $len && $written < $count; $off += 4) {
-                        $repeat = min(ord($plain[$off + 2]) + 1, $count - $written);
-                        if ($plain[$off] === "\x00") {
-                            $written += $repeat;
-                            continue;
-                        }
-                        $nonEmpty += $repeat;
-                        $endCell = $written + $repeat - 1;
-                        $y0 = intdiv($written, $lw);
-                        $y1 = intdiv($endCell, $lw);
-                        if ($y0 < $minY) {
-                            $minY = $y0;
-                        }
-                        if ($y1 > $maxY) {
-                            $maxY = $y1;
-                        }
-                        if ($y0 === $y1) {
-                            $x0 = $written % $lw;
-                            $x1 = $endCell % $lw;
-                            if ($x0 < $minX) {
-                                $minX = $x0;
-                            }
-                            if ($x1 > $maxX) {
-                                $maxX = $x1;
-                            }
-                        } else {
-                            $minX = 0;
-                            $maxX = $lw - 1;
-                        }
-                        if ($orLut !== null) {
-                            for ($cell = $written; $cell <= $endCell; $cell++) {
-                                $tx = ($cell % $lw) + $offTx;
-                                $ty = intdiv($cell, $lw) + $offTy;
-                                if ($tx >= 0 && $tx < $gw && $ty >= 0 && $ty < $gh) {
-                                    $gCell = $ty * $gw + $tx;
-                                    $cur = $visMask[$gCell];
-                                    $visMask[$gCell] = $cur === "\x00" ? $bitChr : $orLut[ord($cur)];
-                                    if ($coverTarget === 'fg') {
-                                        $fgMask[$gCell] = "\x01";
-                                    } elseif ($coverTarget === 'bg') {
-                                        $bgMask[$gCell] = "\x01";
-                                    }
-                                }
-                            }
-                        }
-                        $written += $repeat;
-                    }
-                } else {
-                    // v3 flat 4 bytes/cell: skip long zero runs with C strspn().
-                    $rows = min($lh, intdiv($len, $lw * 4));
-                    $rowBytes = $lw * 4;
-                    for ($ty = 0; $ty < $rows; $ty++) {
-                        $rowStart = $ty * $rowBytes;
-                        $rowEnd = $rowStart + $rowBytes;
-                        $pos = $rowStart;
-                        $gTy = $ty + $offTy;
-                        $gRowValid = $orLut !== null && $gTy >= 0 && $gTy < $gh;
-                        $gRowOff = $gTy * $gw;
-                        while ($pos < $rowEnd) {
-                            if ($plain[$pos] === "\x00") {
-                                $pos += strspn($plain, "\x00", $pos, $rowEnd - $pos) & ~3;
-                                if ($pos >= $rowEnd) break;
-                            }
-                            if ($plain[$pos] !== "\x00") {
-                                $tx = ($pos - $rowStart) >> 2;
-                                $nonEmpty++;
-                                if ($tx < $minX) {
-                                    $minX = $tx;
-                                }
-                                if ($tx > $maxX) {
-                                    $maxX = $tx;
-                                }
-                                if ($ty < $minY) {
-                                    $minY = $ty;
-                                }
-                                if ($ty > $maxY) {
-                                    $maxY = $ty;
-                                }
-                                if ($gRowValid) {
-                                    $gTx = $tx + $offTx;
-                                    if ($gTx >= 0 && $gTx < $gw) {
-                                        $gCell = $gRowOff + $gTx;
-                                        $cur = $visMask[$gCell];
-                                        $visMask[$gCell] = $cur === "\x00" ? $bitChr : $orLut[ord($cur)];
-                                        if ($coverTarget === 'fg') {
-                                            $fgMask[$gCell] = "\x01";
-                                        } elseif ($coverTarget === 'bg') {
-                                            $bgMask[$gCell] = "\x01";
-                                        }
-                                    }
-                                }
-                            }
-                            $pos += 4;
-                        }
-                    }
-                }
-            }
-        }
-
-        $visualLayers[] = [
-            'index' => (int)$layer['index'],
-            'name' => (string)$layer['name'],
-            'group' => (string)$layer['group_name'],
-            'image' => $layer['image_name'],
-            'category' => $cat,
-            'depth' => $depth,
-            'width' => $lw,
-            'height' => $lh,
-            'parallax' => [(int)$layer['parallax_x'], (int)$layer['parallax_y']],
-            'world_aligned' => $cls['world_aligned'],
-            'non_empty_tiles' => $nonEmpty,
-            'coverage_pct' => ($lw * $lh > 0) ? round(($nonEmpty * 100.0) / ($lw * $lh), 2) : 0.0,
-            'bbox_tiles' => $nonEmpty > 0 ? ['tx0' => $minX, 'ty0' => $minY, 'tx1' => $maxX, 'ty1' => $maxY] : null,
-        ];
-    }
-
-    return [
-        'vis_mask' => $visMask,
-        'fg_mask' => $fgMask,
-        'bg_mask' => $bgMask,
-        'visual_layers' => $visualLayers,
-        'category_counts' => $categoryCounts,
-        'quad_layers' => $quadLayers,
-    ];
-}
-
-/**
- * 2-pass O(w*h) vertical scan producing per-cell distToRoof (255=open sky),
- * distToFloor (255=void), and compact terrain elevation profile across columns.
- *
- * @return array{dist_roof:string,dist_floor:string,terrain_profile:array<int, array<string, mixed>>,composition:array<string, mixed>}
- */
-function ai_map_scan_geometry(int $w, int $h, string $gameTiles, ?string $frontTiles, string $visMask): array
-{
-    static $chrTable = null;
-    if ($chrTable === null) {
-        $chrTable = '';
-        for ($i = 0; $i < 256; $i++) {
-            $chrTable .= chr($i);
-        }
-    }
-
-    $n = $w * $h;
-    $distRoof = str_repeat("\xff", $n);
-    $distFloor = str_repeat("\xff", $n);
-    $hasFront = ($frontTiles !== null && strlen($frontTiles) >= $n);
-
-    $bands = min(20, max(1, intdiv($w, 16)));
-    $bandW = max(1, (int)ceil($w / $bands));
-    $bandInfo = [];
-    for ($b = 0; $b < $bands; $b++) {
-        $bandInfo[$b] = [
-            'tx0' => $b * $bandW,
-            'tx1' => min($w - 1, ($b + 1) * $bandW - 1),
-            'surface_min_ty' => $h,
-            'surface_max_ty' => -1,
-            'surface_sum' => 0,
-            'surface_cols' => 0,
-            'arch_cells' => 0,
-            'interior_cells' => 0,
-            'terrain_cells' => 0,
-            'water_cells' => 0,
-            'hazard_cells' => 0,
-        ];
-    }
-
-    $txBand = [];
-    for ($tx = 0; $tx < $w; $tx++) {
-        $txBand[$tx] = min($bands - 1, intdiv($tx, $bandW));
-    }
-
-    $counts = [
-        'solid_ground' => 0,
-        'solid_building' => 0,
-        'interior_enclosed' => 0,
-        'underground_cave' => 0,
-        'sheltered_overhang' => 0,
-        'outdoor_air' => 0,
-        'water' => 0,
-        'hazard' => 0,
-        'void_air' => 0,
-    ];
-
-    $solidTable = str_repeat("\x00", 256);
-    $solidTable[1] = $solidTable[3] = "\x01";
-    $solidMask = strtr($gameTiles, $chrTable, $solidTable);
-    if ($hasFront) $solidMask |= strtr($frontTiles, $chrTable, $solidTable);
-
-    // Pass 1 (row-major top-down): dist_roof + outdoor surface height per column.
-    // Ignore the top map border (ty === 0) so open sky below the top boundary wall
-    // is never mistaken for an indoor ceiling/roof.
-    $lastSolid = array_fill(0, $w, -1);
-    $firstSurface = array_fill(0, $w, -1);
-    $inTopBorder = array_fill(0, $w, true);
-
-    for ($ty = 0; $ty < $h; $ty++) {
-        $rowOff = $ty * $w;
-        for ($tx = 0; $tx < $w; $tx++) {
-            $cell = $rowOff + $tx;
-            if ($solidMask[$cell] !== "\x00") {
-                if (!$inTopBorder[$tx]) {
-                    if ($firstSurface[$tx] === -1) {
-                        $firstSurface[$tx] = $ty;
-                    }
-                    $lastSolid[$tx] = $ty;
-                }
-                $distRoof[$cell] = "\x00";
-            } else {
-                $inTopBorder[$tx] = false;
-                $ls = $lastSolid[$tx];
-                if ($ls >= 0) {
-                    $d = $ty - $ls;
-                    $distRoof[$cell] = $chrTable[$d > 254 ? 254 : $d];
-                }
-            }
-        }
-    }
-    for ($tx = 0; $tx < $w; $tx++) {
-        $fs = $firstSurface[$tx];
-        if ($fs >= 0) {
-            $bIdx = $txBand[$tx];
-            $bandInfo[$bIdx]['surface_cols']++;
-            $bandInfo[$bIdx]['surface_sum'] += $fs;
-            if ($fs < $bandInfo[$bIdx]['surface_min_ty']) {
-                $bandInfo[$bIdx]['surface_min_ty'] = $fs;
-            }
-            if ($fs > $bandInfo[$bIdx]['surface_max_ty']) {
-                $bandInfo[$bIdx]['surface_max_ty'] = $fs;
-            }
-        }
-    }
-
-    // Pass 2 (row-major bottom-up): dist_floor + global semantic cell breakdown.
-    $nextSolid = array_fill(0, $w, -1);
-    $archOrIntMask = AI_VIS_ARCHITECTURE | AI_VIS_INTERIOR;
-    $archIntBgMask = AI_VIS_ARCHITECTURE | AI_VIS_INTERIOR | AI_VIS_BG_VISUAL;
-
-    for ($ty = $h - 1; $ty >= 0; $ty--) {
-        $rowOff = $ty * $w;
-        for ($tx = 0; $tx < $w; $tx++) {
-            $cell = $rowOff + $tx;
-            $vm = ord($visMask[$cell]);
-            if ($solidMask[$cell] !== "\x00") {
-                $nextSolid[$tx] = $ty;
-                $distFloor[$cell] = "\x00";
-                $bIdx = $txBand[$tx];
-                if (($vm & $archOrIntMask) !== 0 && ($vm & AI_VIS_TERRAIN) === 0) {
-                    $counts['solid_building']++;
-                    $bandInfo[$bIdx]['arch_cells']++;
-                } else {
-                    $counts['solid_ground']++;
-                    $bandInfo[$bIdx]['terrain_cells']++;
-                }
-                continue;
-            }
-            $ns = $nextSolid[$tx];
-            $df = 255;
-            if ($ns >= 0) {
-                $d = $ns - $ty;
-                $df = $d > 254 ? 254 : $d;
-                $distFloor[$cell] = $chrTable[$df];
-            }
-            $dr = ord($distRoof[$cell]);
-            $gb = $gameTiles[$cell];
-            $fb = $hasFront ? $frontTiles[$cell] : "\x00";
-
-            if ($gb === "\x02" || $fb === "\x02") {
-                $counts['hazard']++;
-                $bandInfo[$txBand[$tx]]['hazard_cells']++;
-            } elseif ($gb === "\x06" || $fb === "\x06" || (($vm & AI_VIS_WATER) !== 0 && ($vm & $archOrIntMask) === 0)) {
-                $counts['water']++;
-                $bandInfo[$txBand[$tx]]['water_cells']++;
-            } elseif ($dr < 36 && $df < 36) {
-                $hasArch = ($vm & $archIntBgMask) !== 0;
-                $onlyTerrain = ($vm & AI_VIS_TERRAIN) !== 0 && ($vm & $archOrIntMask) === 0;
-                if ($hasArch && !$onlyTerrain) {
-                    $counts['interior_enclosed']++;
-                    $bIdx = $txBand[$tx];
-                    $bandInfo[$bIdx]['interior_cells']++;
-                    $bandInfo[$bIdx]['arch_cells']++;
-                } elseif ($onlyTerrain) {
-                    $counts['underground_cave']++;
-                    $bandInfo[$txBand[$tx]]['terrain_cells']++;
-                } else {
-                    $counts['sheltered_overhang']++;
-                }
-            } elseif ($df === 255) {
-                $counts['void_air']++;
-            } else {
-                $counts['outdoor_air']++;
-            }
-        }
-    }
-
-    $profile = [];
-    foreach ($bandInfo as $b) {
-        $dom = 'outdoor_terrain';
-        if ($b['interior_cells'] >= 40 || $b['arch_cells'] > max(30, $b['terrain_cells'])) {
-            $dom = 'built_up';
-        } elseif ($b['water_cells'] > max(20, $b['terrain_cells'])) {
-            $dom = 'water';
-        } elseif ($b['surface_cols'] === 0) {
-            $dom = 'open_void';
-        }
-        $profile[] = [
-            'tx0' => $b['tx0'],
-            'tx1' => $b['tx1'],
-            'x0' => $b['tx0'] * 32,
-            'x1' => ($b['tx1'] + 1) * 32,
-            'avg_surface_ty' => $b['surface_cols'] > 0 ? round($b['surface_sum'] / $b['surface_cols'], 1) : null,
-            'min_surface_ty' => $b['surface_cols'] > 0 ? $b['surface_min_ty'] : null,
-            'max_surface_ty' => $b['surface_cols'] > 0 ? $b['surface_max_ty'] : null,
-            'dominant' => $dom,
-            'interior_tiles' => $b['interior_cells'],
-            'architecture_tiles' => $b['arch_cells'],
-            'water_tiles' => $b['water_cells'],
-        ];
-    }
-
-    $composition = [];
-    foreach ($counts as $k => $v) {
-        $composition[$k . '_tiles'] = $v;
-        $composition[$k . '_pct'] = $n > 0 ? round(($v * 100.0) / $n, 2) : 0.0;
-    }
-
-    return [
-        'dist_roof' => $distRoof,
-        'dist_floor' => $distFloor,
-        'terrain_profile' => $profile,
-        'composition' => $composition,
-    ];
-}
-
-/**
- * Safely parse a JSON column containing coordinates like {"x":123,"y":456}.
- *
- * @return array<string, mixed>|array<int, mixed>|null
- */
-function ai_map_decode_json_field(?string $raw): ?array
-{
-    if ($raw === null || trim($raw) === '') {
-        return null;
-    }
-    $decoded = json_decode($raw, true);
-    return is_array($decoded) ? $decoded : null;
-}
-
-/**
- * Load correlated DB world objects (houses, guild houses, warehouses, aethers,
- * quest boards, dungeons, world swaps, NPCs, mobs, quest bots, collecting nodes)
- * for a given WorldID, strictly honoring guest/admin ACL and missing-table safety.
- *
- * @return array<string, mixed>
- */
-function ai_map_load_world_objects(?mysqli $db, ?int $worldId, string $role = EDITOR_ROLE_ADMIN, ?array $guestPages = null): array
-{
-    $empty = [
-        'houses' => [],
-        'guild_houses' => [],
-        'warehouses' => [],
-        'aethers' => [],
-        'quest_boards' => [],
-        'dungeons' => [],
-        'world_swaps' => [],
-        'npcs' => [],
-        'mobs' => [],
-        'quest_bots' => [],
-        'collecting_nodes' => [],
-        'counts' => [],
-    ];
-    if ($db === null || $worldId === null || $worldId < 0) {
-        return $empty;
-    }
-
-    $runQuery = static function (string $sql, int $wid) use ($db): array {
-        try {
-            $stmt = $db->prepare($sql);
-            if (!$stmt) {
-                return [];
-            }
-            $stmt->bind_param('i', $wid);
-            $stmt->execute();
-            $res = $stmt->get_result();
-            $rows = [];
-            while ($res && ($row = $res->fetch_assoc())) {
-                $rows[] = $row;
-            }
-            $stmt->close();
-            return $rows;
-        } catch (Throwable) {
-            return [];
-        }
-    };
-
-    $can = static function (string $resource) use ($role, $guestPages): bool {
-        if (!function_exists('ai_can_read_resource')) {
-            return $role === EDITOR_ROLE_ADMIN;
-        }
-        return ai_can_read_resource($resource, $role, $guestPages);
-    };
-
-    $hasTable = static function (string $table) use ($db): bool {
-        if (function_exists('ai_table_exists')) {
-            return ai_table_exists($db, $table);
-        }
-        return false;
-    };
-
-    // Public world geometry tables (always accessible when maps are readable).
-    if ($hasTable('tw_houses')) {
-        foreach ($runQuery('SELECT ID, Class, InitialFee, RentDays, Doors, Farmzones, Properties FROM tw_houses WHERE WorldID = ? ORDER BY ID ASC LIMIT 200', $worldId) as $r) {
-            $props = ai_map_decode_json_field(isset($r['Properties']) ? (string)$r['Properties'] : null) ?? [];
-            $pos = is_array($props['position'] ?? null) ? $props['position'] : null;
-            $doorsRaw = ai_map_decode_json_field(isset($r['Doors']) ? (string)$r['Doors'] : null) ?? [];
-            $doors = [];
-            foreach ($doorsRaw as $d) {
-                if (is_array($d) && is_array($d['position'] ?? null)) {
-                    $dx = (int)round((float)($d['position']['x'] ?? 0));
-                    $dy = (int)round((float)($d['position']['y'] ?? 0));
-                    $doors[] = [
-                        'name' => (string)($d['name'] ?? 'Door'),
-                        'x' => $dx,
-                        'y' => $dy,
-                        'tile_x' => intdiv($dx, 32),
-                        'tile_y' => intdiv($dy, 32),
-                    ];
-                }
-            }
-            $px = $pos !== null ? (int)round((float)($pos['x'] ?? 0)) : ($doors[0]['x'] ?? null);
-            $py = $pos !== null ? (int)round((float)($pos['y'] ?? 0)) : ($doors[0]['y'] ?? null);
-            $empty['houses'][] = [
-                'id' => (int)$r['ID'],
-                'class' => (string)($r['Class'] ?? ''),
-                'initial_fee' => (int)($r['InitialFee'] ?? 0),
-                'rent_days' => (int)($r['RentDays'] ?? 0),
-                'x' => $px,
-                'y' => $py,
-                'tile_x' => $px !== null ? intdiv($px, 32) : null,
-                'tile_y' => $py !== null ? intdiv($py, 32) : null,
-                'doors' => $doors,
-            ];
-        }
-    }
-
-    if ($hasTable('tw_guilds_houses')) {
-        foreach ($runQuery('SELECT ID, InitialFee, RentDays, Doors, Farmzones, Properties, KickPos FROM tw_guilds_houses WHERE WorldID = ? ORDER BY ID ASC LIMIT 100', $worldId) as $r) {
-            $props = ai_map_decode_json_field(isset($r['Properties']) ? (string)$r['Properties'] : null) ?? [];
-            $pos = is_array($props['position'] ?? null) ? $props['position'] : null;
-            $radius = isset($props['radius']) ? (int)round((float)$props['radius']) : null;
-            $doorsRaw = ai_map_decode_json_field(isset($r['Doors']) ? (string)$r['Doors'] : null) ?? [];
-            $doors = [];
-            foreach ($doorsRaw as $d) {
-                if (is_array($d) && is_array($d['position'] ?? null)) {
-                    $dx = (int)round((float)($d['position']['x'] ?? 0));
-                    $dy = (int)round((float)($d['position']['y'] ?? 0));
-                    $doors[] = [
-                        'name' => (string)($d['name'] ?? 'Door'),
-                        'x' => $dx,
-                        'y' => $dy,
-                        'tile_x' => intdiv($dx, 32),
-                        'tile_y' => intdiv($dy, 32),
-                    ];
-                }
-            }
-            $farmsRaw = ai_map_decode_json_field(isset($r['Farmzones']) ? (string)$r['Farmzones'] : null) ?? [];
-            $farms = [];
-            foreach ($farmsRaw as $fz) {
-                if (is_array($fz) && is_array($fz['position'] ?? null)) {
-                    $fx = (int)round((float)($fz['position']['x'] ?? 0));
-                    $fy = (int)round((float)($fz['position']['y'] ?? 0));
-                    $farms[] = [
-                        'name' => (string)($fz['name'] ?? 'FarmZone'),
-                        'x' => $fx,
-                        'y' => $fy,
-                        'radius' => isset($fz['radius']) ? (int)round((float)$fz['radius']) : null,
-                    ];
-                }
-            }
-            $px = $pos !== null ? (int)round((float)($pos['x'] ?? 0)) : ($doors[0]['x'] ?? null);
-            $py = $pos !== null ? (int)round((float)($pos['y'] ?? 0)) : ($doors[0]['y'] ?? null);
-            $empty['guild_houses'][] = [
-                'id' => (int)$r['ID'],
-                'initial_fee' => (int)($r['InitialFee'] ?? 0),
-                'rent_days' => (int)($r['RentDays'] ?? 0),
-                'x' => $px,
-                'y' => $py,
-                'tile_x' => $px !== null ? intdiv($px, 32) : null,
-                'tile_y' => $py !== null ? intdiv($py, 32) : null,
-                'radius_px' => $radius,
-                'doors' => $doors,
-                'farmzones' => $farms,
-            ];
-        }
-    }
-
-    if ($hasTable('tw_world_swap')) {
-        foreach ($runQuery('SELECT ID, PositionX, PositionY, TwoWorldID, TwoPositionX, TwoPositionY FROM tw_world_swap WHERE WorldID = ? ORDER BY ID ASC LIMIT 100', $worldId) as $r) {
-            $x = (int)($r['PositionX'] ?? 0);
-            $y = (int)($r['PositionY'] ?? 0);
-            $empty['world_swaps'][] = [
-                'id' => (int)$r['ID'],
-                'x' => $x,
-                'y' => $y,
-                'tile_x' => intdiv($x, 32),
-                'tile_y' => intdiv($y, 32),
-                'target_world_id' => isset($r['TwoWorldID']) ? (int)$r['TwoWorldID'] : null,
-            ];
-        }
-    }
-
-    // Resource-scoped tables: only query if session ACL permits reading the resource.
-    if ($can('warehouses') && $hasTable('tw_warehouses')) {
-        foreach ($runQuery('SELECT ID, Name, Type, PosX, PosY FROM tw_warehouses WHERE WorldID = ? ORDER BY ID ASC LIMIT 100', $worldId) as $r) {
-            $x = (int)($r['PosX'] ?? 0);
-            $y = (int)($r['PosY'] ?? 0);
-            $empty['warehouses'][] = [
-                'id' => (int)$r['ID'],
-                'name' => (string)($r['Name'] ?? ''),
-                'type' => (string)($r['Type'] ?? ''),
-                'x' => $x,
-                'y' => $y,
-                'tile_x' => intdiv($x, 32),
-                'tile_y' => intdiv($y, 32),
-            ];
-        }
-    }
-
-    if ($can('aethers') && $hasTable('tw_aethers')) {
-        foreach ($runQuery('SELECT ID, Name, TeleX, TeleY FROM tw_aethers WHERE WorldID = ? ORDER BY ID ASC LIMIT 100', $worldId) as $r) {
-            $x = (int)($r['TeleX'] ?? 0);
-            $y = (int)($r['TeleY'] ?? 0);
-            $empty['aethers'][] = [
-                'id' => (int)$r['ID'],
-                'name' => (string)($r['Name'] ?? ''),
-                'x' => $x,
-                'y' => $y,
-                'tile_x' => intdiv($x, 32),
-                'tile_y' => intdiv($y, 32),
-            ];
-        }
-    }
-
-    if ($can('quest_boards') && $hasTable('tw_quest_boards')) {
-        foreach ($runQuery('SELECT ID, Name, PosX, PosY FROM tw_quest_boards WHERE WorldID = ? ORDER BY ID ASC LIMIT 100', $worldId) as $r) {
-            $x = (int)($r['PosX'] ?? 0);
-            $y = (int)($r['PosY'] ?? 0);
-            $empty['quest_boards'][] = [
-                'id' => (int)$r['ID'],
-                'name' => (string)($r['Name'] ?? ''),
-                'x' => $x,
-                'y' => $y,
-                'tile_x' => intdiv($x, 32),
-                'tile_y' => intdiv($y, 32),
-            ];
-        }
-    }
-
-    if ($can('dungeons') && $hasTable('tw_dungeons')) {
-        foreach ($runQuery('SELECT ID, Level, DoorX, DoorY, TimeLimit FROM tw_dungeons WHERE WorldID = ? ORDER BY ID ASC LIMIT 50', $worldId) as $r) {
-            $x = (int)($r['DoorX'] ?? 0);
-            $y = (int)($r['DoorY'] ?? 0);
-            $empty['dungeons'][] = [
-                'id' => (int)$r['ID'],
-                'level' => (int)($r['Level'] ?? 0),
-                'x' => $x,
-                'y' => $y,
-                'tile_x' => intdiv($x, 32),
-                'tile_y' => intdiv($y, 32),
-                'time_limit' => (int)($r['TimeLimit'] ?? 0),
-            ];
-        }
-    }
-
-    $botNames = [];
-    if ($can('bots_info') && $hasTable('tw_bots_info')) {
-        try {
-            $res = $db->query('SELECT ID, Name FROM tw_bots_info LIMIT 2000');
-            while ($res && ($row = $res->fetch_assoc())) {
-                $botNames[(int)$row['ID']] = (string)$row['Name'];
-            }
-        } catch (Throwable) {
-        }
-    }
-
-    if ($can('bots_npc') && $hasTable('tw_bots_npc')) {
-        foreach ($runQuery('SELECT ID, BotID, PosX, PosY, Function, GiveQuestID FROM tw_bots_npc WHERE WorldID = ? ORDER BY ID ASC LIMIT 250', $worldId) as $r) {
-            $x = (int)($r['PosX'] ?? 0);
-            $y = (int)($r['PosY'] ?? 0);
-            $bid = (int)($r['BotID'] ?? 0);
-            $empty['npcs'][] = [
-                'id' => (int)$r['ID'],
-                'bot_id' => $bid,
-                'name' => $botNames[$bid] ?? ('NPC #' . $r['ID']),
-                'function' => (int)($r['Function'] ?? 0),
-                'give_quest_id' => (int)($r['GiveQuestID'] ?? 0),
-                'x' => $x,
-                'y' => $y,
-                'tile_x' => intdiv($x, 32),
-                'tile_y' => intdiv($y, 32),
-            ];
-        }
-    }
-
-    if ($can('bots_mobs') && $hasTable('tw_bots_mobs')) {
-        foreach ($runQuery('SELECT ID, BotID, PositionX, PositionY, Level, Radius, Boss FROM tw_bots_mobs WHERE WorldID = ? ORDER BY ID ASC LIMIT 250', $worldId) as $r) {
-            $x = (int)($r['PositionX'] ?? 0);
-            $y = (int)($r['PositionY'] ?? 0);
-            $bid = (int)($r['BotID'] ?? 0);
-            $empty['mobs'][] = [
-                'id' => (int)$r['ID'],
-                'bot_id' => $bid,
-                'name' => $botNames[$bid] ?? ('Mob #' . $r['ID']),
-                'level' => (int)($r['Level'] ?? 1),
-                'radius' => (int)($r['Radius'] ?? 0),
-                'boss' => !empty($r['Boss']),
-                'x' => $x,
-                'y' => $y,
-                'tile_x' => intdiv($x, 32),
-                'tile_y' => intdiv($y, 32),
-            ];
-        }
-    }
-
-    if ($can('quest_bots') && $hasTable('tw_bots_quest')) {
-        foreach ($runQuery('SELECT ID, BotID, QuestID, Step, PosX, PosY FROM tw_bots_quest WHERE WorldID = ? ORDER BY ID ASC LIMIT 250', $worldId) as $r) {
-            $x = (int)($r['PosX'] ?? 0);
-            $y = (int)($r['PosY'] ?? 0);
-            $bid = (int)($r['BotID'] ?? 0);
-            $empty['quest_bots'][] = [
-                'id' => (int)$r['ID'],
-                'bot_id' => $bid,
-                'name' => $botNames[$bid] ?? ('QuestBot #' . $r['ID']),
-                'quest_id' => (int)($r['QuestID'] ?? 0),
-                'step' => (int)($r['Step'] ?? 0),
-                'x' => $x,
-                'y' => $y,
-                'tile_x' => intdiv($x, 32),
-                'tile_y' => intdiv($y, 32),
-            ];
-        }
-    }
-
-    if ($can('nodes_collecting') && $hasTable('tw_nodes_collecting')) {
-        foreach ($runQuery('SELECT ID, SwitchID, Type, Name, Level, Health FROM tw_nodes_collecting WHERE WorldID = ? ORDER BY ID ASC LIMIT 200', $worldId) as $r) {
-            $empty['collecting_nodes'][] = [
-                'id' => (int)$r['ID'],
-                'switch_id' => (int)($r['SwitchID'] ?? 0),
-                'type' => (string)($r['Type'] ?? ''),
-                'name' => (string)($r['Name'] ?? ''),
-                'level' => (int)($r['Level'] ?? 1),
-                'health' => (int)($r['Health'] ?? 1),
-            ];
-        }
-    }
-
-    foreach (['houses', 'guild_houses', 'warehouses', 'aethers', 'quest_boards', 'dungeons', 'world_swaps', 'npcs', 'mobs', 'quest_bots', 'collecting_nodes'] as $k) {
-        $empty['counts'][$k] = count($empty[$k]);
-    }
-
-    return $empty;
-}
-
-/**
- * Spatial connected-component clustering on a list of tile coordinates [tx, ty]
- * with Chebyshev gap tolerance `$gap` (e.g. gap=2 bridges doors/thin walls inside
- * one building while keeping separate buildings with the same switch ID apart).
- *
- * @param array<int, array{0:int,1:int}> $points
- * @return array<int, array{cells:array<int, array{0:int,1:int}>,tx0:int,ty0:int,tx1:int,ty1:int,count:int}>
- */
-function ai_map_cluster_points(array $points, int $gap = 2): array
-{
-    if ($points === []) {
-        return [];
-    }
-    $grid = [];
-    foreach ($points as $idx => [$tx, $ty]) {
-        $grid[($ty << 16) | $tx] = $idx;
-    }
-    $clusters = [];
-    foreach ($points as $startIdx => $pt) {
-        $startKey = ($pt[1] << 16) | $pt[0];
-        if (!isset($grid[$startKey])) {
-            continue;
-        }
-        unset($grid[$startKey]);
-        $queue = [$startIdx];
-        $qLen = 1;
-        $cells = [];
-        $tx0 = $pt[0];
-        $ty0 = $pt[1];
-        $tx1 = $pt[0];
-        $ty1 = $pt[1];
-
-        for ($qi = 0; $qi < $qLen; $qi++) {
-            $cur = $points[$queue[$qi]];
-            $cx = $cur[0];
-            $cy = $cur[1];
-            $cells[] = $cur;
-            if ($cx < $tx0) {
-                $tx0 = $cx;
-            }
-            if ($cx > $tx1) {
-                $tx1 = $cx;
-            }
-            if ($cy < $ty0) {
-                $ty0 = $cy;
-            }
-            if ($cy > $ty1) {
-                $ty1 = $cy;
-            }
-            $yMin = max(0, $cy - $gap);
-            $yMax = $cy + $gap;
-            $xMin = max(0, $cx - $gap);
-            $xMax = $cx + $gap;
-            for ($ny = $yMin; $ny <= $yMax; $ny++) {
-                $rowKey = $ny << 16;
-                for ($nx = $xMin; $nx <= $xMax; $nx++) {
-                    $key = $rowKey | $nx;
-                    if (isset($grid[$key])) {
-                        $queue[$qLen++] = $grid[$key];
-                        unset($grid[$key]);
-                    }
-                }
-            }
-        }
-        $clusters[] = [
-            'cells' => $cells,
-            'tx0' => $tx0,
-            'ty0' => $ty0,
-            'tx1' => $tx1,
-            'ty1' => $ty1,
-            'count' => $qLen,
-        ];
-    }
-    usort($clusters, static fn(array $a, array $b): int => $b['count'] <=> $a['count']);
-    return $clusters;
-}
-
-/**
- * Inspect a tile bounding box to measure enclosure, visual composition, floor levels,
- * and special tiles inside it.
- *
- * @return array<string, mixed>
- */
-function ai_map_measure_bbox_features(
-    int $w,
-    int $h,
-    int $tx0,
-    int $ty0,
-    int $tx1,
-    int $ty1,
-    string $gameTiles,
-    ?string $frontTiles,
-    string $visMask,
-    string $distRoof,
-    string $distFloor
-): array {
-    $tx0 = max(0, $tx0);
-    $ty0 = max(0, $ty0);
-    $tx1 = min($w - 1, $tx1);
-    $ty1 = min($h - 1, $ty1);
-    $hasFront = ($frontTiles !== null && strlen($frontTiles) >= $w * $h);
-    $specialCatalog = ai_map_special_tile_catalog();
-
-    $total = 0;
-    $solid = 0;
-    $roofedAir = 0;
-    $openAir = 0;
-    $arch = 0;
-    $interior = 0;
-    $terrain = 0;
-    $water = 0;
-    $bgVisual = 0;
-    $specialCounts = [];
-    $floorRows = [];
-
-    for ($ty = $ty0; $ty <= $ty1; $ty++) {
-        $rowSolidWithAirAbove = 0;
-        $rowOff = $ty * $w;
-        $aboveOff = $rowOff - $w;
-        for ($tx = $tx0; $tx <= $tx1; $tx++) {
-            $cell = $rowOff + $tx;
-            $total++;
-            $gb = $gameTiles[$cell];
-            $fb = $hasFront ? $frontTiles[$cell] : "\x00";
-            $vmb = $visMask[$cell];
-
-            // Fast path: empty air with no visual overlay (60-75% of cells on typical maps).
-            if ($gb === "\x00" && $fb === "\x00" && $vmb === "\x00") {
-                $drb = $distRoof[$cell];
-                if ($drb !== "\xff" && ord($drb) < 36) {
-                    $dfb = $distFloor[$cell];
-                    if ($dfb !== "\xff" && ord($dfb) < 36) {
-                        $roofedAir++;
-                    } else {
-                        $openAir++;
-                    }
-                } else {
-                    $openAir++;
-                }
-                continue;
-            }
-
-            if ($vmb !== "\x00") {
-                $vm = ord($vmb);
-                if (($vm & AI_VIS_ARCHITECTURE) !== 0) {
-                    $arch++;
-                }
-                if (($vm & AI_VIS_INTERIOR) !== 0) {
-                    $interior++;
-                }
-                if (($vm & AI_VIS_TERRAIN) !== 0) {
-                    $terrain++;
-                }
-                if (($vm & AI_VIS_WATER) !== 0) {
-                    $water++;
-                } elseif ($gb === "\x06" || $fb === "\x06") {
-                    $water++;
-                }
-                if (($vm & AI_VIS_BG_VISUAL) !== 0) {
-                    $bgVisual++;
-                }
-            } elseif ($gb === "\x06" || $fb === "\x06") {
-                $water++;
-            }
-
-            if ($gb !== "\x00" && $gb !== "\x01" && $gb !== "\x03") {
-                $g = ord($gb);
-                if (isset($specialCatalog[$g])) {
-                    $sn = $specialCatalog[$g];
-                    $specialCounts[$sn] = ($specialCounts[$sn] ?? 0) + 1;
-                }
-            }
-            if ($fb !== "\x00" && $fb !== "\x01" && $fb !== "\x03") {
-                $f = ord($fb);
-                if (isset($specialCatalog[$f])) {
-                    $sn = $specialCatalog[$f];
-                    $specialCounts[$sn] = ($specialCounts[$sn] ?? 0) + 1;
-                }
-            }
-
-            $isSolid = ($gb === "\x01" || $gb === "\x03" || $fb === "\x01" || $fb === "\x03");
-            if ($isSolid) {
-                $solid++;
-                if ($ty > 0) {
-                    $above = $aboveOff + $tx;
-                    $gab = $gameTiles[$above];
-                    if ($gab !== "\x01" && $gab !== "\x03") {
-                        if (!$hasFront || ($frontTiles[$above] !== "\x01" && $frontTiles[$above] !== "\x03")) {
-                            $rowSolidWithAirAbove++;
-                        }
-                    }
-                }
-            } else {
-                $drb = $distRoof[$cell];
-                if ($drb !== "\xff" && ord($drb) < 36) {
-                    $dfb = $distFloor[$cell];
-                    if ($dfb !== "\xff" && ord($dfb) < 36) {
-                        $roofedAir++;
-                    } else {
-                        $openAir++;
-                    }
-                } else {
-                    $openAir++;
-                }
-            }
-        }
-        $bw = $tx1 - $tx0 + 1;
-        // Skip the top roof edge (ty <= ty0 + 2) so a building's outer roof isn't counted as an interior floor.
-        if ($bw >= 4 && $ty > $ty0 + 2 && $rowSolidWithAirAbove >= max(3, (int)round($bw * 0.25))) {
-            $floorRows[] = $ty;
-        }
-    }
-
-    // Count distinct interior floor levels separated by >= 4 tiles vertically (min Teeworlds story height).
-    $floors = 0;
-    $prevRow = -10;
-    foreach ($floorRows as $ry) {
-        if ($ry - $prevRow >= 4) {
-            $floors++;
-            $prevRow = $ry;
-        }
-    }
-
-    $airTotal = $roofedAir + $openAir;
-    $enclosedRatio = $airTotal > 0 ? round($roofedAir / $airTotal, 3) : 0.0;
-    $archRatio = $total > 0 ? round(($arch + $interior) / $total, 3) : 0.0;
-    $terrainRatio = $total > 0 ? round($terrain / $total, 3) : 0.0;
-
-    return [
-        'total_tiles' => $total,
-        'solid_tiles' => $solid,
-        'roofed_air_tiles' => $roofedAir,
-        'open_air_tiles' => $openAir,
-        'enclosed_ratio' => $enclosedRatio,
-        'arch_ratio' => $archRatio,
-        'terrain_ratio' => $terrainRatio,
-        'bg_visual_ratio' => $total > 0 ? round($bgVisual / $total, 3) : 0.0,
-        'water_tiles' => $water,
-        'estimated_floors' => max($roofedAir > 0 ? 1 : 0, $floors),
-        'special_tiles' => $specialCounts,
-        'is_enclosed' => $roofedAir >= 6 && $enclosedRatio >= 0.35,
-        'has_architecture' => ($arch + $interior) >= 4 || ($bgVisual >= 8 && $enclosedRatio >= 0.45),
-    ];
-}
-
-/**
- * Infer semantic structure kind from name keywords, special tiles, geometry, and visual signals.
- *
- * @param array<string, mixed> $features
- */
-function ai_map_classify_structure_kind(string $name, array $features, int $widthTiles, int $heightTiles, ?string $hint = null): string
-{
-    if ($hint === 'guild_house') {
-        return 'castle_or_guild_hall';
-    }
-    if ($hint === 'house') {
-        return 'house';
-    }
-
-    $low = strtolower($name);
-    $spec = $features['special_tiles'] ?? [];
-
-    if (isset($spec['guild_house']) || isset($spec['guild_chair'])) {
-        return 'castle_or_guild_hall';
-    }
-    if (preg_match('/castle|fort|fortress|citadel|palace|keep|tower|guild|замок|крепость|башн|цитадел|гильд/u', $low)) {
-        return 'castle_or_guild_hall';
-    }
-    if (preg_match('/dungeon|ruin|crypt|temple|shrine|tomb|подземел|руин|храм|склеп/u', $low)) {
-        return 'dungeon_or_ruins';
-    }
-    if (preg_match('/cave|mine|tunnel|cavern|underground|пещер|шахт|грот/u', $low)) {
-        return 'cave_or_underground';
-    }
-    if (
-        isset($spec['shop_zone']) || isset($spec['craft_zone']) || isset($spec['bank_manager'])
-        || isset($spec['auction']) || isset($spec['jail_zone']) || isset($spec['quest_board'])
-        || preg_match('/shop|store|market|bank|craft|smith|forge|auction|warehouse|jail|prison|weapon|armor|potion|guild[_ ]?shop|магазин|банк|кузн|крафт|склад|рынок|тюрьм|оружи/u', $low)
-    ) {
-        return 'shop_or_service';
-    }
-    if (isset($spec['player_house']) || preg_match('/house|home|apt|apartment|cabin|hut|cottage|villa|tavern|inn|дом|хижин|квартир|таверн|гостиниц/u', $low)) {
-        return 'house';
-    }
-
-    $floors = (int)($features['estimated_floors'] ?? 1);
-    $roofed = (int)($features['roofed_air_tiles'] ?? 0);
-    $archRatio = (float)($features['arch_ratio'] ?? 0.0);
-    $terrainRatio = (float)($features['terrain_ratio'] ?? 0.0);
-
-    // Without explicit architectural/interior layers, enclosed underground spaces are caves/tunnels, not castles.
-    if ($archRatio < 0.10 && empty($spec)) {
-        return ($terrainRatio > 0.10 || $roofed >= 20) ? 'cave_or_underground' : 'building';
-    }
-    if ((($widthTiles >= 28 && $heightTiles >= 16) || $floors >= 3 || $roofed >= 350) && $archRatio >= 0.15) {
-        return 'castle_or_guild_hall';
-    }
-    if ($widthTiles >= 8 && $widthTiles <= 36 && $heightTiles >= 5 && $heightTiles <= 24 && $archRatio >= 0.12) {
-        return 'house';
-    }
-    return 'building';
-}
-
-/**
- * Expand a seed bounding box outward to capture immediate surrounding walls/roof/floor
- * (bounded strictly by maxPad tiles so we don't bleed across whole towns).
- *
- * @return array{0:int,1:int,2:int,3:int}
- */
-function ai_map_expand_to_shell(int $w, int $h, int $tx0, int $ty0, int $tx1, int $ty1, string $gameTiles, int $maxPad = 2): array
-{
-    $tx0 = max(0, $tx0 - $maxPad);
-    $ty0 = max(0, $ty0 - $maxPad);
-    $tx1 = min($w - 1, $tx1 + $maxPad);
-    $ty1 = min($h - 1, $ty1 + $maxPad);
-    return [$tx0, $ty0, $tx1, $ty1];
-}
 
 /**
  * Compute & cache the deterministic static analysis bundle of a DDNet .map binary
@@ -1319,14 +80,14 @@ function ai_map_static_analysis_get(
             for ($i = 0; $i < $header['num_data']; ++$i) {
                 $largest = max($largest, ddnet_u32($bytes, $sizes + $i * 4));
             }
-            $diskFile = $diskDir . DIRECTORY_SEPARATOR . 'static_v4_' . $sha . '_' . min($largest, $maxUncompressed) . '.z';
+            $diskFile = $diskDir . DIRECTORY_SEPARATOR . 'static_v5_' . $sha . '_' . min($largest, $maxUncompressed) . '.z';
             if (@is_file($diskFile) && @filesize($diskFile) <= 8 * 1024 * 1024) {
                 $compressed = @file_get_contents($diskFile);
                 if (is_string($compressed) && $compressed !== '') {
                     $raw = @gzuncompress($compressed, 64 * 1024 * 1024);
                     if (is_string($raw) && $raw !== '') {
                         $decoded = @unserialize($raw, ['allowed_classes' => false]);
-                        if (is_array($decoded) && ($decoded['_cache_ver'] ?? 0) === 4 && ($decoded['parsed']['sha256'] ?? '') === $sha) {
+                        if (is_array($decoded) && ($decoded['_cache_ver'] ?? 0) === 5 && ($decoded['parsed']['sha256'] ?? '') === $sha) {
                             $memCache[$cacheKey] = $decoded;
                             $memOrder[] = $cacheKey;
                             if (count($memOrder) > 4) {
@@ -1357,13 +118,17 @@ function ai_map_static_analysis_get(
     $vis = ai_map_scan_visual_layers($bytes, $parsed, $maxUncompressed);
     $visMask = $vis['vis_mask'];
 
-    // 1b. Decor overlay for placement: front tile layer + foreground/background visual tiles.
+    // 1b. Decor overlay for placement: rendered front tile layer + foreground visual tiles.
+    // A front layer without a tileset is never drawn by the game (a collision-only copy of
+    // the game layer), so its tiles cannot hide an entity.
+    $frontRendered = ai_map_front_layer_rendered($parsed);
     $decor = ai_map_build_decor_map(
-        is_string($parsed['front_tiles'] ?? null) ? (string)$parsed['front_tiles'] : null,
+        $frontRendered && is_string($parsed['front_tiles'] ?? null) ? (string)$parsed['front_tiles'] : null,
         (string)($vis['fg_mask'] ?? ''),
         (string)($vis['bg_mask'] ?? ''),
         $w,
-        $h
+        $h,
+        (string)($vis['sparse_mask'] ?? '')
     );
 
     // 2. Vertical floor/roof geometry scan + terrain elevation profile.
@@ -1894,7 +659,7 @@ function ai_map_static_analysis_get(
     $fullBboxFeatures = ai_map_measure_bbox_features($w, $h, 0, 0, $w - 1, $h - 1, $gameTiles, $frontTiles, $visMask, $distRoof, $distFloor);
 
     $bundle = [
-        '_cache_ver' => 4,
+        '_cache_ver' => 5,
         'parsed' => $parsed,
         'vis' => $vis,
         'decor' => $decor,
@@ -1943,7 +708,7 @@ function ai_map_static_analysis_get(
                         @unlink($tmpPath);
                     }
                     // Keep cache directory strictly bounded (max 12 files).
-                    $files = @glob($diskDir . DIRECTORY_SEPARATOR . 'static_v4_*.z');
+                    $files = @glob($diskDir . DIRECTORY_SEPARATOR . 'static_v5_*.z');
                     if (is_array($files) && count($files) > 12) {
                         usort($files, static fn(string $a, string $b): int => (@filemtime($a) ?: 0) <=> (@filemtime($b) ?: 0));
                         foreach (array_slice($files, 0, count($files) - 12) as $oldFile) {
@@ -2482,9 +1247,11 @@ function ai_map_analyze_full(
         ],
         // Which cells are visually covered by layers drawn over characters (placement model).
         'placement_layer' => [
+            'front_layer_rendered' => ai_map_front_layer_rendered($static['parsed']),
             'front_tile_cells' => (int)($static['decor']['front_tile_cells'] ?? 0),
             'foreground_visual_cells' => (int)($static['decor']['foreground_tile_cells'] ?? 0),
             'background_visual_cells' => (int)($static['decor']['background_tile_cells'] ?? 0),
+            'sparse_doodad_cells' => (int)($static['decor']['sparse_tile_cells'] ?? 0),
             'note' => 'FRONT-слой и foreground-визуальные слои рисуются поверх персонажей: такие клетки не подходят для NPC/квест-ботов/мобов, даже если коллизия свободна.',
         ],
         'structures' => [
@@ -2788,14 +1555,45 @@ function ai_map_inspect_point(
         'self' => is_array($options['self'] ?? null) ? $options['self'] : null,
     ];
     $placement = ai_map_placement_evaluate($world, $tx, $ty, $placementOptions);
-    $candidateSearch = ai_map_placement_search($world, $placementOptions + [
+    $candidateRadius = max(0, min(48, (int)($options['candidate_radius'] ?? 8)));
+    $candidateSearchOptions = $placementOptions + [
         'tile_x' => $tx,
         'tile_y' => $ty,
-        'radius' => max(0, min(48, (int)($options['candidate_radius'] ?? 8))),
+        'radius' => $candidateRadius,
         'limit' => max(1, min(10, (int)($options['candidate_limit'] ?? 5))),
         'exclude_tile' => [$tx, $ty],
         'max_scan' => 4000,
-    ]);
+    ];
+    // Inside a building the question is "where in *this* building": search the structure box
+    // first, then fall back to the plain radius so a tiny niche still gets an answer.
+    $candidateSearch = null;
+    $searchScope = 'radius';
+    $structureBox = $insideStructure['bbox_tiles'] ?? null;
+    if (is_array($structureBox)) {
+        $boxW = (int)$structureBox['tx1'] - (int)$structureBox['tx0'] + 1;
+        $boxH = (int)$structureBox['ty1'] - (int)$structureBox['ty0'] + 1;
+        if ($boxW > 0 && $boxH > 0 && $boxW * $boxH <= 20000) {
+            $inStructure = ai_map_placement_search($world, $candidateSearchOptions + [
+                'bbox' => [
+                    'tx0' => max(0, (int)$structureBox['tx0'] - 1),
+                    'ty0' => max(0, (int)$structureBox['ty0'] - 1),
+                    'tx1' => (int)$structureBox['tx1'] + 1,
+                    'ty1' => (int)$structureBox['ty1'] + 1,
+                ],
+                // The whole box stays reachable: the circle filter must not cut its far side.
+                'radius' => max($candidateRadius, (int)ceil(sqrt($boxW * $boxW + $boxH * $boxH))),
+                'max_scan' => 8000,
+            ]);
+            if (($inStructure['candidates'] ?? []) !== []) {
+                $candidateSearch = $inStructure;
+                $searchScope = 'structure';
+            }
+        }
+    }
+    if ($candidateSearch === null) {
+        $candidateSearch = ai_map_placement_search($world, $candidateSearchOptions);
+    }
+    $candidateSearch['search']['scope'] = $searchScope;
 
     $placementSelfAcceptable = in_array($placement['verdict'], ['ideal', 'good', 'risky'], true);
     $bestCandidate = $candidateSearch['best'] ?? null;
@@ -2831,8 +1629,11 @@ function ai_map_inspect_point(
     }
 
     // `hidden` = the body is covered; a decor tile on the feet cell only is `feet_decor`.
+    // An unusable cell (wall/death/no floor) is `blocked`: its decor says nothing useful.
     $visualVisibility = 'clear';
-    if ($placement['coverage']['front_layer_body_cells'] > 0) {
+    if ($placement['verdict'] === 'invalid') {
+        $visualVisibility = 'blocked';
+    } elseif ($placement['coverage']['front_layer_body_cells'] > 0) {
         $visualVisibility = 'behind_front_layer';
     } elseif ($placement['verdict'] === 'hidden' || $placement['coverage']['foreground_body_cells'] > 0) {
         $visualVisibility = 'under_foreground_decor';
@@ -2914,75 +1715,6 @@ function ai_map_inspect_point(
         'nearby_structures' => $nearbyStructures,
         'nearby_objects' => $nearbyObjects,
     ];
-}
-
-/** Find nearest standable tile (open air 1 tile directly above solid ground, not death/water). */
-function ai_map_find_nearest_standable(
-    int $w,
-    int $h,
-    int $tx,
-    int $ty,
-    string $gameTiles,
-    ?string $frontTiles,
-    string $distFloor,
-    int $maxRadius = 24
-): ?array {
-    $hasFront = ($frontTiles !== null && strlen($frontTiles) >= $w * $h);
-    $best = null;
-    $bestD2 = PHP_INT_MAX;
-
-    $x0 = max(0, $tx - $maxRadius);
-    $x1 = min($w - 1, $tx + $maxRadius);
-    $y0 = max(0, $ty - $maxRadius);
-    $y1 = min($h - 1, $ty + $maxRadius);
-
-    for ($y = $y0; $y <= $y1; $y++) {
-        $dy = $y - $ty;
-        $dy2 = $dy * $dy;
-        if ($dy2 >= $bestD2) {
-            continue;
-        }
-        for ($x = $x0; $x <= $x1; $x++) {
-            $dx = $x - $tx;
-            $d2 = $dx * $dx + $dy2;
-            if ($d2 >= $bestD2) {
-                continue;
-            }
-            $cell = $y * $w + $x;
-            if (ord($distFloor[$cell]) !== 1) {
-                continue;
-            }
-            $g = ord($gameTiles[$cell]);
-            $f = $hasFront ? ord($frontTiles[$cell]) : 0;
-            if ($g === 1 || $g === 2 || $g === 3 || $g === 6 || $f === 1 || $f === 2 || $f === 3 || $f === 6) {
-                continue;
-            }
-            $bestD2 = $d2;
-            $best = [
-                'x' => $x * 32 + 16,
-                'y' => $y * 32 + 16,
-                'tile_x' => $x,
-                'tile_y' => $y,
-                'distance_tiles' => round(sqrt($d2), 1),
-            ];
-        }
-    }
-    return $best;
-}
-
-function ai_map_cardinal_direction(int $fromX, int $fromY, int $toX, int $toY): string
-{
-    $dx = $toX - $fromX;
-    $dy = $toY - $fromY;
-    if ($dx === 0 && $dy === 0) {
-        return 'here';
-    }
-    $ns = $dy < -2 ? 'north' : ($dy > 2 ? 'south' : '');
-    $ew = $dx < -2 ? 'west' : ($dx > 2 ? 'east' : '');
-    if ($ns !== '' && $ew !== '') {
-        return $ns . '-' . $ew;
-    }
-    return $ns !== '' ? $ns : ($ew !== '' ? $ew : 'nearby');
 }
 
 /**

@@ -192,6 +192,8 @@ function ai_placement_context_from_bytes(string $bytes, array $worldObjects = []
         // Decor (front tile layer / foreground visual tiles) is drawn over characters,
         // so it decides visibility of a placed record exactly like collision decides validity.
         'decor' => (string)($static['decor']['mask'] ?? str_repeat("\x00", $w * $h)),
+        // A front layer without a tileset is never drawn (collision-only copy of the game layer).
+        'front_rendered' => ai_map_front_layer_rendered($parsed),
         'placement_world' => ai_map_placement_world($parsed, $static),
         'world_objects' => $worldObjects,
         'warehouses' => $warehouses,
@@ -226,6 +228,9 @@ function ai_placement_flags_at(array $ctx, float $x, float $y): array
     $ff = ai_placement_tile_flags($f);
     $value = $gf['value'] | $ff['value'];
     $decor = isset($ctx['decor']) && is_string($ctx['decor']) && strlen($ctx['decor']) > $cell ? ord($ctx['decor'][$cell]) : 0;
+    // Front tiles only count as visual cover when the layer is actually rendered.
+    $frontRendered = array_key_exists('front_rendered', $ctx) ? (bool)$ctx['front_rendered'] : true;
+    $frontVisible = $frontRendered && $f !== 0;
     return [
         'flags' => $value,
         'solid' => ($value & 1) !== 0,
@@ -235,10 +240,11 @@ function ai_placement_flags_at(array $ctx, float $x, float $y): array
         'disallow_move' => ($value & 16) !== 0,
         'water' => ($value & 32) !== 0,
         // Visual coverage: painted over the character by the map itself.
-        'front_decor' => $f !== 0,
+        'front_decor' => $frontVisible,
         'foreground_decor' => ($decor & 0x02) !== 0,
         'background_decor' => ($decor & 0x04) !== 0,
-        'visual_clear' => $f === 0 && ($decor & 0x02) === 0,
+        'sparse_decor' => ($decor & 0x08) !== 0,
+        'visual_clear' => !$frontVisible && ($decor & 0x02) === 0,
         'main_tile' => $g,
         'front_tile' => $f,
         'main_flags' => $gf['value'],

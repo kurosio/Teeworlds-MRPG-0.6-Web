@@ -30,12 +30,19 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/map-datafile.php';
 
-/** Decor bit: the front tile layer paints this cell (drawn over entities). */
+/** Decor bit: a rendered front tile layer paints this cell (drawn over entities). */
 const AI_DECOR_FRONT_TILE = 0x01;
-/** Decor bit: a world-aligned foreground visual tile layer paints this cell. */
+/** Decor bit: a world-aligned foreground visual tile layer of solid art paints this cell. */
 const AI_DECOR_FG_TILES = 0x02;
 /** Decor bit: a world-aligned background visual tile layer paints this cell. */
 const AI_DECOR_BG_TILES = 0x04;
+/**
+ * Decor bit: sparse foreground doodads (grass tufts, leaves, plants) paint this cell.
+ * Small transparent sprites at the feet — decoration, never body cover.
+ */
+const AI_DECOR_SPARSE_TILES = 0x08;
+/** Bits that actually hide the entity body (front layer + solid foreground art). */
+const AI_DECOR_BODY_COVER_MASK = AI_DECOR_FRONT_TILE | AI_DECOR_FG_TILES;
 
 /** Collision flag bits (src/game/mapitems.h TILEFLAG_*). */
 const AI_PLACEMENT_FLAG_SOLID = 1;
@@ -100,23 +107,36 @@ function ai_map_placement_issue(string $code, string $severity, string $message,
 /**
  * Build the per-cell decor map: 1 byte per game tile cell with the AI_DECOR_* bits.
  *
- * @param string|null $frontTiles Expanded front layer (1 byte/cell) or null.
- * @param string      $fgMask     Foreground visual tile coverage from ai_map_scan_visual_layers().
- * @param string      $bgMask     Background visual tile coverage from ai_map_scan_visual_layers().
- * @return array{mask:string,front_tile_cells:int,foreground_tile_cells:int,background_tile_cells:int}
+ * `$frontTiles` must be null when the front layer has no tileset: the game does not
+ * render such a layer, so its tiles cannot cover anything (true for every shipped
+ * MRPG map, where the front layer is a collision-only copy of the game layer).
+ *
+ * @param string|null $frontTiles  Rendered front layer (1 byte/cell) or null.
+ * @param string      $fgMask      Solid foreground art mask (ai_map_scan_visual_layers()['fg_mask']).
+ * @param string      $bgMask      Background visual mask.
+ * @param string      $sparseMask  Foreground doodad mask (`sparse_mask`).
+ * @return array{mask:string,front_tile_cells:int,foreground_tile_cells:int,background_tile_cells:int,sparse_tile_cells:int}
  */
-function ai_map_build_decor_map(?string $frontTiles, string $fgMask, string $bgMask, int $w, int $h): array
+function ai_map_build_decor_map(?string $frontTiles, string $fgMask, string $bgMask, int $w, int $h, string $sparseMask = ''): array
 {
     $n = max(0, $w * $h);
     if ($n === 0) {
-        return ['mask' => '', 'front_tile_cells' => 0, 'foreground_tile_cells' => 0, 'background_tile_cells' => 0];
+        return [
+            'mask' => '', 'front_tile_cells' => 0, 'foreground_tile_cells' => 0,
+            'background_tile_cells' => 0, 'sparse_tile_cells' => 0,
+        ];
     }
 
-    $fg = strlen($fgMask) >= $n ? substr($fgMask, 0, $n) : str_pad($fgMask, $n, "\x00");
-    $bg = strlen($bgMask) >= $n ? substr($bgMask, 0, $n) : str_pad($bgMask, $n, "\x00");
-    // strtr maps the 0/1 coverage byte onto the decor bit, then one string OR merges both.
+    $pad = static function (string $value) use ($n): string {
+        return strlen($value) >= $n ? substr($value, 0, $n) : str_pad($value, $n, "\x00");
+    };
+    $fg = $pad($fgMask);
+    $bg = $pad($bgMask);
+    $sparse = $pad($sparseMask);
+    // strtr maps the 0/1 coverage byte onto the decor bit, then one string OR merges all.
     $mask = strtr($fg, "\x00\x01", "\x00" . chr(AI_DECOR_FG_TILES))
-        | strtr($bg, "\x00\x01", "\x00" . chr(AI_DECOR_BG_TILES));
+        | strtr($bg, "\x00\x01", "\x00" . chr(AI_DECOR_BG_TILES))
+        | strtr($sparse, "\x00\x01", "\x00" . chr(AI_DECOR_SPARSE_TILES));
 
     $frontCells = 0;
     if ($frontTiles !== null && strlen($frontTiles) >= $n) {
@@ -137,6 +157,7 @@ function ai_map_build_decor_map(?string $frontTiles, string $fgMask, string $bgM
         'front_tile_cells' => $frontCells,
         'foreground_tile_cells' => substr_count($fg, "\x01"),
         'background_tile_cells' => substr_count($bg, "\x01"),
+        'sparse_tile_cells' => substr_count($sparse, "\x01"),
     ];
 }
 
@@ -231,6 +252,8 @@ function ai_map_placement_evaluate(array $world, int $tx, int $ty, array $option
     $fgCovered = 0;
     $fgCoveredBody = 0;
     $bgCells = 0;
+    $sparseCovered = 0;
+    $sparseAtFeet = false;
     $outOfBounds = false;
     $blockedCodes = [];
     $entityTiles = [];
@@ -247,6 +270,8 @@ function ai_map_placement_evaluate(array $world, int $tx, int $ty, array $option
             $cell = $cy * $w + $cx;
             $g = ord($game[$cell]);
             $f = ord($front[$cell]);
+            // Front-layer cover comes from the decor mask, not the raw tiles: a front layer
+            // without a tileset is never drawn (see ai_map_front_layer_rendered()).
             $d = ord($decor[$cell]);
             $flags = ($collision[$g] ?? 0) | ($collision[$f] ?? 0);
 
@@ -265,7 +290,7 @@ function ai_map_placement_evaluate(array $world, int $tx, int $ty, array $option
             if ($g >= 191) {
                 $entityTiles[$g] = true;
             }
-            if ($f !== 0) {
+            if (($d & AI_DECOR_FRONT_TILE) !== 0) {
                 $frontCovered++;
                 if ($dy === 0 && $fh > 1) {
                     $frontCoveredFeet = true;
@@ -283,6 +308,12 @@ function ai_map_placement_evaluate(array $world, int $tx, int $ty, array $option
             }
             if (($d & AI_DECOR_BG_TILES) !== 0) {
                 $bgCells++;
+            }
+            if (($d & AI_DECOR_SPARSE_TILES) !== 0) {
+                $sparseCovered++;
+                if ($dy === 0) {
+                    $sparseAtFeet = true;
+                }
             }
         }
     }
@@ -389,6 +420,18 @@ function ai_map_placement_evaluate(array $world, int $tx, int $ty, array $option
                     ? 'The entity body sits under a foreground visual tile layer; decor draws over it.'
                     : 'Foreground decor is under the feet; a small visual overlap is possible.'),
             ['foreground_layer_cells' => $fgCovered, 'foreground_layer_cells_total' => $cells]
+        );
+    }
+
+    // Sparse doodads (grass, leaves, plants) never hide the body: mention them, cost little.
+    if ($sparseCovered > 0) {
+        $score -= $sparseAtFeet ? 4 : 6;
+        $issues[] = ai_map_placement_issue(
+            'placement_sparse_decor',
+            'info',
+            'В клетке трава/листва/мелкий декор foreground-слоя: силуэт объекта остаётся видимым.',
+            'Grass, leaves or a small foreground doodad is painted on the cell; the entity silhouette stays visible.',
+            ['sparse_decor_cells' => $sparseCovered, 'sparse_decor_at_feet' => $sparseAtFeet]
         );
     }
 
@@ -607,6 +650,7 @@ function ai_map_placement_evaluate(array $world, int $tx, int $ty, array $option
             'foreground_decor_cells' => $fgCovered,
             'foreground_body_cells' => $fgCoveredBody,
             'background_decor_cells' => $bgCells,
+            'sparse_decor_cells' => $sparseCovered,
             'front_layer_at_feet' => $frontCoveredFeet,
             'clear' => $frontCovered === 0 && $fgCovered === 0,
         ],
@@ -723,12 +767,10 @@ function ai_map_placement_search(array $world, array $options = []): array
                     $blocked = true;
                     break;
                 }
-                // Feet-only decor (grass at the boots) is allowed through: evaluate() scores it.
-                if ($dy > 0 && (ord($decor[$c]) & (AI_DECOR_FRONT_TILE | AI_DECOR_FG_TILES)) !== 0) {
-                    $blocked = true;
-                    break;
-                }
-                if ($feetHeight === 1 && (ord($decor[$c]) & AI_DECOR_FRONT_TILE) !== 0) {
+                // A candidate is a promise: no front-layer / foreground art anywhere in the
+                // footprint, not even on the feet (that is still a `feet_decor` diagnostic for
+                // the queried point, but never an offered spot).
+                if ((ord($decor[$c]) & AI_DECOR_BODY_COVER_MASK) !== 0) {
                     $blocked = true;
                     break;
                 }

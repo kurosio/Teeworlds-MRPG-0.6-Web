@@ -148,11 +148,18 @@ function imagePayload({ width = 16, height = 16, external = 0, nameIdx = 0, data
 /**
  * A shop-like interior: solid border + floor row 12, a 2x2 crate stack in the
  * FRONT layer standing on that floor. Everything else is free air.
+ *
+ * `frontImage` mirrors how MRPG maps store the front layer: `image = -1` is a
+ * collision-only copy the game never draws (all shipped maps), `image = 0` is a
+ * rendered decoration layer.
+ * `fgLayer` adds a world-aligned visual layer after the game layer (drawn over
+ * characters) named like either architecture (`city_main`) or doodads (`grass_doodads`).
  */
-function makeShopMap({ width = 24, height = 14 } = {}) {
+function makeShopMap({ width = 24, height = 14, frontImage = 0, fgLayer = null } = {}) {
   const cells = width * height;
   const game = Buffer.alloc(cells * 4, 0);
   const front = Buffer.alloc(cells * 4, 0);
+  const art = Buffer.alloc(cells * 4, 0);
   const setTile = (buf, x, y, id) => buf.writeUInt8(id, (y * width + x) * 4);
   for (let x = 0; x < width; x++) {
     for (let y = 0; y < height; y++) {
@@ -160,30 +167,38 @@ function makeShopMap({ width = 24, height = 14 } = {}) {
     }
   }
   for (const [x, y] of [[4, 11], [5, 11], [4, 10], [5, 10]]) setTile(front, x, y, 14);
+  // Foreground art over an open floor cell (the "NPC behind the counter" case).
+  for (const [x, y] of [[12, 11], [12, 10]]) setTile(art, x, y, 1);
 
-  const name = Buffer.from('grass\x00');
-  const rgba = Buffer.alloc(16 * 16 * 4, 0x80);
+  const groundName = Buffer.from('grass\x00');
+  const groundPixels = Buffer.alloc(16 * 16 * 4, 0x80);
+  const artName = Buffer.from((fgLayer === 'doodads' ? 'grass_doodads' : 'city_main') + '\x00');
+  const artPixels = Buffer.alloc(16 * 16 * 4, 0x80);
+  const layers = [
+    { id: 0, payload: tilesLayerPayload({ width, height, tileFlags: 1, image: -1, data: 2 }) },
+    { id: 1, payload: tilesLayerPayload({ width, height, tileFlags: 8, image: frontImage, data: 3, ext: [-1, -1, 3, -1, -1] }) },
+  ];
+  const raw = [
+    { payload: groundName },
+    { payload: groundPixels },
+    { payload: game },
+    { payload: front },
+    { payload: artName },
+    { payload: artPixels },
+    { payload: art },
+  ];
+  if (fgLayer) layers.push({ id: 2, payload: tilesLayerPayload({ width, height, tileFlags: 0, image: 1, data: 6 }) });
+
+  const images = [{ id: 0, payload: imagePayload({ nameIdx: 0, dataIdx: 1 }) }];
+  if (fgLayer) images.push({ id: 1, payload: imagePayload({ nameIdx: 4, dataIdx: 5 }) });
+
   const types = [
     { type: 0, items: [{ id: 0, payload: u32(2) }] },
-    { type: 2, items: [{ id: 0, payload: imagePayload({}) }] },
-    { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: 2 }) }] },
-    {
-      type: 5,
-      items: [
-        { id: 0, payload: tilesLayerPayload({ width, height, tileFlags: 1, image: -1, data: 2 }) },
-        { id: 1, payload: tilesLayerPayload({ width, height, tileFlags: 8, image: 0, data: 3, ext: [-1, -1, 3, -1, -1] }) },
-      ],
-    },
+    { type: 2, items: images },
+    { type: 4, items: [{ id: 0, payload: groupPayload({ start: 0, num: layers.length }) }] },
+    { type: 5, items: layers },
   ];
-  return buildMap({
-    types,
-    raw: [
-      { payload: name },
-      { payload: rgba },
-      { payload: game },
-      { payload: front },
-    ],
-  });
+  return buildMap({ types, raw });
 }
 
 let loadNodeRuntime = null;
@@ -244,6 +259,14 @@ const data = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1));
 
 // ── End-to-end: the same rules on a real DDNet v4 map (parser -> decor -> point_check) ──
 const mapBytes = makeShopMap();
+// Same geometry, different layer setups — the map is the only thing that differs.
+const variants = [
+  { label: 'rendered_front', map: makeShopMap({ frontImage: 0 }), tx: 5, ty: 11 },
+  { label: 'unrendered_front', map: makeShopMap({ frontImage: -1 }), tx: 5, ty: 11 },
+  { label: 'fg_architecture', map: makeShopMap({ fgLayer: 'architecture' }), tx: 12, ty: 11 },
+  { label: 'fg_doodads', map: makeShopMap({ fgLayer: 'doodads' }), tx: 12, ty: 11 },
+];
+const variantJson = JSON.stringify(variants.map((v) => ({ label: v.label, b64: v.map.toString('base64'), tx: v.tx, ty: v.ty })));
 const e2e = await php.run({
   code: `<?php
     require_once '/studio/api/ai-schema.php';
@@ -252,6 +275,25 @@ const e2e = await php.run({
     $bytes = base64_decode('${mapBytes.toString('base64')}');
     $inside = ai_map_analyze_full($bytes, null, null, 'admin', null, ['x' => 5 * 32 + 16, 'y' => 11 * 32 + 16, 'kind' => 'npc']);
     $clear = ai_map_analyze_full($bytes, null, null, 'admin', null, ['x' => 15 * 32 + 16, 'y' => 11 * 32 + 16, 'kind' => 'npc']);
+    $variants = [];
+    foreach (json_decode('${variantJson}', true) as $v) {
+      $res = ai_map_analyze_full(base64_decode($v['b64']), null, null, 'admin', null, [
+        'x' => $v['tx'] * 32 + 16, 'y' => $v['ty'] * 32 + 16, 'kind' => 'npc',
+      ]);
+      $pc = $res['point_check'];
+      $variants[$v['label']] = [
+        'front_rendered' => $res['placement_layer']['front_layer_rendered'] ?? null,
+        'front_tile_cells' => $res['placement_layer']['front_tile_cells'] ?? null,
+        'sparse_cells' => $res['placement_layer']['sparse_doodad_cells'] ?? null,
+        'safe_for_placement' => $pc['safe_for_placement'] ?? null,
+        'verdict' => $pc['placement']['verdict'] ?? null,
+        'visual_visibility' => $pc['visual_visibility'] ?? null,
+        'codes' => array_values(array_unique(array_map(
+          static fn(array $i): string => (string)($i['code'] ?? ''), $pc['placement']['issues'] ?? []
+        ))),
+        'candidates' => count($pc['placement']['candidates'] ?? []),
+      ];
+    }
     echo json_encode([
       'placement_layer' => $inside['placement_layer'] ?? null,
       'covered' => [
@@ -272,6 +314,7 @@ const e2e = await php.run({
         'verdict' => $clear['point_check']['placement']['verdict'] ?? null,
         'visual_visibility' => $clear['point_check']['visual_visibility'] ?? null,
       ],
+      'variants' => $variants,
     ], JSON_UNESCAPED_UNICODE);
   `,
 });
@@ -294,6 +337,23 @@ for (const [tx, ty, verdict, clear] of mapResult.covered.candidates || []) {
 }
 check('map nearest spot is not the crate tile', mapResult.covered.nearest
   && !(mapResult.covered.nearest.tile_x === 5 && mapResult.covered.nearest.tile_y === 11));
+// Layer setup decides the verdict: same geometry, different drawable layers.
+const layerVariants = mapResult.variants || {};
+const v = (label) => layerVariants[label] || {};
+check('rendered front layer hides the entity', v('rendered_front').front_rendered === true
+  && v('rendered_front').verdict === 'hidden', JSON.stringify(v('rendered_front')));
+check('front layer without tileset is ignored', v('unrendered_front').front_rendered === false
+  && v('unrendered_front').front_tile_cells === 0
+  && v('unrendered_front').safe_for_placement === true
+  && v('unrendered_front').verdict === 'ideal', JSON.stringify(v('unrendered_front')));
+check('foreground architecture art hides the entity', v('fg_architecture').safe_for_placement === false
+  && v('fg_architecture').verdict === 'hidden'
+  && v('fg_architecture').visual_visibility === 'under_foreground_decor', JSON.stringify(v('fg_architecture')));
+check('foreground doodads stay decoration', v('fg_doodads').safe_for_placement === true
+  && v('fg_doodads').verdict === 'ideal'
+  && v('fg_doodads').sparse_cells === 2
+  && (v('fg_doodads').codes || []).includes('placement_sparse_decor'), JSON.stringify(v('fg_doodads')));
+
 check('map clean point is safe', mapResult.clear.safe_for_placement === true);
 check('map clean point visibility', mapResult.clear.visual_visibility === 'clear', String(mapResult.clear.visual_visibility));
 check('map clean point verdict', ['ideal', 'good'].includes(mapResult.clear.verdict), String(mapResult.clear.verdict));
@@ -333,6 +393,22 @@ check('feet decor is not body cover', feet.body_cells === 0, `got ${feet.body_ce
 check('feet decor visibility', feet.visual_visibility === 'feet_decor', String(feet.visual_visibility));
 check('feet decor code', feet.codes.includes('placement_front_decor_at_feet'), feet.codes.join(','));
 check('feet decor costs score', feet.score < 100, `got ${feet.score}`);
+
+// Foreground doodads (grass/leaves) never make a spot unusable.
+const sparse = data.sparse_body;
+check('sparse doodads are not body cover', sparse.verdict !== 'hidden', String(sparse.verdict));
+check('sparse doodads keep the spot usable', sparse.safe_for_placement === true);
+check('sparse doodads stay visually clear', sparse.clear === true);
+check('sparse doodads have their own code', sparse.codes.includes('placement_sparse_decor'), sparse.codes.join(','));
+check('sparse doodads cover both cells', sparse.sparse_cells === 2, `got ${sparse.sparse_cells}`);
+check('sparse decor bit', data.decor.sparse_bit === 8, `got ${data.decor.sparse_bit}`);
+check('sparse cells counted', data.decor.sparse_tile_cells === 2, `got ${data.decor.sparse_tile_cells}`);
+
+// A front tile layer only covers anything when the game can actually draw it.
+const frontRule = data.front_layer_rule;
+check('front layer with tileset is rendered', frontRule.rendered_when_has_image === true);
+check('front layer without tileset is not rendered', frontRule.not_rendered_without_image === false);
+check('map without front layer', frontRule.no_front_layer === false);
 
 // Plain floor tile.
 check('clean floor is safe', data.clean_floor.safe_for_placement === true);
