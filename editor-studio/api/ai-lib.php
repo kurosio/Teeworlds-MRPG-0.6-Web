@@ -554,6 +554,7 @@ function ai_build_bootstrap(
                 'Never invent persistent IDs; use symbolic refs for linked records created in the same atomic batch.',
                 'When coordinates or world placement matter, use analyze_map, screenshots and placement_check/check_points; never infer coordinates from a minimap alone.',
                 'Check dialogue, placeholders and numeric statements against actual objectives, rewards and runtime-supported tokens.',
+                'For NPCs and quests, cast a distinct bots_info identity per named character (create missing identities via ref aliases) and vary placement and role per step: bots_info is identity, bots_npc/quest_bots are placement+job. Do not reuse one BotID at one point for a whole quest chain.',
             ],
         ],
         'edit' => [
@@ -692,7 +693,7 @@ function ai_build_bootstrap(
                 'no_unintended_duplicates' => 'Search and similar-record checks found no unintended duplicate by name, role, effect or behavior.',
                 'references_and_reachability' => 'All referenced records exist; required resources are reachable before use; unlock and acquisition paths connect to the intended progression.',
                 'purpose_and_consumers' => 'New items, mobs, NPCs, recipes and world entities have a stated gameplay purpose and are connected to the appropriate source, consumer, encounter or progression path.',
-                'quest_consistency' => 'Quest giver/board/prerequisite, ordered steps, actionable dialogue, task targets, required-item availability, quantities, reward handoff and completion text agree.',
+                'quest_consistency' => 'Quest giver/board/prerequisite, ordered steps, actionable dialogue, task targets, required-item availability, quantities, reward handoff and completion text agree. Cast: each named NPC is a distinct bots_info identity and multi-step quests relay between different NPCs at different verified points (giver → witness/guide → turn-in, own dialog/tasks per step) — not one standing bot at the same coordinates for every step, unless the scope is an explicit single-step errand.',
                 'scenario_control_flow' => 'Correct host/event block, all links and trigger targets valid, waits/loops have exits, tags resolve in-run, and success/failure endings are intentional.',
                 'world_positions' => 'Every new or changed position is checked against the correct world geometry and nearby entities.',
                 'text_contract' => 'Text uses runtime-supported tokens/placeholders and matches actual structured content; limits come from current runtime/owner rules, not assumptions.',
@@ -731,8 +732,9 @@ function ai_build_bootstrap(
                 'Choices, random branches and rank endings must create meaningful, bounded and completable outcomes.',
                 'Boss phases must change player counterplay, not only enemy count, power or text; telegraph area attacks and provide a response window.',
                 'Use actors, world objectives, map geometry and triggers only when they materially support the experience.',
+                'Cast distinct bots_info identities per named NPC (search the pool or create new bots_info in the same batch) and stage actors with jobs and movement (patrol/follow/move_to/teleport/talk/fight/behavior); never one bot_id rooted idle for a whole cast. Multi-step quests relay giver → witness/guide → turn-in across verified points.',
             ],
-            'diversity_axes' => ['primary_player_verb', 'pacing', 'agency', 'encounter_shape', 'character_roles', 'world_use', 'resolution', 'replayability'],
+            'diversity_axes' => ['primary_player_verb', 'pacing', 'agency', 'encounter_shape', 'character_roles', 'cast_and_staging', 'world_use', 'resolution', 'replayability'],
             'safety_gate' => [
                 'Use only component types, fields, trigger events, expression functions and host behavior in the live scenario guide/schema.',
                 'Resolve host and independent on_* run scopes before drafting; never create cross-block links or share tags/variables across runs.',
@@ -2961,6 +2963,23 @@ function ai_validate_operations(
                 foreach ($scCheck['warnings'] as $w) {
                     $warnings[] = array_merge($w, ['operationIndex' => $idx, 'resource' => 'scenarios']);
                 }
+                // Кастинг актёров — не совет анализатора, а гейт валидации: один bot_id
+                // на весь состав, неиспользуемый или намертво стоящий актёр означают
+                // «один и тот же NPC в одном месте» вместо сцены с разными людьми.
+                if (function_exists('ai_scenario_design_hints') && is_array($item['content'] ?? null)) {
+                    foreach (ai_scenario_design_hints($item['content']) as $castHint) {
+                        if (!in_array($castHint['code'] ?? '', ['same_bot_for_all_actors', 'actor_never_acts', 'static_actor'], true)) {
+                            continue;
+                        }
+                        $warnings[] = [
+                            'code' => (string)$castHint['code'],
+                            'operationIndex' => $idx,
+                            'resource' => 'scenarios',
+                            'field' => preg_replace('/^content\./', '', (string)($castHint['path'] ?? '')),
+                            'message' => (string)($castHint['message'] ?? ''),
+                        ];
+                    }
+                }
                 $placementCheck = ai_placement_validate_scenario_operation($db, $item['content'], $idx, $role, $guestPages, null, $loadPlacementWorld);
                 $errors = array_merge($errors, $placementCheck['errors']);
                 $warnings = array_merge($warnings, $placementCheck['warnings']);
@@ -3176,6 +3195,58 @@ function ai_validate_operations(
             'tempId' => $item['tempId'] ?? null,
             'data' => $rawData,
         ];
+    }
+
+    // Пакетный контроль кастинга квестовых шагов: цепочка quest_bots в одном пакете
+    // не должна отдавать все шаги одному и тому же боту на одной точке — игрок
+    // бегает к одному стоящему NPC, а не проходит путь через разных персонажей.
+    // Одношаговому квесту предупреждение не грозит (нужно минимум 2 шага одного QuestID).
+    $questStepCreates = [];
+    foreach ($preValidated as $qIdx => $qItem) {
+        if (($qItem['resource'] ?? '') !== 'quest_bots' || ($qItem['type'] ?? '') !== 'create') {
+            continue;
+        }
+        $qData = $qItem['rawData'] ?? null;
+        if (!is_array($qData) || !array_key_exists('QuestID', $qData) || $qData['QuestID'] === null || $qData['QuestID'] === '') {
+            continue;
+        }
+        $questStepCreates[(string)$qData['QuestID']][] = [$qIdx, $qData];
+    }
+    foreach ($questStepCreates as $qSteps) {
+        if (count($qSteps) < 2) {
+            continue;
+        }
+        $qBots = [];
+        $qPlaces = [];
+        foreach ($qSteps as [, $qData]) {
+            $qBots[] = is_scalar($qData['BotID'] ?? null) ? (string)$qData['BotID'] : '';
+            $qPlaces[] = (($qData['WorldID'] ?? '') === null ? '' : (string)($qData['WorldID'] ?? '')) . ':' . (string)($qData['PosX'] ?? '') . ',' . (string)($qData['PosY'] ?? '');
+        }
+        $sameNpc = count(array_unique($qBots)) === 1 && ($qBots[0] ?? '') !== '';
+        $samePlace = count(array_unique($qPlaces)) === 1;
+        if (!$sameNpc && !$samePlace) {
+            continue;
+        }
+        foreach (array_slice($qSteps, 1) as [$qIdx]) {
+            if ($sameNpc) {
+                $warnings[] = [
+                    'code' => 'quest_same_npc_all_steps',
+                    'operationIndex' => $qIdx,
+                    'resource' => 'quest_bots',
+                    'field' => 'BotID',
+                    'message' => 'Все создаваемые шаги квеста ведёт один и тот же бот (BotID): цепочка превращается в «один стоящий NPC». Соберите разные шаги у разных персонажей (отдельные bots_info на шаг, при отсутствии — создайте их в этом же пакете через ref) или явно обоснуйте одношаговую схему.',
+                ];
+            }
+            if ($samePlace) {
+                $warnings[] = [
+                    'code' => 'quest_same_place_all_steps',
+                    'operationIndex' => $qIdx,
+                    'resource' => 'quest_bots',
+                    'field' => 'PosX',
+                    'message' => 'Все создаваемые шаги квеста стоят на одной точке (WorldID/PosX/PosY): квест не ведёт игрока по миру. Разнесите шаги по разным проверенным точкам (check_points для каждой) с передачей между NPC.',
+                ];
+            }
+        }
     }
 
     // Пакетная проверка существования всех внешних ссылок: 1 SELECT ... WHERE ID IN (...) на таблицу вместо N.
@@ -4983,10 +5054,37 @@ function ai_build_entity_context(mysqli $db, string $resource, int|string $id, s
         if (ai_can_read_resource('quest_board_links', $role, $guestPages) && ai_table_exists($db, 'tw_quests_board_list')) {
             $boards = ai_ctx_fetch_rows($db, 'SELECT `ID`, `DailyBoardID` FROM `tw_quests_board_list` WHERE `QuestID` = ? ORDER BY `ID` ASC LIMIT 20', 'i', [$recId]);
         }
+        // Кастинг цепочки: один и тот же бот на одной точке во всех шагах — слабый
+        // квест из одного стоящего NPC; подсказка видна при ревизии и создании по образцу.
+        $questHints = [];
+        if (count($steps) >= 2) {
+            $stepBots = array_values(array_unique(array_column($steps, 'bot_id')));
+            if (count($stepBots) === 1) {
+                $questHints[] = [
+                    'code' => 'quest_same_npc_all_steps',
+                    'severity' => 'warning',
+                    'path' => 'steps',
+                    'message' => "Все шаги квеста ведёт один и тот же NPC (bot_id {$stepBots[0]}): при ревизии/расширении разведите шаги по разным персонажам (отдельные bots_info, при отсутствии создайте их) вместо одного бота на все роли.",
+                ];
+            }
+            $stepPlaces = [];
+            foreach ($steps as $qs) {
+                $stepPlaces[] = ($qs['world_id'] === null ? '?' : (string)$qs['world_id']) . ':' . $qs['x'] . ',' . $qs['y'];
+            }
+            if (count(array_unique($stepPlaces)) === 1) {
+                $questHints[] = [
+                    'code' => 'quest_same_place_all_steps',
+                    'severity' => 'warning',
+                    'path' => 'steps',
+                    'message' => 'Все шаги квеста стоят на одной точке: квест не ведёт игрока по миру. Разнесите шаги по разным проверенным точкам с передачей между NPC.',
+                ];
+            }
+        }
         return [
             'resource' => 'quests',
             'id' => $recId,
             'record' => $decoded,
+            'design_hints' => $questHints,
             'steps' => $steps,
             'givers' => $givers,
             'board_links' => $boards,

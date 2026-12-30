@@ -205,6 +205,71 @@ test('design hints follow actor tags and count instant actor steps', t => {
   assert.ok(hints.some(([code]) => code === 'instant_loop'), JSON.stringify(hints));
 });
 
+test('design hints flag same-bot casts, unused actors and rooted NPCs', t => {
+  const data = php(t, `
+    $badCast = ['steps' => [
+      ['id' => 'meet', 'completion_logic' => 'sequential', 'components' => [
+        ['type' => 'actor_create', 'tag' => 'elder', 'bot_id' => 51],
+        ['type' => 'actor_create', 'tag' => 'guard', 'bot_id' => 51],
+        ['type' => 'actor_action', 'tag' => 'elder', 'action' => 'say', 'text' => 'hi'],
+      ]],
+      ['id' => 'end', 'components' => [['type' => 'message', 'text' => 'done']]],
+    ]];
+    $healthy = ['steps' => [
+      ['id' => 'meet', 'completion_logic' => 'sequential', 'components' => [
+        ['type' => 'actor_create', 'tag' => 'keeper', 'bot_id' => 1103, 'behavior' => 'patrol',
+          'points' => [['position' => ['x' => 1, 'y' => 2], 'wait' => 1]]],
+        ['type' => 'actor_create', 'tag' => 'scout', 'bot_id' => 1110, 'behavior' => 'follow', 'target' => 'group', 'distance' => 96],
+        ['type' => 'actor_create', 'tag' => 'herald', 'bot_id' => 1108],
+        ['type' => 'actor_action', 'tag' => 'herald', 'action' => 'move_to', 'target' => 'point', 'position' => ['x' => 3, 'y' => 4]],
+        ['type' => 'actor_action', 'tag' => 'keeper', 'action' => 'talk', 'lines' => [
+          ['tag' => 'keeper', 'text' => 'Go.'], ['tag' => 'herald', 'text' => 'I will carry it.']]],
+      ]],
+      ['id' => 'end', 'components' => [['type' => 'message', 'text' => 'done']]],
+    ]];
+    echo json_encode([
+      'bad' => ai_scenario_design_hints($badCast),
+      'healthy' => ai_scenario_design_hints($healthy),
+      'pitfalls' => array_keys(ai_scenario_guide_pitfalls()),
+    ]);
+  `);
+  if (!data) return;
+  const castCodes = ['same_bot_for_all_actors', 'actor_never_acts', 'static_actor'];
+  assert.ok(data.bad.some(h => h.code === 'same_bot_for_all_actors' && h.severity === 'warning'), JSON.stringify(data.bad));
+  assert.ok(data.bad.some(h => h.code === 'actor_never_acts' && h.message.includes('guard')), JSON.stringify(data.bad));
+  assert.ok(data.bad.some(h => h.code === 'static_actor' && h.severity === 'hint'), JSON.stringify(data.bad));
+  assert.ok(!data.bad.some(h => h.code === 'actor_never_acts' && h.message.includes('elder')), 'a speaking actor is used, not unused');
+  assert.deepEqual(data.healthy.filter(h => castCodes.includes(h.code)), [], 'distinct moving cast raises no cast hints');
+  for (const code of castCodes) assert.ok(data.pitfalls.includes(code), `${code} is documented`);
+  for (const hint of data.bad.filter(h => castCodes.includes(h.code))) assert.match(hint.path, /^content/, 'cast hint paths point into the content');
+});
+
+test('cast and staging rules reach chat, bootstrap, validation and the relay example', () => {
+  const authoring = read('api/ai-scenario-authoring.php');
+  assert.ok(authoring.includes("'cast_and_quests'"), 'playbook has a cast section');
+  assert.match(authoring, /QUEST RELAY RULE/, 'playbook bans one-bot quest chains');
+  assert.match(authoring, /DISTINCT BotID/, 'playbook demands distinct bots per NPC');
+  const chat = read('api/ai-chat-lib.php');
+  assert.ok(chat.includes('Cast & staging mandate'), 'chat system prompt carries the cast mandate');
+  const lib = read('api/ai-lib.php');
+  assert.ok(lib.includes('quest_same_npc_all_steps'), 'operation validation warns on same-NPC quest chains');
+  assert.ok(lib.includes('quest_same_place_all_steps'), 'operation validation warns on same-place quest chains');
+  assert.ok(lib.includes("'cast_and_staging'"), 'bootstrap diversity axes include cast/staging');
+  const guide = read('api/ai-scenario-guide.php');
+  for (const code of ['same_bot_for_all_actors', 'actor_never_acts', 'static_actor']) {
+    assert.ok(guide.includes(`'${code}' =>`), `${code} documented as a pitfall`);
+  }
+  assert.ok(guide.includes('casting_and_staging'), 'actors guide explains casting');
+  assert.ok(guide.includes("'quest_npc_relay'"), 'patterns include the quest relay');
+  assert.ok(guide.includes('example_38_lantern_relay.json'), 'guide indexes the relay example');
+  const relay = JSON.parse(read('scenarios/example_38_lantern_relay.json'));
+  const creates = relay.steps.flatMap(s => s.components || []).filter(c => c.type === 'actor_create');
+  assert.ok(creates.length >= 3, 'relay example casts several NPCs');
+  assert.equal(new Set(creates.map(c => c.bot_id)).size, creates.length, 'relay casts distinct bots');
+  const actions = relay.steps.flatMap(s => s.components || []).filter(c => c.type === 'actor_action');
+  assert.ok(actions.some(c => c.action === 'move_to') && actions.some(c => c.action === 'teleport'), 'relay stages movement beats');
+});
+
 test('defeat_mobs kill_target and survival duration accept expressions', t => {
   const data = php(t, `
     $make = fn($target, $duration) => ['steps' => [['id' => 'wave', 'components' => [[
@@ -243,7 +308,7 @@ test('the curated examples raise no design warnings', t => {
 
 test('all curated examples use English and demonstrate non-linear mechanics', t => {
   const files = fs.readdirSync(path.join(root, 'scenarios')).filter(name => /^example_\d+_[a-z0-9_]+\.json$/.test(name));
-  assert.equal(files.length, 37, 'the curated library has thirty-seven examples');
+  assert.equal(files.length, 38, 'the curated library has thirty-eight examples');
   for (const file of files) {
     const source = read(`scenarios/${file}`);
     assert.doesNotMatch(source, /[\u0400-\u04FF]/, `${file} contains English-only scenario text and editor notes`);

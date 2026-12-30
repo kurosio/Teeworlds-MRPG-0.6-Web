@@ -105,12 +105,13 @@ function ai_scenario_guide_summary(): array
             'Every on_* block is a separate run with its own steps, triggers, tags and editor groups; links never cross blocks. Items and quest bots run ONLY their on_* block, dungeons run the base steps.',
             'An objective with fail_step_id needs a positive timeout; a check/condition decides immediately only when it has no timeout.',
             'Cutscenes: sequential steps; cinematic on + character_restrictions (movement and fire disabled) open, every exit clears them; camera tracks use strictly increasing key times in seconds; mark only a standalone scene with consecutive steps as cutscene:true. Keep brief transitions between combat phases as ordinary steps (see section cutscenes).',
+            'Cast distinct bots_info per named NPC and stage movement: never one bot_id idle at one point for a whole cast/quest. Multi-step quests relay giver → guide/witness → turn-in across verified points; actors get patrol/follow/move_to/teleport/talk/fight beats, not rooted decoration.',
         ],
         'top_pitfalls' => array_slice(array_keys($pitfalls), 0, 8),
-        'examples' => 'scenarios/example_01…37_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote).',
+        'examples' => 'scenarios/example_01…38_*.json (editor-ready, indexed by player experience and mechanics) + dynamic_boss.json + tutorial_data.json; see section examples. Modern cutscenes: example_06 (staged), example_32 (camera tracks, sound, cinematic, skippable group, vote). Multi-NPC cast/staging: example_38 (lantern relay handoff).',
         'experience_design' => 'Choose a distinct player verb and primary archetype; combine only mechanics that create meaningful agency, variety and a clear payoff. Read section experience_design before designing a new scenario.',
         'db_examples' => 'Historical examples are in section db_examples. Use the live scenario library for current files, dungeon, item and quest-bot records.',
-        'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion, camera key order, unbalanced cinematic levels.',
+        'design_hints' => 'analyze_scenario returns design_hints: wave/tag kill targets, unknown tags, unread/unwritten variables, instant loops, parallel camera shots, missing completion, camera key order, unbalanced cinematic levels, same-bot casts, unused or never-moving actors.',
     ];
 }
 
@@ -294,6 +295,7 @@ function ai_scenario_guide_actors(): array
         'respawn' => 'Untagged defeat_mobs mobs respawn (count = alive at once), so wave kill_target may exceed count. Tagged mobs do not respawn.',
         'actors' => 'actor_create places a DB bot (bot_id) visible only to participants; it cannot be hurt, hooked or pushed. Actor tags are a separate namespace: @tag never counts actors.',
         'roles' => 'behavior idle | patrol (points, wait, loop) | follow (target group|player|actor + target_tag, distance, catch_up); fight:true attacks scenario mobs (fight_tag, radius, power) and returns to the role.',
+        'casting_and_staging' => 'Cast a DISTINCT bots_info identity per named NPC (actor_create.bot_id, quest_bots.BotID, bots_npc.BotID): search the live pool first and create a new bots_info (name/skin/equipment) when no fitting character exists — the same bot_id for every actor makes identical people. Identity (bots_info) is separate from placement (bots_npc/quest_bots rows: world point + job/dialog/tasks) and from scene staging (actor_create for one run). Give every actor a job and, when the scene has movement, a movement beat: behavior patrol (points with waits) or follow (group/player/actor), fight:true against fight_tag mobs, actor_action move_to (wait:false walks in the background, wait_move syncs), teleport between beats, talk/dialog lines distributed among speakers, look_at/emote reactions, or a behavior action that changes the role mid-scene. Absent behavior = idle (stands still): right for a stationary dialog/shop figure, wrong as the only staging for a guide, escort or witness who should move with the action. design_hints flag the failures: same_bot_for_all_actors, actor_never_acts (created but never used), static_actor (idle and never moves in this run).',
         'actions' => 'actor_action: move_to (waits for arrival unless wait:false; timeout in seconds, default 10, then on_move_timeout teleport (default) or stop), wait_move, teleport, look_at, say, talk (lines of several actors, interval), emote, emoticon, dialog (window, waits until all read), hammer_dialog (dialog on hammer hit), behavior (change role).',
         'camera' => 'follow_camera:true on actor components makes cameras follow the actor while the component runs; execution_time keeps it; camera_smooth:false cuts immediately.',
         'removal' => 'actor_remove or the end of the run removes the actor without a death.',
@@ -514,6 +516,16 @@ function ai_scenario_guide_patterns(): array
             'recipe' => ['choice {mode: vote, tie_break: fail_step, timeout: 15, fail_step_id: tie_step} with 2 options storing the verdict variable', 'give the tie its own ending step that also releases cutscene restrictions'],
             'seen_in' => ['example_32_court_verdict_cutscene.json'],
         ],
+        'multi_actor_cast' => [
+            'goal' => 'A scene with several named NPCs who are visibly different people with different jobs.',
+            'recipe' => ['cast first: one distinct bots_info bot_id per named actor (search the pool or create new bots_info) — never one bot_id for the whole cast', 'give each actor a role: patrol points / follow group / fight_tag helper / stationary speaker', 'stage movement beats: background move_to (wait:false) + wait_move, teleport between beats, look_at reactions', 'distribute talk lines among speakers (actor_action talk with per-line tags; dialog windows per actor) instead of one monologue'],
+            'seen_in' => ['example_05_campfire_dispute.json', 'example_06_pass_ambush_cutscene.json', 'example_07_mercenary_squad.json', 'example_15_village_night_watch.json', 'example_38_lantern_relay.json'],
+        ],
+        'quest_npc_relay' => [
+            'goal' => 'A multi-step quest hands off between distinct NPCs at distinct places instead of one standing bot playing every step.',
+            'recipe' => ['quest_bots Step 1: giver NPC A (own BotID, verified point A) — DialogData offer, TasksData objective 1', 'Step 2: witness/guide NPC B (different BotID, verified point B) — new dialog lines, a different task verb (inspect, escort, collect, deliver)', 'Step 3: turn-in NPC C (different BotID, verified point C) — reward/handoff dialog; each step carries its own ScenarioData on_* blocks', 'stage ScenarioData actors with movement (move_to/teleport/patrol) and distributed talk instead of rooted idle figures', 'check_points for every distinct PosX/PosY; create missing bots_info/bots_npc in the same batch via ref aliases'],
+            'seen_in' => ['example_38_lantern_relay.json', 'example_13_quest_bot_events.json', 'example_26_quest_contract_cutscenes.json'],
+        ],
         'world_event_from_item' => [
             'goal' => 'A summon item starts a world event with rewards.',
             'recipe' => ['items.Data.use_scenario {name, world_id, single:false, duration, rewards}', 'items.ScenarioData.on_use.steps: initialize → briefing → waves/boss → scenario_complete successful:true'],
@@ -605,7 +617,8 @@ function ai_scenario_guide_experience_design(): array
             'pacing' => 'Rotate between exploration, dialogue, puzzle, timed action, combat, recovery and choice; avoid repeating the same beat order.',
             'agency' => 'Vary solo decision, group decision, route fork, optional objective, score threshold or no-choice linear flow according to the host.',
             'encounter_shape' => 'Use one strong encounter, multiple short encounters, timed defense, escort pressure, spatial hazard, puzzle gate or boss phases as appropriate.',
-            'character_roles' => 'Actors may be guides, witnesses, rivals, escorts, guards or combat helpers; do not add decorative actors without a job.',
+            'character_roles' => 'Actors may be guides, witnesses, rivals, escorts, guards or combat helpers; do not add decorative actors without a job. Cast a distinct bots_info identity per named NPC (search the live pool or create one) — one bot_id reused everywhere gives every character the same face and name.',
+            'staging_and_movement' => 'Who moves, who waits, who arrives: rotate stationary speakers, patrolling guards, following companions and NPCs who walk or teleport between beats. A scene or quest where every NPC stands idle at a single point reads as one person in one place; give speaking/guiding characters a patrol, follow, move_to, teleport or behavior-change beat.',
             'world_use' => 'Use landmarks, doors, routes, points and arena geometry as mechanics, not only as coordinates for spawning enemies.',
             'resolution' => 'Vary clean success, rescue, retreat, partial success or ranked ending where the scenario supports it.',
             'replayability' => 'Use bounded random branches or player-count-aware variation only when it improves replay value and remains fair.',
@@ -618,11 +631,16 @@ function ai_scenario_guide_experience_design(): array
             'Make every branch matter. If outcomes rejoin immediately with no state, route, score or later consequence difference, prefer one clear path.',
             'For boss phases, change player counterplay, not only mob count, power or message text. Every hazard needs warning, response window and a resolved state.',
             'Scale counts or timing to players only where the mechanic benefits from it; use live formulas and run the balance checks when numeric outcomes change.',
+            'Cast before drafting: list each named NPC in the brief with a distinct BotID, a verified place and a job verb per step. Multi-step quests relay between different NPCs at different points (giver → witness/guide → turn-in); one BotID at one coordinate playing every step is acceptable only for an explicitly requested single-step errand.',
+            'Stage movement, do not root the cast: actors who speak, guide or escort get a movement/role beat (patrol, follow, move_to, teleport, behavior change) across the run; keep an idle actor only as a deliberate stationary speaker/guard.',
         ],
         'anti_patterns' => [
             'dialogue_then_three_waves_then_boss by default, regardless of the requested theme',
             'choices with different labels but the same downstream result and no tracked state',
             'actors that do not speak, move, guide, escort, fight or otherwise affect the experience',
+            'the same bot_id reused for every actor or quest NPC (one skin and name for the whole cast)',
+            'a quest chain whose every step is the same NPC standing at the same coordinates (one static bot, no handoff)',
+            'idle actors created and then never given a move, talk, dialog or fight beat',
             'random branches that can create a dead end, missing target or materially unfair encounter',
             'boss phases that only repeat the same spawn-and-kill loop with a new message',
             'long cutscenes that freeze players without a clear release on every exit',
@@ -645,6 +663,8 @@ function ai_scenario_guide_experience_design(): array
             'Boss hazards are telegraphed and have counterplay; loops have a timed action and an exit.',
             'Every cutscene keeps weapon fire disabled (character_restrictions fire_disabled true) for its entire duration and clears all restrictions on every exit.',
             'Every dodge phase disables damage on the mob (mob_control invulnerable true), deals player damage only through telegraphed mob_attack areas with a response window, and restores invulnerable false on every exit.',
+            'Every named NPC/actor has a distinct bots_info identity unless clones are intended, and multi-step quests vary NPC and place per step (or the single-NPC single-step scope is explicit in the brief).',
+            'Actors who speak or guide have a movement/role beat (patrol/follow/move_to/teleport/behavior) or a justified stationary role; no created actor is left completely unused.',
             'The final analyzer reports zero errors; all design_hints/warnings are resolved or explicitly justified with evidence.',
         ],
         'non_goals' => [
@@ -686,6 +706,9 @@ function ai_scenario_guide_pitfalls(): array
         'cinematic_unbalanced' => ['problem' => 'cinematic on:true levels without a matching on:false on some exit keep the restriction active for the rest of the run.', 'fix' => 'Close every opened level on the normal end and on every failure/tie exit.'],
         'cutscene_group_order' => ['problem' => 'Mixed or non-consecutive steps make the cutscene exit ambiguous.', 'fix' => 'Keep the cinematic steps consecutive in one run and put the shared continuation immediately after the group.'],
         'sound_unknown_id' => ['problem' => 'sound.id that is not in the server sound.manifest is rejected.', 'fix' => 'Use an existing SOUND_... manifest name; check analyze/validation output for sound_manifest errors.'],
+        'same_bot_for_all_actors' => ['problem' => 'Every actor_create in a run uses the same bot_id: different named characters share one face, name and equipment.', 'fix' => 'Cast a distinct bots_info identity per named actor — pick from the live pool or create new bots_info records in the same batch; reuse one bot_id only for intended clones/twins.'],
+        'actor_never_acts' => ['problem' => 'An idle actor is created but never used in this run: no actor_action, talk line, dialog or fight role involves it, so it only stands there.', 'fix' => 'Give the actor a job (move, talk, dialog, fight, behavior change) or remove the actor_create.'],
+        'static_actor' => ['problem' => 'An actor never moves in this run (idle role, no patrol/follow, no move_to/teleport/behavior action): rooted at its spawn point for the whole scene.', 'fix' => 'Add a movement beat — patrol points, follow, background move_to + wait_move, teleport between beats or a mid-scene behavior change — or keep the rooted staging only when a stationary speaker/guard is intended and say so.'],
     ];
 }
 
@@ -730,6 +753,7 @@ function ai_scenario_guide_example_topics(): array
         'example_35_archive_projection.json' => ['level' => 'easy', 'topic' => 'An F3-skippable scene demonstrates ordered shots, a shared cleanup and state changes that always run.'],
         'example_36_repair_voucher_events.json' => ['level' => 'medium', 'topic' => 'Independent acquisition, use and loss events with a material exchange, timed failure and health restoration.'],
         'example_37_forge_pressure_trial.json' => ['level' => 'hard', 'topic' => 'A telegraphed player-anchored strike with HP-scaled damage and trigger-based scoring for clean dodges.'],
+        'example_38_lantern_relay.json' => ['level' => 'medium', 'topic' => 'Multi-NPC relay cast: three distinct bots (patrolling keeper, following scout, herald who walks/teleports between beats) hand off a lantern token variable, talk lines are distributed among speakers, and a route choice feeds rank_ending — the anti-pattern opposite of one idle bot on one point.'],
         'dynamic_boss.json' => ['level' => 'medium', 'topic' => 'Two-phase boss: shield, reinforcements, three paths to victory (fixture of the editor tests — do not edit).'],
         'tutorial_data.json' => ['level' => 'reference', 'topic' => 'The live tutorial (server_data/tutorial_data.json on the server).'],
     ];
@@ -934,6 +958,9 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
         $tagReads = [];  // tag => first path
         $actors = [];    // actor tags created in this run
         $actorReads = []; // actor tag => first path
+        $actorCreates = []; // list of ['tag','bot','behavior','fight','points','dialog','path'] per actor_create
+        $actorUsed = [];  // actor tag => true (directed actor_action or a spoken talk/dialog line)
+        $actorMoved = []; // actor tag => true (move_to/teleport/wait_move/behavior action)
         $hasCompletion = false;
         $cinematicBalance = 0;
         $ids = [];
@@ -1065,8 +1092,18 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                     $refs = [];
                     if ($type !== 'actor_create') {
                         $refs['tag'] = $c['tag'] ?? null;
-                    } elseif (is_string($c['tag'] ?? null)) {
+                    } elseif (is_string($c['tag'] ?? null) && $c['tag'] !== '') {
                         $actors[$c['tag']] = true;
+                        $actorCreates[] = [
+                            'tag' => $c['tag'],
+                            'bot' => $c['bot_id'] ?? null,
+                            'behavior' => is_string($c['behavior'] ?? null) ? $c['behavior'] : null,
+                            'fight' => ($c['fight'] ?? false) === true,
+                            'points' => is_array($c['points'] ?? null) && count($c['points']) > 0,
+                            'dialog' => is_array($c['dialog'] ?? null) && count($c['dialog']) > 0,
+                            'path' => "{$cPath}.tag",
+                            'bot_path' => "{$cPath}.bot_id",
+                        ];
                     }
                     // the role (target of a follower, mobs a fighter attacks) is read by create and "behavior"
                     $role = $type === 'actor_create' || $action === 'behavior';
@@ -1091,6 +1128,24 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
                     foreach ($refs as $field => $ref) {
                         if (is_string($ref) && $ref !== '') {
                             $actorReads[$ref] ??= "{$cPath}.{$field}";
+                        }
+                    }
+                    // Staging bookkeeping for the cast hints below: an actor that is
+                    // directed (actor_action) or speaks a talk/dialog line is used;
+                    // walk/teleport/role actions count as movement. Being looked at
+                    // or followed (target_tag) alone does not count as acting.
+                    if ($type === 'actor_action' && is_string($c['tag'] ?? null) && $c['tag'] !== '') {
+                        $actorUsed[$c['tag']] = true;
+                        if (in_array($action, ['move_to', 'teleport', 'wait_move', 'behavior'], true)) {
+                            $actorMoved[$c['tag']] = true;
+                        }
+                    }
+                    if ($speech !== null && is_array($c[$speech] ?? null)) {
+                        foreach ($c[$speech] as $line) {
+                            if (is_array($line) && ($speech === 'lines' || ($line['speaker'] ?? 'actor') === 'actor')
+                                && is_string($line['tag'] ?? null) && $line['tag'] !== '') {
+                                $actorUsed[$line['tag']] = true;
+                            }
                         }
                     }
                 }
@@ -1239,6 +1294,43 @@ function ai_scenario_design_hints(array $content, int $limit = 60): array
         foreach ($actorReads as $tag => $path) {
             if (!isset($actors[$tag])) {
                 $push('unknown_actor_tag', 'warning', $path, "Actor tag «{$tag}» is used but no actor_create in this run creates it: the server skips the action (a target falls back to its position).");
+            }
+        }
+        // Cast & staging: distinct people who actually do something. The same
+        // bot_id for every named actor, a created actor that is never used, and
+        // an idle actor that never moves all play badly even when valid JSON.
+        $castTags = [];
+        $castBots = [];
+        $firstBotPath = null;
+        foreach ($actorCreates as $ac) {
+            $castTags[$ac['tag']] = true;
+            $firstBotPath ??= $ac['bot_path'];
+            $botVal = $ac['bot'];
+            $castBots[] = is_int($botVal) ? (string)$botVal
+                : ((is_string($botVal) && is_numeric($botVal)) ? (string)(int)$botVal
+                : ((is_string($botVal) && $botVal !== '') ? $botVal : null));
+        }
+        if (count($castTags) >= 2 && !in_array(null, $castBots, true) && count(array_unique($castBots)) === 1) {
+            $push('same_bot_for_all_actors', 'warning', $firstBotPath ?? $prefix,
+                "All " . count($castTags) . " actors in this run share bot_id {$castBots[0]}: different named characters get the same face and name. Cast a distinct bots_info per actor (search the pool or create new bots_info); keep one bot_id only for intended clones.");
+        }
+        $castSeen = [];
+        foreach ($actorCreates as $ac) {
+            $tag = $ac['tag'];
+            if (isset($castSeen[$tag])) {
+                continue;
+            }
+            $castSeen[$tag] = true;
+            $idleRole = $ac['behavior'] === null || $ac['behavior'] === 'idle';
+            if ($idleRole && !$ac['fight'] && !isset($actorUsed[$tag]) && !$ac['dialog']) {
+                $push('actor_never_acts', 'warning', $ac['path'],
+                    "Actor «{$tag}» is created but never acts in this run (no move, talk, dialog, fight or behavior targets it): give it a job or remove the actor_create.");
+            }
+            $roleMoves = $ac['behavior'] === 'follow' || $ac['behavior'] === 'fight'
+                || ($ac['behavior'] === 'patrol' && $ac['points']);
+            if (!$ac['fight'] && !$roleMoves && !isset($actorMoved[$tag])) {
+                $push('static_actor', 'hint', $ac['path'],
+                    "Actor «{$tag}» never moves in this run (role " . ($ac['behavior'] ?? 'idle') . ", no move_to/teleport/behavior): a rooted NPC. Add a movement beat (patrol, follow, move_to + wait_move, teleport, behavior change) or keep the stationary staging only as a deliberate speaker/guard.");
             }
         }
         foreach ($read as $var => $path) {

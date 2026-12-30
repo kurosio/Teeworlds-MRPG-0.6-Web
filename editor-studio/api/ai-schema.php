@@ -863,6 +863,16 @@ function ai_schema_validate_db_record(
                 foreach ($scCheck['warnings'] as $scWarn) {
                     $addWarning((string)$scWarn['code'], "{$col}." . preg_replace('/^content\./', '', (string)$scWarn['field']), (string)$scWarn['message']);
                 }
+                // Кастинг актёров пробрасываем из анализатора в валидацию записи:
+                // один bot_id на весь состав / неиспользуемый / намертво стоящий актёр.
+                if (function_exists('ai_scenario_design_hints')) {
+                    foreach (ai_scenario_design_hints($decoded) as $castHint) {
+                        if (!in_array($castHint['code'] ?? '', ['same_bot_for_all_actors', 'actor_never_acts', 'static_actor'], true)) {
+                            continue;
+                        }
+                        $addWarning((string)$castHint['code'], "{$col}." . preg_replace('/^content\./', '', (string)($castHint['path'] ?? '')), (string)($castHint['message'] ?? ''));
+                    }
+                }
             }
         }
     }

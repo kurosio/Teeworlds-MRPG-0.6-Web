@@ -27,7 +27,7 @@ Prefer the current components for their intended jobs:
 - `rank_ending` — choose an ending from a settled score; accumulate score first and keep rank thresholds ordered.
 - `world_objective` — defend, escort or boss-HP objectives; use only the fields required by the live guide.
 - `mob_attack` — readable spatial hazards; choose a supported shape/anchor and give players a preparation window. Directional shapes default to `direction: "target"` (mob anchors face participants; player anchors face the tagged mob) and automatically pin the tagged mobs in place during the component. This freeze disables movement only; mobs remain damageable. Use a fixed `angle` only when explicitly intended. For circles, enable `freeze` only when requested. Never set `invulnerable` by default. Prefer finite `strikes` (1–3) and at least 0.5 seconds between repeats; `strikes: 0` is an intentional sustained loop, not a default.
-- `actor_create` / `actor_action` — characters that guide, reveal information, escort, argue, patrol or fight; avoid decorative actors without a purpose.
+- `actor_create` / `actor_action` — characters that guide, reveal information, escort, argue, patrol or fight; avoid decorative actors without a purpose. Cast a distinct `bots_info` identity per named NPC and give speakers/guides a movement beat (patrol, follow, `move_to`, teleport): one idle bot on one point playing every role is the weakest staging. Multi-step quests relay between different NPCs at different points (giver → witness/guide → turn-in) instead of returning every step to the same standing bot.
 - `triggers`, `mob_control`, `mob_condition` — state changes and phase control when they create meaningful gameplay, not just extra logic.
 
 For bosses, change the player's counterplay from phase to phase. A phase might require dodging an area attack, breaking a shield, holding a point or surviving reinforcements. A new message or a larger wave alone is not a new mechanic. Random branches must remain bounded, fair and completable.
@@ -554,6 +554,7 @@ Open an example JSON file from the scenario editor. The coordinates are illustra
 | [Archive Projection](scenarios/example_35_archive_projection.json) | Use consecutive timed shots and a shared continuation that releases character restrictions and commits scene progress. |
 | [Repair Voucher Events](scenarios/example_36_repair_voucher_events.json) | Keep item acquisition, use and loss isolated; exchange an inventory material with a timeout. |
 | [Forge Pressure Trial](scenarios/example_37_forge_pressure_trial.json) | Combine a player-anchored telegraph, HP-scaled damage and a participant damage trigger. |
+| [Lantern Relay](scenarios/example_38_lantern_relay.json) | Cast three distinct NPCs (patrol keeper, following scout, walking herald) who hand off a token between places; distributed talk, a route choice and ranked endings instead of one standing bot. |
 
 ### world_objective
 
