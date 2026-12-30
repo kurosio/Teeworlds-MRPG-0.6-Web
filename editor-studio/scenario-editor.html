@@ -271,8 +271,8 @@
         <div class="acm-list"></div>
     </div>
 
-    <dialog id="sc-cutscene-dialog" class="editor-surface sc-cutscene-dialog">
-        <h2></h2>
+    <dialog id="sc-cutscene-dialog" class="editor-surface sc-cutscene-dialog" aria-labelledby="sc-cutscene-dialog-title">
+        <h2 id="sc-cutscene-dialog-title"></h2>
         <form data-cutscene-settings id="sc-cutscene-form"></form>
         <div class="sc-cutscene-actions">
             <button type="button" class="editor-btn editor-btn-secondary" data-cutscene-ungroup>Ungroup</button>
@@ -280,9 +280,9 @@
             <button type="submit" form="sc-cutscene-form" class="editor-btn editor-btn-primary">Apply</button>
         </div>
     </dialog>
-    <dialog id="sc-cutscene-timeline" class="editor-surface sc-cutscene-dialog sc-cutscene-timeline">
+    <dialog id="sc-cutscene-timeline" class="editor-surface sc-cutscene-dialog sc-cutscene-timeline" aria-labelledby="sc-cutscene-timeline-title">
         <header class="sc-cutscene-actions">
-            <h2>Cutscene timeline</h2>
+            <h2 id="sc-cutscene-timeline-title">Cutscene timeline</h2>
             <select class="form-input" aria-label="Scenario block"></select>
             <output></output>
             <button type="button" class="editor-btn editor-btn-secondary" onclick="this.closest('dialog').close()">Close</button>

@@ -311,8 +311,9 @@
             const context = edit.modal.context;
             const dialog = document.createElement('dialog');
             dialog.className = 'editor-surface sc-cutscene-dialog sc-cutscene-timeline';
+            dialog.setAttribute('aria-labelledby', 'sc-camera-track-title');
             dialog.innerHTML = `
-                <h2>Camera track</h2>
+                <h2 id="sc-camera-track-title">Camera track</h2>
                 <div class="sc-cutscene-actions">
                     <label>World <select data-world class="form-input"></select></label>
                     <label>Key <select data-key class="form-input"></select></label>

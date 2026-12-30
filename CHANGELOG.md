@@ -28,6 +28,13 @@
   report covers uncaught errors, dangling `aria-*`/`label[for]` references and duplicate ids —
   25 pages, 0 findings now, `InvalidStateError` on `scenario-editor` and `quest-boards-editor`
   before the fix.
+- Every `<dialog>` now has an accessible name: three static ones (`#board-dialog`, `#picker`,
+  the cutscene settings window) point at their visible heading with `aria-labelledby`, the
+  cutscene timeline got an `id` on its `<h2>`, and the two dialogs built in code — the map
+  preview and the balance check result — set `aria-label` when their title is filled
+  (`«Результат проверки»` is translated). Before, a screen reader announced all six as an
+  unnamed "dialog". Both the audit tool and `tests/editor-robustness.test.cjs` fail on a
+  `<dialog>` without `aria-label`, a resolvable `aria-labelledby` or `title`.
 
 - The editor got a calmer, softer look and a measurable contrast floor, both themes included.
   Design tokens were rebalanced in `editor-core/theme/editor-theme.css`: the dark theme no

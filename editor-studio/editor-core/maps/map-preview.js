@@ -337,6 +337,9 @@
         const text = value || labels.title;
         title.textContent = text;
         dialogTitle.textContent = text;
+        // <dialog> без имени читается как «диалог» без контекста: имя
+        // повторяет заголовок, который видит пользователь.
+        dialog.setAttribute('aria-label', text);
         iframe.title = text;
         return api;
       },

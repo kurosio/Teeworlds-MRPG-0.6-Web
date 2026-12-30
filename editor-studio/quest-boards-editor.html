@@ -90,13 +90,13 @@
     </div>
   </div>
 
-  <dialog id="board-dialog" class="qb-dialog">
+  <dialog id="board-dialog" class="qb-dialog" aria-labelledby="board-dialog-title">
     <div class="qb-dialog-head"><div class="flex items-center justify-between gap-4"><div><div id="board-dialog-title" class="font-semibold">New quest board</div><div class="editor-muted-text text-xs mt-1">Place the board directly on a highlighted TILE_QUEST_BOARD (tile ID 21).</div></div><button id="board-dialog-close" class="editor-btn editor-btn-secondary"><i class="fa-solid fa-xmark"></i></button></div></div>
     <div class="qb-form-wrap"><div id="board-form" class="editor-form-grid-2"></div><div class="editor-muted-text text-xs mt-3"><i class="fa-solid fa-lightbulb text-accent"></i> Open the map from Coordinates. Quest-board tiles are highlighted; tile-center snapping is enabled.</div></div>
     <div class="qb-dialog-foot"><button id="board-delete" class="editor-btn editor-btn-danger mr-auto hidden"><i class="fa-solid fa-trash"></i><span>Delete board</span></button><button id="board-cancel" class="editor-btn editor-btn-secondary">Cancel</button><button id="board-submit" class="editor-btn editor-btn-primary"><i class="fa-solid fa-floppy-disk"></i><span>Save board</span></button></div>
   </dialog>
 
-  <dialog id="picker" class="qb-dialog">
+  <dialog id="picker" class="qb-dialog" aria-labelledby="picker-title">
     <div class="qb-dialog-head">
       <div class="flex items-center justify-between gap-4"><div><div id="picker-title" class="font-semibold">Add quest</div><div class="editor-muted-text text-xs mt-1">A quest can belong to only one board.</div></div><button id="picker-close" class="editor-btn editor-btn-secondary" type="button"><i class="fa-solid fa-xmark"></i></button></div>
       <div class="editor-search mt-3"><i class="fa-solid fa-magnifying-glass"></i><input id="picker-search" class="w-full editor-input form-input" type="search" placeholder="Search by quest name or ID…"></div>

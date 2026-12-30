@@ -1305,8 +1305,8 @@ not allow "dangling" references.
   `showModal` on an open dialog throws, as in a browser), every button is clicked twice, fields
   are filled and forms submitted; the report lists uncaught errors, dangling
   `aria-controls`/`labelledby`/`describedby`/`owns`/`activedescendant` and `label[for]`
-  references, and duplicate ids in the rendered DOM. Exit code 1 on any finding, `--json` for
-  machine output.
+  references, duplicate ids in the rendered DOM and `<dialog>` without an accessible name.
+  Exit code 1 on any finding, `--json` for machine output.
 - `node tools/check.mjs` — the syntax of modules, the rules of the project and the languages:
   it checks `localization/*.js` (manifest ↔ files, the code and the `locale` of a language,
   Cyrillic in keys), fails on an English interface string without a Russian translation and

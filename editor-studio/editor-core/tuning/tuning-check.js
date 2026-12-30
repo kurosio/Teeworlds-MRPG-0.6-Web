@@ -24,6 +24,7 @@ window.attachTuningCheck = function (save, resource, read) {
       const notices = [...(result.issues ?? []), ...(result.warnings ?? [])];
       const text = notices.length ? notices.join('\n') : result.missing || 'Check passed';
       const dialog = document.createElement('dialog');
+      dialog.setAttribute('aria-label', window.EditorCore?.I18n?.t?.('Check result') || 'Check result');
       const title = document.createElement('strong');
       title.textContent = text;
       const metrics = document.createElement('pre');

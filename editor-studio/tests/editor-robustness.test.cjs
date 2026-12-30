@@ -204,6 +204,23 @@ test('drawMinimap не падает, если 2d-контекст недосту
   dom.window.close();
 });
 
+test('у каждого <dialog> в разметке есть доступное имя', () => {
+  const offenders = [];
+  for (const file of fs.readdirSync(ROOT).filter((f) => f.endsWith('.html'))) {
+    const dom = new JSDOM(fs.readFileSync(path.join(ROOT, file), 'utf8'));
+    const doc = dom.window.document;
+    for (const dialog of doc.querySelectorAll('dialog')) {
+      const labelledby = (dialog.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean);
+      const named = dialog.getAttribute('aria-label')
+        || (labelledby.length > 0 && labelledby.every((id) => doc.getElementById(id)))
+        || dialog.getAttribute('title');
+      if (!named) offenders.push(`${file}: <dialog${dialog.id ? '#' + dialog.id : ''}>`);
+    }
+    dom.window.close();
+  }
+  assert.deepEqual(offenders, [], 'имя берётся из aria-label, aria-labelledby или title');
+});
+
 /* ------------------------------------------------------------------ */
 /* Интеграция: сценарий-редактор в окружении без showModal и без canvas */
 /* ------------------------------------------------------------------ */

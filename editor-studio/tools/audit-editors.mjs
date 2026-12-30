@@ -192,13 +192,26 @@ async function auditPage(page) {
       }
     }
   }
+  const unnamedDialogs = [];
+  for (const dialog of doc.querySelectorAll('dialog')) {
+    const named = dialog.getAttribute('aria-label')
+      || (dialog.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).some((id) => doc.getElementById(id))
+      || dialog.getAttribute('title');
+    if (!named) unnamedDialogs.push(`<dialog${dialog.id ? '#' + dialog.id : ''}> без доступного имени`);
+  }
   for (const label of doc.querySelectorAll('label[for]')) {
     const target = label.getAttribute('for');
     if (target && !known(target)) dangling.push(`label for="${target}"`);
   }
 
   w.close();
-  return { page, clicks, fields, errors: [...new Set(errors)], warnings: [...new Set(console_)], duplicateIds, dangling: [...new Set(dangling)] };
+  return {
+    page, clicks, fields,
+    errors: [...new Set(errors)],
+    warnings: [...new Set(console_)],
+    duplicateIds,
+    dangling: [...new Set([...dangling, ...unnamedDialogs])],
+  };
 }
 
 const pages = requested.length ? requested : fs.readdirSync(ROOT).filter((f) => f.endsWith('.html')).sort();

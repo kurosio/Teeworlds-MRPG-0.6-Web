@@ -148,6 +148,7 @@ window.EditorCoreLocalization.register({
     "Level (10, 30, 60 or 100)": "Уровень (10, 30, 60 или 100)",
     "Estimated duration in minutes": "Ожидаемая длительность в минутах",
     "Check passed": "Проверка пройдена",
+    "Check result": "Результат проверки",
     "Reason and expected effect (10 characters minimum)": "Причина изменения и ожидаемый эффект (от 10 символов)",
     "Change request submitted.": "Заявка отправлена на рассмотрение.",
     "· damage": "· урон",
