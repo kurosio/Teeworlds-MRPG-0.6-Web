@@ -424,7 +424,7 @@ function mcp_tool_catalog(): array
         ],
         [
             'name' => 'placement_check',
-            'description' => 'Check one MRPG placement with explicit px/tile units, server collision flags, mob spawn mode/candidates, or warehouse/quest-board zone coverage. Returns structured issues and coordinate units.',
+            'description' => 'Check one MRPG placement with explicit px/tile units, server collision flags, map visibility (FRONT layer and foreground visual decor drawn over characters), mob spawn mode/candidates, or warehouse/quest-board zone coverage. Returns structured issues, coordinate units, the visibility verdict and ranked clean `alternatives` (never covered by front-layer decor).',
             'annotations' => $ro + ['title' => 'Check Server-Aware Placement'],
             'inputSchema' => [
                 'type' => 'object',
@@ -473,12 +473,15 @@ function mcp_tool_catalog(): array
         ],
         [
             'name' => 'analyze_map',
-            'description' => 'Deep semantic & structural analysis of a DDNet/MRPG .map file: reads visual tile/quad layers, tilesets, terrain elevation profile, recognizes buildings and structures (castles/guild halls, houses, shops/services, dungeons/ruins, caves, general buildings) with bounding boxes & floor counts, named zones (#zone/#action_zone/#text), correlated DB world objects, rich point_check (roof/floor enclosure, visual layers, inside_structure, nearest_standable_point), and a semantic ASCII minimap.',
+            'description' => 'Deep semantic & structural analysis of a DDNet/MRPG .map file: reads visual tile/quad layers, tilesets, terrain elevation profile, recognizes buildings and structures (castles/guild halls, houses, shops/services, dungeons/ruins, caves, general buildings) with bounding boxes & floor counts, named zones (#zone/#action_zone/#text), correlated DB world objects, and a semantic ASCII minimap. point_check returns a visual-aware placement verdict: collision + FRONT layer / foreground decor coverage (layers the game draws over characters), clearance, crowding, and ranked clean `placement.candidates` for NPCs, quest bots, mobs and point records.',
             'annotations' => $ro + ['title' => 'Analyze Map Structure & Terrain'],
             'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
                     'world_id' => ['type' => 'integer', 'minimum' => 0, 'description' => 'World ID from tw_worlds (alternative to path).'],
+                    'kind' => ['type' => 'string', 'enum' => ['npc', 'quest_bot', 'mob', 'warehouse', 'quest_board', 'point'], 'default' => 'npc', 'description' => 'Entity kind for the point_check placement footprint (characters are 1x2 tiles, point records 1x1).'],
+                    'candidate_radius' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 48, 'default' => 8, 'description' => 'Tile radius for ranked clean placement candidates around x/y.'],
+                    'candidate_limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 10, 'default' => 5, 'description' => 'How many clean candidate spots point_check returns.'],
                     'path' => ['type' => 'string', 'description' => 'Relative .map path (e.g. "main.map", "worlds/Forest.map") when world_id is omitted.'],
                     'target' => ['type' => 'string', 'description' => 'Optional region focus: overview, spawn, guild_house:<id>, house:<id>, zone:<num|name>, structure:<id>, warehouse:<id>, aether:<id>.'],
                     'structure_kind' => ['type' => 'string', 'enum' => ['castle_or_guild_hall', 'house', 'shop_or_service', 'dungeon_or_ruins', 'cave_or_underground', 'building'], 'description' => 'Optional filter for structures.items by semantic kind.'],
@@ -635,7 +638,7 @@ function mcp_prompt_message(string $name, array $args): string
             . "1. Read `bootstrap.content_quality_framework`; call `get_context(resource='worlds', id=world_id)` to inspect existing NPCs, mobs, quests, shops, paths and world ownership.\n"
             . "2. Call `find_similar(resource='quests', name=...)`; inspect similar quest chains by objectives/rewards, not name only. Check how the quest is acquired (NPC GiveQuestID, board, prerequisite/NextQuest or intentional scenario route) and ensure the chain is reachable.\n"
             . "3. Call `analyze_scenario()` and read the live scenario guide `event_blocks`; quest-bot scenario hosts use the supported on_recieve_objectives / on_complete_objectives / on_end blocks, each as an independent run.\n"
-            . "4. Call `analyze_map(world_id=...)` and a focused `get_map_screenshot`; verify every NPC, quest-bot, mob and move_to position with placement_check/check_points. Use the actual resource coordinate fields (`PosX`/`PosY` versus `PositionX`/`PositionY`) and nearest standable points.\n"
+            . "4. Call `analyze_map(world_id=...)` and a focused `get_map_screenshot`; verify every NPC, quest-bot, mob and move_to position with placement_check/check_points. Use the actual resource coordinate fields (`PosX`/`PosY` versus `PositionX`/`PositionY`). A point that is only collision-free is not enough: the map's FRONT layer (counters, crates, bushes) is drawn over characters, so take `nearest_standable_point`, `placement.candidates[0]` or `alternatives[0]` from the answer — those spots are standable *and* visually clear.\n"
             . "5. Check continuous quest step numbering, valid task types/targets, item existence and a reachable source before the step requiring it. Verify required-item pickup/show/consumption behavior against current server code; do not infer it from labels. For task-driven NPC dialog, include the required actionable `action:true` line and inspect same-step NPC ordering so another NPC cannot complete/skip the task or reward first.\n"
             . "6. Compare objective counts, item/NPC/location names and rewards against dialogue and completion text; verify all quest references and hand-in/reward routes. Do not invent text placeholders or markup tokens.\n"
             . "7. Build ONE atomic operations batch using symbolic refs/aliases for linked records; do not guess IDs. If quest rewards, required-item costs, mob power, drops or repeatable progression change, run balance_mrpg_content for those values and their affected dependencies.\n"
@@ -678,7 +681,7 @@ function mcp_prompt_message(string $name, array $args): string
         'inspect_map_and_place_object' => "MRPG Visual Map Inspection & Spatial Placement Workflow ({$argTxt}):\n"
             . "1. Call `get_context(resource='worlds', id=world_id)` and `analyze_map(world_id=..., compact=true)` to list recognized buildings (castles/guild halls, houses, shops, caves), zones, and existing DB objects.\n"
             . "2. Call `get_map_screenshot(world_id=..., target='overview', mode='hybrid')` to visually see the whole world, then zoom in on a target building/region (`target='guild_house:1'` / `'house:1'` / `'spawn'` / `x,y,radius`).\n"
-            . "3. Probe candidate coordinates with `analyze_map(world_id=..., x=..., y=...)` and verify `point_check.environment`, `inside_structure`, `safe_for_placement`, and `nearest_standable_point`.\n"
+            . "3. Probe candidate coordinates with `analyze_map(world_id=..., x=..., y=..., kind=...)` and verify `point_check.environment`, `inside_structure`, `safe_for_placement` (collision + visual coverage), `visual_visibility`, and `nearest_standable_point`; when the spot is covered, take the best entry of `point_check.placement.candidates` instead of moving blindly.\n"
             . "4. Confirm final placement with `get_map_screenshot(..., highlight_x=x, highlight_y=y)` (red crosshair).\n"
             . "5. Submit object placement via `validate_operations` -> `preview_operations` -> `propose_changes`.",
         'review_and_revise_request' => "MRPG Change Request Review Loop ({$argTxt}):\n"

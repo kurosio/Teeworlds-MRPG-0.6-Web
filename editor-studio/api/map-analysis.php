@@ -16,6 +16,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/map-datafile.php';
+require_once __DIR__ . '/map-placement.php';
 
 /** Visual bitmask flags (1 byte per map tile cell). */
 const AI_VIS_ARCHITECTURE = 0x01;
@@ -210,8 +211,14 @@ function ai_map_tile_name(int $tileId): string
  *
  * Uses C-speed strspn zero skipping on v3 flat layers and skip-RLE on v4.
  *
+ * Also builds two 1-byte/cell coverage masks used by the placement model:
+ *  - `fg_mask`: cells painted by world-aligned FOREGROUND visual tile layers
+ *    (drawn after the game layer, i.e. over characters);
+ *  - `bg_mask`: cells painted by world-aligned BACKGROUND visual tile layers
+ *    (floor/background painting below characters).
+ *
  * @param array<string, mixed> $parsed Output of ddnet_parse_full_map()
- * @return array{vis_mask:string,visual_layers:array<int, array<string, mixed>>,category_counts:array<string, int>,quad_layers:array<int, array<string, mixed>>}
+ * @return array{vis_mask:string,fg_mask:string,bg_mask:string,visual_layers:array<int, array<string, mixed>>,category_counts:array<string, int>,quad_layers:array<int, array<string, mixed>>}
  */
 function ai_map_scan_visual_layers(string $bytes, array $parsed, int $maxUncompressed): array
 {
@@ -219,6 +226,8 @@ function ai_map_scan_visual_layers(string $bytes, array $parsed, int $maxUncompr
     $gh = (int)$parsed['game']['height'];
     $gameLayerIdx = (int)($parsed['game']['layer_index'] ?? 0);
     $visMask = str_repeat("\x00", $gw * $gh);
+    $fgMask = str_repeat("\x00", $gw * $gh);
+    $bgMask = str_repeat("\x00", $gw * $gh);
 
     $visualLayers = [];
     $quadLayers = [];
@@ -265,8 +274,10 @@ function ai_map_scan_visual_layers(string $bytes, array $parsed, int $maxUncompr
             if (is_string($plain) && $plain !== '') {
                 $writeMask = $cls['world_aligned'] && !$cls['is_lighting'];
                 $bit = $cls['mask'];
+                $coverTarget = null;
                 if ($writeMask) {
                     $bit |= ($depth === 'background') ? AI_VIS_BG_VISUAL : AI_VIS_FG_VISUAL;
+                    $coverTarget = $depth === 'background' ? 'bg' : 'fg';
                 }
                 $offTx = (int)round(((int)($layer['offset_x'] ?? 0)) / 32.0);
                 $offTy = (int)round(((int)($layer['offset_y'] ?? 0)) / 32.0);
@@ -320,6 +331,11 @@ function ai_map_scan_visual_layers(string $bytes, array $parsed, int $maxUncompr
                                     $gCell = $ty * $gw + $tx;
                                     $cur = $visMask[$gCell];
                                     $visMask[$gCell] = $cur === "\x00" ? $bitChr : $orLut[ord($cur)];
+                                    if ($coverTarget === 'fg') {
+                                        $fgMask[$gCell] = "\x01";
+                                    } elseif ($coverTarget === 'bg') {
+                                        $bgMask[$gCell] = "\x01";
+                                    }
                                 }
                             }
                         }
@@ -362,6 +378,11 @@ function ai_map_scan_visual_layers(string $bytes, array $parsed, int $maxUncompr
                                         $gCell = $gRowOff + $gTx;
                                         $cur = $visMask[$gCell];
                                         $visMask[$gCell] = $cur === "\x00" ? $bitChr : $orLut[ord($cur)];
+                                        if ($coverTarget === 'fg') {
+                                            $fgMask[$gCell] = "\x01";
+                                        } elseif ($coverTarget === 'bg') {
+                                            $bgMask[$gCell] = "\x01";
+                                        }
                                     }
                                 }
                             }
@@ -391,6 +412,8 @@ function ai_map_scan_visual_layers(string $bytes, array $parsed, int $maxUncompr
 
     return [
         'vis_mask' => $visMask,
+        'fg_mask' => $fgMask,
+        'bg_mask' => $bgMask,
         'visual_layers' => $visualLayers,
         'category_counts' => $categoryCounts,
         'quad_layers' => $quadLayers,
@@ -1296,14 +1319,14 @@ function ai_map_static_analysis_get(
             for ($i = 0; $i < $header['num_data']; ++$i) {
                 $largest = max($largest, ddnet_u32($bytes, $sizes + $i * 4));
             }
-            $diskFile = $diskDir . DIRECTORY_SEPARATOR . 'static_v3_' . $sha . '_' . min($largest, $maxUncompressed) . '.z';
+            $diskFile = $diskDir . DIRECTORY_SEPARATOR . 'static_v4_' . $sha . '_' . min($largest, $maxUncompressed) . '.z';
             if (@is_file($diskFile) && @filesize($diskFile) <= 8 * 1024 * 1024) {
                 $compressed = @file_get_contents($diskFile);
                 if (is_string($compressed) && $compressed !== '') {
                     $raw = @gzuncompress($compressed, 64 * 1024 * 1024);
                     if (is_string($raw) && $raw !== '') {
                         $decoded = @unserialize($raw, ['allowed_classes' => false]);
-                        if (is_array($decoded) && ($decoded['_cache_ver'] ?? 0) === 3 && ($decoded['parsed']['sha256'] ?? '') === $sha) {
+                        if (is_array($decoded) && ($decoded['_cache_ver'] ?? 0) === 4 && ($decoded['parsed']['sha256'] ?? '') === $sha) {
                             $memCache[$cacheKey] = $decoded;
                             $memOrder[] = $cacheKey;
                             if (count($memOrder) > 4) {
@@ -1333,6 +1356,15 @@ function ai_map_static_analysis_get(
     // 1. Scan visual layers once -> 1-byte/cell visual bitmask + layer catalog.
     $vis = ai_map_scan_visual_layers($bytes, $parsed, $maxUncompressed);
     $visMask = $vis['vis_mask'];
+
+    // 1b. Decor overlay for placement: front tile layer + foreground/background visual tiles.
+    $decor = ai_map_build_decor_map(
+        is_string($parsed['front_tiles'] ?? null) ? (string)$parsed['front_tiles'] : null,
+        (string)($vis['fg_mask'] ?? ''),
+        (string)($vis['bg_mask'] ?? ''),
+        $w,
+        $h
+    );
 
     // 2. Vertical floor/roof geometry scan + terrain elevation profile.
     $geom = ai_map_scan_geometry($w, $h, $gameTiles, $frontTiles, $visMask);
@@ -1862,9 +1894,10 @@ function ai_map_static_analysis_get(
     $fullBboxFeatures = ai_map_measure_bbox_features($w, $h, 0, 0, $w - 1, $h - 1, $gameTiles, $frontTiles, $visMask, $distRoof, $distFloor);
 
     $bundle = [
-        '_cache_ver' => 3,
+        '_cache_ver' => 4,
         'parsed' => $parsed,
         'vis' => $vis,
+        'decor' => $decor,
         'geom' => $geom,
         'stats' => [
             'non_empty_game' => $nonEmptyGame,
@@ -1910,7 +1943,7 @@ function ai_map_static_analysis_get(
                         @unlink($tmpPath);
                     }
                     // Keep cache directory strictly bounded (max 12 files).
-                    $files = @glob($diskDir . DIRECTORY_SEPARATOR . 'static_v3_*.z');
+                    $files = @glob($diskDir . DIRECTORY_SEPARATOR . 'static_v4_*.z');
                     if (is_array($files) && count($files) > 12) {
                         usort($files, static fn(string $a, string $b): int => (@filemtime($a) ?: 0) <=> (@filemtime($b) ?: 0));
                         foreach (array_slice($files, 0, count($files) - 12) as $oldFile) {
@@ -2273,9 +2306,7 @@ function ai_map_analyze_full(
         $pointCheck = ai_map_inspect_point(
             $bytes,
             $parsed,
-            $visMask,
-            $distRoof,
-            $distFloor,
+            $static,
             $structures,
             $zones,
             $actionZones,
@@ -2283,7 +2314,15 @@ function ai_map_analyze_full(
             $allPointObjects,
             $probeX,
             $probeY,
-            $maxUncompressed
+            $maxUncompressed,
+            [
+                'kind' => (string)($options['kind'] ?? 'npc'),
+                'footprint' => is_array($options['footprint'] ?? null) ? $options['footprint'] : null,
+                'candidate_radius' => isset($options['candidate_radius']) ? (int)$options['candidate_radius'] : 8,
+                'candidate_limit' => isset($options['candidate_limit']) ? (int)$options['candidate_limit'] : 5,
+                'object_distance' => isset($options['object_distance']) ? (int)$options['object_distance'] : 2,
+                'self' => is_array($options['self'] ?? null) ? $options['self'] : null,
+            ]
         );
     }
 
@@ -2441,6 +2480,13 @@ function ai_map_analyze_full(
             'composition' => $geom['composition'],
             'elevation_profile' => $geom['terrain_profile'],
         ],
+        // Which cells are visually covered by layers drawn over characters (placement model).
+        'placement_layer' => [
+            'front_tile_cells' => (int)($static['decor']['front_tile_cells'] ?? 0),
+            'foreground_visual_cells' => (int)($static['decor']['foreground_tile_cells'] ?? 0),
+            'background_visual_cells' => (int)($static['decor']['background_tile_cells'] ?? 0),
+            'note' => 'FRONT-слой и foreground-визуальные слои рисуются поверх персонажей: такие клетки не подходят для NPC/квест-ботов/мобов, даже если коллизия свободна.',
+        ],
         'structures' => [
             'total' => count($structures),
             'by_kind' => $structuresByKind,
@@ -2471,16 +2517,23 @@ function ai_map_analyze_full(
 /**
  * Inspect a single pixel coordinate (x, y) on the map and return full collision,
  * roof/floor enclosure, environment classification, overlapping visual layers,
- * active zones, enclosing structure, nearby structures/objects, and nearest standable point.
+ * active zones, enclosing structure, nearby structures/objects, the visual-aware
+ * placement verdict (front layer / foreground decor coverage, crowding, clearance)
+ * and ranked clean candidate spots.
  *
+ * Options: `kind` (npc|quest_bot|mob|warehouse|quest_board|point, default npc),
+ * `footprint` (['width'=>1,'height'=>2]), `candidate_radius` (tiles, default 8),
+ * `object_distance` (tiles, default 2), `self` (['type','id'] of the record being
+ * placed, ignored in crowding checks).
+ *
+ * @param array<string, mixed> $static Output of ai_map_static_analysis_get()
+ * @param array<string, mixed> $options
  * @return array<string, mixed>
  */
 function ai_map_inspect_point(
     string $bytes,
     array $parsed,
-    string $visMask,
-    string $distRoof,
-    string $distFloor,
+    array $static,
     array $structures,
     array $zones,
     array $actionZones,
@@ -2488,8 +2541,14 @@ function ai_map_inspect_point(
     array $allPointObjects,
     int $probeX,
     int $probeY,
-    int $maxUncompressed
+    int $maxUncompressed,
+    array $options = []
 ): array {
+    $visMask = (string)($static['vis']['vis_mask'] ?? '');
+    $distRoof = (string)($static['geom']['dist_roof'] ?? '');
+    $distFloor = (string)($static['geom']['dist_floor'] ?? '');
+    $world = ai_map_placement_world($parsed, $static);
+
     $w = (int)$parsed['game']['width'];
     $h = (int)$parsed['game']['height'];
     $tx = intdiv($probeX, 32);
@@ -2694,9 +2753,97 @@ function ai_map_inspect_point(
     }
 
     $standable = !$solid && !$death && $g !== 6 && $df >= 1 && $df <= 2;
-    $nearestStandable = $standable
-        ? ['x' => $tx * 32 + 16, 'y' => $ty * 32 + 16, 'tile_x' => $tx, 'tile_y' => $ty, 'distance_tiles' => 0.0]
-        : ai_map_find_nearest_standable($w, $h, $tx, $ty, $parsed['game_tiles'], $parsed['front_tiles'], $distFloor, 24);
+
+    // Visual-aware placement model: collision flags + front layer / foreground decor,
+    // lateral clearance, crowding and the requested structure box.
+    $kind = (string)($options['kind'] ?? 'npc');
+    $footprint = is_array($options['footprint'] ?? null) ? $options['footprint'] : ai_map_placement_footprint_for_kind($kind);
+    $objectsForPlacement = [];
+    foreach ($allPointObjects as $obj) {
+        if (!isset($obj['tile_x'], $obj['tile_y'])) {
+            continue;
+        }
+        // An object standing exactly on the probed tile is the record being checked,
+        // not a neighbour: excluding it keeps crowding honest when moving an existing row.
+        if ((int)$obj['tile_x'] === $tx && (int)$obj['tile_y'] === $ty) {
+            continue;
+        }
+        $objectsForPlacement[] = [
+            'type' => (string)($obj['type'] ?? 'object'),
+            'id' => $obj['id'] ?? null,
+            'name' => (string)($obj['name'] ?? ''),
+            'tile_x' => (int)$obj['tile_x'],
+            'tile_y' => (int)$obj['tile_y'],
+        ];
+        if (count($objectsForPlacement) >= 200) {
+            break;
+        }
+    }
+    $placementOptions = [
+        'width' => max(1, min(8, (int)($footprint['width'] ?? 1))),
+        'height' => max(1, min(8, (int)($footprint['height'] ?? 2))),
+        'structure' => $insideStructure['bbox_tiles'] ?? null,
+        'objects' => $objectsForPlacement,
+        'object_distance' => max(1, min(16, (int)($options['object_distance'] ?? 2))),
+        'self' => is_array($options['self'] ?? null) ? $options['self'] : null,
+    ];
+    $placement = ai_map_placement_evaluate($world, $tx, $ty, $placementOptions);
+    $candidateSearch = ai_map_placement_search($world, $placementOptions + [
+        'tile_x' => $tx,
+        'tile_y' => $ty,
+        'radius' => max(0, min(48, (int)($options['candidate_radius'] ?? 8))),
+        'limit' => max(1, min(10, (int)($options['candidate_limit'] ?? 5))),
+        'exclude_tile' => [$tx, $ty],
+        'max_scan' => 4000,
+    ]);
+
+    $placementSelfAcceptable = in_array($placement['verdict'], ['ideal', 'good', 'risky'], true);
+    $bestCandidate = $candidateSearch['best'] ?? null;
+    if ($placementSelfAcceptable) {
+        $nearestStandable = [
+            'x' => $tx * 32 + 16,
+            'y' => $ty * 32 + 16,
+            'tile_x' => $tx,
+            'tile_y' => $ty,
+            'distance_tiles' => 0.0,
+            'score' => $placement['score'],
+            'verdict' => $placement['verdict'],
+            'visual_clear' => $placement['coverage']['clear'],
+        ];
+    } elseif ($bestCandidate !== null) {
+        $nearestStandable = [
+            'x' => $bestCandidate['x'],
+            'y' => $bestCandidate['y'],
+            'tile_x' => $bestCandidate['tile_x'],
+            'tile_y' => $bestCandidate['tile_y'],
+            'distance_tiles' => $bestCandidate['distance_tiles'],
+            'score' => $bestCandidate['score'],
+            'verdict' => $bestCandidate['verdict'],
+            'visual_clear' => $bestCandidate['coverage']['clear'],
+        ];
+    } else {
+        // No clean cell in range: fall back to the collision-only search and say so.
+        $nearestStandable = ai_map_find_nearest_standable($w, $h, $tx, $ty, $parsed['game_tiles'], $parsed['front_tiles'], $distFloor, 24);
+        if (is_array($nearestStandable)) {
+            $nearestStandable['visual_clear'] = false;
+            $nearestStandable['note'] = 'Только коллизия: чистых от front-слоя клеток в радиусе поиска нет.';
+        }
+    }
+
+    // `hidden` = the body is covered; a decor tile on the feet cell only is `feet_decor`.
+    $visualVisibility = 'clear';
+    if ($placement['coverage']['front_layer_body_cells'] > 0) {
+        $visualVisibility = 'behind_front_layer';
+    } elseif ($placement['verdict'] === 'hidden' || $placement['coverage']['foreground_body_cells'] > 0) {
+        $visualVisibility = 'under_foreground_decor';
+    } elseif ($placement['coverage']['front_layer_cells'] > 0
+        || $placement['coverage']['foreground_decor_cells'] > 0) {
+        $visualVisibility = 'feet_decor';
+    }
+    $collisionSafe = !$solid && !$death && $g !== 6;
+    $safeForPlacement = $collisionSafe
+        && $placement['verdict'] !== 'invalid'
+        && $placement['verdict'] !== 'hidden';
 
     // Active zones covering this point.
     $zonesAtPoint = [];
@@ -2727,11 +2874,30 @@ function ai_map_inspect_point(
         'nohook' => $nohook,
         'entity_at_point' => $g >= 191 ? ($entityNames[$g] ?? ('entity_' . $g)) : null,
         'switch_at_point' => $swInfo,
-        'safe_for_placement' => !$solid && !$death,
+        // Collision-only verdict (physics engine view).
+        'collision_safe' => $collisionSafe,
+        // Verdict for authoring: collision + visual coverage by the front layer.
+        'safe_for_placement' => $safeForPlacement,
         // New rich semantic context
         'front_tile' => $f,
         'front_tile_name' => $f !== 0 ? ai_map_tile_name($f) : null,
         'tele_at_point' => $teleInfo,
+        'visual_visibility' => $visualVisibility,
+        'placement' => [
+            'verdict' => $placement['verdict'],
+            'score' => $placement['score'],
+            'main_code' => $placement['main_code'],
+            'footprint' => $placement['footprint'],
+            'coverage' => $placement['coverage'],
+            'clearance' => $placement['clearance'],
+            'issues' => $placement['issues'],
+            'candidates' => $candidateSearch['candidates'],
+            'search' => $candidateSearch['search'],
+            'rejected' => $candidateSearch['rejected'],
+            'scanned' => $candidateSearch['scanned'],
+            'search_complete' => $candidateSearch['complete'],
+            'how_to_use' => 'Берите coordinates из placement.candidates[0] (или nearest_standable_point), а не свободный по коллизии тайл: front-слой рисуется поверх персонажей.',
+        ],
         'terrain_context' => [
             'environment' => $env,
             'has_roof_above' => $hasRoof,
@@ -2739,6 +2905,7 @@ function ai_map_inspect_point(
             'has_floor_below' => $hasFloor,
             'tiles_to_floor' => (!$solid && $df < 255) ? $df : null,
             'standable' => $standable,
+            'standable_clear' => $standable && $placement['coverage']['clear'] && $placement['verdict'] !== 'invalid',
             'nearest_standable_point' => $nearestStandable,
         ],
         'visual_layers_at_point' => $visualAtPoint,

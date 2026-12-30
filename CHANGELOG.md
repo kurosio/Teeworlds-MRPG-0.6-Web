@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Map analysis learned to see what the game draws: placement is no longer decided by
+  collision alone. New shared model `api/map-placement.php` builds per-cell decor bits
+  (FRONT tile layer, foreground and background visual tile layers), evaluates a tile for
+  an entity footprint (1x2 for characters, 1x1 for point records) and ranks clean
+  alternatives. Because the FRONT layer is painted over characters, a spot that is free
+  for the physics engine can still hide an NPC inside crates/behind a counter — exactly
+  the placement the AI used to propose.
+  `analyze_map&x&y` now returns `point_check.placement` (verdict
+  `ideal|good|risky|poor|hidden|invalid`, score, bilingual issues, coverage, clearance)
+  with ranked `placement.candidates`, `visual_visibility`, `safe_for_placement` that
+  includes visibility (`collision_safe` keeps the old meaning), a nearest spot that is
+  standable *and* clear, and a `placement_layer` coverage summary for the whole map;
+  new parameters `kind`, `candidate_radius`, `candidate_limit`. `placement_check`,
+  `check_points` and `validate_operations` share the same model: they report
+  `visibility`, `geometry.visual`, warn with `placement_covered_by_front_layer` when the body
+  is covered (decor on the feet cell alone is `placement_front_decor_at_feet`, `info`) and
+  return `alternatives` that are never under front-layer decor. Cache version of the
+  static map bundle bumped to 4 (the decor layer is part of it).
+
 - Game compatibility audit against Teeworlds-MRPG-0.6 (server): editor DB
   columns all exist in the game DDL, the scenario guide catalog matches the
   server component registry exactly (41 types), `use_scenario` fields match

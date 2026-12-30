@@ -1508,6 +1508,15 @@ function ai_map_analyze_request(
     $extraOpts = [
         'include_minimap' => !array_key_exists('include_minimap', $options) || !empty($options['include_minimap']),
     ];
+    // Placement footprint/candidates for the rich point_check (analyze_map&x&y).
+    if (isset($options['kind']) && trim((string)$options['kind']) !== '') {
+        $extraOpts['kind'] = trim((string)$options['kind']);
+    }
+    foreach (['candidate_radius', 'candidate_limit', 'object_distance'] as $placementIntKey) {
+        if (isset($options[$placementIntKey]) && is_numeric($options[$placementIntKey])) {
+            $extraOpts[$placementIntKey] = (int)$options[$placementIntKey];
+        }
+    }
     if ($hasExplicitRegion) {
         $extraOpts['viewport_params'] = $options;
         if (isset($options['pad_tiles'])) {

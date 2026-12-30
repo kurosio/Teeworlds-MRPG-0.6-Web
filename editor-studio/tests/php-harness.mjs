@@ -43,6 +43,7 @@ for (const name of fs.readdirSync(path.join(ROOT, 'api'))) {
 }
 
 php.mkdir(`${VFS_ROOT}/editor-core`);
+php.mkdir(`${VFS_ROOT}/editor-core/data`);
 php.writeFile(`${VFS_ROOT}/editor-core/data/reference-schema.json`, fs.readFileSync(path.join(ROOT, 'editor-core/data/reference-schema.json'), 'utf8'));
 
 async function syntaxCheck(file) {

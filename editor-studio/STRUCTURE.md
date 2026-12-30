@@ -128,6 +128,14 @@ independent pages.
 - **api/map-edit.php** — the administrator saving of added game-layer tiles: checks the
   integrity of the datafile and that only empty cells of the game layer changed, makes a
   backup and atomically replaces the local `.map` file.
+- **api/map-analysis.php**, **api/map-placement.php**, **api/map-render.php** — read-only map
+  intelligence for the AI API/MCP: the DDNet parser, semantic analysis (structures, zones, terrain,
+  point context) and the PNG screenshot renderer. `api/map-placement.php` holds the shared
+  visual-aware placement model: per-cell decor bits (front tile layer, foreground/background
+  visual tile layers), footprint scoring (blockers, visibility, clearance, crowding) and the ranked
+  clean-spot search used by `analyze_map`, `placement_check`, `check_points` and
+  `validate_operations`. It matters because the game draws the FRONT layer over characters, so a
+  collision-free tile under a crate/ counter hides an NPC.
 - **vendor/ddnet-map/** — the local DDNet map renderer (`twwebgl.js`, `twdatafile.js`,
   `picker.html/css/js`). The map is drawn in the browser without internet; the licenses and
   the list of changes are in `vendor/ddnet-map/NOTICE.md`.

@@ -1353,6 +1353,28 @@
             "description": "For analyze&resource=maps or map_screenshot with x/y: tile radius around point."
           },
           {
+            "name": "candidate_radius",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 48,
+              "default": 8
+            },
+            "description": "For analyze&resource=maps with x/y: tile radius of the ranked clean placement candidates in point_check.placement.candidates."
+          },
+          {
+            "name": "candidate_limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "default": 5
+            },
+            "description": "For analyze&resource=maps with x/y: how many clean placement candidates to return."
+          },
+          {
             "name": "pad_tiles",
             "in": "query",
             "schema": {
@@ -1479,7 +1501,7 @@
                 "point"
               ]
             },
-            "description": "Placement object semantics."
+            "description": "Placement object semantics. For analyze_map with x/y and for placement_check it selects the footprint of the placement model: npc/quest_bot/mob are 1x2 tiles, warehouse/quest_board/point are 1x1."
           },
           {
             "name": "world_id",

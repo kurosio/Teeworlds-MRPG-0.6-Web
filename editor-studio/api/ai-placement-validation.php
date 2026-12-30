@@ -54,7 +54,10 @@ function ai_placement_validation_result(array $result, int $operationIndex, stri
             'verdict' => $result['verdict'],
             'spawn_mode' => $result['spawn_mode'] ?? null,
             'map_sha256' => $result['map']['sha256'] ?? null,
+            // Visibility: the front layer / foreground decor the game draws over characters.
+            'visibility' => $result['visibility'] ?? null,
             'nearest_standable' => $result['nearest_standable'] ?? null,
+            'alternatives' => $result['alternatives'] ?? [],
         ];
         if (($issue['severity'] ?? 'error') === 'error') {
             $errors[] = $issue;

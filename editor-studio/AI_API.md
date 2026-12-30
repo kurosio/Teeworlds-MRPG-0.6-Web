@@ -428,7 +428,53 @@ references.
   guild houses, warehouses, aethries, NPCs, mobs, portals, dungeons) and the extended
   `point_check` (`terrain_context` with the roof/floor/environment type and
   `nearest_standable_point`, the overlapping visual layers `visual_layers_at_point`,
-  `inside_structure`, `nearby_structures`, `nearby_objects`).
+  `inside_structure`, `nearby_structures`, `nearby_objects`) and the visual-aware
+  `placement` block described below.
+
+#### Visual-aware placement (`point_check.placement` and `placement_check`)
+
+Collision is only half of a correct position. The map paints layers **after** characters:
+the FRONT tile layer (counters, crates, bushes, wall tops) and every world-aligned
+*foreground* visual tile layer. An NPC standing there passes the collision test and is then
+drawn half-hidden inside furniture. The analysis therefore scores every point with one shared
+deterministic model (`api/map-placement.php`):
+
+- blockers — `solid`/`death`/`nohook`/`water` tiles, no floor under the feet, out of bounds;
+- visibility — `placement_covered_by_front_layer` (front tile over the body) and
+  `placement_foreground_decor_cover` (foreground visual layer over the body). Decor that
+  covers only the feet cell (grass, a small stone) is `placement_front_decor_at_feet`: the
+  figure stays visible, so it costs score but never hides the spot;
+- context — `placement_narrow_niche`, `placement_wall_on_one_side`, `placement_object_crowding`
+  (other NPCs/mobs/boards within `object_distance` tiles), `placement_outside_target_structure`,
+  `placement_on_entity_tile`, bonuses for open sides and a spot inside the requested structure.
+
+The result is a `verdict` (`ideal` | `good` | `risky` | `poor` | `hidden` | `invalid`), a
+`score` 0…100, bilingual `issues[]` with `code`/`severity`/`message`/`message_en`, the
+`footprint` (characters 1x2 tiles, point records 1x1, anchored at the feet) and
+`coverage` (`front_layer_cells`, `front_layer_body_cells`, `foreground_decor_cells`,
+`foreground_body_cells`, `clear`).
+
+`analyze_map&resource=maps&world=1&x=..&y=..` accepts `kind`
+(`npc`|`quest_bot`|`mob`|`warehouse`|`quest_board`|`point`), `candidate_radius` (default 8) and
+`candidate_limit` (default 5) and returns:
+
+- `point_check.safe_for_placement` — collision **and** visibility; `collision_safe` keeps the
+  old collision-only answer;
+- `point_check.visual_visibility` — `clear` | `feet_decor` | `behind_front_layer` |
+  `under_foreground_decor`;
+- `point_check.terrain_context.nearest_standable_point` — the nearest spot that is standable
+  **and** visually clear (`score`, `verdict`, `visual_clear`), not merely collision-free;
+- `point_check.placement.candidates[]` — ranked clean spots (score desc, distance asc) with the
+  same issues, so a position can be picked without guessing;
+- `placement_layer` in the map summary — how many cells of the map are covered by the front
+  layer / foreground / background visual layers.
+
+`placement_check` (and `check_points`, `audit_world_positions`, `validate_operations`) use the
+same model: the answer carries `visibility`, `geometry.visual` and ranked `alternatives[]`
+that never sit under front-layer decor, and a body-covering point raises the warning
+`placement_covered_by_front_layer` with a ready-to-use `suggested_fix` (decor on the feet cell
+alone is only `info` with `placement_front_decor_at_feet`). Take coordinates from
+`alternatives[0]`/`candidates[0]` instead of a collision-free tile that the map paints over.
 
 ### `GET api/ai.php?action=references`
 
