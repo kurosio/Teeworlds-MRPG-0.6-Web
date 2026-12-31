@@ -82,6 +82,8 @@ const exists = (doc, token) => {
   if (clean.includes('*') || clean.includes('<') || clean.includes('…') || clean.includes('${')) return true;
   if (clean.startsWith('sudo ') || clean.startsWith('node ') || clean.startsWith('npm ') || clean.startsWith('php ') || clean.startsWith('curl ')) return true;
   if (/^[a-z]+:\/\//i.test(clean) || clean.startsWith('/studio/') || clean.startsWith('/opt/')) return true;
+  // `var/` — состояние рантайма (кэши, sqlite), его нет в Git: ссылка на него не мёртвая.
+  if (/(^|\/)var\//.test(clean)) return true;
   const candidates = [
     path.posix.join(path.posix.dirname(doc), clean),
     clean,

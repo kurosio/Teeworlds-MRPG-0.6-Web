@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- The scenario list stopped paying for the whole library on every request. `api/scenario-files.php`
+  used to read every file, hash it and `json_decode` it — up to 8 MiB per scenario — just to fill
+  the size and summary columns of the list. It now keeps a metadata index in
+  `var/cache/scenario-index.json`: one entry per file, keyed by the signature
+  `mtime:size:inode`, holding the byte size, SHA-256, JSON validity and the search summary. A list
+  request therefore does one `stat` per file and decodes only the files that really changed; in the
+  PHP-WASM harness a warm list of 60 scenarios (2.9 MB) takes ~10 ms instead of ~236 ms, and the
+  index that buys it is ~21 KB. The index is a cache, never a source of truth: if `var/` cannot be
+  created or written the listing silently falls back to the old path, a corrupt index is rebuilt,
+  a batch of file operations drops the affected entries, and a deleted scenario leaves the index on
+  the next list. `tests/php-harness.mjs` pins the behaviour — a second list decodes nothing, a
+  modified file is decoded alone, a deleted file is pruned, and a *new* PHP process serves the list
+  from the index instead of the files.
 - Scenario authoring is no longer rationed. The volume limits that a rich scenario could hit are
   now one corridor in one place (`CR_MAX_OPERATIONS_*` in `api/db-core.php`): 5000 operations per
   Change Request for an administrator (was 1000), 5000 as the ceiling for guest/AI limits and

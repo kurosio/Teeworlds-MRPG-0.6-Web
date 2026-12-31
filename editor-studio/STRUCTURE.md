@@ -96,8 +96,11 @@ independent pages.
 - **guests-editor.html** — guest users (administrator only): creating accounts, passwords
   (server policy + generator), enabling/disabling, the set of available tabs, individual
   limits and the expiry date of every guest.
-- **api.php** — the file API for scenarios (list/load/save JSON in `scenarios/`).
-  Administrator only.
+- **api/scenario-files.php** — the file API for scenarios (list/load/save JSON in `scenarios/`).
+  Administrator only. The list is served from a metadata index in
+  `var/cache/scenario-index.json` (file signature → size, SHA-256, validity, summary); only
+  files whose signature changed are read and parsed, and a missing or unwritable `var/`
+  simply falls back to reading everything.
 - **api/db.php** — the safe DB API (config + reference books for DB Select).
 - **api/db-core.php** — common helper functions for the DB API (config + connection) and all
   session security: the lifecycle of the session (idle/absolute timeout, SameSite=Strict, path
