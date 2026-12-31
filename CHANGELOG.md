@@ -2,6 +2,146 @@
 
 ## Unreleased
 
+- The scenario list stopped paying for the whole library on every request. `api/scenario-files.php`
+  used to read every file, hash it and `json_decode` it — up to 8 MiB per scenario — just to fill
+  the size and summary columns of the list. It now keeps a metadata index in
+  `var/cache/scenario-index.json`: one entry per file, keyed by the signature
+  `mtime:size:inode`, holding the byte size, SHA-256, JSON validity and the search summary. A list
+  request therefore does one `stat` per file and decodes only the files that really changed; in the
+  PHP-WASM harness a warm list of 60 scenarios (2.9 MB) takes ~10 ms instead of ~236 ms, and the
+  index that buys it is ~21 KB. The index is a cache, never a source of truth: if `var/` cannot be
+  created or written the listing silently falls back to the old path, a corrupt index is rebuilt,
+  a batch of file operations drops the affected entries, and a deleted scenario leaves the index on
+  the next list. `tests/php-harness.mjs` pins the behaviour — a second list decodes nothing, a
+  modified file is decoded alone, a deleted file is pruned, and a *new* PHP process serves the list
+  from the index instead of the files.
+- Scenario authoring is no longer rationed. The volume limits that a rich scenario could hit are
+  now one corridor in one place (`CR_MAX_OPERATIONS_*` in `api/db-core.php`): 5000 operations per
+  Change Request for an administrator (was 1000), 5000 as the ceiling for guest/AI limits and
+  1000 by default (was 500/100), the same 5000 for dependency operations attached to a draft
+  analysis (was 100) and for applying a sync profile (was 1000). The scenario file cap went from
+  1 MiB to 8 MiB (`SCENARIO_MAX_BYTES`), and the API response budget from 2 MiB to 8 MiB
+  (`AI_MAX_RESPONSE_MAX_BYTES`) so an agent can read back what it just wrote — otherwise writing
+  a large scenario would have produced a file that no read call can return. The settings fields
+  in `change-requests.html` and `guests-editor.html` accept the new ceiling, the OpenAPI document
+  and the MCP schema name the same numbers, and the AI authoring playbook now states the real
+  limits and forbids splitting a design into fragments or dropping content to fit a quota.
+  `tests/content-limits.test.cjs` pins the corridor: it fails if the request ceiling drops below
+  5000, if a limit reappears as a literal `500`/`1000` next to operations, if the response budget
+  becomes smaller than the scenario file, or if the playbook drifts back to the old numbers.
+- The documentation was checked for dead references and cleaned where they were real:
+  `MAP_THEMES.md` pointed at a test file that had been split into `map-themes-model` and
+  `map-themes-page`, `AI_API.md` listed `api/api.php` among the files with mutating methods (no
+  such file), the map picker notice and its header comment still named `api/map-file.php` and
+  `api/map-asset.php` (both are `api/map.php?action=file|asset` today), `STRUCTURE.md` used a
+  non-existent `EditorCore/utils.js` path and a bare `api.php` for scenario files, and the
+  scenario-size sentence now states the real 8 MiB cap. References to the game repository's own
+  docs and to install-time configs were verified and left alone. To keep the other 500+ references
+  honest, `npm run check:docs` (`tools/check-docs.mjs`) resolves every path in backticks and every
+  markdown link across the 20 documents that are not the changelog, and
+  `tests/docs-links.test.cjs` runs it inside `npm test` — 472 links, 0 dead.
+
+- The editors were audited for defects and three classes of real crashes were fixed. Opening a
+  `<dialog>` could kill the handler that was opening it: a second `showModal()` on an open dialog
+  throws `InvalidStateError` (double click on "New board" or on a timeline button was enough) and
+  a browser without the dialog API (`Safari < 15.4`, embedded webviews) throws `TypeError`
+  instead of showing anything. All 13 opens and 10 closes, in nine modules and in
+  `quest-boards-editor.html`, now go through `EditorCore.utils.openDialog()` /
+  `closeDialog()`: they are idempotent, fall back to the `open` attribute (and dispatch `close`)
+  where `showModal`/`close` are missing, and never throw. A 2d context that the browser refuses
+  to hand out (`getContext('2d') === null`) no longer takes the whole render pass with it — the
+  blueprint minimap and the cutscene camera trajectory return early instead of throwing.
+  `structuredClone` was called directly in `map-themes-editor.html`, `quests-editor.html` and
+  `vouchers-editor.html` (10 call sites) although `EditorCore.utils.cloneData` exists precisely
+  for environments without it: the page died with `ReferenceError` in the middle of an action.
+  Four items from the audit were checked and left alone because they are already safe: the
+  `localStorage` reads in `db-sync.js`/`ui-manager.js` sit inside `try`, and both `new Date(...)`
+  parses in `field-renderer.js`/`ui.js` are followed by a `Number.isFinite` check; the single
+  `<button>` without `type` inside a form is the intended submit button of `map-themes-editor`.
+  Verification: `tests/editor-robustness.test.cjs` (11 cases) covers the helpers, the static
+  ban on direct `showModal`/`close`/`structuredClone`/unguarded `getContext`, and boots the
+  scenario page with the dialog API deleted and canvas contexts returning `null`; every case was
+  run against the pre-fix code first and does fail there. `npm run audit:editors` is the audit
+  itself, repeatable: all 25 pages boot on the real `page-loader`, every button is clicked twice
+  (that double click is what found the last page), fields and forms are exercised, and the
+  report covers uncaught errors, dangling `aria-*`/`label[for]` references and duplicate ids —
+  25 pages, 0 findings now, `InvalidStateError` on `scenario-editor` and `quest-boards-editor`
+  before the fix.
+- Every `<dialog>` now has an accessible name: three static ones (`#board-dialog`, `#picker`,
+  the cutscene settings window) point at their visible heading with `aria-labelledby`, the
+  cutscene timeline got an `id` on its `<h2>`, and the two dialogs built in code — the map
+  preview and the balance check result — set `aria-label` when their title is filled
+  (`«Результат проверки»` is translated). Before, a screen reader announced all six as an
+  unnamed "dialog". Both the audit tool and `tests/editor-robustness.test.cjs` fail on a
+  `<dialog>` without `aria-label`, a resolvable `aria-labelledby` or `title`.
+
+- The editor got a calmer, softer look and a measurable contrast floor, both themes included.
+  Design tokens were rebalanced in `editor-core/theme/editor-theme.css`: the dark theme no
+  longer sits on near-black (`--editor-bg #0a0a0c → #0c0e12`, body text `#eceef2 → #e4e8ef`,
+  `--editor-surface*`, borders and tinted shadows follow) and the light theme is paper instead
+  of `#ffffff` (`#f4f6fa` / `#fcfdff` / `#eef1f7`). Light-theme status colors were unusable as
+  text: accent 3.1:1, warning 3.4:1, success 3.8:1, danger 4.1:1, secondary 4.4:1 on a panel —
+  now 4.7–5.6:1 (`#0d7566`, `#8f5a12`, `#157a52`, `#b8374a`, `#6d4fc4`), and the `amber`/`teal`
+  accent presets were darkened for the same reason.
+  New tokens close the holes that made components look broken in one theme: `--editor-muted`
+  (was referenced with a `#94a3b8` fallback but never declared, so the light theme rendered
+  slate), `--editor-text-placeholder` (placeholders were `muted` at 85% opacity ≈ 4.4:1),
+  `--editor-on-accent` / `--editor-on-danger` (the primary button was white on a pastel accent
+  with a text shadow — 2.1:1), `--editor-primary-hover` / `--editor-danger-hover`,
+  `--editor-row-stripe`, `--editor-ease` / `--editor-dur-fast` / `--editor-dur`.
+  Painting fixes: the sync panel, schema results and validation hints stopped hardcoding pastel
+  hexes (1.9–2.9:1 on white in the light theme), pull/push badges use the accent tokens, tables
+  got a 2% zebra, tabular numerals and a hairline under the sticky header, all 125 transition
+  durations now come from the motion tokens, and `prefers-reduced-motion` still overrides them.
+  Verification is a command, not an opinion: `npm run audit:design` prints the measured WCAG
+  ratio of every text token on every surface plus all accent presets, `tools/check.mjs`
+  (section 4.3) fails the build when a color token exists in one theme only, when a text token
+  drops below AA or when `var(--editor-*)` points at nothing, `npm run test:design` covers the
+  same contract (12 cases), and `tools/design-preview.html` is a live gallery with theme and
+  accent switches. Full suite: 1084 tests, 0 failures, 120 skipped (environment-only).
+
+- Map analysis was split into single-purpose modules and its placement model now mirrors what the
+  client really draws — both verified against the eight shipped MRPG maps (`main`, `Forest`,
+  `tutorial`, `sea`, `resonance`, `Trial-Echoing-Lotus`, `True or False`, `dm1-mmorpg`).
+  Structure: `api/map-analysis.php` (3328 lines) became the orchestrator over
+  `map-tiles.php` (tile/tileset vocabulary), `map-visual.php` (visual layer scan → masks),
+  `map-geometry.php` (floors/roofs/profile/bbox metrics), `map-structures.php` (kind
+  recognition) and `map-world-objects.php` (the only DB part); the analysis output is
+  byte-identical to before the split on all eight maps.
+  Accuracy, measured on those maps: the FRONT tile layer is only treated as cover when it has a
+  tileset — every shipped map keeps it as `image = -1`, i.e. collision-only and never drawn, so
+  432 phantom decor cells on `main.map` and the whole "hidden" set on `Forest.map`/`resonance.map`
+  were false positives; foreground doodad layers (grass/leaves) are now `sparse` decoration that
+  never hides the body, while architecture/interior/water art still does. Usable floor went from
+  854 → 2272 cells on `Forest.map` and from 552 → 1240 on `resonance.map`; `main.map` keeps 196
+  genuinely covered cells (freeze/city art). Candidates are now strict (never in a wall, floating
+  or under any front/foreground art, feet included) and a point inside a building searches that
+  building first (`placement.search.scope = structure`), with `image -1` front layers reported as
+  `placement_layer.front_layer_rendered = false`, a new `placement_sparse_decor` info issue,
+  `visual_visibility = blocked` for unusable cells and cache version 5. New tests:
+  `npm run test:placement` covers both front-layer cases on synthetic DDNet maps, and
+  `MRPG_MAP_DIR=<dir> npm run test:maps` audits real maps (0 candidates in walls/covered, every
+  structure with free floor gets spots).
+
+- Map analysis learned to see what the game draws: placement is no longer decided by
+  collision alone. New shared model `api/map-placement.php` builds per-cell decor bits
+  (FRONT tile layer, foreground and background visual tile layers), evaluates a tile for
+  an entity footprint (1x2 for characters, 1x1 for point records) and ranks clean
+  alternatives. Because the FRONT layer is painted over characters, a spot that is free
+  for the physics engine can still hide an NPC inside crates/behind a counter — exactly
+  the placement the AI used to propose.
+  `analyze_map&x&y` now returns `point_check.placement` (verdict
+  `ideal|good|risky|poor|hidden|invalid`, score, bilingual issues, coverage, clearance)
+  with ranked `placement.candidates`, `visual_visibility`, `safe_for_placement` that
+  includes visibility (`collision_safe` keeps the old meaning), a nearest spot that is
+  standable *and* clear, and a `placement_layer` coverage summary for the whole map;
+  new parameters `kind`, `candidate_radius`, `candidate_limit`. `placement_check`,
+  `check_points` and `validate_operations` share the same model: they report
+  `visibility`, `geometry.visual`, warn with `placement_covered_by_front_layer` when the body
+  is covered (decor on the feet cell alone is `placement_front_decor_at_feet`, `info`) and
+  return `alternatives` that are never under front-layer decor. Cache version of the
+  static map bundle bumped to 4 (the decor layer is part of it).
+
 - Game compatibility audit against Teeworlds-MRPG-0.6 (server): editor DB
   columns all exist in the game DDL, the scenario guide catalog matches the
   server component registry exactly (41 types), `use_scenario` fields match

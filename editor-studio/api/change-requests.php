@@ -146,7 +146,7 @@ try {
     if ($action === 'preview') {
         cr_preview_throttle($IS_ADMIN);
         $body = cr_read_body();
-        $maxOps = $IS_ADMIN ? 1000 : guest_effective_limits(editor_guest_user())['max_operations'];
+        $maxOps = $IS_ADMIN ? CR_MAX_OPERATIONS_ADMIN : guest_effective_limits(editor_guest_user())['max_operations'];
         $ops = cr_normalize_ops($body['operations'] ?? null, $maxOps);
         if (!$IS_ADMIN) {
             cr_assert_guest_resources($ops);
@@ -442,7 +442,7 @@ try {
             }
 
             $rawOps = $body['operations'] ?? null;
-            $ops = cr_normalize_ops($rawOps, $IS_ADMIN ? 1000 : guest_effective_limits(editor_guest_user())['max_operations']);
+            $ops = cr_normalize_ops($rawOps, $IS_ADMIN ? CR_MAX_OPERATIONS_ADMIN : guest_effective_limits(editor_guest_user())['max_operations']);
             if (!$IS_ADMIN) {
                 foreach ($ops as $opItem) {
                     cr_assert_token_scope((string)($opItem['type'] ?? 'update'));
@@ -732,8 +732,8 @@ try {
                 clamp_int($cfg['guest_max_pending'] ?? null, 1, 50, 5));
             $cfg['guest_submit_cooldown'] = clamp_int($body['guest_submit_cooldown'] ?? null, 0, 3600,
                 clamp_int($cfg['guest_submit_cooldown'] ?? null, 0, 3600, 60));
-            $cfg['guest_max_operations'] = clamp_int($body['guest_max_operations'] ?? null, 1, 500,
-                clamp_int($cfg['guest_max_operations'] ?? null, 1, 500, 100));
+            $cfg['guest_max_operations'] = clamp_int($body['guest_max_operations'] ?? null, 1, CR_MAX_OPERATIONS_GUEST_MAX,
+                clamp_int($cfg['guest_max_operations'] ?? null, 1, CR_MAX_OPERATIONS_GUEST_MAX, CR_MAX_OPERATIONS_GUEST_DEFAULT));
             // Legacy single-guest password is no longer used.
             unset($cfg['guest_password']);
             return $cfg;

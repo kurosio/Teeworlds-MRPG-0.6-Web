@@ -90,13 +90,13 @@
     </div>
   </div>
 
-  <dialog id="board-dialog" class="qb-dialog">
+  <dialog id="board-dialog" class="qb-dialog" aria-labelledby="board-dialog-title">
     <div class="qb-dialog-head"><div class="flex items-center justify-between gap-4"><div><div id="board-dialog-title" class="font-semibold">New quest board</div><div class="editor-muted-text text-xs mt-1">Place the board directly on a highlighted TILE_QUEST_BOARD (tile ID 21).</div></div><button id="board-dialog-close" class="editor-btn editor-btn-secondary"><i class="fa-solid fa-xmark"></i></button></div></div>
     <div class="qb-form-wrap"><div id="board-form" class="editor-form-grid-2"></div><div class="editor-muted-text text-xs mt-3"><i class="fa-solid fa-lightbulb text-accent"></i> Open the map from Coordinates. Quest-board tiles are highlighted; tile-center snapping is enabled.</div></div>
     <div class="qb-dialog-foot"><button id="board-delete" class="editor-btn editor-btn-danger mr-auto hidden"><i class="fa-solid fa-trash"></i><span>Delete board</span></button><button id="board-cancel" class="editor-btn editor-btn-secondary">Cancel</button><button id="board-submit" class="editor-btn editor-btn-primary"><i class="fa-solid fa-floppy-disk"></i><span>Save board</span></button></div>
   </dialog>
 
-  <dialog id="picker" class="qb-dialog">
+  <dialog id="picker" class="qb-dialog" aria-labelledby="picker-title">
     <div class="qb-dialog-head">
       <div class="flex items-center justify-between gap-4"><div><div id="picker-title" class="font-semibold">Add quest</div><div class="editor-muted-text text-xs mt-1">A quest can belong to only one board.</div></div><button id="picker-close" class="editor-btn editor-btn-secondary" type="button"><i class="fa-solid fa-xmark"></i></button></div>
       <div class="editor-search mt-3"><i class="fa-solid fa-magnifying-glass"></i><input id="picker-search" class="w-full editor-input form-input" type="search" placeholder="Search by quest name or ID…"></div>
@@ -198,14 +198,14 @@
       DOM.boardDelete.disabled = false;
       state.boardFormRuntime?.destroy?.();
       state.boardFormRuntime=EditorCore.FormRuntime.mount(DOM.boardForm,{fields:boardFields,onChange:()=>{state.boardDirty=true},data:{Name:board?.Name||'',WorldID:EditorCore.MapWorlds.parseWorldId(board?.WorldID),PosX:Number(board?.PosX||0),PosY:Number(board?.PosY||0)},fieldOptions:fieldRenderOptions});
-      DOM.boardDialog.showModal();
+      EditorCore.utils.openDialog(DOM.boardDialog);
     }
     async function submitBoard(){
       const data=state.boardFormRuntime?.getData?.()||{};
       const payload={Name:String(data.Name||'').trim(),WorldID:EditorCore.MapWorlds.parseWorldId(data.WorldID),PosX:Number(data.PosX||0),PosY:Number(data.PosY||0)};
       if(!payload.Name||!Number.isSafeInteger(payload.WorldID)||payload.WorldID<0){EditorCore.UI.toast('Enter a name and select a world','error');return;}
       DOM.boardSubmit.disabled=true;
-      try{if(state.editingBoard)await EditorCore.DBCrud.update('quest_boards',state.editingBoard.ID,payload);else await EditorCore.DBCrud.create('quest_boards',payload);state.boardDirty=false;DOM.boardDialog.close();EditorCore.UI.toast(isGuest()?(state.editingBoard?'Board changes added to the request draft':'New board added to the request draft'):(state.editingBoard?'Quest board updated':'Quest board created'),isGuest()?'info':'success');await load();setTimeout(()=>{DOM.viewport.scrollLeft=DOM.viewport.scrollWidth},30)}catch(e){EditorCore.UI.toast(e.message||'Could not save the board','error')}finally{DOM.boardSubmit.disabled=false}
+      try{if(state.editingBoard)await EditorCore.DBCrud.update('quest_boards',state.editingBoard.ID,payload);else await EditorCore.DBCrud.create('quest_boards',payload);state.boardDirty=false;EditorCore.utils.closeDialog(DOM.boardDialog);EditorCore.UI.toast(isGuest()?(state.editingBoard?'Board changes added to the request draft':'New board added to the request draft'):(state.editingBoard?'Quest board updated':'Quest board created'),isGuest()?'info':'success');await load();setTimeout(()=>{DOM.viewport.scrollLeft=DOM.viewport.scrollWidth},30)}catch(e){EditorCore.UI.toast(e.message||'Could not save the board','error')}finally{DOM.boardSubmit.disabled=false}
     }
     async function deleteBoard(){
       const board=state.editingBoard;
@@ -227,19 +227,19 @@
           if(linkId)await EditorCore.DBCrud.remove('quest_board_links',linkId);
         }
         await EditorCore.DBCrud.remove('quest_boards',board.ID);
-        state.boardDirty=false;DOM.boardDialog.close();
+        state.boardDirty=false;EditorCore.utils.closeDialog(DOM.boardDialog);
         EditorCore.UI.toast(isGuest()?'Board deletion added to the request draft':`Quest board deleted. Unassigned quests: ${assigned.length}`,isGuest()?'info':'success');
         await load();
       }catch(e){
         EditorCore.UI.toast(e.message||'Could not safely delete the quest board','error');
         // Reload authoritative state because some link removals may have already
         // succeeded before a network/database error interrupted the operation.
-        DOM.boardDialog.close();await load();
+        EditorCore.utils.closeDialog(DOM.boardDialog);await load();
       }finally{DOM.boardDelete.disabled=false;DOM.boardSubmit.disabled=false}
     }
-    function openPicker(boardId){state.pickerBoard=boardId;DOM.pickerSearch.value='';const b=state.boards.find(x=>x.ID===boardId);DOM.pickerTitle.textContent=`Add quest to ${b?.Name||`board #${boardId}`}`;renderPicker();DOM.picker.showModal();setTimeout(()=>DOM.pickerSearch.focus(),0)}
-    function renderPicker(){const rows=filtered(state.quests.filter(q=>currentBoard(q.ID)!==state.pickerBoard),DOM.pickerSearch.value);DOM.pickerList.innerHTML=rows.length?rows.map(q=>`<button class="qb-quest qb-picker-row" data-pick="${q.ID}"><span class="qb-quest-id">#${q.ID}</span><span class="qb-quest-name">${esc(q.Name)}</span><span class="qb-quest-type">${currentBoard(q.ID)?'move':'add'}</span></button>`).join(''):'<div class="qb-empty">No quests found</div>';DOM.pickerList.querySelectorAll('[data-pick]').forEach(btn=>btn.addEventListener('click',()=>{move(num(btn.dataset.pick),state.pickerBoard);DOM.picker.close()}));}
-    $('picker-close').addEventListener('click',()=>DOM.picker.close());DOM.pickerSearch.addEventListener('input',renderPicker);DOM.search.addEventListener('input',render);
+    function openPicker(boardId){state.pickerBoard=boardId;DOM.pickerSearch.value='';const b=state.boards.find(x=>x.ID===boardId);DOM.pickerTitle.textContent=`Add quest to ${b?.Name||`board #${boardId}`}`;renderPicker();EditorCore.utils.openDialog(DOM.picker);setTimeout(()=>DOM.pickerSearch.focus(),0)}
+    function renderPicker(){const rows=filtered(state.quests.filter(q=>currentBoard(q.ID)!==state.pickerBoard),DOM.pickerSearch.value);DOM.pickerList.innerHTML=rows.length?rows.map(q=>`<button class="qb-quest qb-picker-row" data-pick="${q.ID}"><span class="qb-quest-id">#${q.ID}</span><span class="qb-quest-name">${esc(q.Name)}</span><span class="qb-quest-type">${currentBoard(q.ID)?'move':'add'}</span></button>`).join(''):'<div class="qb-empty">No quests found</div>';DOM.pickerList.querySelectorAll('[data-pick]').forEach(btn=>btn.addEventListener('click',()=>{move(num(btn.dataset.pick),state.pickerBoard);EditorCore.utils.closeDialog(DOM.picker)}));}
+    $('picker-close').addEventListener('click',()=>EditorCore.utils.closeDialog(DOM.picker));DOM.pickerSearch.addEventListener('input',renderPicker);DOM.search.addEventListener('input',render);
     async function load(){state.loading=true;DOM.save.disabled=true;DOM.boards.innerHTML='<div class="editor-muted-text">Loading quest boards…</div>';try{const [boards,quests,links]=await Promise.all([EditorCore.DBCrud.list('quest_boards',{limit:5000}),EditorCore.DBCrud.list('quests',{limit:5000}),EditorCore.DBCrud.list('quest_board_links',{limit:5000})]);state.boards=(boards.rows||[]).map(x=>({...x,ID:num(x.ID)})).sort((a,b)=>a.ID-b.ID);state.quests=(quests.rows||[]).map(x=>({...x,ID:num(x.ID)})).sort((a,b)=>a.ID-b.ID);state.allLinkRows=links.rows||[];state.links=new Map();state.allLinkRows.forEach(x=>{const q=num(x.QuestID);if(q)state.links.set(q,{id:num(x.ID),boardId:num(x.DailyBoardID)})});state.original=new Map(state.quests.map(q=>[q.ID,currentBoard(q.ID)]));render()}catch(e){DOM.boards.innerHTML='<div class="editor-empty-state"><i class="fa-solid fa-triangle-exclamation"></i><div>Could not load quest boards</div></div>';EditorCore.UI.toast(e.message||'Loading failed','error')}finally{state.loading=false;updateDirty()}}
     async function save(){if(state.loading)return;const changed=state.quests.filter(q=>currentBoard(q.ID)!==(state.original.get(q.ID)||null));if(!changed.length)return;state.loading=true;updateDirty();try{for(const q of changed){const link=state.links.get(q.ID)||{id:null,boardId:null};if(link.boardId){if(link.id)await EditorCore.DBCrud.update('quest_board_links',link.id,{QuestID:q.ID,DailyBoardID:link.boardId});else{const r=await EditorCore.DBCrud.create('quest_board_links',{QuestID:q.ID,DailyBoardID:link.boardId});link.id=num(r.id);state.links.set(q.ID,link)}}else if(link.id){await EditorCore.DBCrud.remove('quest_board_links',link.id);state.links.set(q.ID,{id:null,boardId:null})}state.original.set(q.ID,link.boardId||null)}EditorCore.UI.toast(isGuest()?'Assignment changes added to the request draft':`Saved assignments: ${changed.length}`,isGuest()?'info':'success');render()}catch(e){EditorCore.UI.toast(e.message||'Saving failed','error')}finally{state.loading=false;updateDirty()}}
     // Native modal dialogs occupy the browser top layer. Some browsers keep a
@@ -251,7 +251,7 @@
       if (!event.target.closest('[data-position-action="map"], [data-map-pick="1"]')) return;
       if (!DOM.boardDialog.open) return;
       reopenBoardAfterMap = true;
-      DOM.boardDialog.close();
+      EditorCore.utils.closeDialog(DOM.boardDialog);
     }, true);
     DOM.boardForm.addEventListener('editor-map:closed', () => {
       if (!reopenBoardAfterMap) return;
@@ -259,14 +259,14 @@
       // PointMap emits the event immediately before closing its own dialog.
       // Reopen on the next task so the two top-layer modals never overlap.
       setTimeout(() => {
-        if (!DOM.boardDialog.open) DOM.boardDialog.showModal();
+        EditorCore.utils.openDialog(DOM.boardDialog);
       }, 0);
     });
 
     async function closeBoard(){
       if(DOM.boardSubmit.disabled)return;
       if(state.boardDirty&&!await EditorCore.Page.confirm('You have unsaved changes. Close without saving?'))return;
-      state.boardDirty=false;DOM.boardDialog.close();
+      state.boardDirty=false;EditorCore.utils.closeDialog(DOM.boardDialog);
     }
     DOM.boardDialog.addEventListener('cancel',e=>{e.preventDefault();closeBoard()});
     EditorCore.Dirty.bindShellStatus(() => isDirty() || state.boardDirty || state.loading || DOM.boardSubmit.disabled);

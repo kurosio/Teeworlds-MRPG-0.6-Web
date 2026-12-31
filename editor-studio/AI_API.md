@@ -12,7 +12,7 @@ server files directly**.
 ## 1. Security model and guest isolation
 
 1. **No direct writes to the game database or the file system:** a guest session is forbidden
-   all mutating methods of `api/db-crud.php`, `api/db.php`, `api/api.php`, as well as the admin
+   all mutating methods of `api/db-crud.php`, `api/db.php`, `api/db-sync.php`, as well as the admin
    actions `approve` / `reject` / `delete` in `api/change-requests.php` (`403`,
    `code: "guest_forbidden"` is returned).
 2. **Personal permissions by tabs (`pages`):** the agent sees and can propose changes **only**
@@ -215,7 +215,7 @@ After login (with a Bearer token or a guest session) it returns the current stat
 - `limits`: personal limits of the account (`max_operations`, `max_pending`, `cooldown`, the
   length of `nickname`/`message`, `max_scenario_bytes`).
 - `pagination`: `default_limit: 50`, `max_limit: 500`, `default_max_bytes: 524288`,
-  `max_response_bytes: 2097152`.
+  `max_response_bytes: 8388608`.
 - `error_format`: the unified error response schema.
 - `operation_types`: `create`, `update`, `copy`, `delete` (both key synonyms are accepted:
   `type` and `action`).
@@ -332,7 +332,7 @@ All list methods (`list` for database tables, `scenarios`, `maps`, reference boo
 
 - `limit` (1..500, `50` by default; up to `1000` for reference books);
 - `offset` (`>= 0`, `0` by default);
-- `max_bytes` (4096..2097152, `524288` = 512 KB by default): a soft budget of the serialized
+- `max_bytes` (4096..8388608, `524288` = 512 KB by default): a soft budget of the serialized
   `rows` array. If the next record would take the response beyond the budget, the selection
   stops (at least 1 row per page is guaranteed, so that `offset` always moves forward);
 - Response fields: `total`, `limit`, `offset`, `has_more`, `next_offset` (`null` at the end of
@@ -428,7 +428,63 @@ references.
   guild houses, warehouses, aethries, NPCs, mobs, portals, dungeons) and the extended
   `point_check` (`terrain_context` with the roof/floor/environment type and
   `nearest_standable_point`, the overlapping visual layers `visual_layers_at_point`,
-  `inside_structure`, `nearby_structures`, `nearby_objects`).
+  `inside_structure`, `nearby_structures`, `nearby_objects`) and the visual-aware
+  `placement` block described below.
+
+#### Visual-aware placement (`point_check.placement` and `placement_check`)
+
+Collision is only half of a correct position. The map paints layers **after** characters: the
+FRONT tile layer (counters, crates, bushes, wall tops) and every world-aligned *foreground*
+visual tile layer. An NPC standing there passes the collision test and is then drawn half-hidden
+inside furniture. The analysis therefore scores every point with one shared deterministic model
+(`api/map-placement.php`), which mirrors what the client actually draws:
+- a tile layer is only counted when it has a tileset (`image_index >= 0`); every shipped MRPG map
+  keeps its front layer with `image = -1`, i.e. as a collision-only copy that is never rendered;
+- foreground *doodad* layers (grass, leaves, small plants) are `sparse`: decoration at the feet,
+  never body cover;
+- only solid foreground art (architecture, interiors, water) hides an entity.
+
+- blockers — `solid`/`death`/`nohook`/`water` tiles, no floor under the feet, out of bounds;
+- visibility — `placement_covered_by_front_layer` (front tile over the body) and
+  `placement_foreground_decor_cover` (foreground visual layer over the body). Decor that
+  covers only the feet cell (grass, a small stone) is `placement_front_decor_at_feet`: the
+  figure stays visible, so it costs score but never hides the spot;
+- context — `placement_narrow_niche`, `placement_wall_on_one_side`, `placement_object_crowding`
+  (other NPCs/mobs/boards within `object_distance` tiles), `placement_outside_target_structure`,
+  `placement_on_entity_tile`, bonuses for open sides and a spot inside the requested structure.
+
+The result is a `verdict` (`ideal` | `good` | `risky` | `poor` | `hidden` | `invalid`), a
+`score` 0…100, bilingual `issues[]` with `code`/`severity`/`message`/`message_en`, the
+`footprint` (characters 1x2 tiles, point records 1x1, anchored at the feet) and
+`coverage` (`front_layer_cells`, `front_layer_body_cells`, `foreground_decor_cells`,
+`foreground_body_cells`, `clear`).
+
+`analyze_map&resource=maps&world=1&x=..&y=..` accepts `kind`
+(`npc`|`quest_bot`|`mob`|`warehouse`|`quest_board`|`point`), `candidate_radius` (default 8) and
+`candidate_limit` (default 5) and returns:
+
+- `point_check.safe_for_placement` — collision **and** visibility; `collision_safe` keeps the
+  old collision-only answer;
+- `point_check.visual_visibility` — `clear` | `feet_decor` (only the feet cell is decorated:
+  grass, a small prop) | `behind_front_layer` | `under_foreground_decor` | `blocked` (the cell
+  itself is unusable, so its decoration means nothing);
+- `point_check.terrain_context.nearest_standable_point` — the nearest spot that is standable
+  **and** visually clear (`score`, `verdict`, `visual_clear`), not merely collision-free;
+- `point_check.placement.candidates[]` — ranked clean spots (score desc, distance asc) with the
+  same issues, so a position can be picked without guessing. A candidate is a promise: never in a
+  wall, never floating, never under front-layer/foreground decoration (not even on the feet).
+  Inside a building the search first scans that building (`placement.search.scope =
+  structure`) and only falls back to the plain radius when the building has no free spot;
+- `placement_layer` in the map summary — `front_layer_rendered` plus how many cells of the map
+  are covered by the front layer / foreground / background visual layers and how many carry
+  sparse doodads.
+
+`placement_check` (and `check_points`, `audit_world_positions`, `validate_operations`) use the
+same model: the answer carries `visibility`, `geometry.visual` and ranked `alternatives[]`
+that never sit under front-layer decor, and a body-covering point raises the warning
+`placement_covered_by_front_layer` with a ready-to-use `suggested_fix` (decor on the feet cell
+alone is only `info` with `placement_front_decor_at_feet`). Take coordinates from
+`alternatives[0]`/`candidates[0]` instead of a collision-free tile that the map paints over.
 
 ### `GET api/ai.php?action=references`
 

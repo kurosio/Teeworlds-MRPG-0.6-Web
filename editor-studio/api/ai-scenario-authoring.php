@@ -18,6 +18,7 @@ function ai_scenario_authoring_playbook(): array
         'create' => [
             'Freedom first: start from one idea sentence: what the player does and what makes it memorable (promise + primary verb + signature moment). A single distinctive interaction can be a complete scenario - scale the brief to the request, never inflate it.',
             'Invent and combine freely: characters, places, twists, mechanics, endings. Examples, patterns and archetypes are a pantry, not a mold - borrow a technique, mix several, or break the pattern when the idea wants it. No quotas for archetype count, variety dimensions, choices or cast size.',
+            'Scale is free: one request may carry up to 5000 operations and a scenario file up to 8 MiB, so a rich scenario with many steps, components, cutscenes and actors fits in one Change Request - never split a design into smaller fragments or drop content to fit a quota. Size follows the idea: a single interaction is a complete scenario, epics are welcome.',
             'Skeleton (the only planning that is mandatory): steps with links, mob tags, actor tags, variables and triggers kept inside their run; success, failure and timeout exits traced; completion component at the end (scenario_complete {successful:true} for world events, dungeon_complete for dungeons). Author fresh steps for a new scenario. Use a copy operation only for a requested duplicate.',
         ],
         'cast_and_quests' => [

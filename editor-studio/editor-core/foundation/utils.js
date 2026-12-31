@@ -52,6 +52,45 @@
     catch { return value; }
   };
 
+  /**
+   * Открывает <dialog> без исключения.
+   *
+   * По спецификации `showModal()` бросает InvalidStateError, если диалог уже
+   * открыт: двойной клик по «Открыть» или два пути открытия обрывали
+   * обработчик на середине — диалог отрисован, но не показан, фокус потерян.
+   * Там, где `showModal` нет вовсе (Safari < 15.4, старые встраиваемые
+   * webview), вызов падал с TypeError. Здесь оба случая — не ошибка:
+   * возвращаем true, если диалог показан модально, и false, если пришлось
+   * показать его обычным `open` (или элемент не диалог).
+   */
+  const openDialog = (dialog) => {
+    if (!dialog || typeof dialog !== 'object') return false;
+    if (dialog.open) return true;
+    if (typeof dialog.showModal === 'function') {
+      try { dialog.showModal(); return true; } catch { /* провалимся в fallback */ }
+    }
+    dialog.setAttribute?.('open', '');
+    return false;
+  };
+
+  /**
+   * Закрывает <dialog>, даже если он открыт «не по-модальному» (см. openDialog).
+   * Повторное закрытие — не ошибка: возвращаем false, если закрывать было нечего.
+   */
+  const closeDialog = (dialog) => {
+    if (!dialog || typeof dialog !== 'object') return false;
+    const wasOpen = dialog.open || dialog.hasAttribute?.('open');
+    if (!wasOpen) return false;
+    if (typeof dialog.close === 'function') {
+      try { dialog.close(); return true; } catch { /* провалимся в fallback */ }
+    }
+    dialog.removeAttribute?.('open');
+    const view = dialog.ownerDocument?.defaultView;
+    const EventCtor = view?.Event || (typeof Event === 'function' ? Event : null);
+    if (EventCtor) dialog.dispatchEvent(new EventCtor('close'));
+    return true;
+  };
+
   // Shared path access for schema forms. Numeric segments create arrays and
   // incompatible containers are repaired instead of throwing mid-edit.
   const parsePath = (path) => String(path ?? '').split('.')
@@ -1037,6 +1076,8 @@
     uuid,
     debounce,
     cloneData,
+    openDialog,
+    closeDialog,
     parsePath,
     getAtPath,
     setAtPath,

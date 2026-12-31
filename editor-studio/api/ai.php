@@ -435,10 +435,13 @@ try {
                     $mapOpts[$sk] = trim((string)$_GET[$sk]);
                 }
             }
-            foreach (['radius', 'radius_tiles', 'pad_tiles', 'x0', 'y0', 'x1', 'y1', 'tx0', 'ty0', 'tx1', 'ty1'] as $ik) {
+            foreach (['radius', 'radius_tiles', 'pad_tiles', 'x0', 'y0', 'x1', 'y1', 'tx0', 'ty0', 'tx1', 'ty1', 'candidate_radius', 'candidate_limit', 'object_distance'] as $ik) {
                 if (isset($_GET[$ik]) && is_numeric($_GET[$ik])) {
                     $mapOpts[$ik] = (int)$_GET[$ik];
                 }
+            }
+            if (isset($_GET['kind']) && trim((string)$_GET['kind']) !== '') {
+                $mapOpts['kind'] = trim((string)$_GET['kind']);
             }
             $db = $worldId !== null ? db_connect() : null;
             try {

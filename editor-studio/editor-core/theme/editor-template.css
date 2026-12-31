@@ -44,7 +44,7 @@ body[data-editor="map-themes"]{ --editor-accent:#a78bfa; }
 .map-theme-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
 .map-theme-steps>div,.map-theme-rule{border:1px solid var(--editor-border,rgba(148,163,184,.22));background:var(--editor-panel,rgba(15,23,42,.72));border-radius:12px;padding:14px;}
 .map-theme-steps>div{display:grid;grid-template-columns:32px 1fr;column-gap:10px;align-items:center;}
-.map-theme-steps b{grid-row:span 2;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--editor-accent,#8b5cf6);color:#fff;}
+.map-theme-steps b{grid-row:span 2;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--editor-accent,#8b5cf6);color:var(--editor-on-accent,#fff);}
 .map-theme-steps span,.map-theme-card-heading p{font-size:.82rem;margin:3px 0 0;}
 .map-theme-card-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px;}
 .map-theme-card-heading h2{margin:0;}
@@ -582,7 +582,7 @@ body[data-editor="database"]{ --editor-accent:#34d399; }
 
 .editor-list-table-row{
   border-top:1px solid var(--editor-soft-border);
-  transition:background-color .14s ease;
+  transition:background-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-list-table-row:first-of-type{border-top:0;}
@@ -785,7 +785,7 @@ body[data-editor="database"]{ --editor-accent:#34d399; }
   padding:10px;
   background:var(--editor-surface-2);
   margin-bottom:8px;
-  transition:border-color .16s ease, background-color .16s ease;
+  transition:border-color var(--editor-dur-fast) var(--editor-ease), background-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-item:hover{
@@ -909,7 +909,7 @@ body.is-dialog-dragging *{
   line-height:1;
   white-space:nowrap;
   cursor:pointer;
-  transition:background .14s ease, border-color .14s ease, color .14s ease;
+  transition:background var(--editor-dur-fast) var(--editor-ease), border-color var(--editor-dur-fast) var(--editor-ease), color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .dlg-toolbar-btn i{font-size:11px;}
@@ -932,7 +932,7 @@ body.is-dialog-dragging *{
   color:var(--editor-text-muted);
 }
 
-.dlg-counter.is-over{color:#f87171;font-weight:600;}
+.dlg-counter.is-over{color:var(--editor-danger);font-weight:600;}
 
 /* Реплика — компактное многострочное поле: 104px из общей темы здесь лишние. */
 .dlg-line textarea{
@@ -966,9 +966,9 @@ body.is-dialog-dragging *{
 }
 
 .dlg-token.is-invalid{
-  border-color:rgba(248,113,113,.55);
-  background:rgba(248,113,113,.12);
-  color:#fca5a5;
+  border-color:color-mix(in srgb, var(--editor-danger) 52%, transparent);
+  background:color-mix(in srgb, var(--editor-danger) 12%, transparent);
+  color:var(--editor-danger);
 }
 
 .dlg-token-label{
@@ -1110,15 +1110,16 @@ body.is-dialog-dragging *{
   gap:6px;
   height:28px;
   padding:0 10px;
-  border:1px solid rgba(248,113,113,.35);
+  border:1px solid color-mix(in srgb, var(--editor-danger) 35%, transparent);
   border-radius:9px;
   background:transparent;
-  color:#f87171;
+  color:var(--editor-danger);
   font-size:12px;
   cursor:pointer;
+  transition:background-color var(--editor-dur-fast) var(--editor-ease);
 }
 
-.dlg-picker-remove:hover{background:rgba(248,113,113,.12);}
+.dlg-picker-remove:hover{background:color-mix(in srgb, var(--editor-danger) 12%, transparent);}
 
 .editor-item-subgroup{
   border:1px dashed var(--editor-soft-border-strong);
@@ -1473,12 +1474,14 @@ body.editor-focus .editor-sidebar-meta{
   font-size:9px;
   line-height:1;
   cursor:pointer;
-  transition:background .15s ease,color .15s ease,border-color .15s ease;
+  transition:background var(--editor-dur-fast) var(--editor-ease),color var(--editor-dur-fast) var(--editor-ease),border-color var(--editor-dur-fast) var(--editor-ease);
 }
 [data-field-path] > .guest-field-revert:hover{
   background:var(--editor-warning,#ffc27f);
   border-color:var(--editor-warning,#ffc27f);
-  color:#0b0f14;
+  /* Чернила из токена: в светлой теме предупреждение тёмное и фиксированный
+     почти-чёрный текст на нём не читался. */
+  color:var(--editor-on-accent,#0b0f14);
 }
 [data-field-path] > .guest-field-revert:focus-visible{
   outline:2px solid var(--editor-primary,#6366f1);
@@ -1717,9 +1720,21 @@ body.editor-focus .editor-sidebar-meta{
   vertical-align:top;
 }
 
+/* Зебра на 2% яркости: строки длинной таблицы не сливаются, но полосы
+   не спорят с содержимым. Наведение перекрывает зебру. */
+.editor-table-wrap tbody tr:nth-child(even),
+.editor-list-scroll tbody tr:nth-child(even){
+  background:var(--editor-row-stripe);
+}
+
 .editor-table-wrap tbody tr:hover,
 .editor-list-scroll tbody tr:hover{
   background:var(--editor-row-hover-bg);
+}
+
+.editor-table-wrap tbody tr,
+.editor-list-scroll tbody tr{
+  transition:background-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-table-wrap thead th,
@@ -1734,6 +1749,9 @@ body.editor-focus .editor-sidebar-meta{
   color:var(--editor-text-muted);
   background:var(--editor-surface);
   white-space:nowrap;
+  /* Заголовок «прилипает» к верху прокрутки: тонкая линия внизу отделяет
+     его от строк, иначе под ним читается первая строка таблицы. */
+  box-shadow:inset 0 -1px 0 var(--editor-line-strong);
 }
 
 .editor-table-wrap tbody tr:last-child :is(th, td),
@@ -1959,7 +1977,7 @@ body.editor-focus .editor-sidebar-meta{
 .map-theme-exclusion-group>.map-theme-check{font-weight:700;}
 .map-theme-exclusion-layer{margin-left:22px;}
 .map-theme-exclusion-layer small{margin-left:auto;color:var(--editor-muted,#94a3b8);font-weight:400;}
-.map-theme-exclusion-x{display:inline-grid;place-items:center;width:1.35em;height:1.35em;margin-left:5px;border-radius:4px;background:#b91c1c;color:#fff;font-size:.72em;font-weight:800;}
+.map-theme-exclusion-x{display:inline-grid;place-items:center;width:1.35em;height:1.35em;margin-left:5px;border-radius:4px;background:var(--editor-danger,#b91c1c);color:var(--editor-on-danger,#fff);font-size:.72em;font-weight:800;}
 
 /* Keep exclusion controls easy to operate with touch and keyboard. */
 .map-theme-exclusions input[type="checkbox"]{flex:0 0 20px;width:20px;height:20px;accent-color:var(--editor-accent,#8b5cf6);}
@@ -1978,7 +1996,7 @@ body.editor-focus .editor-sidebar-meta{
 .map-theme-exclusions{max-height:520px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.55) transparent;}
 .map-theme-exclusion-layer{gap:8px;}
 .map-template-catalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px;max-height:390px;overflow:auto;overscroll-behavior:contain;padding:2px;scrollbar-width:thin;}
-.map-template-choice{position:relative;display:grid;grid-template-columns:68px minmax(0,1fr) 18px;align-items:center;gap:10px;width:100%;min-height:82px;padding:8px;border:1px solid var(--editor-border,rgba(148,163,184,.22));border-radius:12px;background:color-mix(in srgb,var(--editor-panel, #111827) 86%,transparent);color:inherit;text-align:left;cursor:pointer;transition:border-color .16s,background .16s,transform .16s;}
+.map-template-choice{position:relative;display:grid;grid-template-columns:68px minmax(0,1fr) 18px;align-items:center;gap:10px;width:100%;min-height:82px;padding:8px;border:1px solid var(--editor-border,rgba(148,163,184,.22));border-radius:12px;background:color-mix(in srgb,var(--editor-panel, #111827) 86%,transparent);color:inherit;text-align:left;cursor:pointer;transition:border-color var(--editor-dur-fast),background var(--editor-dur-fast),transform var(--editor-dur-fast);}
 .map-template-choice:hover{border-color:color-mix(in srgb,var(--editor-accent,#8b5cf6) 55%,var(--editor-border,#475569));transform:translateY(-1px);}
 .map-template-choice.is-selected{border-color:var(--editor-accent,#8b5cf6);background:color-mix(in srgb,var(--editor-accent,#8b5cf6) 12%,var(--editor-panel,#111827));box-shadow:0 0 0 1px color-mix(in srgb,var(--editor-accent,#8b5cf6) 32%,transparent);}
 .map-template-choice>img,.map-template-card-placeholder{display:grid;place-items:center;width:68px;height:58px;object-fit:cover;border-radius:8px;background:rgba(2,6,23,.35);color:var(--editor-muted,#94a3b8);}

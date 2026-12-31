@@ -633,7 +633,7 @@ body[data-editor="scenario"] { overflow-x: clip; }
   border-inline-start: 3px solid var(--bp-frame-color);
   padding: 5px 8px 6px;
   box-shadow: 0 8px 20px rgba(0, 0, 0, .35);
-  transition: border-color .12s ease, box-shadow .12s ease, opacity .12s ease;
+  transition: border-color var(--editor-dur-fast) var(--editor-ease), box-shadow var(--editor-dur-fast) var(--editor-ease), opacity var(--editor-dur-fast) var(--editor-ease);
 }
 .bp-trigger.has-event { border-inline-start-color: var(--bp-event-color); }
 .bp-trigger:hover, .bp-var:hover { border-color: rgba(255, 255, 255, .24); border-inline-start-color: var(--bp-frame-color); }
@@ -648,7 +648,7 @@ body[data-editor="scenario"] { overflow-x: clip; }
 }
 .bp-trigger-event:hover, .bp-trigger-event:focus { border-color: var(--bp-node-border); background: rgba(255, 255, 255, .04); }
 .bp-trigger-event option { background: #141a24; color: #e7eefb; }
-.bp-trigger-actions, .bp-var-actions { display: inline-flex; gap: 1px; opacity: 0; transition: opacity .12s ease; }
+.bp-trigger-actions, .bp-var-actions { display: inline-flex; gap: 1px; opacity: 0; transition: opacity var(--editor-dur-fast) var(--editor-ease); }
 .bp-trigger:hover .bp-trigger-actions, .bp-trigger:focus-within .bp-trigger-actions,
 .bp-var:hover .bp-var-actions, .bp-var:focus-within .bp-var-actions { opacity: 1; }
 .bp-trigger-actions button:hover, .bp-var-actions button:hover { background: rgba(255, 255, 255, .1); color: #fff; }

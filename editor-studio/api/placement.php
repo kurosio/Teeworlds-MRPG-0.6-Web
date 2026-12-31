@@ -189,6 +189,12 @@ function ai_placement_context_from_bytes(string $bytes, array $worldObjects = []
         'bytes' => $bytes,
         'parsed' => $parsed,
         'static' => $static,
+        // Decor (front tile layer / foreground visual tiles) is drawn over characters,
+        // so it decides visibility of a placed record exactly like collision decides validity.
+        'decor' => (string)($static['decor']['mask'] ?? str_repeat("\x00", $w * $h)),
+        // A front layer without a tileset is never drawn (collision-only copy of the game layer).
+        'front_rendered' => ai_map_front_layer_rendered($parsed),
+        'placement_world' => ai_map_placement_world($parsed, $static),
         'world_objects' => $worldObjects,
         'warehouses' => $warehouses,
         'width' => $w,
@@ -221,6 +227,10 @@ function ai_placement_flags_at(array $ctx, float $x, float $y): array
     $gf = ai_placement_tile_flags($g);
     $ff = ai_placement_tile_flags($f);
     $value = $gf['value'] | $ff['value'];
+    $decor = isset($ctx['decor']) && is_string($ctx['decor']) && strlen($ctx['decor']) > $cell ? ord($ctx['decor'][$cell]) : 0;
+    // Front tiles only count as visual cover when the layer is actually rendered.
+    $frontRendered = array_key_exists('front_rendered', $ctx) ? (bool)$ctx['front_rendered'] : true;
+    $frontVisible = $frontRendered && $f !== 0;
     return [
         'flags' => $value,
         'solid' => ($value & 1) !== 0,
@@ -229,6 +239,12 @@ function ai_placement_flags_at(array $ctx, float $x, float $y): array
         'safe' => ($value & 8) !== 0,
         'disallow_move' => ($value & 16) !== 0,
         'water' => ($value & 32) !== 0,
+        // Visual coverage: painted over the character by the map itself.
+        'front_decor' => $frontVisible,
+        'foreground_decor' => ($decor & 0x02) !== 0,
+        'background_decor' => ($decor & 0x04) !== 0,
+        'sparse_decor' => ($decor & 0x08) !== 0,
+        'visual_clear' => !$frontVisible && ($decor & 0x02) === 0,
         'main_tile' => $g,
         'front_tile' => $f,
         'main_flags' => $gf['value'],
@@ -299,15 +315,76 @@ function ai_placement_geometry(array $ctx, int $x, int $y): array
     $result['roof_distance_tiles'] = ai_placement_vertical_distance($ctx, $tx, $ty, -1);
     $result['has_floor_within_2'] = $result['floor_distance_tiles'] !== null && $result['floor_distance_tiles'] <= 2;
     $result['standable'] = !$result['blocked'] && !$center['water'] && $result['has_floor_within_2'];
+    // The character body occupies the point cell and the cell above it; the map's own
+    // front layer / foreground visual layers are drawn over both.
+    $body = ai_placement_flags_at($ctx, $x, $y - 32);
+    // `hidden` = the body cell is covered; decor on the feet cell alone only hides the feet.
+    $bodyFront = (int)$body['front_decor'];
+    $bodyFg = (int)$body['foreground_decor'];
+    $centerFront = (int)$center['front_decor'];
+    $centerFg = (int)$center['foreground_decor'];
+    $visibility = 'clear';
+    if ($bodyFront > 0) {
+        $visibility = 'behind_front_layer';
+    } elseif ($bodyFg > 0) {
+        $visibility = 'under_foreground_decor';
+    } elseif ($centerFront + $centerFg > 0) {
+        $visibility = 'feet_decor';
+    }
+    $result['visual'] = [
+        'center_clear' => $center['visual_clear'],
+        'body_clear' => $body['visual_clear'],
+        'clear' => $center['visual_clear'] && $body['visual_clear'],
+        'front_decor_cells' => $centerFront + $bodyFront,
+        'foreground_decor_cells' => $centerFg + $bodyFg,
+        // Split so a caller can tell body cover (hides the entity) from feet-only decor.
+        'center_front_decor' => $centerFront,
+        'center_foreground_decor' => $centerFg,
+        'body_front_decor' => $bodyFront,
+        'body_foreground_decor' => $bodyFg,
+        'body_covered' => ($bodyFront + $bodyFg) > 0,
+        'visibility' => $visibility,
+    ];
     return $result;
 }
 
-/** @return array<string, mixed>|null */
-function ai_placement_nearest_standable(array $ctx, int $x, int $y, int $maxRadius = 12): ?array
+/**
+ * Nearest spot that is standable *and* visually clear (no front layer / foreground
+ * decor over the body). Falls back to the collision-only scan when the decor world
+ * is unavailable or nothing clean exists in range.
+ *
+ * @return array<string, mixed>|null
+ */
+function ai_placement_nearest_standable(array $ctx, int $x, int $y, int $maxRadius = 12, ?string $kind = null): ?array
 {
     $center = ai_placement_flags_at($ctx, $x, $y);
     $tx = $center['unclamped_tile_x'];
     $ty = $center['unclamped_tile_y'];
+
+    if (isset($ctx['placement_world']) && is_array($ctx['placement_world'])) {
+        $footprint = ai_map_placement_footprint_for_kind((string)($kind ?? 'npc'));
+        $search = ai_map_placement_search($ctx['placement_world'], [
+            'tile_x' => $tx,
+            'tile_y' => $ty,
+            'radius' => max(0, min(48, $maxRadius)),
+            'limit' => 1,
+            'width' => (int)$footprint['width'],
+            'height' => (int)$footprint['height'],
+            'clearance' => 1,
+            'max_scan' => 4000,
+        ]);
+        $best = $search['best'];
+        if (is_array($best)) {
+            return ai_placement_coordinate_view((int)$best['x'], (int)$best['y']) + [
+                'distance_tiles' => $best['distance_tiles'],
+                'score' => $best['score'],
+                'verdict' => $best['verdict'],
+                'visual_clear' => $best['coverage']['clear'],
+            ];
+        }
+        return null;
+    }
+
     $best = null;
     $bestD2 = PHP_INT_MAX;
     for ($dy = -$maxRadius; $dy <= $maxRadius; $dy++) {
@@ -627,6 +704,7 @@ function ai_placement_exact_point(array $ctx, array $coord, string $kind): array
     $geometry = ai_placement_geometry($ctx, $coord['x'], $coord['y']);
     $isCharacter = in_array($kind, ['npc', 'quest_bot'], true);
     $xField = $isCharacter ? 'PosX' : 'PositionX';
+    $visual = $geometry['visual'];
     if (!$geometry['in_bounds']) {
         $issues[] = ai_placement_issue('placement_out_of_bounds', 'Точка находится вне границ карты.', 'error', $xField);
     } else {
@@ -648,9 +726,46 @@ function ai_placement_exact_point(array $ctx, array $coord, string $kind): array
         if ($geometry['center']['safe']) {
             $issues[] = ai_placement_issue('placement_safe_zone', 'Точка находится в safe-зоне карты.', 'info');
         }
+        // Visual coverage: a legal spot can still be drawn under the front layer decor.
+        // A decor tile on the feet cell only does not hide the entity, so it is `info`;
+        // anything that covers the body (character) or the marker cell (point record) is a real defect.
+        $coversEntity = $isCharacter
+            ? !empty($visual['body_covered'])
+            : ((int)($visual['center_front_decor'] ?? 0) + (int)($visual['center_foreground_decor'] ?? 0)) > 0;
+        if ($coversEntity) {
+            $issues[] = ai_placement_issue(
+                'placement_covered_by_front_layer',
+                'Точка пересекается с декором, который игра рисует поверх персонажей (front-слой: мебель, ящики, кусты, counter).'
+                . ' Персонаж будет частично скрыт — это не ошибка коллизии, но так размещать нельзя.',
+                'warn',
+                null,
+                [
+                    'visibility' => $visual['visibility'] ?? 'behind_front_layer',
+                    'front_decor_cells' => $visual['front_decor_cells'] ?? null,
+                    'foreground_decor_cells' => $visual['foreground_decor_cells'] ?? null,
+                    'body_covered' => !empty($visual['body_covered']),
+                    'suggested_fix' => 'Возьмите координаты из alternatives (или nearest_standable): чистая клетка пола без front-слоя.',
+                    'hint' => 'FRONT-слой рисуется после персонажей: ящик/прилавок/куст закрывает NPC, даже если коллизия свободна.',
+                ]
+            );
+        } elseif ($isCharacter && ($visual['visibility'] ?? 'clear') === 'feet_decor') {
+            $issues[] = ai_placement_issue(
+                'placement_front_decor_at_feet',
+                'Под ногами декор front-слоя (трава, мелкий предмет): тело видно, лишь ступни перекрыты.',
+                'info',
+                null,
+                ['visibility' => 'feet_decor']
+            );
+        }
     }
-    $needsAlternative = $isCharacter && (!$geometry['in_bounds'] || $geometry['blocked'] || !$geometry['has_floor_within_2']);
-    $nearest = $geometry['in_bounds'] && $needsAlternative ? ai_placement_nearest_standable($ctx, $coord['x'], $coord['y']) : null;
+    $entityCovered = $isCharacter
+        ? !empty($visual['body_covered'])
+        : ((int)($visual['center_front_decor'] ?? 0) + (int)($visual['center_foreground_decor'] ?? 0)) > 0;
+
+    $needsAlternative = $geometry['in_bounds']
+        && (($isCharacter && ($geometry['blocked'] || !$geometry['has_floor_within_2']))
+            || $entityCovered);
+    $nearest = $needsAlternative ? ai_placement_nearest_standable($ctx, $coord['x'], $coord['y'], 12, $kind) : null;
     if ($nearest !== null) {
         foreach ($issues as &$issue) {
             if (!isset($issue['suggested_fix']) && ($geometry['blocked'] || !$geometry['has_floor_within_2'])) {
@@ -659,6 +774,34 @@ function ai_placement_exact_point(array $ctx, array $coord, string $kind): array
         }
         unset($issue);
     }
+
+    // Ranked clean alternatives: the search never returns a cell covered by the
+    // front layer / foreground decor, so the caller can move the record in one step.
+    // Only searched when the caller actually needs a move (keeps audit_world_positions cheap).
+    $alternatives = [];
+    $searchInfo = null;
+    if ($needsAlternative && isset($ctx['placement_world']) && is_array($ctx['placement_world'])) {
+        $footprint = ai_map_placement_footprint_for_kind($kind);
+        $search = ai_map_placement_search($ctx['placement_world'], [
+            'tile_x' => $coord['tile_x'],
+            'tile_y' => $coord['tile_y'],
+            'radius' => 8,
+            'limit' => 5,
+            'width' => $footprint['width'],
+            'height' => $footprint['height'],
+            'exclude_tile' => [$coord['tile_x'], $coord['tile_y']],
+            'max_scan' => 4000,
+        ]);
+        $alternatives = $search['candidates'];
+        $searchInfo = [
+            'radius_tiles' => 8,
+            'scanned' => $search['scanned'],
+            'complete' => $search['complete'],
+            'rejected' => $search['rejected'],
+            'note' => 'Кандидаты очищены от front-слоя и foreground-декора; сортировка по score, затем по дистанции.',
+        ];
+    }
+
     return [
         'kind' => $kind,
         'coordinates' => $coord,
@@ -666,11 +809,14 @@ function ai_placement_exact_point(array $ctx, array $coord, string $kind): array
         'effective_point_count' => 1,
         'effective_points' => [$coord + ['exact' => true]],
         'geometry' => $geometry,
+        'visibility' => $geometry['visual']['visibility'] ?? null,
         'spawn_probe' => [
             'offsets_px' => [[0, 0], [-32, 0], [0, -32], [32, 0], [0, 32]],
             'note' => 'Static geometry only. C++ IsSpawnPointValid also depends on nearby live characters.',
         ],
         'nearest_standable' => $nearest,
+        'alternatives' => $alternatives,
+        'alternatives_search' => $searchInfo,
         'issues' => $issues,
         'verdict' => ai_placement_severity($issues),
     ];

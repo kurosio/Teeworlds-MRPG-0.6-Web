@@ -1,5 +1,14 @@
 (() => {
     const core = window.EditorCore = window.EditorCore || {};
+    // Помощники диалогов живут в utils: второй showModal на открытом диалоге
+    // бросает InvalidStateError, а в старых webview его нет вовсе. Если ядро
+    // собрано не полностью (заглушка в тестах, старая сборка), работаем по месту.
+    const openDialog = (dialog) => core.utils?.openDialog?.(dialog)
+      ?? (dialog?.setAttribute?.('open', ''), false);
+    const closeDialog = (dialog) => core.utils?.closeDialog?.(dialog)
+      ?? (dialog?.hasAttribute?.('open')
+        ? (dialog.removeAttribute('open'), dialog.dispatchEvent(new Event('close')), true)
+        : false);
     const settings = ['cutscene'];
     const obsoleteGroupFields = ['skippable', 'skip_mode', 'skip_after', 'skip_to', 'invoke', 'awards', 'area', 'tag', 'invoke_after'];
     const audioUrl = 'api/scenario-sounds.php';
@@ -212,7 +221,7 @@
             document.getElementById('sc-open-timeline').onclick = () => {
                 this.skipped.clear();
                 this.renderTimeline();
-                this.timeline.showModal();
+                openDialog(this.timeline);
             };
             core.Http.json(audioUrl).then(response => {
                 const ids = response.data;
@@ -302,8 +311,9 @@
             const context = edit.modal.context;
             const dialog = document.createElement('dialog');
             dialog.className = 'editor-surface sc-cutscene-dialog sc-cutscene-timeline';
+            dialog.setAttribute('aria-labelledby', 'sc-camera-track-title');
             dialog.innerHTML = `
-                <h2>Camera track</h2>
+                <h2 id="sc-camera-track-title">Camera track</h2>
                 <div class="sc-cutscene-actions">
                     <label>World <select data-world class="form-input"></select></label>
                     <label>Key <select data-key class="form-input"></select></label>
@@ -367,7 +377,10 @@
             const draw = () => {
                 previewTimeOut.textContent = format(previewTime);
                 if (!image || !transform) return;
+                // null-контекст (canvas без 2d, отключённая графика) раньше
+                // валил отрисовку траектории исключением на весь кадр.
                 const ctx = canvas.getContext('2d');
+                if (!ctx) return;
                 // Рисуем фактическую траекторию (с easing по сегментам), а не ломаную по ключам.
                 const total = duration();
                 const samples = Math.max(1, Math.min(240, Math.ceil(total / TIME_EPSILON) || 1));
@@ -718,18 +731,18 @@
                 const position = actors.get(actor.value);
                 if (position && selected) moveKeyToWorld(selected, position);
             };
-            find('[data-cancel]').onclick = () => dialog.close();
+            find('[data-cancel]').onclick = () => closeDialog(dialog);
             find('[data-apply]').onclick = () => {
                 camera.keys = cameraSortKeys(keys);
                 if (edit.modal.context === context) {
                     context.data = camera;
                     edit.renderModalForm(camera, step);
                 }
-                dialog.close();
+                closeDialog(dialog);
             };
             dialog.addEventListener('close', () => { controller?.abort(); stopPlay(); dialog.remove(); });
             document.body.append(dialog);
-            dialog.showModal();
+            openDialog(dialog);
             for (const tag of actors.keys()) actor.add(new Option(tag, tag));
             refresh();
             const available = await core.MapWorlds.list();
@@ -800,7 +813,7 @@
                 const changed = Boolean(group.cutscene) !== checkbox.checked;
                 if (checkbox.checked) group.cutscene = true;
                 else delete group.cutscene;
-                this.dialog.close();
+                closeDialog(this.dialog);
                 if (changed) {
                     edit.renderAll();
                     edit.dirty.markDirty();
@@ -814,11 +827,11 @@
                     else remaining.push({ id: edit.generateUUID(), name: edit.scenarioEvents[scope], steps: [...group.steps], event_key: scope });
                 }
                 edit.scenarioData.editor_data.groups = remaining;
-                this.dialog.close();
+                closeDialog(this.dialog);
                 edit.renderAll();
                 edit.dirty.markDirty();
             };
-            this.dialog.showModal();
+            openDialog(this.dialog);
         }
 
         renderTimeline() {
@@ -972,7 +985,7 @@
         }
 
         focusStep(id) {
-            this.timeline.close();
+            closeDialog(this.timeline);
             const edit = this.editor;
             if (edit.viewMode === 'graph') edit.blueprint?.focusStep?.(id);
             else document.getElementById(`step-card-${id}`)?.scrollIntoView({ block: 'center' });

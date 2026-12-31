@@ -493,9 +493,7 @@
       STATE.selectedId = id;
       const res = await window.EditorCore.DBCrud.get(RESOURCE, id);
       STATE.voucher = fromRow(res.row);
-      STATE.persistedVoucher = (typeof structuredClone === 'function')
-        ? structuredClone(STATE.voucher)
-        : EditorCore.utils.cloneData(STATE.voucher);
+      STATE.persistedVoucher = EditorCore.utils.cloneData(STATE.voucher);
       mountForms(STATE.voucher);
       DIRTY?.setClean();
       setHeader();
@@ -532,9 +530,7 @@
           // DBCrud auto-records for sync
           await window.EditorCore.DBCrud.update(RESOURCE, STATE.selectedId, payload);
           window.EditorCore.UI.toast('Saved', 'success');
-          STATE.persistedVoucher = (typeof structuredClone === 'function')
-            ? structuredClone(STATE.voucher)
-            : EditorCore.utils.cloneData(STATE.voucher);
+          STATE.persistedVoucher = EditorCore.utils.cloneData(STATE.voucher);
           DIRTY?.setClean();
           await loadList();
         } else {
@@ -576,9 +572,7 @@
         }
         return;
       }
-      STATE.voucher = (typeof structuredClone === 'function')
-        ? structuredClone(STATE.persistedVoucher || STATE.voucher)
-        : EditorCore.utils.cloneData(STATE.persistedVoucher || STATE.voucher);
+      STATE.voucher = EditorCore.utils.cloneData(STATE.persistedVoucher || STATE.voucher);
       mountForms(STATE.voucher);
       DIRTY?.setClean();
       setHeader();

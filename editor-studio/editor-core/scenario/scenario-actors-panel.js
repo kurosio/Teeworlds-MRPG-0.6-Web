@@ -2,6 +2,15 @@
   'use strict';
 
   const types = Object.freeze({ create: 'actor_create', action: 'actor_action', remove: 'actor_remove' });
+  // Помощники диалогов живут в utils: второй showModal на открытом диалоге
+  // бросает InvalidStateError, а в старых webview его нет вовсе. Если ядро
+  // собрано не полностью (заглушка в тестах, старая сборка), работаем по месту.
+  const openDialog = (dialog) => window.EditorCore.utils?.openDialog?.(dialog)
+    ?? (dialog?.setAttribute?.('open', ''), false);
+  const closeDialog = (dialog) => window.EditorCore.utils?.closeDialog?.(dialog)
+    ?? (dialog?.hasAttribute?.('open')
+      ? (dialog.removeAttribute('open'), dialog.dispatchEvent(new Event('close')), true)
+      : false);
   const actorTypes = new Set(Object.values(types));
   const tagPattern = /^[A-Za-z0-9_]{1,48}$/;
   const tagOf = (value) => typeof value === 'string' ? value.trim() : '';
@@ -192,7 +201,7 @@
         edit.textContent = t('Edit');
         edit.setAttribute('aria-label', t('Edit {0} in {1}', [label, step.id]));
         edit.addEventListener('click', () => {
-          dialog.close();
+          closeDialog(dialog);
           editor.openEditModal(step.id, component.component_id);
         });
         const title = document.createElement('span');
@@ -231,13 +240,13 @@
       stepSelect.disabled = !stepSelect.value;
       dialog.querySelector('[data-actors-create]').disabled = !stepSelect.value;
       renderActors();
-      dialog.showModal();
+      openDialog(dialog);
     }
 
     for (const button of buttons) button.addEventListener('click', open);
-    dialog.querySelector('[data-actors-close]').addEventListener('click', () => dialog.close());
+    dialog.querySelector('[data-actors-close]').addEventListener('click', () => closeDialog(dialog));
     dialog.addEventListener('click', (event) => {
-      if (event.target === dialog) dialog.close();
+      if (event.target === dialog) closeDialog(dialog);
     });
     stepSelect.addEventListener('change', () => renderActors());
     actorSelect.addEventListener('change', () => {
@@ -245,7 +254,7 @@
       renderUses(collect(runSteps()));
     });
     function add(type, tag, preset) {
-      dialog.close();
+      closeDialog(dialog);
       editor.openActorDraft(stepSelect.value, type, tag, preset);
     }
     dialog.querySelector('[data-actors-create]').addEventListener('click', () => {

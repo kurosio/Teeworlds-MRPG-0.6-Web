@@ -12,8 +12,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/scenario-cutscenes.php';
 
-/** Верхний размер одного файла сценария (1 MiB — согласовано с историей БД). */
-const SCENARIO_MAX_BYTES = 1048576;
+/**
+ * Верхний размер одного файла сценария (8 МиБ). Практический смысл: сценарий с
+ * сотнями компонентов, катсцен, текста и актёров должен помещаться целиком, а
+ * не упираться в прежний 1 МиБ.
+ */
+const SCENARIO_MAX_BYTES = 8388608;
 
 /** Максимальная длина имени файла сценария (байт). */
 const SCENARIO_FILENAME_MAX_BYTES = 128;
@@ -415,6 +419,184 @@ function scenario_trigger_id_filters(): array
 }
 
 /**
+ * Постоянный индекс метаданных сценариев (`var/cache/scenario-index.json`).
+ *
+ * Список сценариев раньше стоил одного чтения файла, SHA-256 и json_decode на
+ * каждый сценарий в каждом запросе. С потолком в 8 МиБ на файл это десятки
+ * мегабайт работы ради колонки «размер» в списке. Индекс помнит подпись файла
+ * (mtime:size:inode) и его сводку, поэтому список стоит один stat на файл, а
+ * разбирается только то, что действительно изменилось.
+ *
+ * Индекс — ускоритель, а не источник правды: он необязателен, при недоступном
+ * каталоге всё работает как раньше, а испорченный файл индекса пересобирается.
+ */
+const SCENARIO_INDEX_VERSION = 1;
+
+/**
+ * Каталог служебного кэша (рядом с `var/` репозитория) и путь к индексу.
+ *
+ * @return array{root:?string, path:?string}
+ */
+function scenario_cache_paths(): array
+{
+    static $paths = null;
+    if ($paths !== null) {
+        return $paths;
+    }
+    $root = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'var' . DIRECTORY_SEPARATOR . 'cache';
+    clearstatcache(true, $root);
+    $ok = true;
+    if (is_link($root) || (file_exists($root) && !is_dir($root))) {
+        $ok = false;
+    } elseif (!is_dir($root) && !@mkdir($root, 0775, true) && !is_dir($root)) {
+        $ok = false;
+    }
+    return $paths = $ok
+        ? ['root' => $root, 'path' => $root . DIRECTORY_SEPARATOR . 'scenario-index.json']
+        : ['root' => null, 'path' => null];
+}
+
+/** Состояние индекса в пределах запроса (загружается при первом обращении). */
+function &scenario_index_state(): array
+{
+    static $state = null;
+    if ($state === null) {
+        $state = [
+            'v' => SCENARIO_INDEX_VERSION,
+            'files' => [],
+            'seen' => [],
+            'dirty' => false,
+            'parsed' => 0,
+            'reused' => 0,
+        ];
+        $path = scenario_cache_paths()['path'];
+        if ($path !== null && is_file($path)) {
+            $raw = @file_get_contents($path);
+            $decoded = is_string($raw) ? json_decode($raw, true) : null;
+            if (is_array($decoded) && (int)($decoded['v'] ?? 0) === SCENARIO_INDEX_VERSION && is_array($decoded['files'] ?? null)) {
+                $state['files'] = $decoded['files'];
+            }
+        }
+    }
+    return $state;
+}
+
+/**
+ * Начать новый обход каталога: список увиденных файлов относится к текущему
+ * проходу, иначе удалённый файл остался бы «увиденным» с прошлого запроса.
+ */
+function scenario_index_begin_scan(): void
+{
+    $state = &scenario_index_state();
+    $state['seen'] = [];
+}
+
+/**
+ * Метаданные файла из индекса, если подпись совпадает (файл не менялся).
+ *
+ * @return array<string, mixed>|null
+ */
+function scenario_index_lookup(string $name, string $sig): ?array
+{
+    $state = &scenario_index_state();
+    $state['seen'][$name] = true;
+    $entry = $state['files'][$name] ?? null;
+    if (!is_array($entry) || ($entry['sig'] ?? '') !== $sig) {
+        return null;
+    }
+    $state['reused']++;
+    return $entry;
+}
+
+/** Запомнить метаданные разобранного файла. */
+function scenario_index_store(string $name, string $sig, array $entry): void
+{
+    $state = &scenario_index_state();
+    $state['seen'][$name] = true;
+    $state['parsed']++;
+    $state['files'][$name] = [
+        'sig' => $sig,
+        'bytes' => (int)($entry['bytes'] ?? 0),
+        'sha256' => (string)($entry['sha256'] ?? ''),
+        'valid_json' => (bool)($entry['valid_json'] ?? false),
+        'parse_error' => $entry['parse_error'] ?? null,
+        'summary' => $entry['summary'] ?? null,
+    ];
+    $state['dirty'] = true;
+}
+
+/** Сбросить запись файла после записи или удаления. */
+function scenario_index_forget(string $name): void
+{
+    $state = &scenario_index_state();
+    if (isset($state['files'][$name])) {
+        unset($state['files'][$name]);
+        $state['dirty'] = true;
+    }
+}
+
+/**
+ * Полный сброс индекса: вызывается там же, где сбрасывается кэш разбора, —
+ * после пакета файловых операций. Так устаревшая запись не переживёт запись
+ * файла в ту же секунду и с тем же размером.
+ */
+function scenario_index_reset(): void
+{
+    $state = &scenario_index_state();
+    $state['files'] = [];
+    $state['seen'] = [];
+    $state['dirty'] = true;
+}
+
+/**
+ * Записать индекс, если он менялся: выкинуть исчезнувшие файлы и заменить файл
+ * атомарно. Ошибка записи не должна ломать чтение — всё под @.
+ */
+function scenario_index_commit(): void
+{
+    $state = &scenario_index_state();
+    // Файл могли удалить, и тогда разбирать заново нечего: запись об исчезнувшем
+    // файле убирается даже без нового разбора.
+    $stale = array_diff(array_keys($state['files']), array_keys($state['seen']));
+    if (!$state['dirty'] && $stale === []) {
+        return;
+    }
+    $state['dirty'] = false;
+    foreach ($stale as $name) {
+        unset($state['files'][$name]);
+    }
+    $path = scenario_cache_paths()['path'];
+    if ($path === null) {
+        return;
+    }
+    $json = json_encode(['v' => SCENARIO_INDEX_VERSION, 'files' => $state['files']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (!is_string($json)) {
+        return;
+    }
+    $tmp = $path . '.' . getmypid() . '.tmp';
+    if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $path)) {
+        @unlink($tmp);
+    }
+}
+
+/**
+ * Счётчики индекса за текущий запрос: сколько файлов реально разобрано и
+ * сколько взято из индекса. Нужны тестам и диагностике.
+ *
+ * @return array{parsed:int, reused:int, indexed:int, enabled:bool}
+ */
+function scenario_index_stats(): array
+{
+    $state = &scenario_index_state();
+    return [
+        'parsed' => (int)$state['parsed'],
+        'reused' => (int)$state['reused'],
+        'indexed' => count($state['files']),
+        'enabled' => scenario_cache_paths()['path'] !== null,
+    ];
+}
+
+/**
  * Внутренний кэш распарсенных JSON-сценариев в пределах процесса, привязанный к (path, mtime, size, inode).
  * Исключает повторное чтение/SHA-256/json_decode при связке list -> read -> analyze/references.
  *
@@ -499,6 +681,7 @@ function scenario_iterate_files(string $search = '', ?string $baseDir = null, bo
 
     $needle = trim($search);
     $needleLower = $needle !== '' ? mb_strtolower($needle, 'UTF-8') : '';
+    scenario_index_begin_scan();
 
     foreach ($entries as $name) {
         if ($name === '.' || $name === '..' || str_starts_with($name, '.')) {
@@ -512,15 +695,38 @@ function scenario_iterate_files(string $search = '', ?string $baseDir = null, bo
         if (is_link($full) || !is_file($full) || !is_readable($full)) {
             continue;
         }
-        $entry = scenario_file_cache_access('get', $full, $name, $includeContent && $withReferences);
-        if ($entry === null) {
-            continue;
+        if ($includeContent) {
+            // Нужен сам документ: читаем и разбираем файл, как и раньше.
+            $entry = scenario_file_cache_access('get', $full, $name, $withReferences);
+            if ($entry === null) {
+                continue;
+            }
+            $size = (int)$entry['size'];
+            $mtime = (int)$entry['mtime'];
+        } else {
+            // Для списка достаточно метаданных: подпись файла берётся из stat,
+            // а разбор нужен только изменившимся файлам.
+            clearstatcache(true, $full);
+            $st = @stat($full);
+            if (!is_array($st)) {
+                continue;
+            }
+            $size = (int)$st['size'];
+            $mtime = (int)$st['mtime'];
+            $sig = $mtime . ':' . $size . ':' . (int)$st['ino'];
+            $entry = scenario_index_lookup($name, $sig);
+            if ($entry === null) {
+                $parsed = scenario_file_cache_access('get', $full, $name, false);
+                if ($parsed === null) {
+                    continue;
+                }
+                scenario_index_store($name, $sig, $parsed);
+                $entry = $parsed;
+            }
         }
-        $size = (int)$entry['size'];
-        $mtime = (int)$entry['mtime'];
-        $sha = (string)$entry['sha256'];
-        $parseError = $entry['parse_error'];
-        $summary = $entry['summary'];
+        $sha = (string)($entry['sha256'] ?? '');
+        $parseError = $entry['parse_error'] ?? null;
+        $summary = $entry['summary'] ?? null;
 
         if ($needleLower !== '') {
             $hay = mb_strtolower(implode(' ', array_filter([
@@ -550,6 +756,8 @@ function scenario_iterate_files(string $search = '', ?string $baseDir = null, bo
         }
         yield $item;
     }
+    // Обход закончился: сохраняем накопленные метаданные одним файлом.
+    scenario_index_commit();
 }
 
 /**
@@ -1953,6 +2161,7 @@ function scenario_apply_file_ops(array $ops, array $idMap = [], ?string $baseDir
             }
         }
         scenario_file_cache_access('clear');
+        scenario_index_reset();
         if ($lockFp !== false) {
             flock($lockFp, LOCK_UN);
             fclose($lockFp);
@@ -1990,6 +2199,7 @@ function scenario_apply_file_ops(array $ops, array $idMap = [], ?string $baseDir
                     throw new RuntimeException("Не удалось удалить файл сценария «{$filename}».");
                 }
                 scenario_file_cache_access('clear');
+                scenario_index_forget($filename);
                 $applied[] = [
                     'type' => 'delete',
                     'resource' => 'scenarios',
@@ -2037,6 +2247,7 @@ function scenario_apply_file_ops(array $ops, array $idMap = [], ?string $baseDir
                 throw new RuntimeException("Не удалось сохранить файл сценария «{$filename}».");
             }
             scenario_file_cache_access('clear');
+            scenario_index_forget($filename);
 
             $applied[] = [
                 'type' => $type,

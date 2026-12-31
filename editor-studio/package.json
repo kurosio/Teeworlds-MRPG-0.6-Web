@@ -6,9 +6,15 @@
     "test": "node --test tests/*.test.cjs",
     "check": "node tools/check.mjs",
     "test:php": "node tests/php-harness.mjs",
+    "test:placement": "node tests/map-placement-accuracy.mjs",
+    "test:maps": "node tests/map-placement-real-maps.mjs",
     "test:store": "node tests/store-history.mjs",
     "test:browser": "node tests/browser-related.mjs",
-    "analyze:content": "node tools/content-analyzer.mjs"
+    "analyze:content": "node tools/content-analyzer.mjs",
+    "test:design": "node --test tests/design-system.test.cjs",
+    "audit:design": "node tools/design-audit.cjs",
+    "audit:editors": "node tools/audit-editors.mjs",
+    "check:docs": "node tools/check-docs.mjs"
   },
   "devDependencies": {
     "@tailwindcss/forms": "0.5.10",

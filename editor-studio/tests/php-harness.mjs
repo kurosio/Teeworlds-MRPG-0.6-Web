@@ -43,6 +43,7 @@ for (const name of fs.readdirSync(path.join(ROOT, 'api'))) {
 }
 
 php.mkdir(`${VFS_ROOT}/editor-core`);
+php.mkdir(`${VFS_ROOT}/editor-core/data`);
 php.writeFile(`${VFS_ROOT}/editor-core/data/reference-schema.json`, fs.readFileSync(path.join(ROOT, 'editor-core/data/reference-schema.json'), 'utf8'));
 
 async function syntaxCheck(file) {
@@ -710,6 +711,84 @@ echo $failed === 0 ? "lookup parity & meta: ok\\n" : "lookup parity & meta: {$fa
 `);
   if (!output.includes('lookup parity & meta: ok')) errors.push(output.trim() || 'lookup parity & meta failed');
   console.log(output.trim());
+}
+
+// ── Индекс метаданных сценариев: список не перечитывает все файлы ───────────
+{
+  // Сценарии и служебный кэш лежат в виртуальной файловой системе рантайма.
+  try { php.mkdir(`${VFS_ROOT}/scenarios`); } catch { /* уже есть */ }
+  for (const name of ['index_a.json', 'index_b.json', 'index_c.json']) {
+    php.writeFile(`${VFS_ROOT}/scenarios/${name}`, JSON.stringify({
+      scenario_mode: 'universal',
+      steps: [{ id: 's1', components: [{ type: 'message', text: name }] }],
+    }));
+  }
+  // Второй список в том же процессе и третий в новом: индекс должен пережить
+  // границу процесса, иначе смысл постоянного кэша теряется.
+  const seed = await run(`<?php
+require_once '${VFS_ROOT}/api/scenario-files.php';
+$first = scenario_list_files();
+$afterFirst = scenario_index_stats();
+$second = scenario_list_files();
+$afterSecond = scenario_index_stats();
+$changedFile = '${VFS_ROOT}/scenarios/index_b.json';
+$doc = json_decode(file_get_contents($changedFile), true);
+$doc['steps'][] = ['id' => 's2', 'components' => [['type' => 'wait', 'seconds' => 2]]];
+file_put_contents($changedFile, json_encode($doc));
+touch($changedFile, time() + 10); // mtime с точностью до секунды: подпись должна измениться
+$third = scenario_list_files();
+$afterThird = scenario_index_stats();
+unlink('${VFS_ROOT}/scenarios/index_c.json');
+$fourth = scenario_list_files();
+$afterFourth = scenario_index_stats();
+$index = json_decode((string)@file_get_contents(scenario_cache_paths()['path']), true);
+echo json_encode([
+    'count1' => count($first),
+    'count2' => count($second),
+    'count3' => count($third),
+    'count4' => count($fourth),
+    'first'  => $afterFirst,
+    'second' => $afterSecond,
+    'third'  => $afterThird,
+    'fourth' => $afterFourth,
+    'sha_b1' => $first[1]['sha256'] ?? '',
+    'sha_b3' => $third[1]['sha256'] ?? '',
+    'index_files' => is_array($index['files'] ?? null) ? array_keys($index['files']) : [],
+], JSON_UNESCAPED_SLASHES);
+`);
+  let stats = null;
+  try {
+    stats = JSON.parse(seed.output.trim().split('\n').pop());
+  } catch {
+    stats = null;
+  }
+  const check = (label, ok) => {
+    if (!ok) errors.push(`scenario index: ${label}`);
+    console.log(`${ok ? 'ok  ' : 'FAIL'} scenario index: ${label}`);
+  };
+  check('список нашёл три файла', stats?.count1 === 3);
+  check('первый проход разобрал все файлы', stats?.first?.parsed === 3 && stats?.first?.reused === 0);
+  check('второй проход не разбирал ничего', stats?.second?.reused - stats?.first?.reused === 3
+    && stats?.second?.parsed === stats?.first?.parsed);
+  check('изменённый файл разобран заново (один)', stats?.third?.parsed - stats?.second?.parsed === 1);
+  check('остальные взяты из индекса', stats?.third?.reused - stats?.second?.reused === 2);
+  check('sha изменившегося файла обновился', Boolean(stats?.sha_b1) && stats?.sha_b1 !== stats?.sha_b3);
+  check('удалённый файл ушёл из индекса', stats?.count4 === 2 && stats?.index_files?.length === 2
+    && !stats?.index_files?.includes('index_c.json'));
+
+  const fresh = await run(`<?php
+require_once '${VFS_ROOT}/api/scenario-files.php';
+$list = scenario_list_files();
+echo json_encode(['count' => count($list), 'stats' => scenario_index_stats()]);
+`);
+  let persisted = null;
+  try {
+    persisted = JSON.parse(fresh.output.trim().split('\n').pop());
+  } catch {
+    persisted = null;
+  }
+  check('новый процесс читает индекс с диска, а не файлы', persisted?.count === 2
+    && persisted?.stats?.parsed === 0 && persisted?.stats?.reused === 2);
 }
 
 if (errors.length) {

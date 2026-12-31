@@ -10,7 +10,7 @@
   border: 1px solid var(--editor-soft-border-strong);
   border-radius: var(--editor-radius-md);
   background: var(--editor-soft-bg);
-  transition: border-color .15s ease, background-color .15s ease;
+  transition: border-color var(--editor-dur-fast) var(--editor-ease), background-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .position-picker.is-pinned {

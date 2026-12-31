@@ -10,12 +10,12 @@
   background: var(--editor-accent, #5cc6b0); color: #0a0a0c;
   font: 600 13px/1.2 system-ui, sans-serif;
   box-shadow: 0 8px 24px rgba(0,0,0,.45);
-  transition: transform .15s ease, filter .15s ease;
+  transition: transform var(--editor-dur-fast) var(--editor-ease), filter var(--editor-dur-fast) var(--editor-ease);
 }
 .ai-chat-launcher:hover { filter: brightness(1.08); transform: translateY(-1px); }
 .ai-chat-launcher .ai-chat-badge {
   min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
-  background: var(--editor-danger, #f2727f); color: #fff;
+  background: var(--editor-danger, #f2727f); color: var(--editor-on-danger, #fff);
   font: 700 11px/20px system-ui, sans-serif; text-align: center;
 }
 

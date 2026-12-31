@@ -17,4 +17,6 @@ Before applying, the API validates the map and theme and computes a dry-run prev
 3. Select a world and theme, inspect the preview/change list, then apply.
 4. Use Revert to baseline to restore the map appearance captured before the first apply.
 
-The implementation and contracts are covered by `tests/map-themes.test.cjs`; run `node --test tests/*.test.cjs` and `node tools/check.mjs` from `editor-studio/`.
+The implementation and contracts are covered by `tests/map-themes-model.test.cjs` (palette,
+validation, PNG handling) and `tests/map-themes-page.test.cjs` (the page in jsdom); run
+`node --test tests/*.test.cjs` and `node tools/check.mjs` from `editor-studio/`.

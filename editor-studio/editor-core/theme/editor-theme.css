@@ -10,18 +10,22 @@
 :root[data-editor-theme="dark"],
 .editor-theme[data-editor-theme="dark"]{
   /* Поверхности: фон → панель → поле. Разница в 2–3% яркости, чтобы
-     вложенные блоки читались без тяжёлых рамок и теней. */
-  --editor-bg:#0a0a0c;
-  --editor-surface:#121216;
-  --editor-surface-alt:#141419;
-  --editor-surface-2:#1a1a21;
-  --editor-panel:#121216;
+     вложенные блоки читались без тяжёлых рамок и теней.
 
-  --editor-border:#232329;
-  --editor-line:rgba(255,255,255,.07);
-  --editor-line-strong:rgba(255,255,255,.13);
+     Фон намеренно не чёрный: на почти чёрном (#0a0a0c) светлый текст
+     «звенит», а линии и тени приходится делать контрастнее, чем нужно.
+     #0c0e12 с холодным сдвигом даёт ту же глубину, но мягче для глаз. */
+  --editor-bg:#0c0e12;
+  --editor-surface:#121419;
+  --editor-surface-alt:#15181e;
+  --editor-surface-2:#191d25;
+  --editor-panel:#121419;
 
-  /* Акцент один — синий. Бирюзовый остаётся «вторым» для графиков и метrik. */
+  --editor-border:#2a3140;
+  --editor-line:rgba(203,214,255,.075);
+  --editor-line-strong:rgba(203,214,255,.16);
+
+  /* Акцент один — синий. Бирюзовый остаётся «вторым» для графиков и метрик. */
   --editor-primary:#818cf8;
   --editor-secondary:#a78bfa;
   --editor-accent:#5cc6b0;
@@ -29,9 +33,28 @@
   --editor-warning:#f0b464;
   --editor-success:#4fbe8b;
 
-  --editor-text:#eceef2;
-  --editor-text-muted:#9ba1ad;
-  --editor-text-strong:#ffffff;
+  /* Основной текст — не белый: #e4e8ef даёт ~15:1 на панели, этого хватает
+     с запасом, а чистый #fff на тёмном фоне слепит при чтении таблиц. */
+  --editor-text:#e4e8ef;
+  --editor-text-muted:#98a1b2;
+  --editor-text-strong:#f6f8fc;
+  --editor-text-placeholder:#8b94a4;
+
+  /* --editor-muted — исторический алиас: часть шаблонов ссылается на него
+     с запасным серым (#94a3b8). Пока токен определён, запасной цвет не
+     подставляется, и светлая тема не «сереет» слейтовым оттенком. */
+  --editor-muted:var(--editor-text-muted);
+
+  /* Цвет текста на сплошной акцентной заливке. В тёмной теме акценты
+     пастельные, поэтому подпись на кнопке — тёмные чернила: белым по
+     светло-синему было 2.1:1, и текст держался только на тени. */
+  --editor-on-accent:#111521;
+  --editor-on-danger:#111521;
+
+  /* Наведение на сплошную кнопку: в тёмной теме заливка светлеет (чернила
+     тёмные — контраст только растёт), в светлой темнеет (подпись белая). */
+  --editor-primary-hover:color-mix(in srgb, var(--editor-primary) 88%, #ffffff);
+  --editor-danger-hover:color-mix(in srgb, var(--editor-danger) 88%, #ffffff);
 
   --editor-font:system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;
   --editor-font-mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,'Liberation Mono','Courier New',monospace;
@@ -61,59 +84,67 @@
   --editor-radius-lg:14px;
   --editor-radius:12px;
 
+  /* Движение: одна кривая и две длительности на весь редактор. Медленнее
+     — ощущение «тяжести», быстрее — мигание. Системную настройку
+     «меньше движения» гасит правило в конце файла. */
+  --editor-ease:cubic-bezier(.32,.72,0,1);
+  --editor-dur-fast:120ms;
+  --editor-dur:180ms;
+
   /* Вторичные поверхности следуют за главным акцентом: при смене цвета вся
      палитра редактора остаётся одной гаммы, а не «синие теги + зелёный акцент». */
-  --editor-bg-gradient-1:color-mix(in srgb, var(--editor-primary) 10%, transparent);
-  --editor-bg-gradient-2:rgba(92,198,176,.07);
-  --editor-bg-gradient-3:rgba(167,139,250,.05);
+  --editor-bg-gradient-1:color-mix(in srgb, var(--editor-primary) 8%, transparent);
+  --editor-bg-gradient-2:rgba(92,198,176,.06);
+  --editor-bg-gradient-3:rgba(167,139,250,.045);
 
-  --editor-input-bg:#0e0e12;
-  --editor-panel-bg:#121216;
+  --editor-input-bg:#0f1216;
+  --editor-panel-bg:#121419;
   --editor-field-bg:transparent;
   --editor-field-border:transparent;
-  --editor-soft-bg:rgba(255,255,255,.028);
-  --editor-soft-bg-strong:rgba(255,255,255,.055);
-  --editor-soft-border:rgba(255,255,255,.07);
-  --editor-soft-border-strong:rgba(255,255,255,.16);
-  --editor-light-bg:rgba(255,255,255,.04);
-  --editor-light-border:rgba(255,255,255,.09);
-  --editor-light-hover:rgba(255,255,255,.07);
+  --editor-soft-bg:rgba(203,214,255,.03);
+  --editor-soft-bg-strong:rgba(203,214,255,.06);
+  --editor-soft-border:rgba(203,214,255,.08);
+  --editor-soft-border-strong:rgba(203,214,255,.18);
+  --editor-light-bg:rgba(203,214,255,.04);
+  --editor-light-border:rgba(203,214,255,.10);
+  --editor-light-hover:rgba(203,214,255,.07);
 
   --editor-row-bg:transparent;
-  --editor-row-hover-bg:rgba(255,255,255,.04);
+  --editor-row-stripe:rgba(203,214,255,.018);
+  --editor-row-hover-bg:rgba(203,214,255,.045);
   --editor-row-hover-border:transparent;
   --editor-row-active-bg:color-mix(in srgb, var(--editor-primary) 16%, transparent);
   --editor-row-active-border:color-mix(in srgb, var(--editor-primary) 45%, transparent);
 
-  --editor-button-secondary-bg:rgba(255,255,255,.05);
-  --editor-button-secondary-border:rgba(255,255,255,.10);
-  --editor-button-secondary-hover-bg:rgba(255,255,255,.09);
-  --editor-icon-btn-bg:rgba(255,255,255,.05);
-  --editor-icon-btn-border:rgba(255,255,255,.10);
-  --editor-icon-btn-hover-bg:rgba(255,255,255,.09);
+  --editor-button-secondary-bg:rgba(203,214,255,.055);
+  --editor-button-secondary-border:rgba(203,214,255,.11);
+  --editor-button-secondary-hover-bg:rgba(203,214,255,.095);
+  --editor-icon-btn-bg:rgba(203,214,255,.055);
+  --editor-icon-btn-border:rgba(203,214,255,.11);
+  --editor-icon-btn-hover-bg:rgba(203,214,255,.095);
 
   --editor-tag-bg:color-mix(in srgb, var(--editor-primary) 14%, transparent);
   --editor-tag-border:color-mix(in srgb, var(--editor-primary) 26%, transparent);
   --editor-tag-hover-bg:color-mix(in srgb, var(--editor-primary) 20%, transparent);
   --editor-tag-hover-border:color-mix(in srgb, var(--editor-primary) 40%, transparent);
-  --editor-badge-bg:rgba(255,255,255,.05);
-  --editor-badge-border:rgba(255,255,255,.12);
+  --editor-badge-bg:rgba(203,214,255,.055);
+  --editor-badge-border:rgba(203,214,255,.13);
 
-  --editor-dropdown-bg:#1a1a21;
-  --editor-dropdown-border:rgba(255,255,255,.12);
-  --editor-dropdown-shadow:0 16px 40px rgba(0,0,0,.45);
+  --editor-dropdown-bg:#1a1f27;
+  --editor-dropdown-border:rgba(203,214,255,.13);
+  --editor-dropdown-shadow:0 18px 44px rgba(4,7,14,.46);
 
-  --editor-toolbar-bg:rgba(18,18,22,.94);
-  --editor-toolbar-bg-2:rgba(18,18,22,.86);
-  --editor-toolbar-border:rgba(255,255,255,.09);
-  --editor-toolbar-shadow:0 10px 30px rgba(0,0,0,.30);
+  --editor-toolbar-bg:rgba(18,20,25,.94);
+  --editor-toolbar-bg-2:rgba(18,20,25,.86);
+  --editor-toolbar-border:rgba(203,214,255,.10);
+  --editor-toolbar-shadow:0 10px 30px rgba(4,7,14,.32);
 
   --editor-scrollbar-track:transparent;
-  --editor-scrollbar-thumb:rgba(255,255,255,.14);
-  --editor-scrollbar-thumb-hover:rgba(255,255,255,.24);
+  --editor-scrollbar-thumb:rgba(203,214,255,.16);
+  --editor-scrollbar-thumb-hover:rgba(203,214,255,.28);
 
   --editor-shell-bg:var(--editor-surface);
-  --editor-shell-sidebar-bg:rgba(255,255,255,.014);
+  --editor-shell-sidebar-bg:rgba(203,214,255,.015);
   --editor-shell-main-bg:transparent;
 
   --editor-font-size:14px;
@@ -124,96 +155,118 @@
   --editor-icon-size:18px;
   --editor-icon-bg:color-mix(in srgb, var(--editor-primary) 18%, transparent);
   --editor-icon-color:#c9ceff;
-  --editor-focus-ring:color-mix(in srgb, var(--editor-primary) 32%, transparent);
+  --editor-focus-ring:color-mix(in srgb, var(--editor-primary) 34%, transparent);
 
   /* Тени только там, где блок действительно «висит» над страницей:
-     модалки, выпадашки, тосты. Карточки и поля живут на волосяных рамках. */
-  --editor-shadow-xs:0 1px 2px rgba(0,0,0,.20);
-  --editor-shadow-sm:0 4px 12px rgba(0,0,0,.22);
-  --editor-shadow-md:0 10px 28px rgba(0,0,0,.30);
-  --editor-shadow-lg:0 24px 64px rgba(0,0,0,.45);
+     модалки, выпадашки, тосты. Карточки и поля живут на волосяных рамках.
+     Тень тонирована холодным (4,7,14), а не чистым чёрным: на тёмном фоне
+     чёрная тень выглядит грязным пятном. */
+  --editor-shadow-xs:0 1px 2px rgba(4,7,14,.24);
+  --editor-shadow-sm:0 6px 16px rgba(4,7,14,.26);
+  --editor-shadow-md:0 12px 32px rgba(4,7,14,.34);
+  --editor-shadow-lg:0 28px 68px rgba(4,7,14,.46);
   --editor-elevated-bg:var(--editor-surface-2);
   --editor-elevated-border:var(--editor-line-strong);
   --editor-panel-glow:0 0 0 1px transparent;
-  --editor-input-hover-bg:#141419;
+  --editor-input-hover-bg:#15191f;
   --editor-disabled-opacity:.5;
 }
 
 :root[data-editor-theme="light"],
 .editor-theme[data-editor-theme="light"]{
-  --editor-bg:#f3f5f9;
-  --editor-surface:#ffffff;
-  --editor-surface-alt:#fbfcfe;
-  --editor-surface-2:#f5f8fc;
-  --editor-panel:#ffffff;
+  /* Светлая тема — «бумага», а не белый лист: фон чуть холоднее и темнее
+     #fff, панели почти белые. Чистый #ffffff на весь экран давал блик,
+     особенно рядом с цветными бейджами. */
+  --editor-bg:#f4f6fa;
+  --editor-surface:#fcfdff;
+  --editor-surface-alt:#f8fafd;
+  --editor-surface-2:#eef1f7;
+  --editor-panel:#fcfdff;
 
-  --editor-border:#dde3ec;
-  --editor-line:rgba(16,23,34,.08);
-  --editor-line-strong:rgba(16,23,34,.14);
+  --editor-border:#d5dce8;
+  --editor-line:rgba(20,29,46,.075);
+  --editor-line-strong:rgba(20,29,46,.15);
 
+  /* Цвета статусов в светлой теме — темнее, чем «пастель для тёмной»:
+     акцент/предупреждение/ошибка/успех используются как цвет текста
+     в бейджах и подсказках, и должны проходить AA (≥4.5:1) на панели.
+     Прежние #1f9e86 / #b97a25 / #1f8f5f / #cf4d5b давали 3.1–4.1:1. */
   --editor-primary:#4f46e5;
-  --editor-secondary:#7c5cd6;
-  --editor-accent:#1f9e86;
-  --editor-danger:#cf4d5b;
-  --editor-warning:#b97a25;
-  --editor-success:#1f8f5f;
+  --editor-secondary:#6d4fc4;
+  --editor-accent:#0d7566;
+  --editor-danger:#b8374a;
+  --editor-warning:#8f5a12;
+  --editor-success:#157a52;
 
-  --editor-text:#101722;
-  --editor-text-muted:#5f6b7d;
-  --editor-text-strong:#000000;
+  --editor-text:#17202e;
+  --editor-text-muted:#5b6474;
+  --editor-text-strong:#0b1220;
+  --editor-text-placeholder:#626c7b;
+
+  /* Алиас, см. комментарий в тёмном блоке. */
+  --editor-muted:var(--editor-text-muted);
+
+  /* В светлой теме акценты глубокие, поэтому подпись на заливке — белая. */
+  --editor-on-accent:#ffffff;
+  --editor-on-danger:#ffffff;
+
+  --editor-primary-hover:color-mix(in srgb, var(--editor-primary) 88%, #0b1220);
+  --editor-danger-hover:color-mix(in srgb, var(--editor-danger) 88%, #0b1220);
+
   --editor-color-scheme:light;
 
-  --editor-bg-gradient-1:color-mix(in srgb, var(--editor-primary) 7%, transparent);
-  --editor-bg-gradient-2:rgba(31,158,134,.05);
-  --editor-bg-gradient-3:rgba(124,92,214,.04);
+  --editor-bg-gradient-1:color-mix(in srgb, var(--editor-primary) 6%, transparent);
+  --editor-bg-gradient-2:rgba(13,117,102,.045);
+  --editor-bg-gradient-3:rgba(109,79,196,.035);
 
-  --editor-input-bg:#ffffff;
-  --editor-panel-bg:#ffffff;
+  --editor-input-bg:#fdfdff;
+  --editor-panel-bg:#fcfdff;
   --editor-field-bg:transparent;
   --editor-field-border:transparent;
-  --editor-soft-bg:rgba(16,23,34,.03);
-  --editor-soft-bg-strong:rgba(16,23,34,.055);
-  --editor-soft-border:rgba(16,23,34,.10);
-  --editor-soft-border-strong:rgba(16,23,34,.18);
-  --editor-light-bg:rgba(16,23,34,.04);
-  --editor-light-border:rgba(16,23,34,.10);
-  --editor-light-hover:rgba(16,23,34,.065);
+  --editor-soft-bg:rgba(20,29,46,.03);
+  --editor-soft-bg-strong:rgba(20,29,46,.055);
+  --editor-soft-border:rgba(20,29,46,.10);
+  --editor-soft-border-strong:rgba(20,29,46,.18);
+  --editor-light-bg:rgba(20,29,46,.04);
+  --editor-light-border:rgba(20,29,46,.10);
+  --editor-light-hover:rgba(20,29,46,.065);
 
   --editor-row-bg:transparent;
-  --editor-row-hover-bg:rgba(16,23,34,.04);
+  --editor-row-stripe:rgba(20,29,46,.022);
+  --editor-row-hover-bg:rgba(20,29,46,.045);
   --editor-row-hover-border:transparent;
   --editor-row-active-bg:color-mix(in srgb, var(--editor-primary) 12%, transparent);
   --editor-row-active-border:color-mix(in srgb, var(--editor-primary) 40%, transparent);
 
-  --editor-button-secondary-bg:#ffffff;
-  --editor-button-secondary-border:rgba(16,23,34,.14);
-  --editor-button-secondary-hover-bg:#f3f6fb;
-  --editor-icon-btn-bg:#ffffff;
-  --editor-icon-btn-border:rgba(16,23,34,.14);
-  --editor-icon-btn-hover-bg:#f3f6fb;
+  --editor-button-secondary-bg:#fcfdff;
+  --editor-button-secondary-border:rgba(20,29,46,.15);
+  --editor-button-secondary-hover-bg:#f2f5fa;
+  --editor-icon-btn-bg:#fcfdff;
+  --editor-icon-btn-border:rgba(20,29,46,.15);
+  --editor-icon-btn-hover-bg:#f2f5fa;
 
   --editor-tag-bg:color-mix(in srgb, var(--editor-primary) 10%, transparent);
   --editor-tag-border:color-mix(in srgb, var(--editor-primary) 22%, transparent);
   --editor-tag-hover-bg:color-mix(in srgb, var(--editor-primary) 15%, transparent);
   --editor-tag-hover-border:color-mix(in srgb, var(--editor-primary) 32%, transparent);
-  --editor-badge-bg:rgba(16,23,34,.04);
-  --editor-badge-border:rgba(16,23,34,.12);
+  --editor-badge-bg:rgba(20,29,46,.04);
+  --editor-badge-border:rgba(20,29,46,.12);
 
-  --editor-dropdown-bg:#ffffff;
-  --editor-dropdown-border:rgba(16,23,34,.12);
-  --editor-dropdown-shadow:0 16px 40px rgba(15,23,42,.14);
+  --editor-dropdown-bg:#fcfdff;
+  --editor-dropdown-border:rgba(20,29,46,.12);
+  --editor-dropdown-shadow:0 18px 44px rgba(15,23,42,.14);
 
-  --editor-toolbar-bg:rgba(255,255,255,.96);
-  --editor-toolbar-bg-2:rgba(255,255,255,.88);
-  --editor-toolbar-border:rgba(16,23,34,.10);
+  --editor-toolbar-bg:rgba(252,253,255,.96);
+  --editor-toolbar-bg-2:rgba(252,253,255,.88);
+  --editor-toolbar-border:rgba(20,29,46,.10);
   --editor-toolbar-shadow:0 10px 26px rgba(15,23,42,.10);
 
   --editor-scrollbar-track:transparent;
-  --editor-scrollbar-thumb:rgba(16,23,34,.16);
-  --editor-scrollbar-thumb-hover:rgba(16,23,34,.28);
+  --editor-scrollbar-thumb:rgba(20,29,46,.16);
+  --editor-scrollbar-thumb-hover:rgba(20,29,46,.28);
 
   --editor-shell-bg:var(--editor-surface);
-  --editor-shell-sidebar-bg:rgba(16,23,34,.015);
+  --editor-shell-sidebar-bg:rgba(20,29,46,.015);
   --editor-shell-main-bg:transparent;
 
   --editor-icon-bg:color-mix(in srgb, var(--editor-primary) 10%, transparent);
@@ -221,13 +274,13 @@
   --editor-focus-ring:color-mix(in srgb, var(--editor-primary) 26%, transparent);
 
   --editor-shadow-xs:0 1px 2px rgba(15,23,42,.06);
-  --editor-shadow-sm:0 4px 12px rgba(15,23,42,.08);
-  --editor-shadow-md:0 10px 28px rgba(15,23,42,.12);
-  --editor-shadow-lg:0 24px 60px rgba(15,23,42,.18);
-  --editor-elevated-bg:#ffffff;
-  --editor-elevated-border:rgba(16,23,34,.12);
+  --editor-shadow-sm:0 6px 16px rgba(15,23,42,.07);
+  --editor-shadow-md:0 12px 30px rgba(15,23,42,.11);
+  --editor-shadow-lg:0 26px 64px rgba(15,23,42,.16);
+  --editor-elevated-bg:#fcfdff;
+  --editor-elevated-border:rgba(20,29,46,.12);
   --editor-panel-glow:0 0 0 1px transparent;
-  --editor-input-hover-bg:#f8fafd;
+  --editor-input-hover-bg:#f6f8fc;
   --editor-disabled-opacity:.5;
 }
 
@@ -256,10 +309,29 @@
   box-sizing:border-box;
 }
 
+/* Никакого серого «вспыхивания» при тапе по кнопке на планшете. */
+.editor-theme *{ -webkit-tap-highlight-color:transparent; }
+
+/* Мягкая подсветка выделения: 24% акцента вместо «фокусного» 34% —
+   текст под выделением остаётся контрастным в обеих темах. */
 .editor-theme ::selection{
-  background:var(--editor-focus-ring);
+  background:color-mix(in srgb, var(--editor-primary) 24%, transparent);
   color:var(--editor-text);
 }
+
+/* Типографика. Оба свойства — прогрессивные: там, где их нет, вёрстка
+   просто остаётся прежней. */
+.editor-theme :where(p, li, dd, figcaption){ text-wrap:pretty; }
+.editor-theme :where(h1, h2, h3, h4, .editor-page-title){ text-wrap:balance; }
+
+/* Числа в таблицах и счётчиках — табличные: колонки не «пляшут», когда
+   значение меняется с 9 на 10. */
+.editor-theme :where(table, .editor-badge, .editor-status, .editor-save-state, .editor-record-nav-pos){
+  font-variant-numeric:tabular-nums;
+}
+
+/* Системные чекбоксы и прогресс — в цвет темы, а не в браузерный синий. */
+.editor-theme :where(input[type="checkbox"], input[type="radio"], progress){ accent-color:var(--editor-primary); }
 
 .editor-theme :where(a){
   color:var(--editor-primary);
@@ -291,7 +363,7 @@
   border-radius:var(--editor-radius-lg);
   color:var(--editor-text);
   box-shadow:none;
-  transition:border-color .15s ease, background-color .15s ease;
+  transition:border-color var(--editor-dur-fast) var(--editor-ease), background-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-card:hover{
@@ -513,13 +585,15 @@
   color:var(--editor-text);
   border-radius:var(--editor-radius-md);
   box-shadow:none;
-  transition:border-color .14s ease, box-shadow .14s ease, background-color .14s ease;
+  transition:border-color var(--editor-dur-fast) var(--editor-ease), box-shadow var(--editor-dur-fast) var(--editor-ease), background-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-theme input::placeholder,
 .editor-theme textarea::placeholder{
-  color:var(--editor-text-muted);
-  opacity:.85;
+  /* Отдельный токен, а не muted с прозрачностью: полупрозрачный серый
+     на светлой панели уходил ниже AA и подсказку было трудно прочитать. */
+  color:var(--editor-text-placeholder);
+  opacity:1;
 }
 
 .editor-theme input:hover,
@@ -629,7 +703,7 @@
   background:transparent;
   border:0;
   box-shadow:none;
-  transition:border-color .14s ease, background-color .14s ease;
+  transition:border-color var(--editor-dur-fast) var(--editor-ease), background-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-field{min-height:0;}
@@ -682,7 +756,11 @@
   background:var(--editor-button-secondary-bg);
   color:var(--editor-text);
   box-shadow:none;
-  transition:background-color .14s ease, border-color .14s ease, color .14s ease;
+  transition:
+    background-color var(--editor-dur-fast) var(--editor-ease),
+    border-color var(--editor-dur-fast) var(--editor-ease),
+    color var(--editor-dur-fast) var(--editor-ease),
+    box-shadow var(--editor-dur-fast) var(--editor-ease);
   user-select:none;
   -webkit-tap-highlight-color:transparent;
 }
@@ -733,30 +811,32 @@
   color:var(--editor-text-strong);
 }
 
-/* Главная кнопка: сплошной акцент, белый текст, без градиента и «свечения».
-   На экране одна-две такие кнопки — остальные вторичные. */
+/* Главная кнопка: сплошной акцент, без градиента и «свечения».
+   На экране одна-две такие кнопки — остальные вторичные.
+   Цвет подписи берётся из --editor-on-accent: в тёмной теме акценты
+   пастельные и читаются тёмными чернилами, в светлой — белыми.
+   Раньше здесь стоял белый текст с тенью: 2.1:1 на светло-синем. */
 .editor-btn-primary{
   background:var(--editor-primary);
-  color:#fff;
+  color:var(--editor-on-accent);
   border-color:transparent;
   box-shadow:none;
-  /* Светлые акценты (amber, sky, emerald) иначе плохо читаются с белым текстом. */
-  text-shadow:0 1px 2px rgba(0,0,0,.28);
+  text-shadow:none;
 }
 
 .editor-btn-primary:hover{
-  background:color-mix(in srgb, var(--editor-primary) 88%, #ffffff);
+  background:var(--editor-primary-hover);
   border-color:transparent;
 }
 
 .editor-btn-danger{
   background:var(--editor-danger);
-  color:#fff;
+  color:var(--editor-on-danger);
   border-color:transparent;
 }
 
 .editor-btn-danger:hover{
-  background:color-mix(in srgb, var(--editor-danger) 88%, #ffffff);
+  background:var(--editor-danger-hover);
 }
 
 /* Строка списка: плоская, плотная, с полосой-индикатором выбора.
@@ -769,7 +849,7 @@
   border:1px solid transparent;
   background:transparent;
   cursor:pointer;
-  transition:background .12s ease, border-color .12s ease;
+  transition:background var(--editor-dur-fast) var(--editor-ease), border-color var(--editor-dur-fast) var(--editor-ease);
   contain:layout style paint;
 }
 
@@ -849,7 +929,7 @@
   background:var(--editor-icon-btn-bg);
   color:var(--editor-text-muted);
   box-shadow:none;
-  transition:background .14s ease, border-color .14s ease, color .14s ease;
+  transition:background var(--editor-dur-fast) var(--editor-ease), border-color var(--editor-dur-fast) var(--editor-ease), color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-icon-btn:hover{
@@ -859,14 +939,14 @@
 }
 
 .editor-icon-danger{
-  color:rgba(248,113,113,.98);
-  border-color:rgba(248,113,113,.35);
-  background:rgba(248,113,113,.08);
+  color:var(--editor-danger);
+  border-color:color-mix(in srgb, var(--editor-danger) 38%, transparent);
+  background:color-mix(in srgb, var(--editor-danger) 9%, transparent);
 }
 
 .editor-icon-danger:hover{
-  background:rgba(248,113,113,.14);
-  border-color:rgba(248,113,113,.45);
+  background:color-mix(in srgb, var(--editor-danger) 15%, transparent);
+  border-color:color-mix(in srgb, var(--editor-danger) 46%, transparent);
 }
 
 .editor-muted-text{color:var(--editor-text-muted);}
@@ -898,7 +978,7 @@
   line-height:1.35;
   color:var(--editor-text-muted);
   letter-spacing:0;
-  transition:color .14s ease;
+  transition:color var(--editor-dur-fast) var(--editor-ease);
 }
 .editor-label-icon{
   width:var(--editor-icon-size);
@@ -920,11 +1000,14 @@
   color:var(--editor-text-muted);
   font-weight:600;
   letter-spacing:.01em;
-  transition:color .14s ease;
+  transition:color var(--editor-dur-fast) var(--editor-ease);
 }
 
-.editor-validation-hint{color:rgba(248,113,113,.95);}
-.editor-invalid{border-color:rgba(248,113,113,.8)!important;box-shadow:0 0 0 4px rgba(248,113,113,.14)!important;}
+.editor-validation-hint{color:var(--editor-danger);}
+.editor-invalid{
+  border-color:color-mix(in srgb, var(--editor-danger) 72%, transparent)!important;
+  box-shadow:0 0 0 4px color-mix(in srgb, var(--editor-danger) 16%, transparent)!important;
+}
 
 .editor-theme .text-slate-100{color:var(--editor-text);}
 .editor-theme .text-slate-200,
@@ -969,7 +1052,7 @@
   background:var(--editor-soft-bg-strong);
   border:1px solid var(--editor-line-strong);
   position:relative;
-  transition:background .15s ease,border-color .15s ease;
+  transition:background var(--editor-dur-fast) var(--editor-ease),border-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 /* Флажок: системный чекбокс в цвете акцента. Раньше он был тёмным квадратом
@@ -997,7 +1080,7 @@
   position:absolute;
   top:2px;
   left:2px;
-  transition:transform .15s ease;
+  transition:transform var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-toggle[data-checked="1"] .editor-toggle-knob{
@@ -1035,7 +1118,7 @@
   border:1px solid var(--editor-button-secondary-border);
   color:var(--editor-text-muted);
   cursor:pointer;
-  transition:background-color .14s ease, border-color .14s ease, color .14s ease;
+  transition:background-color var(--editor-dur-fast) var(--editor-ease), border-color var(--editor-dur-fast) var(--editor-ease), color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-dbcombo-clear[hidden]{
@@ -1100,7 +1183,7 @@
   background:transparent;
   border:1px solid transparent;
   color:var(--editor-text);
-  transition:background .15s ease,border-color .15s ease,transform .12s ease;
+  transition:background var(--editor-dur-fast) var(--editor-ease),border-color var(--editor-dur-fast) var(--editor-ease),transform var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-dbcombo-option:hover{
@@ -1198,7 +1281,7 @@
   background:var(--editor-tag-bg);
   border:1px solid var(--editor-tag-border);
   color:var(--editor-text);
-  transition:background .15s ease,border-color .15s ease,transform .12s ease;
+  transition:background var(--editor-dur-fast) var(--editor-ease),border-color var(--editor-dur-fast) var(--editor-ease),transform var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-tag-label{
@@ -1243,7 +1326,7 @@
   background:transparent;
   border:1px solid transparent;
   color:var(--editor-text);
-  transition:background .15s ease,border-color .15s ease,transform .12s ease;
+  transition:background var(--editor-dur-fast) var(--editor-ease),border-color var(--editor-dur-fast) var(--editor-ease),transform var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-tag-option:hover{
@@ -1557,7 +1640,7 @@
   background: color-mix(in srgb, var(--editor-accent) 8%, transparent) !important;
   border-color: color-mix(in srgb, var(--editor-accent) 28%, transparent) !important;
   color: var(--editor-accent) !important;
-  transition: background-color .14s ease, border-color .14s ease;
+  transition: background-color var(--editor-dur-fast) var(--editor-ease), border-color var(--editor-dur-fast) var(--editor-ease);
 }
 
 .editor-btn-sync:hover {
@@ -1574,13 +1657,13 @@
   padding: 0 5px;
   border-radius: 999px;
   background: var(--editor-danger);
-  color: #fff;
+  color: var(--editor-on-danger);
   font-size: 10px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 8px rgba(255, 124, 135, .5);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--editor-danger) 40%, transparent);
   line-height: 1;
   pointer-events: none;
 }
@@ -1645,8 +1728,8 @@
   gap: 12px;
   padding: 14px 16px;
   border-radius: 12px;
-  background: rgba(52, 211, 153, .06);
-  border: 1px solid rgba(52, 211, 153, .2);
+  background: color-mix(in srgb, var(--editor-success) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--editor-success) 24%, transparent);
 }
 
 .editor-sync-target-empty {
@@ -1660,7 +1743,7 @@
   gap: 4px;
   font-size: 12px;
   font-weight: 500;
-  color: #34d399;
+  color: var(--editor-success);
 }
 
 .editor-sync-status-err {
@@ -1669,7 +1752,7 @@
   gap: 4px;
   font-size: 12px;
   font-weight: 500;
-  color: #f87171;
+  color: var(--editor-danger);
 }
 
 /* Schema comparison result */
@@ -1683,13 +1766,13 @@
 }
 
 .editor-sync-schema-ok {
-  background: rgba(52, 211, 153, .07);
-  border: 1px solid rgba(52, 211, 153, .22);
+  background: color-mix(in srgb, var(--editor-success) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--editor-success) 26%, transparent);
 }
 
 .editor-sync-schema-err {
-  background: rgba(248, 113, 113, .07);
-  border: 1px solid rgba(248, 113, 113, .22);
+  background: color-mix(in srgb, var(--editor-danger) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--editor-danger) 26%, transparent);
 }
 
 .editor-sync-schema-loading {
@@ -1721,15 +1804,15 @@
 }
 
 .editor-sync-schema-warning {
-  background: rgba(251, 191, 36, .06);
-  border: 1px solid rgba(251, 191, 36, .15);
-  color: #fbbf24;
+  background: color-mix(in srgb, var(--editor-warning) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--editor-warning) 22%, transparent);
+  color: var(--editor-warning);
 }
 
 .editor-sync-schema-issue {
-  background: rgba(248, 113, 113, .06);
-  border: 1px solid rgba(248, 113, 113, .15);
-  color: #fca5a5;
+  background: color-mix(in srgb, var(--editor-danger) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--editor-danger) 22%, transparent);
+  color: var(--editor-danger);
 }
 
 /* Operations list */
@@ -1872,7 +1955,7 @@
   border-radius: 10px;
   border: 1px solid var(--editor-border);
   background: var(--editor-soft-bg);
-  transition: border-color .15s;
+  transition: border-color var(--editor-dur-fast);
 }
 
 .editor-sync-profile-card.is-target {
@@ -1916,8 +1999,8 @@
   gap: 12px;
   padding: 16px;
   border-radius: 12px;
-  border: 1px dashed rgba(255, 124, 135, .35);
-  background: rgba(255, 124, 135, .04);
+  border: 1px dashed color-mix(in srgb, var(--editor-danger) 38%, transparent);
+  background: color-mix(in srgb, var(--editor-danger) 5%, transparent);
 }
 
 .editor-sync-reverse-head {
@@ -2051,15 +2134,15 @@
 }
 
 .sync-dir-pull {
-  color: #93c5fd;
-  background: rgba(96, 165, 250, .12);
-  border-color: rgba(96, 165, 250, .35);
+  color: var(--editor-primary);
+  background: color-mix(in srgb, var(--editor-primary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--editor-primary) 35%, transparent);
 }
 
 .sync-dir-push {
-  color: #c4b5fd;
-  background: rgba(167, 139, 250, .12);
-  border-color: rgba(167, 139, 250, .35);
+  color: var(--editor-secondary);
+  background: color-mix(in srgb, var(--editor-secondary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--editor-secondary) 35%, transparent);
 }
 
 /* ── Окно карты ─────────────────────────────────────────────────────────────
@@ -2188,7 +2271,10 @@ html.editor-map-open{overflow:hidden;}
    на <html> и <body class="editor-theme">; indigo/comfortable — значения
    по умолчанию из блоков выше.
 
-   Пресет задаёт только цвет для тёмной и светлой темы. Производные токены
+   Пресет задаёт только цвет для тёмной и светлой темы. Светлые значения —
+   такие, что и текст акцентом на панели (нужно ≥4.5:1), и белая подпись на
+   самой заливке читаются; amber и teal пришлось затемнить (были 3.4:1).
+   Производные токены
    (теги, активная строка, градиент, фокус, иконки) считаются от
    --editor-primary в базовых блоках, поэтому новый акцент не требует
    копирования всего набора правил. Список — editor-core/foundation/tailwind-theme.js.
@@ -2199,9 +2285,9 @@ html.editor-map-open{overflow:hidden;}
 :root[data-editor-accent="fuchsia"], .editor-theme[data-editor-accent="fuchsia"] { --studio-accent-dark:#e879f9; --studio-accent-light:#a21caf; }
 :root[data-editor-accent="rose"],    .editor-theme[data-editor-accent="rose"]    { --studio-accent-dark:#fb7185; --studio-accent-light:#be123c; }
 :root[data-editor-accent="orange"],  .editor-theme[data-editor-accent="orange"]  { --studio-accent-dark:#fb923c; --studio-accent-light:#c2410c; }
-:root[data-editor-accent="amber"],   .editor-theme[data-editor-accent="amber"]   { --studio-accent-dark:#fbbf24; --studio-accent-light:#d97706; }
+:root[data-editor-accent="amber"],   .editor-theme[data-editor-accent="amber"]   { --studio-accent-dark:#fbbf24; --studio-accent-light:#a05a06; }
 :root[data-editor-accent="emerald"], .editor-theme[data-editor-accent="emerald"] { --studio-accent-dark:#34d399; --studio-accent-light:#047857; }
-:root[data-editor-accent="teal"],    .editor-theme[data-editor-accent="teal"]    { --studio-accent-dark:#2dd4bf; --studio-accent-light:#0d9488; }
+:root[data-editor-accent="teal"],    .editor-theme[data-editor-accent="teal"]    { --studio-accent-dark:#2dd4bf; --studio-accent-light:#0f766e; }
 :root[data-editor-accent="sky"],     .editor-theme[data-editor-accent="sky"]     { --studio-accent-dark:#38bdf8; --studio-accent-light:#0369a1; }
 :root[data-editor-accent="slate"],   .editor-theme[data-editor-accent="slate"]   { --studio-accent-dark:#94a3b8; --studio-accent-light:#475569; }
 
@@ -2237,6 +2323,18 @@ html.editor-map-open{overflow:hidden;}
 .editor-theme :where(button, a, input, select, textarea, [tabindex]):focus-visible{
   outline:2px solid var(--editor-primary);
   outline-offset:2px;
+}
+
+/* Системная настройка «больше контраста»: линии и вторичный текст
+   становятся заметнее. Вёрстка не меняется — только токены. */
+@media (prefers-contrast: more){
+  :root,
+  .editor-theme{
+    --editor-line:var(--editor-line-strong);
+    --editor-soft-border:var(--editor-soft-border-strong);
+    --editor-text-muted:var(--editor-text);
+    --editor-scrollbar-thumb:var(--editor-scrollbar-thumb-hover);
+  }
 }
 
 /* Уважаем системную настройку «меньше движения». */

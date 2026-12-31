@@ -2,8 +2,8 @@
  *
  * Страница открывается в модальном окне редактора (editor-core/maps/point-map.js).
  * Параметры адреса:
- *   map      — адрес .map (api/map-file.php?world=N)
- *   mapres   — база для внешних текстур (api/map-asset.php?name=)
+ *   map      — адрес .map (api/map.php?action=file&world=N)
+ *   mapres   — база для внешних текстур (api/map.php?action=asset&name=)
  *   x, y     — текущая точка (пиксели карты)
  *   world    — подпись мира для заголовка
  *   lang     — ru | en

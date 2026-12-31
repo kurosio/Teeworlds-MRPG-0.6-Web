@@ -96,8 +96,11 @@ independent pages.
 - **guests-editor.html** — guest users (administrator only): creating accounts, passwords
   (server policy + generator), enabling/disabling, the set of available tabs, individual
   limits and the expiry date of every guest.
-- **api.php** — the file API for scenarios (list/load/save JSON in `scenarios/`).
-  Administrator only.
+- **api/scenario-files.php** — the file API for scenarios (list/load/save JSON in `scenarios/`).
+  Administrator only. The list is served from a metadata index in
+  `var/cache/scenario-index.json` (file signature → size, SHA-256, validity, summary); only
+  files whose signature changed are read and parsed, and a missing or unwritable `var/`
+  simply falls back to reading everything.
 - **api/db.php** — the safe DB API (config + reference books for DB Select).
 - **api/db-core.php** — common helper functions for the DB API (config + connection) and all
   session security: the lifecycle of the session (idle/absolute timeout, SameSite=Strict, path
@@ -128,6 +131,30 @@ independent pages.
 - **api/map-edit.php** — the administrator saving of added game-layer tiles: checks the
   integrity of the datafile and that only empty cells of the game layer changed, makes a
   backup and atomically replaces the local `.map` file.
+- **api/map-*.php** — read-only map intelligence for the AI API/MCP, split by responsibility so
+  every file has one job (load order is declared at the top of `api/map-analysis.php`):
+  - **api/map-datafile.php** — DDNet v4 datafile ⇄ parsed arrays: bytes, layer/group/image
+    tables, tile expansion. No map semantics.
+  - **api/map-tiles.php** — tile vocabulary only: special/tele tile catalogues, structure kinds,
+    human readable tile names, classifier that turns a layer's tileset/group/name into a category
+    and a visual bit. No bytes, no measurements.
+  - **api/map-visual.php** — visual layer scan → semantic mask (`vis_mask`) plus the coverage
+    masks the placement model uses: `fg_mask` (solid foreground art drawn over characters),
+    `sparse_mask` (doodads — grass/leaves, decoration at the feet) and `bg_mask`. Layers without a
+    tileset (`image_index < 0`) are never rendered and therefore never cover anything.
+  - **api/map-geometry.php** — tile-bitmap geometry: floor/roof distances, terrain profile,
+    connected-point clustering, bbox metrics, shell expansion, nearest standable tile.
+  - **api/map-structures.php** — structure kind recognition from those metrics.
+  - **api/map-world-objects.php** — the only DB part: world-bound entities (NPCs, mobs, houses,
+    warehouses, …) flattened to `tile_x`/`tile_y`. No map bytes.
+  - **api/map-placement.php** — the shared visual-aware placement model: per-cell decor bits,
+    footprint scoring (blockers, visibility, clearance, crowding) and the ranked clean-spot search
+    used by `analyze_map`, `placement_check`, `check_points` and `validate_operations`. It matters
+    because the game draws the FRONT tile layer and foreground art over characters, so a
+    collision-free tile under a crate/counter hides an NPC.
+  - **api/map-analysis.php** — the orchestrator: cached static bundle, full report, point
+    inspection (candidates restricted to the building the point is in), viewport/region helpers.
+  - **api/map-render.php** — the PNG screenshot renderer.
 - **vendor/ddnet-map/** — the local DDNet map renderer (`twwebgl.js`, `twdatafile.js`,
   `picker.html/css/js`). The map is drawn in the browser without internet; the licenses and
   the list of changes are in `vendor/ddnet-map/NOTICE.md`.
@@ -281,7 +308,10 @@ module lives in.
   - For fields use `FieldRenderer`; for reusable field/list lifecycle use `FormRuntime`.
     Page markup should describe the content and data, not reimplement common controls.
 - **utils.js** — common functions: escaping, `qs`, `debounce`, `cloneData` (one copy of data,
-  instead of `JSON.parse(JSON.stringify(...))` in every page), `storage` (page settings in
+  instead of `JSON.parse(JSON.stringify(...))` in every page), `openDialog`/`closeDialog` (the
+  only way to open and close a `<dialog>`: idempotent, with an `open`-attribute fallback where
+  `showModal` is missing and without the `InvalidStateError` of a repeated `showModal`),
+  `storage` (page settings in
   `localStorage`: JSON and text, with a private mode and a quota overflow handled in one place),
   safe path helpers, a limited TTL/LRU request cache, `setStatus`, `Dirty`, file upload and
   JSON requests. Here also is
@@ -511,7 +541,7 @@ Edit forms cannot distinguish SQL `NULL` from empty input: `rowToModel()` conver
 `''` or `0`, and saving sends the same set of fields back. Therefore "no value" is one state
 expressed in different ways, and values must be compared with one function, not with `===`:
 
-- **`EditorCore/utils.js`** — `utils.valuesEqual(a, b)` (plus `isEmptyValue()` and
+- **`editor-core/foundation/utils.js`** — `EditorCore.utils.valuesEqual(a, b)` (plus `isEmptyValue()` and
   `canonicalValue()`). `null`, `undefined`, `false`, `0`, `''`, `'0'`, `'0.00'`, `[]`, `{}`,
   `'[]'`, `'{}'` are equal to each other; numbers and JSON are compared by meaning (`7` =
   `'7.00'`, `'{"a":1}'` = `'{"a": 1}'`). This function is used by `guest-mode.js` (the guest
@@ -877,32 +907,54 @@ behave and look the same.
 The appearance is defined by **one** set of variables in `editor-core/theme/editor-theme.css` (the
 first `:root` block is the dark theme, the second is the light one). A page or a component
 does not choose a color itself: it takes a token, and identical blocks in all 18 tabs look the
-same in both themes.
+same in both themes. `npm run audit:design` prints the whole palette with the measured WCAG
+ratio of every text token on every surface; `tools/design-preview.html` shows the primitives
+live (theme and accent switches, no database needed).
 
-- **Surfaces.** `--editor-bg` (page background) → `--editor-surface` (panel, card, header) →
-  `--editor-surface-2` (nested block, list row). The difference between them is 2–3% of
-  brightness: nesting is readable without additional borders.
-- **One line.** `--editor-line` (a hairline border) and `--editor-line-strong` (the
-  hover/focus border). Cards, fields and panels do not draw shadows — the shadow
-  (`--editor-shadow-sm/md/lg`) remained only for "floating" layers: modals, dropdowns, toasts.
-  `.editor-card`, `.editor-section` and `.editor-field` are deliberately without `box-shadow`,
-  so that the form does not turn into a grid of borders.
-- **Typography.** The scale `--editor-text-xs` 11 / `-sm` 12.5 / `-md` 13.5 / `-lg` 15 /
-  `-xl` 22 px. The label of a field is `.editor-label` (12.5px, 600, muted color): the value
-  in the control is brighter than the label, so the form reads from top to bottom. The title
-  of a tab is 22px/700 with an icon tile, the subtitle is `.editor-page-sub`.
+- **Surfaces are soft, not black and white.** The dark background is `#0c0e12`, not `#0a0a0c`,
+  and the body text is `#e4e8ef`, not pure white: on near-black the text "rings", lines and
+  shadows have to be pushed harder than needed, and long table sessions tire the eye. The
+  light theme is paper (`--editor-bg` `#f4f6fa`, panel `#fcfdff`, never `#ffffff`). The
+  difference between `--editor-bg` → `--editor-surface` → `--editor-surface-2` stays at 2–3%
+  of brightness, so nesting is readable without extra borders.
+- **Hairlines instead of shadows.** `--editor-line` is the hairline border,
+  `--editor-line-strong` the hover/focus one. Cards, fields and panels draw no shadow — the
+  shadow (`--editor-shadow-sm/md/lg`, tinted `rgba(4,7,14,…)` in the dark theme and
+  `rgba(15,23,42,…)` in the light one) remained only for "floating" layers: modals, dropdowns,
+  toasts. `.editor-card`, `.editor-section` and `.editor-field` are deliberately without
+  `box-shadow`, so the form does not turn into a grid of borders.
+- **Text on a filled accent.** `--editor-on-accent` and `--editor-on-danger` are the ink
+  tokens for solid fills: dark ink on the pastel dark-theme accents, white ink on the deep
+  light-theme ones (`--editor-primary-hover` / `--editor-danger-hover` move the fill in the
+  direction that keeps the contrast). The primary button used to be white-on-pastel with a
+  text shadow — 2.1:1.
+- **Contrast is a number, not a taste.** Every text token must reach 4.5:1 on every surface in
+  both themes (accent `#0d7566`, warning `#8f5a12`, success `#157a52`, danger `#b8374a`,
+  secondary `#6d4fc4` in the light theme were darkened to get there — they used to be
+  3.1–4.4:1). The accent presets follow the same rule: a preset must read both as text on a
+  panel and as a fill under a label, which is why `amber` and `teal` lost their bright light
+  values. `--editor-text-placeholder` is its own token so placeholders stay readable instead
+  of being `muted` at 85% opacity.
+- **Typography.** The scale `--editor-text-xs` 11.5 / `-sm` 13 / `-md` 14 / `-lg` 16 /
+  `-xl` 24 px. The label of a field is `.editor-label` (600, muted color): the value in the
+  control is brighter than the label, so the form reads from top to bottom. Paragraphs use
+  `text-wrap: pretty`, headings `text-wrap: balance`, tables and counters tabular numerals.
 - **Rhythm.** Margins only from `--editor-gap-1…6`, radii from `--editor-radius-xs…lg`
   (6/8/10/14). Density: the list row `.editor-row` has a 1px gap, the sidebar has 14px of inner
   padding, the form has `--editor-fields-gap` 14px.
 - **Semantics instead of a palette.** Pages do not use `text-slate-*` / `bg-indigo-*`: there
   are `.editor-text`, `.editor-muted-text`, `.editor-hairline`, `.editor-soft`,
-  `.editor-primary-*`. `tools/check.mjs` (section 4.1) fails if the Tailwind palette returns
-  to a page or a key token disappears from the theme.
+  `.editor-primary-*`. Status colors are tokens everywhere: the sync panel and the dialogs
+  used to hardcode pastel hexes that gave 1.9–2.9:1 on the white light-theme panel.
+  `tools/check.mjs` (section 4.1) fails if the Tailwind palette returns to a page or a key
+  token disappears from the theme.
+- **Motion.** `--editor-ease` + `--editor-dur-fast` (120 ms) / `--editor-dur` (180 ms) for
+  every transition; `@media (prefers-reduced-motion: reduce)` turns them off.
 - **States.** Focus: `:focus-visible` — a 2px outline of the accent (always visible, including
-  with keyboard navigation). Focus inside a field highlights the label. Hover on a row —
-  background, hover on a card — a stronger border, without lifting and "jumps". The empty
-  state is `.editor-empty-state`: an icon in a tile and one phrase "what happened and what to
-  press".
+  with keyboard navigation), and `--editor-focus-ring` for the soft halo. Focus inside a
+  field highlights the label. Hover on a row — background (over a 2% zebra), hover on a card —
+  a stronger border, without lifting and "jumps". The empty state is `.editor-empty-state`:
+  an icon in a tile and one phrase "what happened and what to press".
 
 ### Position (X/Y) and the world map
 
@@ -1165,7 +1217,8 @@ What is already done on the application side:
 - all changing requests are only a JSON-POST from the same host
   (`require_same_origin_json_post`), a guest cannot write to the game DB;
 - SQL errors of the driver are not given to the client (only to the server log);
-- the names of scenario files are sanitized (`api.php`), the size is limited;
+- the names of scenario files are sanitized (`api/scenario-files.php`), the file is capped at
+  8 MiB (`SCENARIO_MAX_BYTES`);
 - `api/map.php` serves files only from `maps/` and `data/mapres/`: the path and the name are
   checked (`..`, absolute paths and a substitution of the extension are rejected), the
   resulting file must stay inside the source directory, the binary map is rechecked by ETag;
@@ -1239,12 +1292,36 @@ not allow "dangling" references.
 - `tests/pages-smoke.test.cjs` — every `*-editor.html` page boots in jsdom on the real
   `page-loader.js` scripts and a generic fake API and must not throw during init
   (the scenario page is covered deeper by `tests/helpers/page-boot.cjs`).
+- `tests/content-limits.test.cjs` — the volume corridor for content: a Change Request carries at
+  least 5000 operations for an administrator (5000 as the guest ceiling, 1000 by default), a
+  scenario file at least 8 MiB, the API response budget no smaller than the scenario file, the
+  settings fields and the OpenAPI document name the same numbers, and the AI authoring playbook
+  repeats the real limits and forbids splitting a design to fit a quota.
+- `tests/editor-robustness.test.cjs` — the defences that a happy path never exercises: the
+  `<dialog>` helper (`openDialog`/`closeDialog`) is idempotent, falls back to the `open`
+  attribute where `showModal` is missing and survives `InvalidStateError`; `cloneData` works
+  without `structuredClone`; no page or module calls `showModal`, `dialog.close()`,
+  `structuredClone` or `getContext('2d')` without the shared guard; and the scenario page boots
+  with the dialog API deleted and canvas contexts returning `null`.
 - `tests/scenario-editor-modules.test.cjs` — the scenario page stays markup-only and the
   editor modules keep their load order, with every `ScenarioEditor` method defined in
   exactly one module and no module growing back into a monolith.
 - `tests/php-syntax.test.cjs` — every `.php` file parses with the pure-JS `php-parser`,
   no PHP CLI needed (the 113 php-wasm tests still skip without PHP, but a syntax error
   can no longer pass silently in a PHP-less environment).
+- `node tools/check-docs.mjs` (`npm run check:docs`) — every path in backticks and every
+  markdown link across the 20 documents except `CHANGELOG.md` (a historical log may name files
+  that no longer exist) resolves to a real file; external game-repo docs, install-time configs
+  and the fictional walkthrough files are listed in `ALLOW`; the same
+  check runs as `tests/docs-links.test.cjs`, so a renamed file cannot leave a dead reference
+  behind.
+- `node tools/audit-editors.mjs` (`npm run audit:editors`) — the audit itself, repeatable: all
+  25 pages boot on the real `page-loader` with a fake API and spec-accurate `<dialog>` (a second
+  `showModal` on an open dialog throws, as in a browser), every button is clicked twice, fields
+  are filled and forms submitted; the report lists uncaught errors, dangling
+  `aria-controls`/`labelledby`/`describedby`/`owns`/`activedescendant` and `label[for]`
+  references, duplicate ids in the rendered DOM and `<dialog>` without an accessible name.
+  Exit code 1 on any finding, `--json` for machine output.
 - `node tools/check.mjs` — the syntax of modules, the rules of the project and the languages:
   it checks `localization/*.js` (manifest ↔ files, the code and the `locale` of a language,
   Cyrillic in keys), fails on an English interface string without a Russian translation and
@@ -1275,6 +1352,24 @@ not allow "dangling" references.
   that is too large), the revert plan for creation, change, deletion, conflicts and a forced
   revert, as well as `cr_apply_sequence` — every element of a guest request gives a separate
   record with the previous values.
+- `tests/map-placement-accuracy.mjs` (`npm run test:placement`) — the visual-aware placement
+  model on synthetic DDNet v4 maps built inside the test: a rendered front layer hides an NPC,
+  the same layer with `image = -1` (what every shipped MRPG map has) hides nothing, foreground
+  architecture art covers the body, foreground doodads only cost score, and the ranked candidates
+  are never in a wall, in the air or under decoration.
+- `tests/map-placement-real-maps.mjs` (`MRPG_MAP_DIR=<dir> npm run test:maps`) — the same
+  invariants audited on the real maps of the server (skipped without `MRPG_MAP_DIR`): no
+  candidate in a wall/floating/covered, every structure with a free floor gets candidate spots,
+  an unrendered front layer yields no decor, and decoration never eats a map's usable floor.
+- `tests/design-system.test.cjs` (`npm run test:design`) — the design system as a contract:
+  both themes declare the same set of color tokens (a token defined only in the dark block
+  silently inherits its dark value in the light theme), every text token reaches 4.5:1 on
+  every surface, solid-fill inks and all ten accent presets pass AA, no `var(--editor-*)` is
+  used without being declared anywhere (that is how `--editor-muted` once fell back to slate),
+  the primary button takes its label color from a token instead of white-on-pastel with a
+  text shadow, status colors are not hardcoded hexes, and the motion/focus/zebra rules stay in
+  place. `npm run audit:design` prints the same numbers for a human; `tools/design-preview.html`
+  is the live gallery (dark/light + accent switch).
 - `tests/guest-navigation.test.cjs` — the links "open the record" (request/guest modes),
   following `?record=&field=` and reverting one field in the guest draft.
 
