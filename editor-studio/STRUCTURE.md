@@ -538,7 +538,7 @@ Edit forms cannot distinguish SQL `NULL` from empty input: `rowToModel()` conver
 `''` or `0`, and saving sends the same set of fields back. Therefore "no value" is one state
 expressed in different ways, and values must be compared with one function, not with `===`:
 
-- **`EditorCore/utils.js`** — `utils.valuesEqual(a, b)` (plus `isEmptyValue()` and
+- **`editor-core/foundation/utils.js`** — `EditorCore.utils.valuesEqual(a, b)` (plus `isEmptyValue()` and
   `canonicalValue()`). `null`, `undefined`, `false`, `0`, `''`, `'0'`, `'0.00'`, `[]`, `{}`,
   `'[]'`, `'{}'` are equal to each other; numbers and JSON are compared by meaning (`7` =
   `'7.00'`, `'{"a":1}'` = `'{"a": 1}'`). This function is used by `guest-mode.js` (the guest
@@ -1214,7 +1214,8 @@ What is already done on the application side:
 - all changing requests are only a JSON-POST from the same host
   (`require_same_origin_json_post`), a guest cannot write to the game DB;
 - SQL errors of the driver are not given to the client (only to the server log);
-- the names of scenario files are sanitized (`api.php`), the size is limited;
+- the names of scenario files are sanitized (`api/scenario-files.php`), the file is capped at
+  8 MiB (`SCENARIO_MAX_BYTES`);
 - `api/map.php` serves files only from `maps/` and `data/mapres/`: the path and the name are
   checked (`..`, absolute paths and a substitution of the extension are rejected), the
   resulting file must stay inside the source directory, the binary map is rechecked by ETag;
@@ -1288,6 +1289,11 @@ not allow "dangling" references.
 - `tests/pages-smoke.test.cjs` — every `*-editor.html` page boots in jsdom on the real
   `page-loader.js` scripts and a generic fake API and must not throw during init
   (the scenario page is covered deeper by `tests/helpers/page-boot.cjs`).
+- `tests/content-limits.test.cjs` — the volume corridor for content: a Change Request carries at
+  least 5000 operations for an administrator (5000 as the guest ceiling, 1000 by default), a
+  scenario file at least 8 MiB, the API response budget no smaller than the scenario file, the
+  settings fields and the OpenAPI document name the same numbers, and the AI authoring playbook
+  repeats the real limits and forbids splitting a design to fit a quota.
 - `tests/editor-robustness.test.cjs` — the defences that a happy path never exercises: the
   `<dialog>` helper (`openDialog`/`closeDialog`) is idempotent, falls back to the `open`
   attribute where `showModal` is missing and survives `InvalidStateError`; `cloneData` works
@@ -1300,6 +1306,12 @@ not allow "dangling" references.
 - `tests/php-syntax.test.cjs` — every `.php` file parses with the pure-JS `php-parser`,
   no PHP CLI needed (the 113 php-wasm tests still skip without PHP, but a syntax error
   can no longer pass silently in a PHP-less environment).
+- `node tools/check-docs.mjs` (`npm run check:docs`) — every path in backticks and every
+  markdown link across the 20 documents except `CHANGELOG.md` (a historical log may name files
+  that no longer exist) resolves to a real file; external game-repo docs, install-time configs
+  and the fictional walkthrough files are listed in `ALLOW`; the same
+  check runs as `tests/docs-links.test.cjs`, so a renamed file cannot leave a dead reference
+  behind.
 - `node tools/audit-editors.mjs` (`npm run audit:editors`) — the audit itself, repeatable: all
   25 pages boot on the real `page-loader` with a fake API and spec-accurate `<dialog>` (a second
   `showModal` on an open dialog throws, as in a browser), every button is clicked twice, fields

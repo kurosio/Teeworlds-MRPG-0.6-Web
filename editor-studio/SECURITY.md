@@ -69,9 +69,9 @@ point).
 
 ### Limits, idempotency, audit
 
-- Global limits (requests under review, submit cooldown, operations in a request) can be
-  overridden for a specific account; the values are normalized and clamped on the server
-  (`guest_effective_limits()`).
+- Global limits (requests under review, submit cooldown, operations in a request — up to 5000,
+  1000 by default) can be overridden for a specific account; the values are normalized and
+  clamped on the server (`guest_effective_limits()`, `CR_MAX_OPERATIONS_*` in `api/db-core.php`).
 - The rate of preview/submit/message is limited by counters in the storage per account (not per
   session — a new session does not reset the limit); 429 responses carry `retry_after` and the
   `Retry-After` header.

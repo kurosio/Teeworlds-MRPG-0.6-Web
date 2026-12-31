@@ -26,7 +26,9 @@ const AI_MAP_READ_TABS = [
 const AI_MAP_MAX_BYTES = 50331648;
 const AI_MAP_MAX_UNCOMPRESSED = 536870912;
 const AI_DEFAULT_RESPONSE_MAX_BYTES = 524288;
-const AI_MAX_RESPONSE_MAX_BYTES = 2097152;
+// Потолок объёма ответа согласован с размером файла сценария (api/scenario-files.php):
+// иначе прочитать целиком то, что только что записано, было бы нельзя.
+const AI_MAX_RESPONSE_MAX_BYTES = 8388608;
 
 /** Карта прав справочников (согласована с api/db.php SOURCE_TABS). */
 function ai_lookup_tabs(): array
@@ -59,7 +61,7 @@ function ai_effective_limits(bool $isAdmin, ?array $account): array
         return [
             'max_pending' => $cfg['max_pending'],
             'cooldown' => $cfg['cooldown'],
-            'max_operations' => 500,
+            'max_operations' => CR_MAX_OPERATIONS_FALLBACK,
             'custom' => false,
         ];
     }
@@ -4104,7 +4106,7 @@ function ai_analyze_scenario_draft(mysqli $db, array $input, string $role, ?arra
     $tempKnown = [];
     if (isset($input['operations']) && $input['operations'] !== []) {
         $operations = ai_extract_operations_payload($input);
-        if (count($operations) > 100) {
+        if (count($operations) > CR_MAX_OPERATIONS_ADMIN) {
             throw new CrInputError('Слишком много операций для анализа черновика.', 400, ['code' => 'too_many_operations']);
         }
         // Resolve declarations with the same rules as the full Change Request validator.

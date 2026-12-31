@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Scenario authoring is no longer rationed. The volume limits that a rich scenario could hit are
+  now one corridor in one place (`CR_MAX_OPERATIONS_*` in `api/db-core.php`): 5000 operations per
+  Change Request for an administrator (was 1000), 5000 as the ceiling for guest/AI limits and
+  1000 by default (was 500/100), the same 5000 for dependency operations attached to a draft
+  analysis (was 100) and for applying a sync profile (was 1000). The scenario file cap went from
+  1 MiB to 8 MiB (`SCENARIO_MAX_BYTES`), and the API response budget from 2 MiB to 8 MiB
+  (`AI_MAX_RESPONSE_MAX_BYTES`) so an agent can read back what it just wrote — otherwise writing
+  a large scenario would have produced a file that no read call can return. The settings fields
+  in `change-requests.html` and `guests-editor.html` accept the new ceiling, the OpenAPI document
+  and the MCP schema name the same numbers, and the AI authoring playbook now states the real
+  limits and forbids splitting a design into fragments or dropping content to fit a quota.
+  `tests/content-limits.test.cjs` pins the corridor: it fails if the request ceiling drops below
+  5000, if a limit reappears as a literal `500`/`1000` next to operations, if the response budget
+  becomes smaller than the scenario file, or if the playbook drifts back to the old numbers.
+- The documentation was checked for dead references and cleaned where they were real:
+  `MAP_THEMES.md` pointed at a test file that had been split into `map-themes-model` and
+  `map-themes-page`, `AI_API.md` listed `api/api.php` among the files with mutating methods (no
+  such file), the map picker notice and its header comment still named `api/map-file.php` and
+  `api/map-asset.php` (both are `api/map.php?action=file|asset` today), `STRUCTURE.md` used a
+  non-existent `EditorCore/utils.js` path and a bare `api.php` for scenario files, and the
+  scenario-size sentence now states the real 8 MiB cap. References to the game repository's own
+  docs and to install-time configs were verified and left alone. To keep the other 500+ references
+  honest, `npm run check:docs` (`tools/check-docs.mjs`) resolves every path in backticks and every
+  markdown link across the 20 documents that are not the changelog, and
+  `tests/docs-links.test.cjs` runs it inside `npm test` — 472 links, 0 dead.
+
 - The editors were audited for defects and three classes of real crashes were fixed. Opening a
   `<dialog>` could kill the handler that was opening it: a second `showModal()` on an open dialog
   throws `InvalidStateError` (double click on "New board" or on a timeline button was enough) and

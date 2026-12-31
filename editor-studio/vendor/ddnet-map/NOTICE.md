@@ -37,12 +37,12 @@ structures: datafile v4, groups, layers, tiles, quads).
 ## How it works in the editor
 
 1. The editor page opens `vendor/ddnet-map/picker.html` in a modal window.
-2. The address passes: `map` (address of the `.map` through `api/map-file.php`), `mapres`
-   (address of the textures through `api/map-asset.php`), `x`, `y`, `world`, `lang`.
+2. The address passes: `map` (address of the `.map` through `api/map.php?action=file`), `mapres`
+   (address of the textures through `api/map.php?action=asset`), `x`, `y`, `world`, `lang`.
 3. The viewer loads the `.map` with the same XHR as the original library, puts the camera on
    the point and draws a crosshair.
 4. A click on the map (or an edit of the X/Y fields) moves the point; "Apply" sends
    the coordinates to the parent window through `postMessage`.
 
 Maps are taken from the game repository (`maps/`), textures from `data/mapres/`
-(see `api/map-file.php` and `api/map-asset.php`, where the paths are configurable).
+(see `api/map.php` (`action=file` / `action=asset`), where the paths are configurable).

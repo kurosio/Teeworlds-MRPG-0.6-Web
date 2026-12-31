@@ -184,7 +184,7 @@ function mcp_tool_catalog(): array
                     'fields' => ['anyOf' => [['type' => 'string'], ['type' => 'array', 'items' => ['type' => 'string']]]],
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 500, 'default' => 50],
                     'offset' => ['type' => 'integer', 'minimum' => 0, 'default' => 0],
-                    'max_bytes' => ['type' => 'integer', 'minimum' => 4096, 'maximum' => 2097152],
+                    'max_bytes' => ['type' => 'integer', 'minimum' => 4096, 'maximum' => 8388608],
                     'decode' => ['type' => 'boolean', 'default' => true],
                 ],
                 'additionalProperties' => false,
@@ -1540,7 +1540,7 @@ try {
             $mode = $toolName === 'validate_operations' ? 'validate' : ($toolName === 'preview_operations' ? 'preview' : 'propose');
         }
 
-        $maxOps = $IS_ADMIN && $mode !== 'propose' ? 500 : (int)$effectiveLimits['max_operations'];
+        $maxOps = $IS_ADMIN && $mode !== 'propose' ? CR_MAX_OPERATIONS_ADMIN : (int)$effectiveLimits['max_operations'];
         $keyHash = '';
         if ($mode === 'propose' && !$IS_ADMIN && trim((string)($args['request_id'] ?? '')) === '') {
             $idemKey = trim((string)($args['idempotency_key'] ?? ($args['idempotencyKey'] ?? '')));

@@ -12,7 +12,7 @@ server files directly**.
 ## 1. Security model and guest isolation
 
 1. **No direct writes to the game database or the file system:** a guest session is forbidden
-   all mutating methods of `api/db-crud.php`, `api/db.php`, `api/api.php`, as well as the admin
+   all mutating methods of `api/db-crud.php`, `api/db.php`, `api/db-sync.php`, as well as the admin
    actions `approve` / `reject` / `delete` in `api/change-requests.php` (`403`,
    `code: "guest_forbidden"` is returned).
 2. **Personal permissions by tabs (`pages`):** the agent sees and can propose changes **only**
@@ -215,7 +215,7 @@ After login (with a Bearer token or a guest session) it returns the current stat
 - `limits`: personal limits of the account (`max_operations`, `max_pending`, `cooldown`, the
   length of `nickname`/`message`, `max_scenario_bytes`).
 - `pagination`: `default_limit: 50`, `max_limit: 500`, `default_max_bytes: 524288`,
-  `max_response_bytes: 2097152`.
+  `max_response_bytes: 8388608`.
 - `error_format`: the unified error response schema.
 - `operation_types`: `create`, `update`, `copy`, `delete` (both key synonyms are accepted:
   `type` and `action`).
@@ -332,7 +332,7 @@ All list methods (`list` for database tables, `scenarios`, `maps`, reference boo
 
 - `limit` (1..500, `50` by default; up to `1000` for reference books);
 - `offset` (`>= 0`, `0` by default);
-- `max_bytes` (4096..2097152, `524288` = 512 KB by default): a soft budget of the serialized
+- `max_bytes` (4096..8388608, `524288` = 512 KB by default): a soft budget of the serialized
   `rows` array. If the next record would take the response beyond the budget, the selection
   stops (at least 1 row per page is guaranteed, so that `offset` always moves forward);
 - Response fields: `total`, `limit`, `offset`, `has_more`, `next_offset` (`null` at the end of

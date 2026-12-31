@@ -904,8 +904,8 @@ function handle_apply_operations(): never
     }
 
     // Safety limit
-    if (count($operations) > 1000) {
-        respond(['ok' => false, 'error' => 'Слишком много операций (максимум 1000 за раз).'], 400);
+    if (count($operations) > CR_MAX_OPERATIONS_ADMIN) {
+        respond(['ok' => false, 'error' => 'Слишком много операций (максимум ' . CR_MAX_OPERATIONS_ADMIN . ' за раз).'], 400);
     }
 
     // Confirmation required

@@ -406,6 +406,13 @@ function guest_new_id(): string
 // параллельных запросов из iframe, и ротация под нагрузкой обрывала бы часть
 // из них (строгий режим сессий). ID меняется при входе/выходе и при истечении.
 
+// Пределы одной заявки на изменение. Сценарий с большим числом компонентов
+// важнее «нарезки» на мелкие порции, поэтому коридор широкий: он защищает
+// от случайного мусора, а не ограничивает объём контента.
+const CR_MAX_OPERATIONS_ADMIN = 5000;          // администратор за один запрос
+const CR_MAX_OPERATIONS_GUEST_MAX = 5000;      // потолок настройки гостевых лимитов
+const CR_MAX_OPERATIONS_GUEST_DEFAULT = 1000;  // по умолчанию для гостя/ИИ
+const CR_MAX_OPERATIONS_FALLBACK = 1000;       // когда лимиты аккаунта недоступны
 const EDITOR_SESSION_IDLE_DEFAULT = 43200;      // 12 часов
 const EDITOR_SESSION_ABSOLUTE_DEFAULT = 604800; // 7 дней
 
@@ -903,7 +910,7 @@ function guest_cfg(?array $cfg = null): array
         'allow_remote'   => (bool)($cfg['guest_allow_remote'] ?? false),
         'max_pending'    => clamp_int($cfg['guest_max_pending'] ?? null, 1, 50, 5),
         'cooldown'       => clamp_int($cfg['guest_submit_cooldown'] ?? null, 0, 3600, 60),
-        'max_operations' => clamp_int($cfg['guest_max_operations'] ?? null, 1, 500, 100),
+        'max_operations' => clamp_int($cfg['guest_max_operations'] ?? null, 1, CR_MAX_OPERATIONS_GUEST_MAX, CR_MAX_OPERATIONS_GUEST_DEFAULT),
         // Guest logins exist only as personal accounts created by an administrator.
         'users_count'    => $usersCount,
     ];
@@ -912,7 +919,7 @@ function guest_cfg(?array $cfg = null): array
 /**
  * Нормализованные индивидуальные лимиты гостевого аккаунта.
  * null — переопределений нет, действуют глобальные правила guest_cfg().
- * Ключи: max_pending (1–50), cooldown (0–3600 сек), max_operations (1–500).
+ * Ключи: max_pending (1–50), cooldown (0–3600 сек), max_operations (1–5000).
  */
 function guest_limits_normalize(mixed $raw): ?array
 {
@@ -930,7 +937,7 @@ function guest_limits_normalize(mixed $raw): ?array
         $out['cooldown'] = clamp_int($raw['cooldown'], 0, 3600, 60);
     }
     if (array_key_exists('max_operations', $raw) && $raw['max_operations'] !== null && $raw['max_operations'] !== '') {
-        $out['max_operations'] = clamp_int($raw['max_operations'], 1, 500, 100);
+        $out['max_operations'] = clamp_int($raw['max_operations'], 1, CR_MAX_OPERATIONS_GUEST_MAX, CR_MAX_OPERATIONS_GUEST_DEFAULT);
     }
     return $out !== [] ? $out : null;
 }
