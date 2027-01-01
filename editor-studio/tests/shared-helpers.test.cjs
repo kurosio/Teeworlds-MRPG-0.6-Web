@@ -168,7 +168,7 @@ test('bootstrapEditor идемпотентна: общая обвязка под
 
   await first.ready;
   assert.equal(uiMounts, 1, 'общий UI поднят один раз');
-  assert.equal(syncMounts, 1, 'кнопка синхронизации добавлена однажды');
+  assert.equal(syncMounts, 0, 'кнопка синхронизации больше не добавляется');
 });
 
 test('page dirty tracker uses editor defaults and accepts overrides', t => {

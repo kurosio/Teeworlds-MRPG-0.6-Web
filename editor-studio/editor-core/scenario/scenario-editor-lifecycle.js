@@ -316,7 +316,7 @@
 
             // Header actions: keep «List/Graph · Save · ⋯» on phones, hide the
             // rest behind the «⋯» toggle. Core modules add their buttons
-            // (Sync, help, language) after init, hence the observer.
+            // (help, language) after init, hence the observer.
             this.markHeaderExtras();
             const controlsEl = document.querySelector('#scenario-header .controls');
             if (controlsEl && window.MutationObserver) {

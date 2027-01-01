@@ -39,7 +39,7 @@ function ai_lookup_tabs(): array
         'items' => ['items', 'crafts', 'warehouses', 'quests', 'bots_info', 'bots_mobs', 'nodes_collecting', 'scenarios'],
         'worlds' => ['worlds', 'crafts', 'warehouses', 'quests', 'quest_boards', 'bots_mobs', 'bots_npc', 'nodes_collecting', 'dungeons', 'aethers', 'items', 'scenarios'],
         'skills' => ['items', 'bots_mobs', 'quests'],
-        'bots' => ['bots_info', 'bots_mobs', 'bots_npc', 'quests', 'dungeons', 'scenarios'],
+        'bots' => ['bots_info', 'bots_mobs', 'bots_npc', 'quests', 'dungeons', 'scenarios', 'items'],
         'attributes' => ['items', 'bots_mobs'],
     ];
 }

@@ -335,7 +335,9 @@
         includeDataPath,
         extraAttrs: styleAttr
       });
-      return `<textarea ${attrs}>${escapeHtml(value ?? '')}</textarea>`;
+      const count = ui.characterLimit
+        ? `<mrpg-character-count data-limit="${Number(ui.characterLimit)}"></mrpg-character-count>` : '';
+      return `<textarea ${attrs}>${escapeHtml(value ?? '')}</textarea>${count}`;
     };
 
     const renderScenarioField = () => {
@@ -860,7 +862,8 @@
 
     // New default db_select: single searchable combo input.
     if (field.type === 'db_select' || ui.type === 'db_select' || field.type === 'db_select_search' || ui.type === 'db_select_search') {
-      return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}${renderDbSelectCombo()}${footerHtml}</div>`;
+      const preview = ui.botPreview ? `<mrpg-bot-preview data-id="${Number(value) || 0}"></mrpg-bot-preview>` : '';
+      return `<div class="${fieldWrapperClass}" data-field-path="${escapeAttr(path)}">${labelHtml}${preview}${renderDbSelectCombo()}${footerHtml}</div>`;
     }
 
     if (field.type === 'db_multiselect' || ui.type === 'db_multiselect') {

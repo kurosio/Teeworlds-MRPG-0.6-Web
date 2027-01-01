@@ -42,7 +42,7 @@ const SOURCE_TABS = [
     'items'        => ['items', 'crafts', 'warehouses', 'quests', 'bots_info', 'bots_mobs', 'nodes_collecting', 'scenarios'],
     'worlds'       => ['worlds', 'crafts', 'warehouses', 'quests', 'quest_boards', 'bots_mobs', 'bots_npc', 'nodes_collecting', 'dungeons', 'aethers', 'items', 'scenarios'],
     'skills'       => ['items', 'bots_mobs', 'quests'],
-    'bots'         => ['bots_info', 'bots_mobs', 'bots_npc', 'quests', 'dungeons', 'scenarios'],
+    'bots'         => ['bots_info', 'bots_mobs', 'bots_npc', 'quests', 'dungeons', 'scenarios', 'items'],
     'attributes'   => ['items', 'bots_mobs'],
 ];
 
@@ -396,7 +396,8 @@ function handle_get_one(): never
     $mysqli = db_connect();
 
     try {
-        $sql  = "SELECT `{$idCol}` AS id, `{$labelCol}` AS label FROM `{$table}` WHERE `{$idCol}` = ? LIMIT 1";
+        $skin = $source === 'bots' ? ', `JsonTeeInfo`' : '';
+        $sql  = "SELECT `{$idCol}` AS id, `{$labelCol}` AS label{$skin} FROM `{$table}` WHERE `{$idCol}` = ? LIMIT 1";
         $stmt = $mysqli->prepare($sql);
         if ($stmt === false) {
             throw new RuntimeException('Ошибка подготовки запроса к базе: ' . $mysqli->error);
@@ -417,10 +418,12 @@ function handle_get_one(): never
         respond(['ok' => true, 'item' => null]);
     }
 
-    respond(['ok' => true, 'item' => [
+    $item = [
         'value' => (string)$row['id'],
         'label' => (string)($row['label'] ?? ''),
-    ]]);
+    ];
+    if ($source === 'bots') $item['JsonTeeInfo'] = $row['JsonTeeInfo'];
+    respond(['ok' => true, 'item' => $item]);
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────────

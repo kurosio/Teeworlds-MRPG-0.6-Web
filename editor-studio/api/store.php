@@ -882,12 +882,6 @@ function store_audit_list(array $filters, int $limit, int $offset): array
 // удаление записи. before/after хранят значения колонок (JSON), поэтому запись
 // истории самодостаточна: её можно показать и по ней же отменить изменение.
 //
-// Журнал ограничен по размеру: храним последние STORE_HISTORY_KEEP записей.
-// Обрезка вероятностная (как у аудита), чтобы не платить COUNT(*) на каждой
-// вставке; удаляются только самые старые записи, у которых есть замена.
-
-const STORE_HISTORY_KEEP = 5000;
-
 /**
  * Записывает изменение в историю и возвращает его id (0 при сбое хранилища).
  * @param array<string, mixed> $entry
@@ -936,22 +930,7 @@ function store_history_add(array $entry): int
     ]);
     $id = (int)store_db()->lastInsertId();
 
-    if (random_int(1, 50) === 1) {
-        store_history_prune();
-    }
     return $id;
-}
-
-/** Удаляет самые старые записи сверх лимита (по одной на вставку). */
-function store_history_prune(): void
-{
-    $count = (int)store_db()->query('SELECT COUNT(*) FROM db_history')->fetchColumn();
-    if ($count <= STORE_HISTORY_KEEP + 500) {
-        return;
-    }
-    store_db()->exec('DELETE FROM db_history WHERE id IN (
-        SELECT id FROM db_history ORDER BY id DESC LIMIT -1 OFFSET ' . STORE_HISTORY_KEEP . '
-    )');
 }
 
 /**
@@ -983,13 +962,21 @@ function store_history_list(array $filters, int $limit, int $offset): array
 {
     $where = [];
     $params = [];
-    foreach (['resource', 'op', 'source', 'actor_role', 'request_id'] as $field) {
+    foreach (['resource', 'record_id', 'op', 'source', 'actor_role', 'request_id'] as $field) {
         $value = trim((string)($filters[$field] ?? ''));
         if ($value === '') {
             continue;
         }
         $where[] = $field . ' = ?';
         $params[] = $value;
+    }
+    foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
+        $date = trim((string)($filters[$key] ?? ''));
+        if ($date === '') continue;
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        if (!$parsed || $parsed->format('Y-m-d') !== $date) throw new InvalidArgumentException('Invalid history date');
+        $where[] = "at $operator ?";
+        $params[] = $date . ($key === 'from' ? 'T00:00:00Z' : 'T23:59:59Z');
     }
     $state = (string)($filters['state'] ?? '');
     if ($state === 'revertible') {
@@ -1132,19 +1119,17 @@ function store_import_legacy(PDO $pdo): void
     $cfgFile = $dir . '/db-config.json';
     $requestsDir = $dir . '/change-requests';
     $throttleFile = $dir . '/auth-throttle.json';
-    $syncCfgFile = $dir . '/db-sync-config.json';
 
     $hasConfig = is_file($cfgFile);
-    $hasSyncCfg = is_file($syncCfgFile);
     $hasRequests = is_dir($requestsDir) && (glob($requestsDir . '/CR-*.json') ?: []);
     $hasThrottle = is_file($throttleFile);
 
-    if (!$hasConfig && !$hasRequests && !$hasThrottle && !$hasSyncCfg) {
+    if (!$hasConfig && !$hasRequests && !$hasThrottle) {
         store_meta_set('migrated_from_json', '1');
         return;
     }
 
-    store_tx(function () use ($pdo, $hasConfig, $cfgFile, $hasRequests, $requestsDir, $hasThrottle, $throttleFile, $hasSyncCfg, $syncCfgFile): void {
+    store_tx(function () use ($pdo, $hasConfig, $cfgFile, $hasRequests, $requestsDir, $hasThrottle, $throttleFile): void {
         $insert = $pdo->prepare(
             'INSERT INTO settings(key, value, updated_at) VALUES(?, ?, ?)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value'
@@ -1204,13 +1189,6 @@ function store_import_legacy(PDO $pdo): void
                     (string)($req['updatedAt'] ?? ($req['createdAt'] ?? store_now())),
                     json_encode($req, JSON_UNESCAPED_UNICODE),
                 ]);
-            }
-        }
-
-        if ($hasSyncCfg) {
-            $sync = json_decode((string)@file_get_contents($syncCfgFile), true);
-            if (is_array($sync)) {
-                $insert->execute(['sync_config', json_encode($sync, JSON_UNESCAPED_UNICODE), store_now()]);
             }
         }
 

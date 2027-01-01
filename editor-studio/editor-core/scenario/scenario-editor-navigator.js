@@ -566,7 +566,7 @@
 
         /**
          * Mark every header action except the phone essentials (view mode,
-         * Save, «⋯») as secondary. Core modules (Sync, help, i18n) append
+         * Save, «⋯») as secondary. Core modules (help, i18n) append
          * their buttons asynchronously, so a MutationObserver keeps the
          * marking correct without hard-coding their order.
          */

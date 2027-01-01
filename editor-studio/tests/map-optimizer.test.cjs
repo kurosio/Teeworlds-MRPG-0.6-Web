@@ -145,7 +145,7 @@ test('Map optimizer is registered as an administrator-only map editor and expose
   assert.match(page, /base map only/);
   assert.match(page, /data-map-modules="map-preview\.js"/);
   assert.match(page, /editor-table-wrap map-optimizer-table-wrap/);
-  assert.match(read('editor-core/shell/bootstrap.js'), /editorName === 'map-optimizer'/);
+  assert.doesNotMatch(read('editor-core/shell/bootstrap.js'), /mountSyncButton/);
 });
 
 test('DDNet preview parser reads map images and valid zero-length raw blocks', () => {

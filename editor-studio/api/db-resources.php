@@ -591,7 +591,27 @@ function crud_bind_values(array $data): array
     return [$types, $vals];
 }
 
-/** Validate collecting definitions on direct CRUD, approval and sync writes. */
+/** Check the linked bot only when permanent IDs have been assigned. */
+function eidolon_data_error(array $item, ?mysqli $db = null): ?string
+{
+    if (($item['Group'] ?? '') !== 'Equipment' || ($item['Type'] ?? '') !== 'Equip eidolon') return null;
+    $data = $item['Data'] ?? null;
+    if (is_string($data)) $data = json_decode($data, true);
+    $config = $data['eidolon'] ?? null;
+    $id = $config['bot_id'] ?? null;
+    if (!is_int($id) || $id < 1 || $id > 2147483647) {
+        return 'Data.eidolon.bot_id должен содержать целый ID из Data bot info.';
+    }
+    if (array_key_exists('story', $config)
+        && (!is_string($config['story']) || !preg_match('/\A[^\x00]{0,600}\z/u', $config['story']))) {
+        return 'Data.eidolon.story должна быть строкой до 600 символов.';
+    }
+    if ($db && !crud_fetch_row($db, editor_resources()['bots_info'], $id)) {
+        return "Бот #$id для Eidolon не найден.";
+    }
+    return null;
+}
+
 function validate_collecting_node(array $data): void
 {
     foreach (['SwitchID' => [1, 255], 'Level' => [1, 2147483647], 'Health' => [1, 2147483647], 'WorldID' => [0, 2147483647]] as $key => [$min, $max]) {
@@ -678,6 +698,9 @@ function crud_update_plan(?array $current, array $data, array $jsonCols): ?array
 function crud_insert(mysqli $mysqli, array $R, array $data): int
 {
     if (!$data) throw new RuntimeException('Пустые данные: нечего сохранять');
+    if ($R['table'] === 'tw_items_list' && ($error = eidolon_data_error($data, $mysqli))) {
+        throw new RuntimeException($error);
+    }
     if ($R['table'] === 'tw_nodes_collecting') validate_collecting_node($data);
     if ($R['table'] === 'tw_quests_board_list') validate_quest_board_link($mysqli, $data);
     $keys = array_keys($data);
@@ -700,6 +723,11 @@ function crud_insert(mysqli $mysqli, array $R, array $data): int
 function crud_update(mysqli $mysqli, array $R, int $id, array $data): int
 {
     if (!$data) throw new RuntimeException('Пустые данные: нечего сохранять');
+    if ($R['table'] === 'tw_items_list' && array_intersect(['Group', 'Type', 'Data'], array_keys($data))) {
+        $current = crud_fetch_row($mysqli, $R, $id, true);
+        if (!$current) throw new RuntimeException('Предмет не найден');
+        if ($error = eidolon_data_error(array_replace($current, $data), $mysqli)) throw new RuntimeException($error);
+    }
     if ($R['table'] === 'tw_nodes_collecting') {
         $current = crud_fetch_row($mysqli, $R, $id);
         if (!$current) throw new RuntimeException('Узел ресурсов не найден');

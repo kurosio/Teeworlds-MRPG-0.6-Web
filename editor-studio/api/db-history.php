@@ -78,6 +78,9 @@ try {
 
     if ($action === 'list') {
         $filters = [
+            'record_id' => trim((string)($_GET['record_id'] ?? '')),
+            'from' => trim((string)($_GET['from'] ?? '')),
+            'to' => trim((string)($_GET['to'] ?? '')),
             'q' => trim((string)($_GET['q'] ?? '')),
             'resource' => trim((string)($_GET['resource'] ?? '')),
             'op' => trim((string)($_GET['op'] ?? '')),
@@ -190,6 +193,7 @@ try {
                         'request_id' => (string)$entry['request_id'],
                         'label' => (string)$entry['label'],
                     ]);
+                    if (!$newEntryId) throw new RuntimeException('Failed to record inverse change');
                 }
                 store_history_mark_reverted((int)$entry['id'], $newEntryId);
                 // Отмена отмены: изменение, которое откатывала эта запись,
@@ -202,6 +206,7 @@ try {
             // Изменение в базе уже применено: журнал не должен «врать» молча,
             // поэтому ошибку пишем в лог сервера, а ответ остаётся успешным.
             editor_log_error($e);
+            $historyWarning = true;
         }
 
         editor_audit('history.revert', (string)$entry['request_id'], [
@@ -217,6 +222,7 @@ try {
         $created = $newEntryId > 0 ? store_history_get($newEntryId) : null;
         respond([
             'ok' => true,
+            'history_warning' => $historyWarning ?? false,
             'unchanged' => $unchanged,
             'action' => $plan['action'],
             'entry' => $original ? history_view($original, true) : null,

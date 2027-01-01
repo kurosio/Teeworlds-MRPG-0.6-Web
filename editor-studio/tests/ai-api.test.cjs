@@ -175,7 +175,7 @@ test('клиентская интеграция scenarios: db-history, request-w
 
   // 3) change-requests.html: не пишет scenarios в Sync и не рисует #null
   const crHtml = read('change-requests.html');
-  assert.ok(crHtml.includes("a.resource !== 'scenarios'"));
+  assert.ok(!crHtml.includes('EditorCore.Sync'));
   assert.ok(crHtml.includes("op.resource === 'scenarios'"));
 
   // 4) Русский словарь: все добавленные ключи переведены

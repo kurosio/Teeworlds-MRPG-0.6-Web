@@ -1225,6 +1225,12 @@ function cr_analyze(mysqli $db, array $ops): array
             }
         }
 
+        if ($op['resource'] === 'items' && $op['type'] !== 'delete'
+            && array_intersect(['Group', 'Type', 'Data'], array_keys($op['data']))
+            && ($error = eidolon_data_error(array_replace($current ?? [], $op['data'])))) {
+            $errors[] = $entry['error'] = $error;
+        }
+
         if (!empty($R['tuning']) && $current) {
             require_once __DIR__.'/tuning-lib.php';
             try {

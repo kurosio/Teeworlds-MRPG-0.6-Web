@@ -190,6 +190,7 @@
       "paths": {
         "random_box.*.item_id": "items",
         "box.*.item_id": "items",
+        "eidolon.bot_id": "bots_info",
         "use_scenario.world_id": "worlds",
         "use_scenario.rewards.*.item_id": "items"
       }

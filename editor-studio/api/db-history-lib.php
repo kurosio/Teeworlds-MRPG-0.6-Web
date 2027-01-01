@@ -225,6 +225,18 @@ function db_history_plan_revert(array $R, array $entry, ?array $currentRow, bool
         if (!$current) {
             return $fail('history_record_missing', 'Запись уже удалена: отменять нечего.');
         }
+        foreach ($after as $column => $recorded) {
+            if (!in_array($column, $columns, true)) continue;
+            $value = $current[$column] ?? null;
+            if (!editor_values_equal($value, $recorded, in_array($column, $jsonCols, true))) {
+                $plan['conflicts'][$column] = ['current' => $value, 'recorded' => $recorded, 'before' => null];
+            }
+        }
+        if ($plan['conflicts'] && !$force) {
+            $plan['error'] = 'После создания запись изменили. Удаление сотрёт и более поздние изменения.';
+            $plan['code'] = 'history_conflict';
+            return $plan;
+        }
         $plan['action'] = 'delete';
         return $plan;
     }
@@ -237,7 +249,7 @@ function db_history_plan_revert(array $R, array $entry, ?array $currentRow, bool
         $conflicts = [];
         foreach ($before as $column => $value) {
             if (!in_array($column, $columns, true)) {
-                continue; // колонку убрали из редактора — молча пропускаем
+                return $fail('history_schema_changed', "Поле $column больше недоступно. Частичный откат отменён.");
             }
             $isJson = in_array($column, $jsonCols, true);
             $currentValue = $current[$column] ?? null;
@@ -300,6 +312,9 @@ function db_history_insert_with_id(mysqli $db, array $R, int $id, array $row): v
         if (array_key_exists($column, $row)) {
             $data[$column] = $row[$column];
         }
+    }
+    if ($R['table'] === 'tw_items_list' && ($error = eidolon_data_error($data, $db))) {
+        throw new EditorUserError($error);
     }
     $data = encode_json_cols($data, $R['json'] ?? []);
     if (!$data) {

@@ -10,7 +10,7 @@
     .hx-hidden { display: none !important; }
     .hx-muted { color: var(--editor-text-muted); }
 
-    .hx-filters { display: grid; grid-template-columns: minmax(220px, 1.6fr) repeat(4, minmax(140px, 1fr)); gap: 10px; }
+    .hx-filters { display: grid; grid-template-columns: minmax(220px, 1.6fr) repeat(3, minmax(140px, 1fr)); gap: 10px; }
     @media (max-width: 1180px) { .hx-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 620px) { .hx-filters { grid-template-columns: minmax(0, 1fr); } }
     .hx-filter { min-width: 0; }
@@ -147,6 +147,18 @@
 
           <div class="hx-filters mt-4">
             <div class="hx-filter">
+              <div class="hx-filter-label"><label for="f-record">Record ID</label></div>
+              <input id="f-record" type="number" class="w-full editor-input form-input">
+            </div>
+            <div class="hx-filter">
+              <div class="hx-filter-label"><label for="f-from">From (UTC)</label></div>
+              <input id="f-from" type="date" class="w-full editor-input form-input">
+            </div>
+            <div class="hx-filter">
+              <div class="hx-filter-label"><label for="f-to">Through (UTC)</label></div>
+              <input id="f-to" type="date" class="w-full editor-input form-input">
+            </div>
+            <div class="hx-filter">
               <div class="hx-filter-label"><label for="f-q">Search</label></div>
               <div class="editor-search">
                 <i class="fa-solid fa-magnifying-glass"></i>
@@ -234,6 +246,7 @@
         </div>
       </div>
       <div class="hx-modal-foot">
+        <button id="entry-timeline" type="button" class="editor-btn editor-btn-secondary">Record history</button>
         <button id="entry-open" type="button" class="editor-btn editor-btn-secondary hx-hidden">
           <i class="fa-solid fa-arrow-up-right-from-square"></i>
           <span>Open in editor</span>
@@ -271,6 +284,7 @@
       filters: { q: '', resource: '', op: '', source: '', state: 'all' },
       counts: { total: 0, revertible: 0 },
       resources: [],
+      generation: 0,
       loading: false,
       entry: null,
       busy: false,
@@ -358,7 +372,8 @@
     };
 
     const load = async (append = false) => {
-      if (S.loading) return;
+      if (append && S.loading) return;
+      const generation = ++S.generation;
       S.loading = true;
       if (!append) $('history-error').innerHTML = '';
       try {
@@ -369,6 +384,7 @@
             offset: append ? S.rows.length : 0,
           },
         });
+        if (generation !== S.generation) return;
         if (!res.ok) {
           $('history-error').innerHTML = `<div class="hx-note hx-note--danger"><i class="fa-solid fa-ban"></i><div>${esc(res.error || 'Could not load the history')}</div></div>`;
           if (!append) { S.rows = []; S.total = 0; renderList(); }
@@ -384,10 +400,11 @@
         }
         renderList();
       } catch (error) {
+        if (generation !== S.generation) return;
         Page.report('history list', error);
         $('history-error').innerHTML = `<div class="hx-note hx-note--danger"><i class="fa-solid fa-ban"></i><div>${esc('Could not load the history')}</div></div>`;
       } finally {
-        S.loading = false;
+        if (generation === S.generation) S.loading = false;
       }
     };
 
@@ -505,7 +522,8 @@
           toast(res.error || 'Could not undo the change', 'error');
           return;
         }
-        toast(res.unchanged ? 'The database already holds the previous values' : 'Change undone', 'success');
+        if (res.history_warning) toast('Database updated, but saving the undo history failed.', 'error');
+        else toast(res.unchanged ? 'The database already holds the previous values' : 'Change undone', 'success');
         closeModal();
         await load();
       } catch (error) {
@@ -521,6 +539,9 @@
 
     const onFilterChange = () => {
       S.filters = {
+        record_id: $('f-record').value,
+        from: $('f-from').value,
+        to: $('f-to').value,
         q: $('f-q').value.trim(),
         resource: $('f-resource').value,
         op: $('f-op').value,
@@ -532,7 +553,7 @@
 
     const init = () => {
       $('f-q').addEventListener('input', Page.debounce(onFilterChange, 300));
-      ['f-resource', 'f-op', 'f-source', 'f-state'].forEach((id) => {
+      ['f-record', 'f-from', 'f-to', 'f-resource', 'f-op', 'f-source', 'f-state'].forEach((id) => {
         $(id).addEventListener('change', onFilterChange);
       });
       $('btn-refresh').addEventListener('click', () => load());
@@ -556,6 +577,15 @@
         openEntry(row.dataset.entry);
       });
 
+      $('entry-timeline').addEventListener('click', () => {
+        if (!S.entry || S.busy) return;
+        $('f-record').value = S.entry.record_id;
+        $('f-resource').value = S.entry.resource;
+        for (const id of ['f-from', 'f-to', 'f-q', 'f-op', 'f-source']) $(id).value = '';
+        $('f-state').value = 'all';
+        closeModal();
+        onFilterChange();
+      });
       $('entry-open').addEventListener('click', () => {
         if (!S.entry) return;
         const key = H.editorFor(S.entry);

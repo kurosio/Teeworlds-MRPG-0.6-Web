@@ -6,7 +6,22 @@
   <title>Items • Editor Studio</title>
   <script src="editor-core/page-loader.js"></script>
 
+  <script src="editor-core/forms/bot-preview.js"></script>
   <style>
+    .items-form [data-field-path="DataEidolonBotID"],
+    .items-form [data-field-path="DataEidolonStory"] { grid-column: 1 / -1; }
+    mrpg-bot-preview {
+      display: flex; align-items: center; gap: 16px; padding: 14px 18px; margin: 4px 0 10px;
+      background: linear-gradient(115deg, #38bdf821, var(--editor-soft-bg));
+      border: 1px solid var(--editor-soft-border-strong); border-radius: var(--editor-radius-md);
+      overflow-wrap: anywhere;
+    }
+    mrpg-bot-preview img { object-fit: contain; flex: none; filter: drop-shadow(0 4px 5px #0003); }
+    mrpg-bot-preview small, mrpg-character-count { display: block; opacity: .8; margin-top: 4px; }
+    mrpg-character-count { font-size: .8rem; text-align: end; font-variant-numeric: tabular-nums; }
+    mrpg-character-count.is-over { color: var(--editor-danger); opacity: 1; }
+    .items-form [data-field-path="DataEidolonStory"] textarea { min-height: 7rem; resize: vertical; }
+
     .items-form [data-field-path="Comment"],
     .items-form [data-field-path="Description"],
     .items-form [data-field-path="Flags"],
@@ -248,6 +263,8 @@
     const DATA_EDITOR_BOX = 'box';
     const DATA_EDITOR_BONUS = 'bonus';
     const DATA_EDITOR_POTION = 'potion';
+    const DATA_EDITOR_EIDOLON = 'eidolon';
+    const isEidolon = (group, type) => group === 'Equipment' && type === 'Equip eidolon';
     const DATA_EDITOR_USE_SCENARIO = 'use_scenario';
     // Defaults match the server's recast value and the first HP/MP potion tier.
     const POTION_DEFAULT_VALUE = 1;
@@ -315,12 +332,14 @@
       { value: 'days', label: 'Days' },
     ];
 
-    const getAvailableDataEditors = (group) =>
+    const getAvailableDataEditors = (group, type) => isEidolon(group, type)
+      ? [{ value: DATA_EDITOR_EIDOLON, label: 'Eidolon' }] :
       DATA_EDITOR_RULES[String(group || '')] || [{ value: DATA_EDITOR_NONE, label: 'No data' }];
 
     const getDefaultDataEditor = (group) => getAvailableDataEditors(group)[0]?.value || DATA_EDITOR_NONE;
 
-    const normalizeDataEditor = (group, value) => {
+    const normalizeDataEditor = (group, value, type) => {
+      if (isEidolon(group, type)) return DATA_EDITOR_EIDOLON;
       const current = String(value || DATA_EDITOR_NONE);
       const available = getAvailableDataEditors(group).map((entry) => entry.value);
       return available.includes(current) ? current : getDefaultDataEditor(group);
@@ -396,7 +415,11 @@
     };
 
     const buildDataPayload = (model) => {
-      const editorType = normalizeDataEditor(model?.Group, model?.DataEditorType);
+      const editorType = normalizeDataEditor(model?.Group, model?.DataEditorType, model?.Type);
+
+      if (editorType === DATA_EDITOR_EIDOLON) {
+        return { ...model.DataEidolonSource, eidolon: { ...model.DataEidolonSource?.eidolon, bot_id: Number(model.DataEidolonBotID), story: String(model.DataEidolonStory || '').trim() } };
+      }
 
       if (editorType === DATA_EDITOR_RANDOM_BOX) {
         const items = normalizeRandomBoxItems(model?.DataRandomBoxItems)
@@ -583,9 +606,21 @@
         ui: {
           type: 'select',
           section: { title: 'Action parameters (JSON Data)', icon: 'fa-sliders' },
-          options: (data) => getAvailableDataEditors(data?.Group),
-          help: 'The fields below depend on the selected mode. The “Potion” mode is available for the Potion group; “No data” keeps the value empty.',
+          options: (data) => getAvailableDataEditors(data?.Group, data?.Type),
+          help: 'Fields follow the item type. For companions, choose Equipment → Equip eidolon.',
         },
+      },
+      DataEidolonBotID: {
+        type: 'db_select', label: 'Name and appearance · Data bot info',
+        ui: { dbKey: 'mob', searchServer: true, botPreview: true,
+          placeholder: 'Select a bot', searchPlaceholder: 'Bot name or ID…',
+          showWhen: whenDataEditorIs(DATA_EDITOR_EIDOLON) },
+      },
+      DataEidolonStory: {
+        label: 'Companion story',
+        ui: { type: 'textarea', characterLimit: 600, showWhen: whenDataEditorIs(DATA_EDITOR_EIDOLON),
+          placeholder: 'Where did this companion come from? What does it love?',
+          help: 'Players see this optional story in their Eidolon collection.' },
       },
       DataRandomBoxItems: {
         type: 'list',
@@ -807,7 +842,14 @@
       fieldOptions: fieldRenderOptions,
       dirty,
       validateModel: (model) => {
-        if (normalizeDataEditor(model?.Group, model?.DataEditorType) !== DATA_EDITOR_POTION) return '';
+        if (isEidolon(model.Group, model.Type)) {
+          const id = Number(model.DataEidolonBotID);
+          if (!Number.isInteger(id) || id < 1 || id > 2147483647) return 'Choose a bot for this Eidolon.';
+          const story = String(model.DataEidolonStory || '');
+          if (Array.from(story).length > 600 || story.includes('\0')) return 'Use up to 600 characters without null bytes.';
+          return '';
+        }
+        if (normalizeDataEditor(model?.Group, model?.DataEditorType, model?.Type) !== DATA_EDITOR_POTION) return '';
         if (!String(model?.DataPotionEffect || '').trim()) return 'Enter the potion effect name.';
         if ((toNullableInt(model?.DataPotionLifetime) ?? 0) < 1) {
           return 'The duration must be at least 1 second.';
@@ -851,6 +893,7 @@
         ATValue1: 0,
         ATValue2: 0,
         DataEditorType: DATA_EDITOR_NONE,
+        DataEidolonBotID: 0, DataEidolonStory: '',
         DataRandomBoxItems: [],
         DataBoxItems: [],
         DataBonusAmount: 0,
@@ -871,7 +914,7 @@
       rowToModel: (row) => {
         const group = String(row?.Group || 'Quest');
         const dataPayload = safeToJsonPayload(row?.Data);
-        const dataEditorType = normalizeDataEditor(group, inferDataEditorType(group, dataPayload));
+        const dataEditorType = normalizeDataEditor(group, inferDataEditorType(group, dataPayload), row?.Type);
         const bonus = normalizeBonusData(dataPayload?.bonus);
         const bonusDurationUi = getBonusDurationUi(bonus);
         const potion = normalizePotionData(dataPayload?.potion);
@@ -898,6 +941,9 @@
           ATValue1: Number(row?.ATValue1 ?? 0),
           ATValue2: Number(row?.ATValue2 ?? 0),
           DataEditorType: dataEditorType,
+          DataEidolonSource: isEidolon(group, row?.Type) ? dataPayload : null,
+          DataEidolonBotID: Number(dataPayload?.eidolon?.bot_id || 0),
+          DataEidolonStory: String(dataPayload?.eidolon?.story || ''),
           DataRandomBoxItems: normalizeRandomBoxItems(dataPayload?.random_box),
           DataBoxItems: normalizeRandomBoxItems(dataPayload?.box),
           DataBonusAmount: bonus.amount,
@@ -917,7 +963,7 @@
       },
       modelToPayload: (model) => {
         const isEquipment = String(model?.Group || '') === 'Equipment';
-        const normalizedDataEditorType = normalizeDataEditor(model?.Group, model?.DataEditorType);
+        const normalizedDataEditorType = normalizeDataEditor(model?.Group, model?.DataEditorType, model?.Type);
         return ({
         Comment: String(model?.Comment || ''),
         Name: String(model?.Name || ''),
@@ -956,6 +1002,11 @@
 
       // group switching toggles fields (attributes + type rules), so we normalize and rerender
       rerenderOnChange: (model, meta) => {
+        if (meta?.path === 'Type' || meta?.path === 'DataEidolonBotID') {
+          if (TypeRule?.normalizeModel) TypeRule.normalizeModel(model);
+          model.DataEditorType = normalizeDataEditor(model.Group, model.DataEditorType, model.Type);
+          return true;
+        }
         if (meta?.path === 'Group') {
           const dataEditorType = String(model?.DataEditorType || DATA_EDITOR_NONE);
           model.DataEditorType = model?.Group === 'Potion'

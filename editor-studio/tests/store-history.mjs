@@ -93,27 +93,17 @@ $ok(store_history_list(['state' => 'reverted'], 10, 0)['total'] === 1, 'state re
 store_history_unmark_reverted($id);
 $ok(store_history_get($id)['reverted_at'] === '', 'unmark');
 
-// Обрезка: переполняем журнал и проверяем, что остаются самые новые записи.
-for ($i = 0; $i < 1100; $i++) {
-  store_history_add(['resource' => 'worlds', 'op' => 'update', 'record_id' => $i,
-    'before' => ['Name' => 'a'], 'after' => ['Name' => 'b']]);
-}
+// Keep old rows searchable after crossing the former retention limit.
 $pdo0 = store_db();
-$pdo0->exec('DELETE FROM db_history WHERE id > 3');
 for ($i = 0; $i < 5700; $i++) {
   $pdo0->prepare('INSERT INTO db_history(at, resource, op, record_id, before, after) VALUES(?, ?, ?, ?, ?, ?)')
     ->execute(['2026-01-01T00:00:00Z', 'worlds', 'update', $i, '{}', '{}']);
 }
-store_history_prune();
-$left = (int)$pdo0->query('SELECT COUNT(*) FROM db_history')->fetchColumn();
-$ok($left === 5000, 'prune trims to 5000, got ' . $left);
-$min = (int)$pdo0->query('SELECT MIN(id) FROM db_history')->fetchColumn();
-$max = (int)$pdo0->query('SELECT MAX(id) FROM db_history')->fetchColumn();
-$ok($min === $max - 4999, 'prune drops oldest only');
-$keepId = store_history_add(['resource' => 'worlds', 'op' => 'update', 'record_id' => 999999, 'before' => ['Name' => 'a'], 'after' => ['Name' => 'b']]);
-store_history_prune();
-$ok((int)$pdo0->query('SELECT COUNT(*) FROM db_history')->fetchColumn() === 5001, 'prune keeps under limit + 1');
-$ok(store_history_get($keepId)['id'] === $keepId, 'prune keeps newest entry');
+$ok(store_history_get($id)['id'] === $id, 'keeps oldest entry');
+$filter = ['resource'=>'worlds', 'record_id'=>'5501', 'from'=>'2026-01-01', 'to'=>'2026-01-01'];
+$ok(store_history_list($filter, 5, 0)['total'] === 1, 'record and inclusive UTC date');
+$filter['from'] = '2026-01-02';
+$ok(store_history_list($filter, 5, 0)['total'] === 0, 'outside range');
 
 $pdo = store_db();
 $pdo->exec('DROP TABLE db_history');

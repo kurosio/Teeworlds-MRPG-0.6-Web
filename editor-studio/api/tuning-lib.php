@@ -278,23 +278,51 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
             $metrics['attributes'] = $value['attributes'];
             if (tuning_equipment_slot((string)($row['Type'] ?? ''))) $recipes = $pricing['recipes'] ?? tuning_price_recipes($db);
         } else {
-            preg_match_all('~\[(\d+)/(\d+)\]~', (string)($row['RequiredItems'] ?? ''), $matches, PREG_SET_ORDER);
-            if (count($matches) > 256) throw new InvalidArgumentException('Слишком много ингредиентов');
-            foreach ($matches as [, $id, $amount]) {
-                $id = tuning_request_int($id, 'ItemID', 1, 2147483647);
-                $item = crud_fetch_row($db, editor_resources()['items'], $id);
-                if (array_key_exists($id, $pricing['items'] ?? [])) {
-                    $patch = $pricing['items'][$id];
-                    $item = $patch === null ? null : array_replace($item ?? [], $patch);
+            $amounts = [];
+            $raw = trim((string)($row['RequiredItems'] ?? ''));
+            $pairs = $raw === '' ? [] : explode(',', $raw);
+            if (count($pairs) > 256) throw new InvalidArgumentException('Слишком много ингредиентов');
+            foreach ($pairs as $pair) {
+                if (!preg_match('~^\\[(\\d+)/(\\d+)\\]$~D', trim($pair), $match)) {
+                    $issues[] = 'Некорректный рецепт. Используйте [ID/Количество],[ID/Количество].';
+                    $amounts = [];
+                    break;
                 }
+                $id = tuning_request_int($match[1], 'ItemID', 1, 2147483647);
+                $amount = tuning_request_int($match[2], 'amount', 1, 2147483647);
+                $amounts[$id] = tuning_request_int(($amounts[$id] ?? 0) + $amount, 'amount', 1, 2147483647);
+            }
+            $output = tuning_request_int($row['ItemID'] ?? 0, 'ItemID', 0, 2147483647);
+            $ids = array_keys($amounts);
+            if ($output) $ids[] = $output;
+            $items = [];
+            if ($ids) {
+                // IDs have passed integer validation. Load the whole recipe in one query.
+                $rows = $db->query('SELECT * FROM tw_items_list WHERE ID IN (' . implode(',', $ids) . ')');
+                while ($item = $rows->fetch_assoc()) $items[(int)$item['ID']] = $item;
+                foreach ($ids as $id) {
+                    if (!array_key_exists($id, $pricing['items'] ?? [])) continue;
+                    $patch = $pricing['items'][$id];
+                    $items[$id] = $patch === null ? null : array_replace($items[$id] ?? [], $patch);
+                }
+            }
+            $materialCost = 0.;
+            $unpriced = [];
+            foreach ($amounts as $id => $amount) {
+                $item = $items[$id] ?? null;
+                $unitPrice = (int)($item['InitialPrice'] ?? 0);
+                if ($unitPrice <= 0) $unpriced[] = $id;
+                else $materialCost += $amount * $unitPrice;
                 if (!$item) {
                     $issues[] = "Неизвестный ингредиент #$id: цена крафта занижена";
                     continue;
                 }
                 $value = tuning_item_value($item, $weights);
                 foreach ($value['issues'] as $issue) $issues[] = "#$id: $issue";
-                $ecu += $value['ecu'] * tuning_request_int($amount, 'amount', 1, 2147483647);
+                $ecu += $value['ecu'] * $amount;
             }
+            if ($unpriced) $warnings[] = 'Нет базовой цены материалов: #' . implode(', #', $unpriced);
+            $outputPrice = (int)($items[$output]['InitialPrice'] ?? 0);
         }
         $key = $resource === 'items' ? 'InitialPrice' : 'Price';
         $price = tuning_request_int($row[$key] ?? 0, $key, 0, 2147483647);
@@ -304,7 +332,15 @@ function tuning_content(mysqli $db, array $settings, string $resource, array $ro
         }
         if ($resource === 'crafts') {
             $units = tuning_request_int($row['ItemValue'] ?? 1, 'ItemValue', 1, 2147483647);
-            $metrics += ['units'=>$units,'fee_per_unit'=>$price / $units,'ingredient_ecu_per_unit'=>$ecu / $units];
+            $complete = !$unpriced && (!$raw || $amounts);
+            $cost = $complete ? ($price + $materialCost) / $units : null;
+            $metrics += [
+                'units' => $units, 'fee_per_unit' => $price / $units, 'ingredient_ecu_per_unit' => $ecu / $units,
+                'material_price_per_unit' => $complete ? $materialCost / $units : null,
+                'base_cost_per_unit' => $cost, 'missing_price_ids' => $unpriced,
+                'output_initial_price' => $outputPrice > 0 ? $outputPrice : null,
+                'price_gap_per_unit' => $cost !== null && $outputPrice > 0 ? $outputPrice - $cost : null,
+            ];
         }
         if ($metrics['outside']) {
             $issues[] = 'Цена ' . tuning_fmt_num($price) . ' при ECU ' . tuning_fmt_num((float)$ecu)

@@ -283,7 +283,7 @@ test('EditorCore.DB + редакторские HTML: WorldID=0, DeepLink, защ
   assert.match(read('editor-core/scenario/blueprint-view.js'), /findCommentEl\(/);
 });
 
-test('PHP-WASM + SQL: db-sync whitelist/ID=0, quest_board_links уникальность, примеры сценариев, MCP/REST и latin1=0', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async () => {
+test('PHP-WASM + SQL: quest_board_links уникальность, примеры сценариев, MCP/REST и latin1=0', { skip: !PHP ? '@php-wasm/node не установлен' : false }, async () => {
   const sql = fs.readFileSync(path.resolve(ROOT, '../../mrpg_shared.sql'), 'utf8');
   assert.equal(/CHARSET=latin1/.test(sql), false, 'mrpg_shared.sql не должен содержать таблиц с CHARSET=latin1');
   assert.match(sql, /ALTER TABLE `tw_quests_board_list`[\s\S]*?ADD UNIQUE KEY `[^`]+` \(`QuestID`\)/);
@@ -318,22 +318,6 @@ require_once '/studio/api/ai-lib.php';
 require_once '/studio/api/scenario-files.php';
 require_once '/studio/api/change-requests-lib.php';
 
-// Выгружаем только функции db-sync.php без выполнения HTTP-роутера в конце файла.
-$syncSrc = file_get_contents('/studio/api/db-sync.php');
-$syncCut = strpos($syncSrc, 'map_sync_marker_unused');
-$routerPos = strpos($syncSrc, '// ── Router');
-$syncHead = substr($syncSrc, 0, $routerPos);
-$syncHead = preg_replace('/^<\\?php\\s*/', '', $syncHead);
-$syncHead = str_replace(['declare(strict_types=1);', 'bootstrap_editor_api(true);'], '', $syncHead);
-eval($syncHead);
-
-$wl = get_resource_whitelist();
-$res = editor_resources();
-$sameKeys = array_keys($wl) === array_keys($res);
-
-$errWorldZero = validate_operation(['action' => 'update', 'resource' => 'worlds', 'id' => 0, 'data' => ['Name' => 'Tutorilishe']], $wl);
-$errItemZero = validate_operation(['action' => 'update', 'resource' => 'items', 'id' => 0, 'data' => ['Name' => 'Bad']], $wl);
-
 $scExample = ai_schema_examples()['scenarios']['create']['data']['content'];
 $scRes = scenario_validate_content($scExample);
 
@@ -344,9 +328,6 @@ $dupLinksVal = ai_validate_operations(null, [
 $dupErrCodes = array_column($dupLinksVal['errors'], 'code');
 
 echo json_encode([
-  'same_keys' => $sameKeys,
-  'err_world_zero' => $errWorldZero,
-  'err_item_zero_is_null' => $errItemZero === null,
   'sc_example_errors' => $scRes['errors'],
   'sc_example_warnings' => $scRes['warnings'],
   'dup_link_detected' => in_array('duplicate_unique_key', $dupErrCodes, true),
@@ -361,9 +342,6 @@ echo json_encode([
       assert.fail(`PHP parse error: ${err.message}\nSTDOUT:\n${text}\nSTDERR:\n${stderr}`);
     }
     assert.deepEqual(parsed, {
-      same_keys: true,
-      err_world_zero: null,
-      err_item_zero_is_null: false,
       sc_example_errors: [],
       sc_example_warnings: [],
       dup_link_detected: true,
@@ -414,65 +392,6 @@ $_SESSION = [
 $guestSess = editor_guest_user($guestCfg);
 $roleGuest = editor_session_role($guestCfg);
 
-// Extract fetch_schema() from db-sync.php without booting HTTP router
-$syncSrc = file_get_contents('/studio/api/db-sync.php');
-$routerPos = strpos($syncSrc, '// ── Router');
-$syncHead = substr($syncSrc, 0, $routerPos);
-$syncHead = preg_replace('/^<\\?php\\s*/', '', $syncHead);
-$syncHead = str_replace(['declare(strict_types=1);', 'bootstrap_editor_api(true);', 'mysqli $mysqli'], ['', '', '$mysqli'], $syncHead);
-eval($syncHead);
-
-class FakeSyncResult {
-  private array $rows;
-  private int $idx = 0;
-  public function __construct(array $rows) { $this->rows = $rows; }
-  public function fetch_assoc(): ?array { return $this->rows[$this->idx++] ?? null; }
-  public function fetch_array(int $mode = 0): ?array {
-    $r = $this->rows[$this->idx++] ?? null;
-    if ($r === null) return null;
-    return $mode === MYSQLI_NUM ? array_values($r) : $r;
-  }
-  public function free(): void {}
-}
-class FakeSyncMysqli {
-  public array $queries = [];
-  private bool $failInfoSchema;
-  public function __construct(bool $failInfoSchema = false) { $this->failInfoSchema = $failInfoSchema; }
-  public function query(string $sql) {
-    $this->queries[] = $sql;
-    if (str_contains($sql, 'information_schema.COLUMNS')) {
-      if ($this->failInfoSchema) return false;
-      return new FakeSyncResult([
-        ['tbl' => 'tw_items_list', 'col' => 'ID', 'col_type' => 'int(11)', 'nullable' => 'NO', 'col_default' => null, 'col_key' => 'PRI', 'extra' => 'auto_increment'],
-        ['tbl' => 'tw_items_list', 'col' => 'Name', 'col_type' => 'varchar(64)', 'nullable' => 'NO', 'col_default' => '', 'col_key' => '', 'extra' => ''],
-        ['tbl' => 'tw_worlds', 'col' => 'ID', 'col_type' => 'int(11)', 'nullable' => 'NO', 'col_default' => null, 'col_key' => 'PRI', 'extra' => ''],
-      ]);
-    }
-    if (str_contains($sql, 'information_schema.STATISTICS')) {
-      return new FakeSyncResult([
-        ['tbl' => 'tw_items_list', 'col' => 'ID'],
-        ['tbl' => 'tw_worlds', 'col' => 'ID'],
-      ]);
-    }
-    if (str_starts_with($sql, 'SHOW FULL TABLES')) {
-      return new FakeSyncResult([['tw_fallback', 'BASE TABLE']]);
-    }
-    if (str_starts_with($sql, 'SHOW COLUMNS')) {
-      return new FakeSyncResult([['Field' => 'ID', 'Type' => 'int(11)', 'Null' => 'NO', 'Key' => 'PRI', 'Default' => null, 'Extra' => 'auto_increment']]);
-    }
-    if (str_starts_with($sql, 'SHOW INDEX')) {
-      return new FakeSyncResult([['Column_name' => 'ID']]);
-    }
-    return false;
-  }
-  public function real_escape_string(string $s): string { return addslashes($s); }
-}
-
-$fastDb = new FakeSyncMysqli(false);
-$fastSchema = fetch_schema($fastDb);
-$fallbackDb = new FakeSyncMysqli(true);
-$fallbackSchema = fetch_schema($fallbackDb);
-
 echo json_encode([
   'loaded' => $loadedFlag,
   'hist_same' => $histBefore === $histAfter && $histAfter['id'] === 'ops-admin',
@@ -480,11 +399,6 @@ echo json_encode([
   'csrf_ok' => strlen($csrf) === 64,
   'guest_id' => $guestSess['id'] ?? null,
   'role_guest' => $roleGuest,
-  'fast_query_count' => count($fastDb->queries),
-  'fast_tables' => array_keys($fastSchema),
-  'fast_pk' => $fastSchema['tw_items_list']['pk'] ?? [],
-  'fast_col_extra' => $fastSchema['tw_items_list']['columns']['ID']['extra'] ?? '',
-  'fallback_tables' => array_keys($fallbackSchema),
 ]);
 `);
     const { text, stderr } = await php.run({ scriptPath: '/studio/api/perf-opt-smoke.php' });
@@ -501,11 +415,6 @@ echo json_encode([
       csrf_ok: true,
       guest_id: 'g42000001',
       role_guest: 'guest',
-      fast_query_count: 2,
-      fast_tables: ['tw_items_list', 'tw_worlds'],
-      fast_pk: ['ID'],
-      fast_col_extra: 'auto_increment',
-      fallback_tables: ['tw_fallback'],
     });
   } finally {
     try { php.exit(0); } catch {}
