@@ -12,7 +12,7 @@ server files directly**.
 ## 1. Security model and guest isolation
 
 1. **No direct writes to the game database or the file system:** a guest session is forbidden
-   all mutating methods of `api/db-crud.php`, `api/db.php`, `api/db-sync.php`, as well as the admin
+   all mutating methods of `api/db-crud.php`, `api/db.php`, as well as the admin
    actions `approve` / `reject` / `delete` in `api/change-requests.php` (`403`,
    `code: "guest_forbidden"` is returned).
 2. **Personal permissions by tabs (`pages`):** the agent sees and can propose changes **only**
@@ -1031,3 +1031,22 @@ If the request was already changed while the batch was being prepared, the serve
 - **Action log (`GET api/ai.php?action=history`)**: returns the history of requests and the
   audit log of the current actor without revealing system paths and the administrator's IP
   addresses.
+
+### Eidolon items
+
+Choose `Group=Equipment` and `Type=Equip eidolon`. Search `bots_info` by name,
+verify the skin in `JsonTeeInfo`, then use that record's numeric ID in the item.
+An example of the Data field follows.
+
+```json
+{"eidolon":{"bot_id":2,"story":"A companion from the ocean."}}
+```
+
+The story is optional plain text up to 600 Unicode characters. Keep unrelated
+Data fields when editing. The bot supplies the name and appearance. Item IDs
+do not select bots. Validate dependencies before applying the change request.
+
+For crafts, `tuning_content` reports base cost per output unit, including
+materials at InitialPrice and the batch fee. Personal discounts and bonus
+outputs are excluded. A null estimate with missing_price_ids needs review.
+The difference from the output's InitialPrice is not realized profit.

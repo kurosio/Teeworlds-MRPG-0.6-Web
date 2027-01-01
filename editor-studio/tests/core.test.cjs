@@ -148,13 +148,9 @@ test('UIManager tolerates a missing body while an editor document is being repla
   assert.deepEqual(modes, [['editor-compact', false], ['editor-focus', false]]);
 });
 
-test('read-only sync_map is not guarded as a JSON POST write', () => {
-  const php = fs.readFileSync(path.join(__dirname, '../api/db-sync.php'), 'utf8');
-  const guarded = php.match(/guard_write_actions\(\$action, \[([^\]]+)\]\)/)[1];
-  assert.ok(!guarded.includes("'sync_map'"));
-  for (const action of ['save_target', 'set_as_target', 'apply_operations', 'pull_from_target']) {
-    assert.ok(guarded.includes(`'${action}'`));
-  }
+test('database replication is no longer loaded or exposed', () => {
+  assert.ok(!fs.existsSync(path.join(__dirname, '../api/db-sync.php')));
+  assert.ok(!source('page-loader.js').includes('db-sync.js'));
 });
 
 test('shared form paths repair containers and block prototype pollution', () => {
@@ -454,7 +450,7 @@ test('compiled utilities follow component styles in both page entry points', () 
     assert.ok(utilities > text.indexOf('href="editor-core/theme/editor-template.css"'));
   }
   const css = source('editor-theme.css');
-  assert.match(css, /\.editor-modal-backdrop\.hidden,\s*#editor-sync-modal\.hidden\s*\{\s*display:\s*none\s*!important;/);
+  assert.match(css, /\.editor-modal-backdrop\.hidden\s*\{\s*display:\s*none\s*!important;/);
   assert.match(source('tailwind.css'), /\.hidden\{display:none\}/);
 });
 

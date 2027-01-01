@@ -63,8 +63,7 @@ independent pages.
   `-navigator`, `-modal`, `-persistence`, `-links`, `-viewstate`) and
   `scenario-app.js` (bootstrap), loaded in that order — see
   `tests/scenario-editor-modules.test.cjs`.
-- **settings.html** — the settings tab (connection to the DB + viewing the sources of lists +
-  configuring the synchronization).
+- **settings.html** — the settings tab (connection to the DB and viewing list sources).
 - **database.html** — the DB management tab (connection, dumps, restore).
 - **db-history.html** — the history of changes of the game DB (administrator only, group
   System). One record is one change of one element: creation, change or deletion. The section,
@@ -114,8 +113,6 @@ independent pages.
   `get`, `revert`) and the rules of reverting: building the record (`before`/`after`), the size
   check, the pure revert plan (`db_history_plan_revert`, including conflicts and a forced
   revert) and the restoration of a deleted row with its previous ID.
-- **api/db-sync.php** — the API for synchronization between databases (comparison of schemas,
-  applying operations).
 - **api/auth.php** — administrator/guest login (personal login + password of a guest account),
   session status, issuing the CSRF token (`action=csrf`), logout. The password check is
   timing-safe: a dummy verify is always performed.
@@ -350,12 +347,9 @@ module lives in.
   operation, a snapshot of the saved data, generations of the record selection and a
   releasable lifecycle (`ready`/`destroy`).
 - **db-crud.js** — the client to `api/db-crud.php` (list/get/create/update/delete, `rawRow()`
-  — the row without the guest's draft) for DB editors. It automatically records operations
-  for the synchronization; in the request preview it allows only reading, and in admin
+  — the row without the guest's draft) for DB editors. In the request preview it allows only reading, and in admin
   `edit=1` it directs mutations into `RequestContext`/`revise`, bypassing a direct write to
   the game DB.
-- **db-sync.js** — the module of synchronization between databases: the history of changes,
-  schema checks, applying operations, UI.
 - **guest-mode.js** — the guest mode (`EditorCore.Guest`): the role and the account, the
   request draft in localStorage (separately for every guest account), the overlay of the
   draft and of the sent requests on the DB data, synchronization of revision versions,
@@ -550,33 +544,16 @@ expressed in different ways, and values must be compared with one function, not 
   `editor_value_canonical()`, `editor_value_is_empty()`, `editor_decode_json_value()`. The
   request analysis in `change-requests-lib.php` calls these directly; there are no own copies
   of the rules.
-- **An empty field is not written.** `db-crud.php` (`action=update`) and `db-sync.php`
-  (`apply_operations`) first read the current row and write only the columns that really
+- **An empty field is not written.** `db-crud.php` (`action=update`) first reads the current row and write only the columns that really
   differ, and on a full match return `{ok: true, unchanged: true}` and touch neither the row
-  nor the synchronization history. `cr_apply()` does the same before applying: a request
+  nor the change history. `cr_apply()` does the same before applying: a request
   created before this rule will not replace `NULL` with `''`/`0`.
 - **An empty request is not created.** `cr_analyze()` marks an operation with matching values
   as `noop`, the diff card shows "no changed fields", and `cr_prepare_for_submit()` drops
   such operations and on a completely empty set answers "The changes match the current data —
   there is nothing to request".
 
-## 5) Synchronization between databases
-
-A change made in one DB is applied to another DB through a checked operation log: `DBCrud`
-records every create/update/delete into the history (localStorage), the toolbar of the editor
-shows the number of unapplied operations, and before applying the server compares the schemas
-of both databases and runs the operations in one transaction. The tables that take part in the
-synchronization are set by the map in settings.html (both directions / download only / not
-synchronized).
-
-Where the code is: `api/db-sync.php` (server), `editor-core/data/db-sync.js` (history and UI),
-`db-crud.js` (recording of the operations), `editor-theme.css` (the modal).
-
-The full guide — profiles, the synchronization map, reverse loading, the limits and the
-troubleshooting — is in [SYNC_GUIDE.md](SYNC_GUIDE.md). Keep the details there: this file
-describes the structure and should not repeat them.
-
-### General API security rules
+## 5) General API security rules
 
 Four rules that every endpoint follows, because they shape the code you write:
 
@@ -616,21 +593,18 @@ is `api/store.php`, PDO SQLite, the schema is versioned in `store_schema()`):
 
 | Table | What it stores |
 | --- | --- |
-| `settings` | settings of the connection to the game DB, guest limits, synchronization parameters |
+| `settings` | settings of the connection to the game DB, guest limits |
 | `guest_users` | guest accounts: login, name, password hash, enabled tabs, session version, individual limits (JSON), expiry date |
 | `change_requests` | guest requests: author, status, snapshot of operations and of the analysis |
 | `request_messages` | correspondence inside a request (author role, text, read marks) |
 | `auth_throttle` | counters of login attempts (by IP and by the pair "IP + login") |
 | `rate_limits` | rate limits of actions (sending requests, messages) |
 | `audit_log` | audit log: actor (role/ID/name), action, request, details, IP (the last 5000 are kept) |
-| `db_history` | history of changes of the game DB: section, table, record ID, type (create/update/delete), label, `before`/`after` (JSON), author, source (`editor`/`request`/`revert`), guest request, who applied, the revert mark (the last 5000 are kept) |
+| `db_history` | history of changes of the game DB: section, table, record ID, type (create/update/delete), label, `before`/`after` (JSON), author, source (`editor`/`request`/`revert`), guest request, who applied, the revert mark |
 | `submit_keys` | idempotency keys of sending requests: a repeat with the same key returns the already created request |
 | `meta` | schema version and service values |
 
-The "Sync" queue stays in the browser (localStorage): it is the working log of the
-administrator, not shared data.
-
-Old JSON files (`db-config.json`, `auth-throttle.json`, `db-sync-config.json`,
+Old JSON files (`db-config.json`, `auth-throttle.json`,
 `change-requests/*.json`) are read once on the first run and imported into SQLite
 (`store_import_legacy()`); after that the database is the source of truth. The database file
 and its journals (`*.sqlite-wal`, `*.sqlite-shm`) do not get into git, and the `data/`
@@ -746,7 +720,7 @@ on returning to the tab and once a minute on the requests page):
   limits and the cooldowns are on the server as well. `approve` applies the saved operations
   of the last checked version in one transaction.
 - `api/db.php`: only reference books, the configuration without secrets.
-- `api/guests.php`, `api/db-history.php`, `accounts.php`, `db-maintenance.php`, `db-sync.php`,
+- `api/guests.php`, `api/db-history.php`, `accounts.php`, `db-maintenance.php`,
   `api.php`: administrator only. The history stores the previous values of the fields of the
   game DB (voucher codes, rewards), so it is not given to a guest even together with the tabs;
   reverting a change is a JSON-POST with a CSRF token and a record in the audit.
@@ -1409,14 +1383,14 @@ changes of the game DB and allows reverting any of them.
 - **What does not get here — deliberately.** The tab "Player accounts" (`api/accounts.php`)
   changes the login, the password and the timeout code in `tw_accounts`: such values are not
   written to the log (restoring an old password hash is a leak, not a revert of an edit),
-  accounts stay in the audit log. The restore of a dump (`api/db-maintenance.php`) and the
-  transfer of data between databases (`api/db-sync.php`) are bulk operations with their own
-  reports; reverting them record by record makes no sense.
+  accounts stay in the audit log. Bulk restores use the database maintenance report.
 - **Limitations.** If the payload is larger than 1 MB (a huge JSON in a row), the change stays
   in the log but is marked `revertable = 0` — there is not enough data to restore. A section
-  that was removed from the resource map cannot be reverted either. The bulk synchronization
-  (`api/db-sync.php`) is not written to this log: this is a transfer of data between
-  databases, not an edit of one record.
+  that was removed from the resource map cannot be reverted either.
+
+Use Record history to filter by resource and ID. Both ends of the UTC date range are inclusive.
+History has no automatic row limit. Include the SQLite store in backups and monitor disk usage.
+Undoing creation requires confirmation if fields were edited later.
 
 ## Related records and safe return
 

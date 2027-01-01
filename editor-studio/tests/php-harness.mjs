@@ -470,7 +470,7 @@ echo $failures ? ('password: ' . implode(', ', $failures)) : 'password: ok';
   process.stdout.write(`${pwdOutput}\n`);
 }
 
-// Collecting nodes: the same validator is used by CRUD, approvals and sync.
+// Collecting nodes: the same validator is used by CRUD and approvals.
 {
   const { output } = await run(`<?php
 require_once '${VFS_ROOT}/api/db-resources.php';
@@ -598,6 +598,11 @@ $check('guest meta', $guestEntry['source'] === 'request' && $guestEntry['request
 $entry = ['op' => 'create', 'before' => [], 'after' => ['Name' => 'New'], 'revertable' => true, 'reverted_at' => ''];
 $plan = db_history_plan_revert($worlds, $entry, ['Name' => 'New', 'Path' => 'p']);
 $check('create revert deletes', $plan['action'] === 'delete' && $plan['error'] === null);
+$changed = ['Name' => 'Changed after creation', 'Path' => 'p'];
+$plan = db_history_plan_revert($worlds, $entry, $changed);
+$check('create undo protects later edits', $plan['code'] === 'history_conflict' && isset($plan['conflicts']['Name']));
+$plan = db_history_plan_revert($worlds, $entry, $changed, true);
+$check('explicit create undo', $plan['action'] === 'delete');
 $plan = db_history_plan_revert($worlds, $entry, null);
 $check('create revert missing row', $plan['action'] === 'none' && $plan['code'] === 'history_record_missing');
 

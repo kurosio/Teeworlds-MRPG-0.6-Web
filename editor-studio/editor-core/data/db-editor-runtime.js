@@ -937,13 +937,6 @@
       window.addEventListener('editor-core:guest-request-resolved', onGuestResolved);
       window.addEventListener('editor-core:guest-request-revised', onGuestResolved, { signal: events.signal });
 
-      // Mount sync button in the toolbar if actions area exists
-      const actionsArea = root.querySelector('.editor-page-actions') || root.querySelector('.flex.flex-wrap.gap-2');
-      if (actionsArea && window.EditorCore?.Sync?.mountSyncButton) {
-        const editorName = cfg.editorName || cfg.title || resource;
-        window.EditorCore.Sync.mountSyncButton(actionsArea, { editorName });
-      }
-
       setHeader();
       const ready = loadList();
 

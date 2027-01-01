@@ -26,6 +26,49 @@ function rejected(callable $run, string $label): void
 $db = new mysqli('localhost',getenv('USER'),'','mrpg_tuning_test',0,getenv('MYSQL_UNIX_PORT'));
 $rows = tuning_rows($db);
 $values = tuning_values($rows);
+$eidolon = ['Group'=>'Equipment','Type'=>'Equip eidolon','Data'=>['eidolon'=>['bot_id'=>2,'story'=>str_repeat('猫',600)]]];
+check(eidolon_data_error($eidolon, $db) === null, 'existing bot and Unicode story');
+$eidolon['Data']['eidolon']['story'] .= 'x';
+check(eidolon_data_error($eidolon) !== null, 'story limit');
+$eidolon['Data'] = ['eidolon'=>['bot_id'=>2147483647]];
+check(eidolon_data_error($eidolon, $db) !== null, 'missing bot');
+$eidolon['Data'] = ['eidolon'=>['bot_id'=>2000000002]];
+$ops = cr_order_ops([
+    ['type'=>'create','resource'=>'items','tempId'=>2000000001,'data'=>$eidolon],
+    ['type'=>'create','resource'=>'bots_info','tempId'=>2000000002,'data'=>['Name'=>'New']],
+]);
+check($ops[0]['resource'] === 'bots_info', 'create bot before item');
+$resolved = editor_remap_references('items', $eidolon, [2000000002=>2]);
+check($resolved['Data']['eidolon']['bot_id'] === 2, 'remap bot in item data');
+$db->begin_transaction();
+try {
+    $items = editor_resources()['items'];
+    $patch = ['Data'=>['eidolon'=>['bot_id'=>5,'story'=>'Тест 🌊']]];
+    $encoded = encode_json_cols($patch, ['Data']);
+    crud_update($db, $items, 57, $encoded);
+    $saved = crud_fetch_row($db, $items, 57);
+    check(json_decode($saved['Data'],true) === $patch['Data'], 'save and reopen Eidolon');
+    $bad = ['Data'=>['eidolon'=>['bot_id'=>0]]];
+    $invalid = ai_schema_validate_db_record('items','update',$bad,encode_json_cols($bad,['Data']),0,$db,[],[],57);
+    check(in_array('invalid_eidolon',array_column($invalid['errors'],'code'),true),'AI validates partial updates');
+    try {
+        crud_update($db, $items, 57, ['Data'=>'{"eidolon":{"bot_id":2147483647}}']);
+        throw new LogicException('missing bot accepted');
+    } catch (RuntimeException $error) {
+        check(str_contains($error->getMessage(), '2147483647'), 'missing bot diagnostic');
+    }
+} finally {
+    $db->rollback();
+}
+$recipe = ['ItemID'=>3,'ItemValue'=>4,'Price'=>20,'RequiredItems'=>'[1/2],[1/3]'];
+$proposed = ['items'=>[1=>['InitialPrice'=>10],3=>['InitialPrice'=>25]]];
+$cost = tuning_content($db,$values,'crafts',$recipe,true,$proposed)['metrics'];
+check($cost['base_cost_per_unit'] === 17.5 && $cost['price_gap_per_unit'] === 7.5, 'merged costs per unit');
+$proposed['items'][1]['InitialPrice'] = 0;
+$cost = tuning_content($db,$values,'crafts',$recipe,true,$proposed)['metrics'];
+check($cost['base_cost_per_unit'] === null && $cost['missing_price_ids'] === [1], 'no free inputs');
+$recipe['RequiredItems'] = '[1/2]oops';
+check(tuning_content($db,$values,'crafts',$recipe)['metrics']['base_cost_per_unit'] === null, 'reject partial recipes');
 foreach ($rows as $row) tuning_validate($row,$row['Value']);
 check(count(array_filter($rows,fn($r)=>$r['resource']==='economy'))===20,'20 + 33');
 $oldHash = hash('sha256', implode('',array_column($rows,'RowHash')));

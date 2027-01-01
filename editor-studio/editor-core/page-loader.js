@@ -149,7 +149,6 @@
     // map-themes.js / map-templates.js подключает сама страница темы —
     // loader подключает их сюда не должен (сейчас они встроены в саму страницу).
     ...mapScripts,
-    '<script src="editor-core/data/db-sync.js"></script>',
     // История изменений БД: модель вкладки «История» (подписи, различия, отмена).
     '<script src="editor-core/data/db-history.js"></script>',
     '<script src="editor-core/data/request-workbench.js"></script>',

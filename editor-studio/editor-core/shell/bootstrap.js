@@ -9,7 +9,6 @@
    * One-liner setup for any editor page.
    * - mounts shared modals / toasts
    * - provides shared defaults (FieldRenderer options)
-   * - auto-mounts sync button in editor toolbar
    */
   /**
    * page-loader.js подключает модули из <head> (через document.write), поэтому
@@ -22,22 +21,6 @@
       return;
     }
     document.addEventListener('DOMContentLoaded', () => fn(), { once: true });
-  };
-
-  const mountSyncButtonWhenReady = () => {
-    // Skip settings, database, history and map optimizer: they do not edit DB
-    // records, so a "Sync" button would have nothing to push.
-    const editorName = document.body?.dataset?.editor || '';
-    if (editorName === 'settings' || editorName === 'database' || editorName === 'db-history' || editorName === 'map-optimizer') return;
-
-    // Find toolbar actions area
-    const actionsArea = document.querySelector('.editor-page-actions');
-    if (actionsArea && !actionsArea.querySelector('[data-sync-btn]')) {
-      // Extract editor name from page title or data attribute
-      const titleEl = document.querySelector('.editor-page-title h1');
-      const displayName = titleEl?.textContent?.trim() || editorName || 'Editor';
-      window.EditorCore.Sync.mountSyncButton(actionsArea, { editorName: displayName });
-    }
   };
 
   let initialization = null;
@@ -53,10 +36,6 @@
           await window.EditorCore.UIManager.init(document);
         }
 
-        // Auto-mount sync button in editor toolbar (if not already mounted)
-        if (window.EditorCore.Sync?.mountSyncButton) {
-          mountSyncButtonWhenReady();
-        }
       } catch (error) {
         window.EditorCore.Page?.report?.('Editor initialization failed', error);
         window.EditorCore.Page?.toast?.('Some editor tools could not load. Refresh the page to retry.', 'error');

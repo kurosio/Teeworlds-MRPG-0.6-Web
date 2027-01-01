@@ -37,7 +37,7 @@ test('пределы заявки: не меньше 5000 операций у а
 });
 
 test('предел заявки задан константами, а не числами по месту', () => {
-  const files = ['api/db-core.php', 'api/change-requests.php', 'api/mcp.php', 'api/ai-lib.php', 'api/db-sync.php'];
+  const files = ['api/db-core.php', 'api/change-requests.php', 'api/mcp.php', 'api/ai-lib.php'];
   const offenders = [];
   for (const file of files) {
     const source = read(file);

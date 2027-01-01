@@ -67,7 +67,7 @@ function ai_schema_tables(): array
                 'AT2' => ['type' => 'int', 'nullable' => true, 'ref' => 'tw_attributes'],
                 'ATValue1' => ['type' => 'int', 'nullable' => true],
                 'ATValue2' => ['type' => 'int', 'nullable' => true],
-                'Data' => ['type' => 'json', 'nullable' => true, 'json_kind' => 'item_data', 'description' => 'JSON payload: bonus, random_box, box, potion, or use_scenario'],
+                'Data' => ['type' => 'json', 'nullable' => true, 'json_kind' => 'item_data', 'description' => 'JSON payload: bonus, random_box, box, potion, use_scenario, or for Equipment / Equip eidolon: {"eidolon":{"bot_id":2,"story":"Optional, max 600 characters"}}. Resolve bot_id in bots_info'],
             ],
             'group_type_rules' => [
                 'Resource' => ['Default', 'Resource harvestable', 'Resource mineable', 'Resource fishes'],
@@ -881,7 +881,7 @@ function ai_schema_validate_db_record(
     // record is merged with normalized values so equipment prefixes are known
     // on create as well as on update.
     $ruleRecord = array_merge($dbData, $rawData);
-    $itemRuleFields = ['Name', 'Description', 'Group', 'Type'];
+    $itemRuleFields = ['Name', 'Description', 'Group', 'Type', 'Data'];
     if ($opType === 'update' && $db !== null && $recordId !== null && $resourceKey === 'items'
         && array_intersect($itemRuleFields, array_keys($rawData)) !== []) {
         // A type/group change also changes the server's unique-name prefix for
@@ -890,6 +890,11 @@ function ai_schema_validate_db_record(
         if (is_array($existingForRules)) {
             $ruleRecord = array_merge(decode_json_cols($existingForRules, $R['json'] ?? []), $ruleRecord);
         }
+    }
+    if ($resourceKey === 'items' && $opType !== 'delete'
+        && array_intersect(['Group', 'Type', 'Data'], array_keys($rawData))
+        && ($error = eidolon_data_error($ruleRecord))) {
+        $addError('invalid_eidolon', 'Data', $error);
     }
     $gameRulesCheck = ai_game_rules_validate_record($resourceKey, $ruleRecord);
     foreach ($gameRulesCheck['errors'] as $e) {

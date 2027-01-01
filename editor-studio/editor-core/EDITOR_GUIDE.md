@@ -409,7 +409,7 @@ of the new helper is in this list, not in a third copy.
 | Frame | `registry.js`, `core.js`, `field-renderer.js`, `dependent-select.js`, `form-runtime.js`, `dialog-editor.js` | registries, the application factory, fields from a schema, dependent selects, forms, dialogs |
 | Data | `db.js`, `db-crud.js`, `db-map.js`, `related-records.js`, `ui.js`, `validation.js`, `ui-manager.js`, `defaults.js` | selects from the DB, CRUD, the map of tables, related records, modals and toasts, checks, default values |
 | Page | `page-loader.js`, `page-kit.js`, `i18n.js`, `help.js`, `bootstrap.js` | connecting the modules, page helpers (`esc`, `byId`, `storage`, `fmtDate`, `confirmDiscard`), language, help, the common wrapper |
-| Editor | `db-editor-runtime.js`, `db-sync.js`, `db-history.js`, `request-workbench.js` | list + record form, synchronization, change history, the "Requests" tab |
+| Editor | `db-editor-runtime.js`, `db-history.js`, `request-workbench.js` | list + record form, change history, the "Requests" tab |
 | Map | `map-worlds.js`, `point-map.js`, `position-picker.js`, `map-preview.js`, `blueprint-view.js` | world data, shared picker dialog, coordinate input, read-only map viewer, scenario blueprint |
 | Other | `collecting-properties.js`, `scenario-events.js`, `studio-palette.js` | the format of resource properties, scenario events, the command palette of the shell |
 

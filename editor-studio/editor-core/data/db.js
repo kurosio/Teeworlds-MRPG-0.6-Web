@@ -153,6 +153,7 @@
       value: String(row?.[spec.id] ?? ''),
       label: String(row?.[spec.label] ?? ''),
     };
+    if (spec.resource === 'bots_info' && row?.JsonTeeInfo !== undefined) item.JsonTeeInfo = row.JsonTeeInfo;
     const changeKind = lookupChangeKind(op, overlay);
     if (changeKind) {
       item[LOOKUP_CHANGE_KIND] = changeKind;
@@ -251,6 +252,7 @@
       const item = response?.item ? { ...response.item } : { value: String(numericId), label: '' };
       item.value = String(numericId);
       item.label = String(row[spec.label] ?? '');
+      if (source === 'bots' && row.JsonTeeInfo !== undefined) item.JsonTeeInfo = row.JsonTeeInfo;
       const changeKind = lookupChangeKind(op, overlay);
       if (changeKind) item[LOOKUP_CHANGE_KIND] = changeKind;
       return { ...response, ok: true, item };

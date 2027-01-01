@@ -34,24 +34,8 @@
     }
   };
 
-  const recordSync = (resource, action, { id, data = null, skip = false } = {}) => {
-    const sync = window.EditorCore?.Sync;
-    if (skip || !DBCrud._syncRecordEnabled || !sync || (action === 'create' && !id)) return;
-    const labels = { create: 'Create', update: 'Refresh', remove: 'Delete' };
-    try {
-      sync.record(resource, action === 'remove' ? 'delete' : action, {
-        id,
-        ...(data === null ? {} : { data }),
-        label: `${labels[action]} ${resource} #${id}`,
-      });
-      sync.updateAllBadges();
-    } catch (error) {
-      console.warn(`[DBCrud] Failed to record ${action} operation:`, error.message);
-    }
-  };
-
-  /** One mutation pipeline: invalidation, request revision, guest draft, HTTP and sync history. */
-  const mutate = async (resource, action, { id = null, data = null, skipSync = false, guest } = {}) => {
+  /** One mutation pipeline: invalidation, request revision, guest draft, HTTP. */
+  const mutate = async (resource, action, { id = null, data = null, guest } = {}) => {
     const preview = requestApi();
     if (preview?.active?.()) await preview.ready();
     listCache.clear();
@@ -71,18 +55,10 @@
     });
     // Keep cross-frame lookup selects/combos fresh after live DB mutations.
     window.EditorCore?.DB?.invalidateCache?.();
-    recordSync(resource, action, {
-      id: action === 'create' ? response?.id : id,
-      data,
-      // Nothing was written: the payload matched the stored row (the server
-      // compares NULL / '' / 0 as the same absence). Keep the history clean.
-      skip: skipSync || (action === 'update' && response?.unchanged === true),
-    });
     return response;
   };
 
   const DBCrud = {
-    _syncRecordEnabled: true,
 
     invalidateCache() {
       listCache.clear();
@@ -129,18 +105,6 @@
         body: { ...target, newGroup, mergeExisting },
       });
       window.EditorCore?.DB?.invalidateCache?.();
-      const changed = Array.isArray(response?.changed) ? response.changed : [];
-      const sync = window.EditorCore?.Sync;
-      if (DBCrud._syncRecordEnabled && sync && changed.length) {
-        const operations = changed.map(row => ({
-          id: row.ID,
-          data: { GroupName: row.newGroupName },
-          label: `Renaming group #${row.ID}`,
-        }));
-        if (sync.recordMany) sync.recordMany('crafts', 'update', operations);
-        else operations.forEach(operation => sync.record('crafts', 'update', operation));
-        sync.updateAllBadges();
-      }
       return response;
     },
 
@@ -183,11 +147,10 @@
       return rawGetRow(resource, numericId);
     },
 
-    async create(resource, data, { _skipSyncRecord = false } = {}) {
+    async create(resource, data) {
       if (!resource || !data) throw new Error('Resource and data are required for create');
       return mutate(resource, 'create', {
         data,
-        skipSync: _skipSyncRecord,
         guest: async (guest) => {
           await guest.loadConfig();
           return guest.Draft.create(resource, data);
@@ -195,12 +158,11 @@
       });
     },
 
-    async update(resource, id, data, { _skipSyncRecord = false } = {}) {
+    async update(resource, id, data) {
       if (!resource || !validRecordId(resource, id) || !data) throw new Error('Resource, id, and data are required for update');
       return mutate(resource, 'update', {
         id,
         data,
-        skipSync: _skipSyncRecord,
         guest: async (guest) => {
           const base = guest.isTempId(id) ? null : await rawGetRow(resource, id);
           return guest.Draft.update(resource, id, data, base);
@@ -208,11 +170,10 @@
       });
     },
 
-    async remove(resource, id, { _skipSyncRecord = false } = {}) {
+    async remove(resource, id) {
       if (!resource || !validRecordId(resource, id)) throw new Error('Resource and id are required for remove');
       return mutate(resource, 'remove', {
         id,
-        skipSync: _skipSyncRecord,
         guest: async (guest) => {
           const base = guest.isTempId(id) ? null : await rawGetRow(resource, id);
           return guest.Draft.remove(resource, id, base);

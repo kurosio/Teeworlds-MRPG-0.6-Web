@@ -1271,21 +1271,6 @@
     };
     const closeReview = () => reviewModalUI.close();
 
-    const recordSync = (applied) => {
-      const Sync = EditorCore.Sync;
-      if (!Sync?.record || !Array.isArray(applied)) return;
-      try {
-        applied
-          .filter((a) => a.resource !== 'scenarios')
-          .forEach((a) => Sync.record(a.resource, a.type, {
-            id: a.id,
-            data: a.type === 'delete' ? undefined : a.data,
-            label: T('Request {0}: {1} {2} #{3}', [A.detail?.id || '', TYPE[a.type]?.label || a.type, a.resource, a.id]),
-          }));
-        Sync.updateAllBadges?.();
-      } catch (e) { console.warn('[requests] sync record failed', e); }
-    };
-
     $('review-confirm').addEventListener('click', async () => {
       const r = A.detail;
       if (!r) return;
@@ -1319,7 +1304,6 @@
       closeReview();
       $('review-comment').value = '';
       if (reviewMode === 'approve') {
-        recordSync(res.applied);
         const appliedCount = res.applied?.length || 0;
         const opsLabel = plural(appliedCount, 'operation', 'operations');
         const msg = res.skipped?.length

@@ -33,7 +33,30 @@ window.attachTuningCheck = function (save, resource, read) {
       close.textContent = 'Close';
       close.onclick = () => closeDialog(dialog);
       dialog.onclose = () => dialog.remove();
-      dialog.append(title,metrics,close);
+      dialog.append(title);
+      if (resource === 'crafts' && result.metrics?.units) {
+        const summary = document.createElement('dl');
+        const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+        for (const [key, label] of Object.entries({
+          units: 'Batch size', fee_per_unit: 'Fee per unit', material_price_per_unit: 'Materials per unit',
+          base_cost_per_unit: 'Total per unit', output_initial_price: 'Base output price',
+          price_gap_per_unit: 'Base price minus costs',
+        })) {
+          const term = document.createElement('dt');
+          const value = document.createElement('dd');
+          term.textContent = label;
+          value.textContent = result.metrics[key] == null ? 'Unavailable price' : format.format(result.metrics[key]);
+          summary.append(term, value);
+        }
+        const note = document.createElement('small');
+        note.textContent = 'Estimate based on initial prices, before personal discounts or bonus items.';
+        const details = document.createElement('details');
+        const heading = document.createElement('summary');
+        heading.textContent = 'Calculation details';
+        details.append(heading, metrics);
+        dialog.append(summary, note, details);
+      } else dialog.append(metrics);
+      dialog.append(close);
       document.body.append(dialog);
       openDialog(dialog);
     } catch (e) {

@@ -63,7 +63,6 @@ copied into the data folder.
 | understand a command or a setting | [DOCKER.md](DOCKER.md) — commands, `.env`, volumes, troubleshooting |
 | work on the studio | [editor-studio/STRUCTURE.md](editor-studio/STRUCTURE.md) → then `editor-core/EDITOR_GUIDE.md` |
 | use or extend the AI API / MCP | [editor-studio/AI_API.md](editor-studio/AI_API.md) |
-| touch synchronization between databases | [editor-studio/SYNC_GUIDE.md](editor-studio/SYNC_GUIDE.md) |
 | review security | [editor-studio/SECURITY.md](editor-studio/SECURITY.md) |
 | write a scenario | [editor-studio/SCENARIO_LOGIC.md](editor-studio/SCENARIO_LOGIC.md) |
 | change the Discord bridge | [tools/discord/README.md](tools/discord/README.md) |
