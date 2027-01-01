@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/balance-model.php';
+require_once __DIR__.'/balance-pricing.php';
 
 function tuning_rows(mysqli $db): array
 {
@@ -145,44 +146,33 @@ function tuning_fingerprint(mysqli $db, array $rows, bool $refresh = false): arr
     return ['hash'=>$hash, 'stale'=>false, 'cells'=>$cells];
 }
 
-function tuning_item_ecu(mysqli $db, array $row): float
-{
-    static $weights;
-    static $weightsAt = 0;
-    // Bound staleness for long-lived processes (MCP stdio): prices are reused
-    // within a request, but refreshed often enough to follow admin edits.
-    if ($weights === null || time() - $weightsAt > 30) {
-        $result = $db->query('SELECT ID, Price FROM tw_attributes');
-        $weights = $result ? array_column($result->fetch_all(MYSQLI_ASSOC), 'Price', 'ID') : [];
-        $weightsAt = time();
-    }
-    $ecu = 0.;
-    foreach ([1,2] as $i) $ecu += ($weights[$row["AT$i"] ?? 0] ?? 0) * (float)($row["ATValue$i"] ?? 0);
-    return $ecu;
-}
-
 function tuning_prices(mysqli $db, array $settings): array
 {
-    $items = $db->query('SELECT ID, AT1, AT2, ATValue1, ATValue2, InitialPrice FROM tw_items_list ORDER BY ID');
+    $weights = tuning_attribute_weights($db);
+    $recipes = tuning_price_recipes($db);
+    $items = $db->query('SELECT ID, Type, AT1, AT2, ATValue1, ATValue2, InitialPrice FROM tw_items_list ORDER BY ID');
     $prices = [];
     while ($item = $items->fetch_assoc()) {
-        $ecu = tuning_item_ecu($db,$item);
-        if ($ecu <= 0) continue;
-        $ratio = (float)$item['InitialPrice'] * 100 / $ecu;
-        $prices[] = ['id'=>(int)$item['ID'],'price'=>(float)$item['InitialPrice'],'ecu'=>$ecu,'ratio'=>$ratio,
-            'outside'=>$ratio < $settings['targets.price_min'] || $ratio > $settings['targets.price_max']];
+        $value = tuning_item_value($item, $weights);
+        if (!$value['ecu'] && !$value['issues']) continue;
+        $prices[] = ['id'=>(int)$item['ID'], 'issues'=>$value['issues']]
+            + tuning_price_metrics($settings, (float)$item['InitialPrice'], $value['ecu'], $item, $recipes);
     }
-    usort($prices, fn($a,$b)=>$a['ecu'] <=> $b['ecu']);
+    usort($prices, fn($a,$b)=>$a['expected'] <=> $b['expected']);
     return $prices;
 }
 
-function tuning_drop_share(mysqli $db, array $row, float $gold, ?array $prices = null): float
+function tuning_drop_share(mysqli $db, array $row, float $gold, ?array $prices = null, array $itemChanges = []): float
 {
     $slots = tuning_drop_slots($row);
     $expected = 0.;
     $stmt = $prices === null && $slots ? $db->prepare('SELECT InitialPrice FROM tw_items_list WHERE ID=?') : null;
     foreach ($slots as $slot) {
         $id = $slot['item_id'];
+        if (array_key_exists($id, $itemChanges)) {
+            if ($itemChanges[$id] === null) $prices[$id] = 0.;
+            elseif (array_key_exists('InitialPrice', $itemChanges[$id])) $prices[$id] = (float)$itemChanges[$id]['InitialPrice'];
+        }
         if ($stmt && !isset($prices[$id])) {
             $stmt->bind_param('i',$id);
             $stmt->execute();
@@ -271,42 +261,62 @@ function tuning_mob_reference(mysqli $db, array $settings, array $row): array
     return $metrics;
 }
 
-function tuning_content(mysqli $db, array $settings, string $resource, array $row, bool $checkCombat = true): array
+function tuning_content(mysqli $db, array $settings, string $resource, array $row, bool $checkCombat = true, ?array $pricing = null): array
 {
     $issues = [];
     $warnings = [];
     $metrics = [];
     if ($resource === 'items' || $resource === 'crafts') {
-        $ecu = 0;
+        $weights = $pricing['weights'] ?? tuning_attribute_weights($db);
+        $ecu = 0.;
+        $recipes = [];
         if ($resource === 'items') {
-            $ecu = tuning_item_ecu($db, $row);
+            $value = tuning_item_value($row, $weights);
+            $ecu = $value['ecu'];
+            $issues = $value['issues'];
+            $warnings = $value['warnings'];
+            $metrics['attributes'] = $value['attributes'];
+            if (tuning_equipment_slot((string)($row['Type'] ?? ''))) $recipes = $pricing['recipes'] ?? tuning_price_recipes($db);
         } else {
             preg_match_all('~\[(\d+)/(\d+)\]~', (string)($row['RequiredItems'] ?? ''), $matches, PREG_SET_ORDER);
             if (count($matches) > 256) throw new InvalidArgumentException('Слишком много ингредиентов');
             foreach ($matches as [, $id, $amount]) {
-                $item = crud_fetch_row($db, editor_resources()['items'], (int)$id);
-                if ($item) $ecu += tuning_item_ecu($db, $item) * (int)$amount;
-                else $issues[] = "Неизвестный ингредиент #$id: цена крафта занижена";
+                $id = tuning_request_int($id, 'ItemID', 1, 2147483647);
+                $item = crud_fetch_row($db, editor_resources()['items'], $id);
+                if (array_key_exists($id, $pricing['items'] ?? [])) {
+                    $patch = $pricing['items'][$id];
+                    $item = $patch === null ? null : array_replace($item ?? [], $patch);
+                }
+                if (!$item) {
+                    $issues[] = "Неизвестный ингредиент #$id: цена крафта занижена";
+                    continue;
+                }
+                $value = tuning_item_value($item, $weights);
+                foreach ($value['issues'] as $issue) $issues[] = "#$id: $issue";
+                $ecu += $value['ecu'] * tuning_request_int($amount, 'amount', 1, 2147483647);
             }
         }
-        $price = (float)($row[$resource === 'items' ? 'InitialPrice' : 'Price'] ?? 0);
-        $low = ceil($ecu * $settings['targets.price_min'] / 100);
-        $high = floor($ecu * $settings['targets.price_max'] / 100);
-        $metrics = compact('price','ecu','low','high');
+        $key = $resource === 'items' ? 'InitialPrice' : 'Price';
+        $price = tuning_request_int($row[$key] ?? 0, $key, 0, 2147483647);
+        $metrics += tuning_price_metrics($settings, $price, $ecu, $resource === 'items' ? $row : [], $recipes);
+        if ($metrics['slot'] && !$metrics['tier']) {
+            $warnings[] = 'Не определён тир крафта. Использована базовая оценка ECU без коэффициента редкости.';
+        }
         if ($resource === 'crafts') {
             $units = tuning_request_int($row['ItemValue'] ?? 1, 'ItemValue', 1, 2147483647);
             $metrics += ['units'=>$units,'fee_per_unit'=>$price / $units,'ingredient_ecu_per_unit'=>$ecu / $units];
         }
-        if ($ecu > 0 && ($price < $low || $price > $high)) {
+        if ($metrics['outside']) {
             $issues[] = 'Цена ' . tuning_fmt_num($price) . ' при ECU ' . tuning_fmt_num((float)$ecu)
-                . ', допустимо ' . tuning_fmt_num((float)$low) . '–' . tuning_fmt_num((float)$high);
+                . ($metrics['tier'] ? ' × ' . $metrics['factor'] . ' (' . $metrics['slot'] . ', тир ' . $metrics['tier'] . ')' : '')
+                . ', допустимо ' . tuning_fmt_num($metrics['low']) . '–' . tuning_fmt_num($metrics['high']);
         }
     } elseif ($resource === 'bots_mobs') {
         $metrics = tuning_mob_reference($db,$settings,$row);
         $metrics['loot'] = tuning_drop_pacing($row);
         $metrics['loot_gold_per_kill'] = tuning_loot_gold($settings,$row,$metrics['gold']);
         $metrics['loot_gold_basis'] = ($settings['mobs.mode'] ?? 'off') === 'targets' ? 'reference_model' : 'legacy_base_formula';
-        $share = tuning_drop_share($db,$row,$metrics['loot_gold_per_kill']);
+        $share = tuning_drop_share($db,$row,$metrics['loot_gold_per_kill'],null,$pricing['items'] ?? []);
         $metrics['drop_share'] = $share;
         if ($share > $settings['targets.drop_share']) {
             $warnings[] = sprintf('Оценочная доля стоимости дропа %.1f%% при ориентире %d%%. Проверьте назначение предметов и темп добычи.', $share, $settings['targets.drop_share']);

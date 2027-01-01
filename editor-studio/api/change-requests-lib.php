@@ -1084,8 +1084,10 @@ function cr_analyze(mysqli $db, array $ops): array
     // settings would let an invalid combination through (or block a valid one).
     $proposedSettings = null;
     $hasContentOp = false;
+    $hasItemOp = false;
     $hasTuningOp = false;
     foreach ($ops as $op) {
+        if (($op['resource'] ?? '') === 'items') $hasItemOp = true;
         if (in_array($op['resource'] ?? '', ['items', 'bots_mobs', 'quests', 'crafts'], true)) $hasContentOp = true;
         if (($op['type'] ?? '') === 'update' && in_array($op['resource'] ?? '', ['economy', 'balance'], true)) $hasTuningOp = true;
     }
@@ -1247,7 +1249,7 @@ function cr_analyze(mysqli $db, array $ops): array
             require_once __DIR__.'/tuning-lib.php';
             $settings ??= tuning_values(tuning_rows($db));
             $fields = match ($op['resource']) {
-                'items'=>['InitialPrice','AT1','AT2','ATValue1','ATValue2'],
+                'items'=>['Type','InitialPrice','AT1','AT2','ATValue1','ATValue2'],
                 'crafts'=>['Price','RequiredItems','ItemValue'],
                 'quests'=>['Money','EstimatedMinutes','RecommendedLevel'],
                 'bots_mobs'=>['Power','Level','WorldID','Boss','Profile','Scale','it_drop_0','it_drop_1','it_drop_2','it_drop_3','it_drop_4','it_drop_count','it_drop_chance'],
@@ -1258,8 +1260,13 @@ function cr_analyze(mysqli $db, array $ops): array
                 try {
                     $checkCombat = $op['resource'] !== 'bots_mobs' || $op['type'] === 'create'
                         || (bool)array_filter($changed, fn($key)=>!str_starts_with($key, 'it_drop_'));
+                    $row = array_replace($current ?? [], $op['data']);
+                    if ($hasItemOp || $op['resource'] === 'crafts') {
+                        $pricing ??= tuning_price_context($db, $ops);
+                        if ($op['type'] === 'create') $row['ID'] = $op['tempId'];
+                    }
                     $check = tuning_content($db, $proposedSettings ?? $settings, $op['resource'],
-                        array_replace($current ?? [], $op['data']), $checkCombat);
+                        $row, $checkCombat, $pricing ?? null);
                 } catch (InvalidArgumentException $e) {
                     throw new CrInputError($e->getMessage());
                 }

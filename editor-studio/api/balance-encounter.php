@@ -19,10 +19,10 @@ function tuning_roster(array $settings, mixed $players): array
         throw new InvalidArgumentException('roster должен содержать от 1 до 64 участников');
     }
     $size = count($players);
-    $health = [];
+    $health = $classes = [];
     $totalDps = $totalReadiness = 0.;
     foreach ($players as $i => $player) {
-        if (!is_array($player) || array_diff_key($player, array_flip(['level','hp','dps']))) {
+        if (!is_array($player) || array_diff_key($player, array_flip(['level','hp','dps','class']))) {
             throw new InvalidArgumentException("roster[$i] должен содержать level, hp, dps");
         }
         $level = tuning_request_int($player['level'] ?? null, "roster[$i].level", 1, 10000);
@@ -31,11 +31,16 @@ function tuning_roster(array $settings, mixed $players): array
         if ((!is_int($dps) && !is_float($dps)) || !is_finite($dps) || $dps < 1 || $dps > 1e12) {
             throw new InvalidArgumentException("roster[$i].dps вне диапазона");
         }
+        $class = $player['class'] ?? null;
+        if (!in_array($class, [null,'tank','dps','healer'], true)) {
+            throw new InvalidArgumentException("roster[$i].class: tank, dps, healer");
+        }
+        $classes[] = $class;
         $health[] = $hp;
         $totalDps += $dps;
         $totalReadiness += sqrt($dps * $hp) / max(1., tuning_curve($settings['targets.player_power_curve'], $level));
     }
-    return compact('size','health','totalDps') + [
+    return compact('size','health','classes','totalDps') + [
         'dps'=>$totalDps / $size, 'hp'=>array_sum($health) / $size, 'readiness'=>$totalReadiness / $size,
     ];
 }
@@ -57,20 +62,25 @@ function tuning_pack_cells(array $settings, array $input, int $party, ?array $ro
 }
 
 // Replay the server's shared DamageBudget for synchronized base attacks at seconds 0 through 9.
-function tuning_damage_window(int $health, int $incoming, bool $boss): array
+function tuning_damage_window(int $health, int $incoming, bool $boss, ?int $tankHit = null): array
 {
     $capacity = max(1., $health * ($boss ? .04 : .03));
     $refill = $health * .03;
     $burst = min($incoming, (int)floor($capacity + 1e-9));
     $available = $capacity - $burst;
-    $loss = $burst;
+    // The server spends the shared budget first, then rounds mitigation per hit.
+    $received = static function (int $allowed) use ($tankHit): int {
+        if (!$tankHit) return $allowed;
+        return $allowed - intdiv($allowed, $tankHit) * intdiv($tankHit, 10) - intdiv($allowed % $tankHit, 10);
+    };
+    $loss = $received($burst);
     for ($second = 1; $second < 10 && $loss < $health; ++$second) {
         $available = min($capacity, $available + $refill);
         $allowed = min($incoming, (int)floor($available + 1e-9));
-        $loss += $allowed;
+        $loss += $received($allowed);
         $available -= $allowed;
     }
-    return ['first_burst_after_budget'=>$burst, 'shared_refill_per_second'=>$refill,
+    return ['first_burst_after_budget'=>$burst, 'first_burst_received'=>$received($burst), 'shared_refill_per_second'=>$refill,
         'hp_lost_in_10s'=>min($health, $loss)];
 }
 
@@ -88,11 +98,14 @@ function tuning_roster_check(array $settings, array $input, array $roster): arra
     foreach ($roster['health'] as $index => $health) {
         $hit = $boss && !$map ? max(1, (int)ceil($health * ($cell['dps'] / $roster['hp']))) : $stat($cell['dps']);
         $incoming = $count * $hit;
-        $window = tuning_damage_window($health, $incoming, $boss);
+        $class = $roster['classes'][$index];
+        $window = tuning_damage_window($health, $incoming, $boss, $class === 'tank' ? $hit : null);
         if ($incoming > $window['first_burst_after_budget']) ++$limited;
         $seconds = $health / $incoming;
-        if ($worst === null || $seconds < $worst['raw_ttd_seconds']) {
-            $worst = ['player_index'=>$index,'hp'=>$health,'base_hit'=>$hit,
+        $fraction = $window['hp_lost_in_10s'] / $health;
+        if ($worst === null || $fraction > $worst['loss_fraction']
+            || ($fraction === $worst['loss_fraction'] && $seconds < $worst['raw_ttd_seconds'])) {
+            $worst = ['player_index'=>$index,'class'=>$class,'loss_fraction'=>$fraction,'hp'=>$health,'base_hit'=>$hit,
                 'raw_ttd_seconds'=>$seconds] + $window;
         }
     }
@@ -119,6 +132,7 @@ function tuning_encounter_fields(): array
             'description'=>'Optional measured players. Provide effective sustained DPS, maximum HP and level per participant. Omit party or match roster size.',
             'items'=>['type'=>'object','additionalProperties'=>false,'required'=>['level','hp','dps'],'properties'=>[
                 'level'=>['type'=>'integer','minimum'=>1,'maximum'=>10000],
+                'class'=>['type'=>'string','enum'=>['tank','dps','healer'],'description'=>'Tank mitigation applies after the shared cap. Supply measured DPS including class bonuses. Healing is not simulated.'],
                 'hp'=>['type'=>'integer','minimum'=>1,'maximum'=>2147483647],
                 'dps'=>['type'=>'number','minimum'=>1,'maximum'=>1e12],
             ]]],
