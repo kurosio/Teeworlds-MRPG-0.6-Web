@@ -121,9 +121,13 @@ function ai_tuning_content(mysqli $db, array $rows, array $args, string $role, ?
     $row = isset($args['id']) ? crud_fetch_row($db, editor_resources()[$resource],
         tuning_request_int($args['id'],'id',1,2147483647)) : [];
     if ($row === null) throw new CrInputError('Запись не найдена');
+    if (array_key_exists('ID', $draft) && (string)$draft['ID'] !== (string)($row['ID'] ?? '')) {
+        throw new CrInputError('ID задаётся через id, а не draft');
+    }
     $settings = tuning_values($rows);
-    $result = tuning_content($db,$settings,$resource,array_replace($row,$draft));
-    if ($row && $draft) $result['before'] = tuning_content($db,$settings,$resource,$row);
+    $pricing = in_array($resource, ['items','crafts'], true) ? tuning_price_context($db) : null;
+    $result = tuning_content($db,$settings,$resource,array_replace($row,$draft),true,$pricing);
+    if ($row && $draft) $result['before'] = tuning_content($db,$settings,$resource,$row,true,$pricing);
     return $result + ['settings_hash'=>$hash];
 }
 

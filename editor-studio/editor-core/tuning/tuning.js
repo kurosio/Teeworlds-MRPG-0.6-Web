@@ -656,7 +656,7 @@
       node(box,'small',tr('Outside range:')+' '+rows.filter(r=>r.outside).length+' / '+rows.length);
       return box;
     };
-    if (prices?.length) compare(prices,'Price vs value · price and ECU',['price','ecu'],['Price','ECU']);
+    if (prices?.length) compare(prices,'Price vs expected price',['price','expected'],['Price','Expected price']);
     if (drops?.length) {
       const box=compare(drops,'Drop share vs limit · neutral map reference by level',['share','limit'],['Drop share','Limit']);
       const overrides=drops.filter(d=>d.manual_override).length;

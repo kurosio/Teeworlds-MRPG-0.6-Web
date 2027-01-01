@@ -85,7 +85,7 @@ function mcp_tool_catalog(): array
     foreach ([
         'tuning_read'=>['Настройка баланса: action=help (правила и ключи), read (текущие значения) или propose (заявка через changes+message; только разрешённые ключи, значения в единицах хранения)', ['action'=>'string','changes'=>'object','message'=>'string']],
         'tuning_report'=>['Отчёт модели боя: без аргументов — агрегаты по осям level/gear/context/build и 10 худших ячеек; с context и/или level — ячейки среза для точечной диагностики; stale=true значит нужен пересчёт в UI', ['context'=>'string','level'=>'integer']],
-        'tuning_content'=>['Точечная проверка записи item/mob/quest/craft: цена vs ECU, доля дропа, золото/угроза или доход квеста в час; передайте id и/или draft', ['type'=>'string','id'=>'integer','draft'=>'object','settings_hash'=>'string']],
+        'tuning_content'=>['Точечная проверка записи item/mob/quest/craft: цена vs expected (ECU × factor по слоту и тиру крафта), вклад attributes, доля дропа, золото/угроза или доход квеста в час; передайте id и/или draft', ['type'=>'string','id'=>'integer','draft'=>'object','settings_hash'=>'string']],
     ] as $name=>[$description,$fields]) {
         $tuning[] = ['name'=>$name,'description'=>$description,'annotations'=>$name==='tuning_read'?$writeSafe:$ro,
             'inputSchema'=>['type'=>'object','properties'=>(object)array_map(fn($type)=>['type'=>$type],$fields),'additionalProperties'=>false]];

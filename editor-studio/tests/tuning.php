@@ -114,6 +114,11 @@ check($bossCheck['roster_check']['before']['pack_ttk_seconds'] === 72.0
     && $bossCheck['roster_check']['after']['most_exposed']['base_hit'] === 4, 'boss target health and rounding');
 $fixed = tuning_encounter($values,array_replace($mixed,['context'=>'map','before'=>['mob_power'=>500000000],'after'=>[]]));
 check($fixed['roster_check']['before']['pack_ttk_seconds'] === 1000000.0, 'fixed map HP and combined party DPS');
+$participant = ['level'=>60,'hp'=>1000,'dps'=>100];
+$roles = tuning_encounter($values, ['context'=>'map','level'=>60,'before'=>['mob_power'=>500000000],
+    'roster'=>[['class'=>'tank']+$participant,['class'=>'healer']+$participant]]);
+check($roles['roster_check']['before']['most_exposed']['player_index'] === 1,
+    'tank mitigation changes which member loses the largest health fraction');
 $clipped = tuning_encounter($values,['context'=>'dungeon','level'=>10000,'before'=>['mob_power'=>2000000],'after'=>['mob_power'=>4000000]]);
 check(in_array('power_change_has_no_effect',$clipped['warnings']) && in_array('reference_level_above_curve',$clipped['warnings']), 'clamped input and plateau');
 rejected(fn()=>tuning_encounter($values,$mixed+['party'=>4]),'party');
@@ -153,6 +158,51 @@ check(in_array('mob_power_party_stacking', array_column($diagnostics,'code'), tr
 $item = tuning_content($db,$values,'items',['AT1'=>1,'ATValue1'=>80,'InitialPrice'=>120]);
 check($item['metrics']['ecu']===400.0 && count($item['issues'])===1,'item gate');
 check(str_contains($item['issues'][0],'Цена 120 при ECU 400'),'item message format');
+$armor = ['ID'=>451,'Type'=>'Equip armor (healer)'];
+$heroic = [451=>[['GroupName'=>'|Armor|Healer:11 - Heroic']]];
+$band = tuning_price_metrics($values, 1000000, 850, $armor, $heroic);
+check($band['expected'] === 1000450. && !$band['outside'], 'Heroic armor valuation');
+check(tuning_price_metrics($values, $band['low'], 850, $armor, $heroic)['outside'] === false, 'inclusive lower edge');
+check(tuning_price_metrics($values, $band['high']+1, 850, $armor, $heroic)['outside'], 'reject high price');
+check(tuning_price_metrics($values, 1000, 53, ['ID'=>349,'Type'=>'Equip helmet (tank)'],
+    [349=>[['GroupName'=>'|Armor|Tank:1 - Basic']]])['expected'] === 1325., 'helmet uses its own factor');
+check(tuning_price_metrics($values, 2000, 33, ['ID'=>28,'Type'=>'Equip armor (tank)'],
+    [28=>[['GroupName'=>'|Armor|Tank:1 - Basic']]])['expected'] === 2013., 'basic armor');
+check(tuning_price_metrics($values, 100, 100, ['ID'=>451,'Type'=>'Equip gun'], $heroic)['factor'] === 1, 'no extrapolation to weapons');
+check(tuning_price_metrics($values, 100, 100, $armor, [])['tier'] === null, 'no recipe fallback');
+$chain = [10=>[['GroupName'=>'Armor:Tank','RequiredItems'=>'[1/5]']],
+          11=>[['GroupName'=>'Armor:Tank','RequiredItems'=>'[10/1]']]];
+check(tuning_craft_tier($chain,11,'armor') === 2, 'legacy chain depth');
+$chain[10][0]['RequiredItems'] = '[11/1]';
+check(tuning_craft_tier($chain,11,'armor') === null, 'cycle has no reliable tier');
+$chain[11][] = ['GroupName'=>'|Armor|Tank:3 - Advanced'];
+check(tuning_craft_tier($chain,11,'armor') === null, 'conflicting recipes');
+$duplicate = tuning_item_value(['AT1'=>1,'ATValue1'=>3,'AT2'=>1,'ATValue2'=>5], [1=>5]);
+check($duplicate['ecu'] === 15. && count($duplicate['issues']) === 1, 'do not count duplicate attributes twice');
+check(tuning_item_value(['AT1'=>777,'ATValue1'=>5], [1=>5])['issues'] !== [], 'unknown attribute');
+rejected(fn()=>tuning_item_value(['AT1'=>1,'ATValue1'=>-2],[1=>5]),'ATValue1');
+$prices = array_column(tuning_prices($db,$values), null, 'id');
+$draftArmor = ai_tuning_content($db,$rows,['type'=>'item','id'=>28,'draft'=>['ATValue1'=>33]],EDITOR_ROLE_ADMIN);
+check($prices[28]['expected'] === $draftArmor['before']['metrics']['expected'], 'grid and AI baseline agree');
+check($draftArmor['metrics']['factor'] === 61 && !$draftArmor['issues'], 'attribute-only AI draft retains tier');
+$armorOps = cr_normalize_ops([['type'=>'update','resource'=>'items','id'=>28,'data'=>['ATValue1'=>33]]],40);
+$previewArmor = cr_analyze($db,$armorOps);
+check(!$previewArmor['errors'] && !$previewArmor['summary']['danger'], 'same price gate for change request');
+check(tuning_damage_window(1000, 40, false, 20)['hp_lost_in_10s'] === 270, 'tank applies mitigation after shared cap');
+check(tuning_damage_window(1000, 30, false, 6)['hp_lost_in_10s'] === 300, 'tank rounds each hit separately');
+rejected(fn()=>tuning_roster($values,[['level'=>10,'hp'=>100,'dps'=>20,'class'=>'invalid']]),'class');
+$recipeId = (int)$db->query('SELECT ID FROM tw_crafts_list WHERE ItemID=28 LIMIT 1')->fetch_row()[0];
+$combined = [...$armorOps, ['type'=>'update','resource'=>'crafts','id'=>$recipeId,
+    'data'=>['GroupName'=>'|Armor|Tank:11 - Heroic']]];
+foreach ([$combined, array_reverse($combined)] as $batchOps) {
+    $context = tuning_price_context($db,$batchOps);
+    check(tuning_craft_tier($context['recipes'],28,'armor') === 11, 'proposed craft tier independent of order');
+    $pricedCraft = tuning_content($db,$values,'crafts',['Price'=>60,'RequiredItems'=>'[28/2]'],true,$context);
+    check($pricedCraft['metrics']['ecu'] === 66., 'ingredient price uses proposed attributes');
+}
+$slot = ['it_drop_0'=>28, 'it_drop_count'=>'|1|', 'it_drop_chance'=>'|100|'];
+check(tuning_drop_share($db,$slot,100,null,[28=>['InitialPrice'=>100]]) === 50., 'use proposed drop price');
+check(tuning_drop_share($db,$slot,100,null,[28=>null]) === 0., 'deleted loot has no value');
 $quest = tuning_content($db,$values,'quests',['Money'=>10000,'EstimatedMinutes'=>10,'RecommendedLevel'=>17]);
 check($quest['metrics']['target']==1700 && count($quest['issues'])===1,'quest gate');
 $mob = tuning_content($db,$values,'bots_mobs',['Level'=>17,'it_drop_0'=>1,'it_drop_chance'=>'|100|','it_drop_count'=>'|100000|']);

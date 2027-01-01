@@ -877,6 +877,7 @@
         const potion = normalizePotionData(dataPayload?.potion);
 
         return ({
+          ID: Number(row?.ID || 0),
           Comment: String(row?.Comment || ''),
           Name: String(row?.Name || ''),
           Description: String(row?.Description || ''),
